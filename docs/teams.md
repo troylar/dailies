@@ -2,6 +2,8 @@
 
 Share a YAML file in your repository so each developer can create features under the same process while keeping local histories separate.
 
+The examples here use **optional profiles** on unmanaged projects. A developer chooses a profile for each new plan. If your team distributes signed packages, use the [managed enrollment instructions](rollouts.md#enroll-once) instead. To compare the two approaches, see [how to share rules](rollouts.md#choose-how-to-share-rules).
+
 ## Choose a team
 
 Run this exercise from the Dailies checkout with a fresh database. The included `examples/teams.yaml` has two profiles. Web has three stages. Platform adds design, QA and production plus a factory workflow.
@@ -36,6 +38,10 @@ teams:
 Use a quoted revision and distinct ordered stages. An optional `workflows` mapping assigns each lane a list of distinct step names. The optional review stage must exist in the stage list. Weights are integers from 1 to 1,000. Duplicate keys, aliases, unknown settings and executable directives are rejected.
 
 Each plan stores the selected profile, revision and digest. File edits apply to future plans. Compare `dailies show WEB-8 --json` with `dailies config --config examples/teams.yaml --team web --json` before expecting a rule change to apply.
+
+### What changes when a profile becomes managed?
+
+Signing selects one complete team profile. It requires a review gate. The first application binds the project and may affect existing open issues. Later edits to the YAML file have no effect until a new signed package is applied. Managed projects reject local overrides and clear active review evidence on a new rollout. [Try that change on a sample issue](policies.md).
 
 ## Verify a specific revision
 
@@ -72,6 +78,6 @@ Use `dailies pr` to record the observed merge separately. Confirm `dailies stage
 
 [![Delivery history with two stages confirmed and four left](images/delivery.png)](images/delivery.png)
 
-Without a team file, `dailies defaults Portal build review ship` sets stages for future Portal features. Use `dailies stages KEY build review ship` on a feature with no existing stages. Record a delay with `dailies stage KEY review --wait "Awaiting reviewer"` and use `--resume` when the wait ends.
+On an unmanaged project without a team file, `dailies defaults Portal build review ship` sets stages for future Portal features. Use `dailies stages KEY build review ship` on a feature with no existing stages. Record a delay with `dailies stage KEY review --wait "Awaiting reviewer"` and use `--resume` when the wait ends.
 
 [Why a stage is blocked](help.md) · [Share a status report](reports.md)

@@ -1,0 +1,9 @@
+version: 1
+teams:
+  organization:
+    revision: "1"
+    stages: [build, review, release]
+    review:
+      stage: review
+      checks:
+        tests: {source: ci, weight: 50}

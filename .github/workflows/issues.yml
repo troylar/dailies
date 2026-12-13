@@ -1,0 +1,32 @@
+name: Commit references
+on:
+  workflow_call:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  issues:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify real commits against the Dailies tracker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 -m tools.issues --head "$(git rev-parse HEAD)"
+          else
+            python3 -m tools.issues --base "$BASE" --head "$HEAD_SHA"
+          fi

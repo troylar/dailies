@@ -54,11 +54,30 @@ for line in sys.stdin:
 
 Try `dailies events --feature API-12 | python builds.py`. To continue listening, use `dailies hook builds --feature API-12 --kind record --follow -- python builds.py`.
 
+## Follow managed reviews
+
+On an enrolled project in the preview, inspect the sequence of events for an issue. Substitute your own key or run this in the practice shell after [the rollback](policies.md#5-restore-revision-1-with-rollout-43).
+
+```sh
+dailies events --feature WEB-8 --kind plan --kind policy --kind review --kind stage
+```
+
+| Kind | Relevant fields inside `data` | Consumer behavior |
+| --- | --- | --- |
+| `plan` | `profile`, optionally `profile.managed` | Keep the original policy snapshot with the issue. |
+| `policy` | `profile.digest`, `profile.managed.rollout`, `expires` and `hold` inside `managed` | Refresh the feature and invalidate cached active checks. A recovery or conflict can produce an event at the same rollout. |
+| `review` | `ref`, `head`, `check`, `source`, `outcome`, `detail`, plus managed `rollout` and `digest` | Match evidence to its exact revision. Keep AI advice separate. |
+| `stage` | `name`, optional `decision` with `assurance`, `revision`, `rollout`, `digest` and `prs` | A managed confirmation at or beyond review records the local decision. Earlier stages, waits and reopen events may have no decision. |
+
+A rollout can create many feature events or none when there is no open work. For project history, read `dailies policy history PROJECT --json`. A policy may expire with no event. Check the live gate before relying on a cached result. Verify the schema and extract only the fields a recipient needs. Event payloads can contain evidence, notes and local context omitted from a [published report](reports.md).
+
 ## Plan for retries
 
 - A named hook saves its cursor only after a successful batch. A timeout or nonzero exit leaves the batch available to retry. A consumer that writes elsewhere should deduplicate by event ID.
 - Use one worker per hook name. Choose a new name when changing its filters. A new name reads from the beginning.
 - `--limit` bounds source events scanned, so a filtered page can contain fewer matches. For your own cursor, read the unfiltered feed and persist the last processed `seq`. A command can emit multiple events.
 - A hook inherits the local environment and receives the full selected event payload. Only invoke programs you trust. Filter out events your own consumer emits to avoid loops.
+
+After [restoring a backup](recovery.md#restart-integrations-deliberately), compare the recovered cursor and event IDs with the downstream system before restarting the worker.
 
 [All commands](commands.md) · [Troubleshooting](help.md)

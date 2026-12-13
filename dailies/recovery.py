@@ -1,0 +1,57 @@
+"""Create a consistent SQLite snapshot without migrating or replacing the source."""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from . import rollouts
+from .storage import SCHEMA_VERSION, Store
+from .tracker import require
+
+
+def snapshot(source, destination, *, restore=False):
+    source = Path(source).expanduser().resolve()
+    require(source.is_file(), "Choose an existing Dailies database.")
+    destination = Path(destination).expanduser()
+    require(
+        not any(Path(str(destination) + suffix).exists() for suffix in ("", "-wal", "-shm", "-journal")),
+        "Choose an unused destination. Existing files are never replaced.",
+    )
+
+    def copy(tmp):
+        with (
+            closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
+            closing(sqlite3.connect(tmp)) as target,
+        ):
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            require(
+                0 < version <= SCHEMA_VERSION
+                and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'"
+                ).fetchone(),
+                "Expected a supported Dailies database.",
+            )
+            db.backup(target)
+            target.execute("PRAGMA journal_mode=DELETE")
+            require(
+                target.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
+                "Database integrity check failed.",
+            )
+        if restore:
+            store = Store(tmp)
+            with closing(store.db), store.db:
+                store.db.execute("BEGIN IMMEDIATE")
+                # SQLite integrity does not establish completeness of derived summaries.
+                store.rebuild_summaries()
+                for (project,) in store.db.execute(
+                    "SELECT DISTINCT project FROM policy_rollouts"
+                ).fetchall():
+                    state = rollouts.current(store.db, project)
+                    state["recovered"] = True
+                    state["hold"] = (
+                        state["hold"] or "Restored database. Apply a trusted rollout with --checkpoint."
+                    )
+                    rollouts.replace_state(store, state, store.clock())
+
+    rollouts.private_file(destination, copy)
+    return {"file": str(destination), "result": "restored" if restore else "backed up"}

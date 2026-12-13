@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 
-from .policy import evaluate
+from .policy import evaluate, fresh
 from .tracker import IDLE, Feature, band, flow_eta, merged, pr_key, require, session_status, task_eta
 
 
@@ -86,7 +86,7 @@ def overview(f, t):
         "prs": list(f.prs.values()),
         "signals": signals,
         "delivery": f.delivery.summary(),
-        "gate": evaluate(f.profile, f.prs.values()),
+        "gate": evaluate(f.profile, f.prs.values(), t),
         "sessions": [
             dict(
                 session=s["session"],
@@ -276,6 +276,8 @@ def choose(cache, active, t, users=None):
                     dict(s, status=session_status(s, t, row["status"] == "paused")) for s in r_sessions
                 ],
             )
+        if d.get("gate") and "expires" in d["gate"]:
+            d = dict(d, gate=fresh(d["gate"], t))
         if not active or (
             d["working"]
             and (
@@ -359,7 +361,9 @@ def attention_items(rows, t):
             elif t > s["last"] + IDLE:
                 add("stale", identity(s) + " · session " + s["session"], s["last"])
         delivery = r["delivery"]
-        if gate and not gate["passed"] and (delivery["next"] == gate["stage"] or gate["prs"]):
+        if gate and gate.get("hold") and not delivery["finished"]:
+            add("policy", gate["hold"], r["updated"], 0)
+        elif gate and not gate["passed"] and (delivery["next"] == gate["stage"] or gate["prs"]):
             add("checks", "Review incomplete · dailies gate " + r["key"], r["updated"], 0)
         if delivery["waiting"]:
             wait = delivery["waiting"]

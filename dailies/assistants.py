@@ -1,0 +1,204 @@
+"""Project skills and local assistant sessions. Never collect chat or command output."""
+
+import getpass
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import welcome
+from .rollouts import private_file
+from .tracker import Error, require
+
+
+@dataclass(frozen=True)
+class Assistant:
+    name: str
+    command: tuple
+    directory: str
+
+    @property
+    def skill(self):
+        return Path(self.directory, "skills", "dailies", "SKILL.md")
+
+
+# A single skill serves assistants that share the .agents discovery path.
+PROVIDERS = {
+    "claude": Assistant("Claude Code", ("claude",), ".claude"),
+    "opencode": Assistant("OpenCode", ("opencode",), ".agents"),
+    "codex": Assistant("Codex", ("codex",), ".agents"),
+    "kiro": Assistant("Kiro", ("kiro-cli", "chat"), ".kiro"),
+    "copilot": Assistant("GitHub Copilot", ("copilot",), ".agents"),
+}
+
+
+def provider_id(value):
+    value = value.lower()
+    return "copilot" if value == "ghcp" else value
+
+
+def register(sub, clean):
+    setup = sub.add_parser(
+        "init", help="Install Dailies skills in a project. Run without arguments for guided setup"
+    )
+    names = ", ".join(PROVIDERS) + " (ghcp also selects copilot)"
+    setup.add_argument("assistants", nargs="*", type=provider_id, metavar="ASSISTANT", help=names)
+    setup.add_argument("--all", dest="all_assistants", action="store_true", help="select all assistants")
+    setup.add_argument("--path", type=clean, default=".", help="existing project root")
+    mode = setup.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="preview changes without writing")
+    mode.add_argument(
+        "--check", action="store_true", help="check skill contents, exit 1 if setup is needed"
+    )
+    setup.add_argument("--json", action="store_true")
+
+    run = sub.add_parser(
+        "run", help="Launch a local coding assistant for a feature. Append -- and CLI arguments"
+    )
+    run.add_argument("key", type=clean, metavar="FEATURE")
+    run.add_argument("assistant", type=provider_id, choices=PROVIDERS, help=names)
+    run.add_argument("--user", type=clean, default=os.environ.get("DAILIES_USER") or getpass.getuser())
+    run.add_argument("--agent", type=clean, help="distinct label for parallel sessions")
+    run.add_argument("--from", dest="source", type=clean, metavar="SESSION", help="claim a handoff")
+    run.add_argument("--handoff", type=clean, metavar="NOTE", help="leave a handoff on successful exit")
+
+
+def inspect_skill(root, relative, content):
+    path = root
+    for part in relative.parts:
+        path = path / part
+        if path.is_symlink():
+            return "symlink"
+        if not path.exists():
+            return "missing"
+        if part != "SKILL.md" and not path.is_dir():
+            return "conflict"
+    if path.is_file() and path.read_bytes() == content:
+        return "ready"
+    return "conflict"
+
+
+def setup(assistants, path, dry_run, check, as_json, all_assistants):
+    root = Path(path).expanduser().resolve()
+    require(root.is_dir(), "Choose an existing project directory with --path.")
+    require(not (assistants and all_assistants), "Use --all or assistant names.")
+    selected = list(dict.fromkeys(assistants or PROVIDERS))
+    for name in selected:
+        require(name in PROVIDERS, f"Unknown assistant {name}. Run dailies init --help.")
+    preview = dry_run or not (assistants or all_assistants)
+    require(str(root).isprintable(), "Choose a project with a printable path.")
+    content = Path(__file__).with_name("SKILL.md").read_bytes()
+    paths = dict.fromkeys(PROVIDERS[name].skill for name in selected)
+    states = {p: inspect_skill(root, p, content) for p in paths}
+    rows = []
+    for name in selected:
+        provider = PROVIDERS[name]
+        rows.append(
+            dict(
+                id=name,
+                name=provider.name,
+                skill=str(provider.skill),
+                status=states[provider.skill],
+                executable=shutil.which(provider.command[0]),
+            )
+        )
+    guided = preview and not (dry_run or as_json or check) and welcome.interactive()
+    if guided:
+        selection = welcome.choose(rows, root)
+        if not selection:
+            return int(selection is None)
+        rows = [item for item in rows if item["id"] in selection]
+        states = {PROVIDERS[name].skill: states[PROVIDERS[name].skill] for name in selection}
+        preview = False
+    conflict = any(s in ("symlink", "conflict") for s in states.values())
+    if not (check or preview or conflict):
+        for p, state in states.items():
+            if state == "missing":
+                dest = root / p
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                private_file(dest, lambda tmp: tmp.write_bytes(content))
+                states[p] = "installed"
+        for item in rows:
+            item["status"] = states[Path(item["skill"])]
+
+    mode = "check" if check else "preview" if preview else "install"
+    if as_json:
+        print(json.dumps(dict(path=str(root), mode=mode, assistants=rows)))
+    elif guided:
+        welcome.ready(rows)
+    else:
+        print(f"Dailies · {mode} · {root}")
+        for row in rows:
+            print(
+                f"  {row['name']:<16} {row['status']:<10} {row['skill']}  ·  {row['executable'] or 'CLI not on PATH'}"
+            )
+        if conflict:
+            print("No files written. Resolve conflicting paths or links and retry.")
+        elif mode == "preview":
+            print("Install with dailies init --all or select names, e.g. dailies init claude codex")
+    return int(conflict or (check and "missing" in states.values()))
+
+
+def wait_for_assistant(child):
+    """The terminal sends Ctrl+C to both processes. Let the child decide whether to exit."""
+    while True:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:
+            continue
+
+
+def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=subprocess.Popen):
+    provider = PROVIDERS[assistant]
+    executable = shutil.which(provider.command[0])
+    require(executable, f"Cannot find {provider.command[0]} on PATH. Install the local CLI first.")
+    database = store.db.execute("PRAGMA database_list").fetchone()[2]
+    require(database, "Assistant sessions need a local database file.")
+    feature = store.read(key)
+    require(feature.key, "Unknown feature. Create it with dailies plan first.")
+    actor = agent or provider.name
+    session = f"{assistant}-{uuid.uuid4().hex[:12]}"
+    context = dict(
+        DAILIES_DB=database,
+        DAILIES_FEATURE=key,
+        DAILIES_PROJECT=feature.project,
+        DAILIES_USER=user,
+        DAILIES_AGENT=actor,
+        DAILIES_SESSION=session,
+    )
+    child_env = dict(os.environ, **context)
+    identity = dict(session=session, user=user)
+    store.write(key, "session", actor, operation="start", source=source, **identity)
+    print(f"Dailies · {key} · {actor} · {session}", file=sys.stderr)
+    code = 1
+    child = None
+    try:
+        child = spawn([executable, *provider.command[1:], *argv], env=child_env)
+        status = wait_for_assistant(child)
+        code = status if status >= 0 else 128 - status
+    except KeyboardInterrupt:
+        code = 130
+    except OSError as exc:
+        print(f"dailies: {exc}", file=sys.stderr)
+        code = 127
+    finally:
+        operation = "stop" if code else "handoff" if handoff else "end"
+        note = f"Assistant exited with status {code}" if code else handoff
+        if child is None:
+            identity["launch_failed"] = True
+            note = f"Assistant failed to start (status {code})"
+        try:
+            store.write(key, "session", actor, operation=operation, detail=note, **identity)
+            print(f"Dailies · {session} · {operation}", file=sys.stderr)
+        except (Error, sqlite3.Error) as exc:
+            print(
+                f"dailies: Could not close {session}. {exc} Inspect dailies sessions {key}.",
+                file=sys.stderr,
+            )
+            code = code or 1
+    return code

@@ -94,7 +94,7 @@ Run `dailies milestones watch Portal` to see updates. In another terminal, set `
 2. Rename a milestone by keeping its ID and changing the name. To move a task, remove it from the old list and add it to the new one. Remove an empty feature entry. A plan replaces the whole prior plan.
 3. Draft again. Check the moves, removals and unassigned work with `dailies milestones diff Portal`. Apply the exact new draft ID. Review earlier versions with `history` and `export --draft vN`.
 
-A newer proposal or any new event in that project makes an earlier draft stale. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft.
+A newer proposal or any new event in that project makes an earlier draft stale. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft. Applying a managed rollout can append a policy event to every open feature. If a rollout arrives during review, check the draft again before applying it. A policy revision and a milestone draft number are independent.
 
 ### Moving a plan between machines
 
@@ -112,4 +112,4 @@ A handwritten starter plan like the example can omit both `source` and `base` be
 
 ## Upgrading an existing installation
 
-This version upgrades a local database to schema 4 on first open. It adds the milestone plan history and keeps the existing feature events. Older clients refuse a newer schema, so update the tools using the same file together. Keep a backup before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.
+Schema 4 added milestone plan history. The development checkout upgrades the database to schema 5 on first ordinary open and preserves feature events and plans. Older clients refuse a newer schema, so update the tools using the same file together. [Back up the database](recovery.md#before-an-upgrade) before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.

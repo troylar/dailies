@@ -31,6 +31,8 @@ def render(data, template, web):
     plan = data["delivery"]
     gate = data["gate"]
     review = "No policy" if not gate else "Passed" if gate["passed"] else "Checks outstanding"
+    if gate and "rollout" in gate:
+        review = escape(f"Local · rollout {gate['rollout']} · {gate['hold'] or review}")
     checks = (
         []
         if not gate

@@ -7,10 +7,11 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
+from . import rollouts
 from .reports import overview
 from .tracker import Error, Feature, historical, require
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 class Store:
@@ -53,8 +54,7 @@ class Store:
                 )
                 self.db.execute("CREATE INDEX IF NOT EXISTS changed ON summaries(revision)")
                 self.db.execute("CREATE INDEX IF NOT EXISTS projects ON summaries(project,revision)")
-                for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
-                    self.publish(self.read(key), seq)
+                self.rebuild_summaries()
                 self.db.execute(
                     "CREATE TABLE IF NOT EXISTS stage_defaults(project TEXT PRIMARY KEY,names TEXT)"
                 )
@@ -73,12 +73,36 @@ class Store:
                         agent TEXT NOT NULL, approved REAL, approver TEXT,
                         PRIMARY KEY(project,revision))"""
                 )
+            if previous < 5:
+                self.db.execute(
+                    """CREATE TABLE IF NOT EXISTS policy_rollouts(
+                        project TEXT NOT NULL, rollout INTEGER NOT NULL, revision TEXT NOT NULL,
+                        digest TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(project, rollout))"""
+                )
                 self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
+    def rebuild_summaries(self):
+        """Recreate the derived index from events under the caller's writer lock."""
+        self.db.execute("DELETE FROM summaries")
+        for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
+            self.publish(self.read(key), seq)
+
     def defaults(self, project, names=(), clear=False):
+        stages, _ = self.stage_defaults(project, names, clear)
+        return stages
+
+    def stage_defaults(self, project, names=(), clear=False):
+        """Return effective stages and the managed rollout, if any."""
         require(not (clear and names), "Use either stage names or --clear.")
         require(len(names) == len(set(names)), "Delivery stages must be distinct.")
         with self.db:
+            if clear or names:
+                self.db.execute("BEGIN IMMEDIATE")
+            binding = rollouts.current(self.db, project)
+            if binding:
+                require(not (names or clear), "Managed project. Stages come from Team Policy.")
+                body = binding["package"]["body"]
+                return body["rules"]["stages"], body["rollout"]
             if clear:
                 self.db.execute("DELETE FROM stage_defaults WHERE project=?", (project,))
             elif names:
@@ -86,7 +110,7 @@ class Store:
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)", (project, json.dumps(names))
                 )
             row = self.db.execute("SELECT names FROM stage_defaults WHERE project=?", (project,)).fetchone()
-            return json.loads(row[0]) if row else []
+            return (json.loads(row[0]) if row else []), None
 
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
@@ -145,10 +169,29 @@ class Store:
                     "SELECT names FROM stage_defaults WHERE project=?", (project,)
                 ).fetchone()
                 defaults = json.loads(row[0]) if row else []
+                binding = rollouts.current(self.db, project)
+                if binding:
+                    require(
+                        action == "plan" and not data.get("profile"),
+                        "Managed project. Omit local team or stage overrides.",
+                    )
+                    data["profile"] = rollouts.managed(binding)
                 if action == "plan" and data.get("profile"):
                     defaults = data["profile"]["stages"]
                 if action == "stages" and not data.get("names"):
                     data["names"] = defaults
+            if action == "stage" and not any(data.get(k) for k in ("reopen", "wait", "resume")):
+                binding = rollouts.current(self.db, feature.project)
+                if binding:
+                    expected = rollouts.managed(binding, feature.events[0].get("profile"))
+                    require(
+                        feature.profile.get("digest") == expected["digest"]
+                        and feature.profile.get("managed", {}).get("rollout")
+                        == expected["managed"]["rollout"],
+                        "Feature policy out of sync. Reconcile the project before confirming delivery.",
+                    )
+                    require(not binding["hold"], binding["hold"])
+            was_finished = feature.delivery.finished
             changes = feature.change(action, t, actor, **data)
             if action == "plan" and defaults:
                 changes += feature.change("stages", t, actor, user=data.get("user", ""), names=defaults)
@@ -162,11 +205,20 @@ class Store:
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)",
                     (project, json.dumps(data["names"])),
                 )
-            self.db.executemany(
-                "INSERT INTO events(feature,event) VALUES (?,?)", [(key, json.dumps(e)) for e in changes]
-            )
-            self.publish(feature, self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
+            if was_finished and action == "stage" and data.get("reopen"):
+                binding = rollouts.current(self.db, feature.project)
+                if binding:
+                    changes.append(rollouts.transition(feature, binding, t))
+            self.append(feature, changes)
             return changes
+
+    def append(self, feature, changes):
+        """Append inside the caller's transaction and update the same projection."""
+        self.db.executemany(
+            "INSERT INTO events(feature,event) VALUES (?,?)",
+            [(feature.key, json.dumps(e)) for e in changes],
+        )
+        self.publish(feature, self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
 
     def latest_sequence(self) -> int:
         return self.db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]

@@ -1,4 +1,16 @@
 {
+  "setup": {
+    "source": "0dc07f0fb651318a6204786a1b69d534bd71715da992f41acb6630b5d6e487b8",
+    "image": "cda1c121efc3f002f635c9f96135b712cd705c356b78171274a92a7f2109c47a"
+  },
+  "release": {
+    "source": "2da33d35fb477e206a5c08f85f5d3df2b4efa475e4510d9d6834d413a360205c",
+    "image": "53f7e2cd650f5bb339d9012929edc45979739ae576fc37497bee5dec68d167af"
+  },
+  "changes": {
+    "source": "50d11359f4913b272ff0316bf5aacf4c57f0e9124e71ab95068e7374ae234ee3",
+    "image": "6f1a8d17d33585d9beb69cb98afce23adf6dbb9abba054b53ff18fbd6024c79b"
+  },
   "board": {
     "source": "cbb20496bcf70b944cecda8e8008d6cd2e532ecfe6031a85690f8cc18389c29f",
     "image": "93f08cbe4a9d41999fc98da8966516616a7aa2249487b2729e0a316980bd4d1d"
@@ -38,6 +50,10 @@
   "milestones": {
     "source": "c7025dcfd7599d2621d7889844976886b47851c9f6688eae4a0f8d42b4c295ad",
     "image": "c81cff69e2a026d3fb2baa347b6d9247c0b44cddfa785f01944687f3d70eadcc"
+  },
+  "policy": {
+    "source": "32c877b9767084df777e707eff7609a1e0e7fae35e0f33b22f67815488147561",
+    "image": "5c5c6d96787392f5fcc1021b82dd610c50ba8dbe0a3678238affcb74df05620c"
   },
   "report": {
     "source": "02e8601e65fc9309d72b1e9acba35f7f547a68b3c4b64effb1e471fd05800f13",

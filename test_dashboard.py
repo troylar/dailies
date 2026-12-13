@@ -111,7 +111,7 @@ class TeamTest(unittest.TestCase):
                 self.assertEqual(
                     [r[0] for r in migrated.db.execute("SELECT event FROM events ORDER BY seq")], raw
                 )
-                self.assertEqual(migrated.db.execute("PRAGMA user_version").fetchone()[0], 4)
+                self.assertEqual(migrated.db.execute("PRAGMA user_version").fetchone()[0], 5)
             finally:
                 migrated.db.close()
 

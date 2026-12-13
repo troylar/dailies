@@ -6,7 +6,15 @@ Dailies shows you what changed, what’s running and what still needs approval. 
 
 **Read the screen.** Riley has one task in progress. Three more are waiting under “Verify with client.” Unit tests are running, and two of six delivery stages are confirmed.
 
-[Install and try the demo](start.md) · [Tour all nine views](tour.md) · [Open the command reference](commands.md)
+[What’s new](changelog.md) · [Connect an assistant](assistants.md) · [Install and try the demo](start.md) · [Tour all nine views](tour.md) · [Open the command reference](commands.md)
+
+## Choose your workflow
+
+**Tracking your own work?** Start with a [timed test and two tasks](start.md#track-a-real-change). Use the [milestone view](milestones.md) when a goal spans issues.
+
+**Working with a team?** Share an [optional YAML profile](teams.md) or try the development preview's [signed policy walkthrough](policies.md). The walkthrough shows how a 90% review score can still leave release blocked.
+
+**Upgrading an existing database?** Read [backup and recovery](recovery.md) before opening it with the preview.
 
 ## Give a useful progress update
 
@@ -23,6 +31,8 @@ The estimate on this screen covers the remaining **tasks**. A reviewer’s avail
 | Understand a percentage or explain a changing estimate | [Progress and timing](progress.md) |
 | Switch between assignments or hand one to an agent | [Work with agents](agents.md) |
 | Apply a shared checklist to pull requests | [Team rules and review](teams.md) |
+| Roll out new rules across separate developer machines | [Manage a team policy](rollouts.md) |
+| Recover lost work from a local snapshot | [Restore to a new path](recovery.md#recover-a-real-database) |
 | Send an update to someone without the CLI | [Publish a report](reports.md) |
 | Feed events into an existing tool | [Build a hook](hooks.md) |
 | Resolve a stuck step or find a missing feature | [Troubleshooting](help.md) |

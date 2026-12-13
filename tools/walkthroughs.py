@@ -10,10 +10,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK = re.compile(r"<!-- walkthrough -->\s+" + chr(96) * 3 + r"sh\n(.*?)\n" + chr(96) * 3, re.S)
 CHECKS = {
+    "assistants": "dailies init --check --all && test -s .agents/skills/dailies/SKILL.md && test -s .kiro/skills/dailies/SKILL.md && test -s .claude/skills/dailies/SKILL.md",
+    "changelog": """dailies changelog GH-52 --demo --limit 6 --json | python -c 'import json,sys; data=json.load(sys.stdin); assert data["done"]==6 and len(data["entries"])==6'""",
     "milestones": """dailies milestones show Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["totals"]["percent"]==33 and d["milestones"][0]["blocked"]==1 and d["approved"]=="v1"'""",
     "start": 'test -s "$workdir/update.html"\ndailies show APP-42 --json | python -c \'import json,sys; d=json.load(sys.stdin); assert d["done"]==d["total"]==2\'',
     "agents": "dailies attention UI-7 | grep -q 'Need sample draft'",
     "teams": "dailies gate WEB-8",
+    "recovery": """DAILIES_DB="$workdir/restored.db" dailies timeline DEMO-6 --json |
+python -c 'import json,sys; events=json.load(sys.stdin)["events"]; assert [e["detail"] for e in events if e["kind"]=="note"]==["Recorded before the backup"]'
+DAILIES_DB="$workdir/original.db" dailies timeline DEMO-6 | grep -q 'Recorded after the backup'""",
+    "policies": """dailies policy status Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["rollout"]==43 and d["revision"]=="1" and not d["hold"]'
+dailies timeline WEB-8 | grep -q 'Ready for review'
+DAILIES_DB="$workdir/practice.db" dailies gate WEB-8 --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["passed"] and d["rollout"]==43 and d["assurance"]=="local"'
+status=0
+dailies gate WEB-8 --json > gate.json || status=$?
+test "$status" = 1
+python -c 'import json; d=json.load(open("gate.json")); assert not d["passed"] and d["rollout"]==43 and not d["hold"]'
+dailies events --feature WEB-8 --kind stage | python -c 'import json,sys; decisions=[d["data"]["decision"] for d in map(json.loads,sys.stdin) if "decision" in d["data"]]; assert [d["rollout"] for d in decisions]==[41]'""",
     "reports": "grep -q 'Publish a client update' sample.html && test -s sample.md",
     "hooks": 'test -z "$(dailies hook build-log --feature API-12 --kind record -- python examples/summary.py)"',
 }

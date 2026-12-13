@@ -28,6 +28,10 @@ Use the task ID printed by `add`. When the work is complete, run `dailies done A
 
 Dailies tracks nested work, project milestones, timed workflow steps, PR review and delivery. Team profiles use YAML. Hooks can consume a versioned JSON Lines event stream, and Markdown and HTML reports can be written to a shared folder. Feature history stays in a local SQLite file.
 
-Upgrading from an earlier source installation? Run `dailies info` to find the database without upgrading it. Back it up and update every client that opens it before using the new version.
+## Team updates and local data
+
+Use `dailies --version` to identify your installation. The 0.3 development preview adds signed project policies and recovery commands. Version 0.2.0 supports optional profiles. The preview's `policy`, `backup` and `restore` commands require that newer build.
+
+Run `dailies info` to locate the database without upgrading it. Before switching to the preview, stop older writers, use the preview's `dailies backup before.db` with an unused destination and update every client that opens the file. The preview upgrades it to schema 5 on the first ordinary open. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
 
 [Source and handbook](https://github.com/troylar/dailies) · [MIT license](https://github.com/troylar/dailies/blob/main/LICENSE)

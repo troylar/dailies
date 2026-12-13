@@ -27,12 +27,12 @@ python -m tools.screens --refresh
 python -m tools.screens
 ```
 
-The capture script uses the built-in demo, a fixed UTC clock, an in-memory store and the dashboard’s own ANSI output. Chromium renders the terminal cells and the default HTML report. Review all eleven images for clipping and readability. Commit the changed images and `tools/screens.json` together.
+The capture script uses the built-in demo, a fixed UTC clock, in-memory stores and the dashboard’s own ANSI output. The managed policy screen also uses the checked-in team profiles and a disposable signing key. Its fixture should agree with [step 4 of the rollback walkthrough](policies.md#4-preview-a-new-requirement). Chromium renders the terminal cells and the default HTML report. Review all fifteen images for clipping and readability. Commit the changed images and `tools/screens.json` together.
 
 The normal check compares both the rendered source and the image bytes with the manifest. It needs no browser. A new dashboard layout, different demo text or a changed report invalidates the matching snapshot. Visual review still matters for font rendering and layout.
 
 ## Update the reference and examples
 
-Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples.
+Reinstall the checkout after changing application code so the installed CLI and the checked-out parser agree. Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. This also syncs the packaged skill from `SKILL.md` and renders both changelogs from `dailies/changelog.py`. Add an issue number, a useful action and a command for each change. Freeze the previous version and its status before bumping the package version. Refresh the screenshots and run the checks above. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples. Add a final assertion to `CHECKS` in `tools/walkthroughs.py` for any new guide. Exercise both the returned status and the contents of the JSON response for expected gate failures.
 
 Review the [dashboard tour](tour.md) and [first feature](start.md) and the six shortcut labels and captions in `docs/guide.js` when editing the demo. A changed percentage or task name can affect the surrounding explanation even if a screenshot has been refreshed.

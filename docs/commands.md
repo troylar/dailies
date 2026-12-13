@@ -1,10 +1,38 @@
 # Command reference
 
-Use these 43 commands with `dailies` or `python -m dailies`.
+Use these 49 commands with `dailies` or `python -m dailies`.
+
+This reference covers Dailies 0.3.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
 For `time` and `hook`, append `--` followed by the executable and its arguments. See [timing a test](start.md#time-a-test-and-record-its-result) and [hooks](hooks.md).
+
+## Get started
+
+### init
+
+Install Dailies skills in a project. Run without arguments for guided setup.
+
+```text
+dailies init [-h] [--all] [--path PATH] [--dry-run | --check] [--json] [ASSISTANT ...]
+```
+
+### run
+
+Launch a local coding assistant for a feature. Append -- and CLI arguments.
+
+```text
+dailies run [-h] [--user USER] [--agent AGENT] [--from SESSION] [--handoff NOTE] FEATURE {claude,opencode,codex,kiro,copilot}
+```
+
+### changelog
+
+Read release notes or recent changes on one feature.
+
+```text
+dailies changelog [-h] [--demo] [--limit LIMIT] [--json] [FEATURE]
+```
 
 ## Find work
 
@@ -74,11 +102,15 @@ dailies milestones [-h] {show,watch,export,draft,diff,apply,history} ...
 
 See [project milestones](milestones.md) for a working YAML example.
 
+#### dailies milestones show
+
 Show approved milestones, task IDs and unassigned work.
 
 ```text
 dailies milestones show [-h] [--demo] [--json] [PROJECT]
 ```
+
+#### dailies milestones watch
 
 Follow live project totals and browse milestones.
 
@@ -86,11 +118,15 @@ Follow live project totals and browse milestones.
 dailies milestones watch [-h] [--demo] [PROJECT]
 ```
 
+#### dailies milestones export
+
 Print editable YAML for the current plan or a specific draft.
 
 ```text
 dailies milestones export [-h] [--demo] [--draft vN] [--json] [PROJECT]
 ```
+
+#### dailies milestones draft
 
 Validate and save a proposal without changing the approved plan.
 
@@ -98,17 +134,23 @@ Validate and save a proposal without changing the approved plan.
 dailies milestones draft [-h] --from FILE [--user USER] [--agent AGENT] [--json] PROJECT
 ```
 
+#### dailies milestones diff
+
 Inspect a proposed revision and task moves.
 
 ```text
 dailies milestones diff [-h] [--draft vN] [--json] PROJECT
 ```
 
+#### dailies milestones apply
+
 Approve an exact draft after review.
 
 ```text
 dailies milestones apply [-h] --draft vN [--user USER] [--agent AGENT] [--json] PROJECT
 ```
+
+#### dailies milestones history
 
 Show proposal and approval timestamps.
 
@@ -373,6 +415,88 @@ Evaluate all required checks against the reported PR heads.
 ```text
 dailies gate [-h] [--json] FEATURE
 ```
+
+A configured gate returns 0 on a local pass and 1 when blocked. For automation inspect both JSON and stderr. [Interpret the result](agents.md#report-a-managed-review).
+
+## Manage local data
+
+### policy
+
+Sign, preview and apply project rules.
+
+```text
+dailies policy [-h] {keygen,sign,preview,apply,status,history} ...
+```
+
+[Practice a rollback](policies.md) · [Run a team rollout](rollouts.md)
+
+#### dailies policy keygen
+
+Create a private Ed25519 key file and print its public key.
+
+```text
+dailies policy keygen [-h] [--json] PRIVATE_FILE
+```
+
+#### dailies policy sign
+
+Sign one complete rollout with the maintainer's private key.
+
+```text
+dailies policy sign [-h] [--json] --config CONFIG --team TEAM --reason REASON --signing-key SIGNING_KEY --output OUTPUT --rollout ROLLOUT --expires YYYY-MM-DD [--keep DIGEST] PROJECT
+```
+
+#### dailies policy preview
+
+Check a signed package and count affected local features without applying it.
+
+```text
+dailies policy preview [-h] [--json] [--trust PUBLIC_KEY] [--checkpoint ROLLOUT] [--baseline FILE] PROJECT PACKAGE
+```
+
+#### dailies policy apply
+
+Install a signed policy for one local project.
+
+```text
+dailies policy apply [-h] [--json] [--trust PUBLIC_KEY] [--checkpoint ROLLOUT] [--baseline FILE] PROJECT PACKAGE
+```
+
+#### dailies policy status
+
+Show the active rollout and its expiry.
+
+```text
+dailies policy status [-h] [--json] PROJECT
+```
+
+#### dailies policy history
+
+List accepted rollouts for this project.
+
+```text
+dailies policy history [-h] [--json] PROJECT
+```
+
+### backup
+
+Back up the local database into a new file.
+
+```text
+dailies backup [-h] [--json] file
+```
+
+Read the selected database without upgrading it. Choose a new destination. [Before an upgrade](recovery.md#before-an-upgrade).
+
+### restore
+
+Restore a backup to an unused DAILIES_DB path.
+
+```text
+dailies restore [-h] [--json] file
+```
+
+The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
 
 ## Report and integrate
 

@@ -14,18 +14,20 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, display, policy
+from . import __version__, assistants, changelog, display, policy, policy_cli
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
 from .tracker import PR_STATES, Error, require
 
 GROUPS = {
+    "Get started": "init run changelog",
     "Find work": "demo info watch list attention show users milestones",
     "Plan and update": "plan link add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
     "Review and deliver": "config defaults stages stage delivery pr prs review gate",
+    "Manage local data": "policy backup restore",
     "Report and integrate": "publish events hook record",
 }
 
@@ -76,6 +78,8 @@ def parser():
         description="""Dailies · Track work locally, from first task to delivery.
 
 Start here
+  dailies init                           Connect a coding assistant.
+  dailies changelog                      Explore what is new.
   dailies demo                           Explore sample work. Press q to quit.
   dailies plan APP-42 "Invite a user"    Create your own feature.
   dailies add APP-42 "Write the email"   Get a task ID.
@@ -89,6 +93,9 @@ Start here
     p.add_argument("--version", action="version", version=f"Dailies {__version__}")
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
+    assistants.register(sub, clean)
+    changelog.register(sub, clean)
+    policy_cli.register(sub, clean)
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -394,25 +401,40 @@ def database_info(path, as_json):
 
 def main(args):
     argv = []
-    if args and args[0] in ("time", "hook") and "--" in args:
+    if args and args[0] in ("time", "hook", "run") and "--" in args:
         cut = args.index("--")
         args, argv = args[:cut], args[cut + 1 :]
     opts = vars(parser().parse_args(args or ["list"]))
     action = opts.pop("action")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "changelog" and not key and not opts["demo"]:
+        return changelog.show(as_json)
+    if action == "init":
+        return assistants.setup(as_json=as_json, **opts)
     # Project commands record the author and tool separately. Other writes
     # use the agent or fall back to the user as the event actor.
-    actor = None if action == "milestones" else opts.pop("agent", None) or opts.get("user")
+    actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
     if action == "info":
         return database_info(path, as_json)
+    if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
+        return policy_cli.show(policy_cli.admin(action, path, opts), as_json)
     store = Store(":memory:" if action in ("config", "demo") or opts.get("demo") else path)
     with closing(store.db):
         return execute(store, action, key, actor, opts, as_json, argv)
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "changelog":
+        if opts["demo"]:
+            sample = demo(store)
+            key = key or sample
+        return changelog.show(as_json, store.read(key), opts["limit"])
+    if action == "run":
+        return assistants.launch(store, key, argv=argv, **opts)
+    if action == "policy":
+        return policy_cli.show(policy_cli.run(store, **opts), as_json)
     if action == "milestones":
         from . import milestone_view
         from .demo import milestone_demo
@@ -489,13 +511,14 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "gate":
         f = store.read(key)
         require(f.key, "Unknown feature.")
-        result = policy.evaluate(f.profile, f.prs.values())
+        result = policy.evaluate(f.profile, f.prs.values(), store.clock())
         require(result, "No review policy on this feature.")
         display.print_gate(result, as_json)
         return 0 if result["passed"] else 1
     if action == "defaults":
-        names = store.defaults(**opts)
-        print(json.dumps(names) if as_json else (" → ".join(names) or "No default stages"))
+        names, rollout = store.stage_defaults(**opts)
+        source = f"Team policy · rollout {rollout} · " if rollout else ""
+        print(json.dumps(names) if as_json else source + (" → ".join(names) or "No default stages"))
         return
     if action in ("list", "prs", "users", "attention"):
         cache = {}
@@ -514,6 +537,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             display.show_list(projects, now=now)
             if sys.stdout.isatty() and not projects and not any(opts.values()):
                 print('Start here · dailies plan APP-42 "Invite a user"')
+                print("Connect a coding assistant · dailies init    What’s new · dailies changelog")
                 print("For a guided example, run dailies --help. Check your database with dailies info.")
         return
     if action == "watch":
