@@ -16,6 +16,7 @@ RELEASES = [
         status="Preview",
         title="One issue, five coding assistants",
         issues={"Setup": 5, "Sessions": 4, "History": 6, "Team policy": 9, "Upgrade": 9},
+        fixes={"Sessions": [17, 19], "History": [22], "Team policy": [18, 23], "Upgrade": [16]},
         changes=[
             (
                 "Setup",
@@ -24,22 +25,22 @@ RELEASES = [
             ),
             (
                 "Sessions",
-                "Start an assistant on an existing issue. Hand off to another tool without losing the plan or the test results.",
+                "Assistants can handle Ctrl+C and keep running. Retry the same handoff if the assistant fails to start.",
                 "dailies run APP-42 codex",
             ),
             (
                 "History",
-                "See who changed a feature, which checks passed and what remains. Timer heartbeats stay in the full timeline.",
+                "Task IDs distinguish checks with the same name in the terminal and JSON history.",
                 "dailies changelog GH-52 --demo",
             ),
             (
                 "Team policy",
-                "Preview a signed change and roll back without losing earlier decisions. A new rollout needs fresh review evidence.",
+                "See the active rollout in delivery defaults. Missing workflows stay on hold when rules are reissued.",
                 "dailies policy --help",
             ),
             (
                 "Upgrade",
-                "Back up existing data before opening it with schema 5. Older clients cannot open the upgraded file.",
+                "Back up before upgrading to schema 5. Restore rebuilds summaries and requires fresh review evidence for managed work.",
                 "dailies backup before.db",
             ),
         ],
@@ -73,6 +74,10 @@ def register(sub, clean):
     cmd.add_argument("--json", action="store_true")
 
 
+def issue_numbers(release, label):
+    return [release["issues"][label], *release.get("fixes", {}).get(label, [])]
+
+
 def release_lines(size):
     lines = welcome.heading("What’s new", "Release notes", size)
     for release in RELEASES:
@@ -85,7 +90,7 @@ def release_lines(size):
         for label, detail, command in release["changes"]:
             lines += [""]
             parts = welcome.wrapped(detail, size - 14)
-            ref = f"#{release['issues'][label]}"
+            ref = " ".join(f"#{number}" for number in issue_numbers(release, label))
             for i, part in enumerate(parts):
                 lines.append(ink(f"{label if not i else '':<14}", "sky", True) + part)
             lines.extend(
@@ -114,7 +119,7 @@ def entry(f, e):
     )
     raw_kind = kind
     if kind in labels:
-        name = f.tasks[e["id"]].name if e.get("id") else ""
+        name = f"#{e['id']} {f.tasks[e['id']].name}" if e.get("id") else ""
         text = " · ".join(s for s in (name, e.get("outcome"), e.get("detail")) if s)
         kind = labels[kind]
     elif kind == "session":
@@ -128,7 +133,10 @@ def entry(f, e):
         )
     elif kind == "stage" and "decision" in e:
         text += f" · local review under rollout {e['decision']['rollout']}"
-    return dict(at=e["at"], kind=raw_kind, label=kind, actor=display.identity(e), text=text)
+    item = dict(at=e["at"], kind=raw_kind, label=kind, actor=display.identity(e), text=text)
+    if raw_kind in labels and e.get("id"):
+        item["task_id"] = e["id"]
+    return item
 
 
 def history(f, limit):

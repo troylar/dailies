@@ -230,3 +230,15 @@ class AssistantTests(unittest.TestCase):
         child.wait.side_effect = [KeyboardInterrupt, 0]
         self.assertEqual(assistants.wait_for_assistant(child), 0)
         self.assertEqual(child.wait.call_count, 2)
+
+    def test_history_disambiguates_duplicate_names(self):
+        self.cmd("plan", "W", "Title")
+        for group, number, outcome in [("Web", "2", "pass"), ("API", "4", "fail")]:
+            self.cmd("add", "W", "Smoke", "--group", group, "--test")
+            self.cmd("result", "W", number, outcome, "Run")
+        text = self.cmd("changelog", "W")
+        self.assertIn("#2 Smoke · pass", text)
+        self.assertIn("#4 Smoke · fail", text)
+        entries = json.loads(self.cmd("changelog", "W", "--json"))["entries"]
+        self.assertEqual([e["task_id"] for e in entries if e["kind"] == "result"], [4, 2])
+        self.assertNotIn("task_id", entries[-1])

@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from dailies.changelog import RELEASES
 from dailies.cli import GROUPS, parser
 from tools.updates import updates
 
@@ -17,7 +18,7 @@ def reference():
         "",
         f"Use these {len(commands.choices)} commands with `dailies` or `python -m dailies`.",
         "",
-        "This reference follows the development checkout. The 0.3 preview adds "
+        f"This reference covers Dailies {RELEASES[0]['version']} ({RELEASES[0]['status'].lower()}). See "
         "[assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). "
         "Check `dailies --version` before using those commands.",
         "",

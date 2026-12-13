@@ -18,35 +18,35 @@ Choose Claude Code, OpenCode, Codex, Kiro or GitHub Copilot. Review the files Da
 
 ### Sessions
 
-Start an assistant on an existing issue. Hand off to another tool without losing the plan or the test results.
+Assistants can handle Ctrl+C and keep running. Retry the same handoff if the assistant fails to start.
 
 `dailies run APP-42 codex`
 
-[Hand off an issue](docs/assistants.md#switch-assistants) · [#4](https://github.com/troylar/dailies/issues/4)
+[Hand off an issue](docs/assistants.md#switch-assistants) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17) · [#19](https://github.com/troylar/dailies/issues/19)
 
 ### History
 
-See who changed a feature, which checks passed and what remains. Timer heartbeats stay in the full timeline.
+Task IDs distinguish checks with the same name in the terminal and JSON history.
 
 `dailies changelog GH-52 --demo`
 
-[Read a work history](docs/changelog.md#what-changed-on-one-issue) · [#6](https://github.com/troylar/dailies/issues/6)
+[Read a work history](docs/changelog.md#what-changed-on-one-issue) · [#6](https://github.com/troylar/dailies/issues/6) · [#22](https://github.com/troylar/dailies/issues/22)
 
 ### Team policy
 
-Preview a signed change and roll back without losing earlier decisions. A new rollout needs fresh review evidence.
+See the active rollout in delivery defaults. Missing workflows stay on hold when rules are reissued.
 
 `dailies policy --help`
 
-[Try a rollback](docs/policies.md) · [#9](https://github.com/troylar/dailies/issues/9)
+[Try a rollback](docs/policies.md) · [#9](https://github.com/troylar/dailies/issues/9) · [#18](https://github.com/troylar/dailies/issues/18) · [#23](https://github.com/troylar/dailies/issues/23)
 
 ### Upgrade
 
-Back up existing data before opening it with schema 5. Older clients cannot open the upgraded file.
+Back up before upgrading to schema 5. Restore rebuilds summaries and requires fresh review evidence for managed work.
 
 `dailies backup before.db`
 
-[Practice recovery](docs/recovery.md) · [#9](https://github.com/troylar/dailies/issues/9)
+[Practice recovery](docs/recovery.md) · [#9](https://github.com/troylar/dailies/issues/9) · [#16](https://github.com/troylar/dailies/issues/16)
 
 ## 0.2.0 · Released
 
@@ -70,6 +70,8 @@ See unresolved change requests after delivery. Inspect your database version and
 
 ## Release verification
 
+Release checks [compare archive file lists](https://github.com/troylar/dailies/issues/20) and [recognize explicit issue references](https://github.com/troylar/dailies/issues/21). The [generated guide](https://github.com/troylar/dailies/issues/24) follows the release status.
+
 [How releases are tested and published](docs/releases.md) · [Git tags](https://github.com/troylar/dailies/tags) · [CI #12](https://github.com/troylar/dailies/issues/12) · [Versioning #13](https://github.com/troylar/dailies/issues/13) · [Publishing #14](https://github.com/troylar/dailies/issues/14)
 
 ## In the terminal
@@ -78,7 +80,7 @@ See unresolved change requests after delivery. Inspect your database version and
 
 ## What changed on one issue?
 
-Use `dailies changelog APP-42 --limit 6` for recent work in local time. The newest entry comes first. Use `dailies timeline APP-42` for every event, including heartbeats.
+Use `dailies changelog APP-42 --limit 6` for recent work in local time. Task events include the task number and expose it as `task_id` in JSON. The newest entry comes first. Use `dailies timeline APP-42` for every event, including heartbeats.
 
 Try the in-memory example. Riley started unit tests after the implementation stage was confirmed. Six tasks are complete. Four remain.
 

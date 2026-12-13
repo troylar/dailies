@@ -134,3 +134,21 @@ class ReleaseTests(unittest.TestCase):
                     with self.subTest(pair=pair), self.assertRaises(ValueError):
                         build(*pair)
                         release.verify_dist(dist, "1.2.3", root=root)
+
+    def test_guide_tracks_current_release(self):
+        from unittest.mock import patch
+
+        from tools import reference, updates
+
+        for version, status in [("0.3.0.dev0", "Preview"), ("0.3.0", "Released")]:
+            with patch.dict(release.RELEASES[0], version=version, status=status):
+                commands = reference.reference()
+                self.assertIn(f"{version} ({status.lower()})", commands)
+                for handbook in (False, True):
+                    notes = updates.updates(handbook)
+                    self.assertIn("back up your database", notes)
+                    self.assertIn(f"## {version} · {status}", notes)
+                    self.assertEqual("Before trying the preview" in notes, status == "Preview")
+                    if status == "Released":
+                        self.assertNotIn("preview", commands.split("## Get started")[0].lower())
+                        self.assertIn("Before upgrading", notes)

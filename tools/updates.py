@@ -1,16 +1,17 @@
 """Render repository and offline release notes from the packaged changelog."""
 
-from dailies.changelog import RELEASES
+from dailies.changelog import RELEASES, issue_numbers
 
 
 def updates(handbook):
     prefix = "" if handbook else "docs/"
+    warning = "Before trying the preview" if RELEASES[0]["status"] == "Preview" else "Before upgrading"
     lines = [
         "# What’s new in Dailies",
         "",
         "Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.",
         "",
-        f"**Before trying the preview** · Check `dailies info` and [back up your database]({prefix}recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.",
+        f"**{warning}** · Check `dailies info` and [back up your database]({prefix}recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.",
         "",
     ]
     links = {
@@ -25,7 +26,10 @@ def updates(handbook):
     for release in RELEASES:
         lines.extend([f"## {release['version']} · {release['status']}", "", f"**{release['title']}**", ""])
         for label, detail, command in release["changes"]:
-            number = release["issues"][label]
+            references = " · ".join(
+                f"[#{number}](https://github.com/troylar/dailies/issues/{number})"
+                for number in issue_numbers(release, label)
+            )
             action, path = links[label]
             lines.extend(
                 [
@@ -35,13 +39,15 @@ def updates(handbook):
                     "",
                     f"`{command}`",
                     "",
-                    f"[{action}]({prefix}{path}) · [#{number}](https://github.com/troylar/dailies/issues/{number})",
+                    f"[{action}]({prefix}{path}) · {references}",
                     "",
                 ]
             )
     lines.extend(
         [
             "## Release verification",
+            "",
+            "Release checks [compare archive file lists](https://github.com/troylar/dailies/issues/20) and [recognize explicit issue references](https://github.com/troylar/dailies/issues/21). The [generated guide](https://github.com/troylar/dailies/issues/24) follows the release status.",
             "",
             f"[How releases are tested and published]({prefix}releases.md) · [Git tags](https://github.com/troylar/dailies/tags) · [CI #12](https://github.com/troylar/dailies/issues/12) · [Versioning #13](https://github.com/troylar/dailies/issues/13) · [Publishing #14](https://github.com/troylar/dailies/issues/14)",
             "",
@@ -51,7 +57,7 @@ def updates(handbook):
             "",
             "## What changed on one issue?",
             "",
-            "Use `dailies changelog APP-42 --limit 6` for recent work in local time. The newest entry comes first. Use `dailies timeline APP-42` for every event, including heartbeats.",
+            "Use `dailies changelog APP-42 --limit 6` for recent work in local time. Task events include the task number and expose it as `task_id` in JSON. The newest entry comes first. Use `dailies timeline APP-42` for every event, including heartbeats.",
             "",
             "Try the in-memory example. Riley started unit tests after the implementation stage was confirmed. Six tasks are complete. Four remain.",
             "",
