@@ -114,8 +114,9 @@ class FeatureScope(NamedTuple):
     identity: bytes
 
 
-def project_tasks(feature, midnight):
-    """Keep only current leaves plus a small local-day baseline for the live view."""
+def day_scope(feature, midnight):
+    """Summarize the change in open leaves from midnight or the initial plan."""
+    initial_plan = feature.events[0]["at"] >= midnight
     if feature.events[0]["at"] < midnight:
         earlier = Feature(e for e in feature.events if e["at"] < midnight)
         initial = {t.id for t in earlier.leaves()}
@@ -123,6 +124,23 @@ def project_tasks(feature, midnight):
     else:
         initial = feature.original if feature.original is not None else {t.id for t in feature.leaves()}
         done = set()
+    leaves = feature.leaves()
+    current = {task.id for task in leaves}
+    finished = {task.id for task in leaves if task.status == "done"}
+    today = Counter(
+        opening=len(initial - done),
+        added=len(current - initial),
+        removed=len((initial - done) - current),
+        reopened=len((done & current) - finished),
+        finished=len(finished - done),
+        remaining=len(current - finished),
+    )
+    return today, initial_plan, finished - done
+
+
+def project_tasks(feature, midnight):
+    """Keep current leaves plus a small local-day baseline for the live view."""
+    today, _, finished_today = day_scope(feature, midnight)
     tasks = {}
     for t in feature.leaves():
         tasks[(feature.key, t.id)] = dict(
@@ -135,18 +153,8 @@ def project_tasks(feature, midnight):
             detail=t.detail,
             since=t.since,
             test=t.test,
-            finished_today=t.status == "done" and t.id not in done,
+            finished_today=t.id in finished_today,
         )
-    current = {i for _, i in tasks}
-    finished = {i for (_, i), t in tasks.items() if t["status"] == "done"}
-    today = Counter(
-        opening=len(initial - done),
-        added=len(current - initial),
-        removed=len((initial - done) - current),
-        reopened=len((done & current) - finished),
-        finished=len(finished - done),
-        remaining=len(current - finished),
-    )
     # Include the tree, not just numeric IDs. Copies of one database can diverge
     # at the same event sequence. Hash once per changed feature.
     tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
@@ -191,6 +199,12 @@ class Project:
                 )
             daily.update(scope.today)
         return leaves, dict(daily)
+
+    def current(self, now):
+        """Read the approved plan inside the caller's snapshot."""
+        leaves, today = self._refresh(now)
+        active, goals = self._latest(True)
+        return self._report(goals, leaves, today, self._base(active, goals), active, now)
 
     def _base(self, active, goals):
         digest = hashlib.sha256(self.source.encode())
@@ -256,6 +270,8 @@ class Project:
             now = self.store.clock() if now is None else now
             if operation == "history":
                 return {"project": self.project, "history": self._history()}
+            if operation == "show":
+                return self.current(now)
             leaves, today = self._refresh(now)
             active, old = self._latest(True)
             base = self._base(active, old)
@@ -282,8 +298,6 @@ class Project:
                         if any((k, i) in leaves for i in ids)
                     }
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
-            if operation == "show":
-                return self._report(old, leaves, today, base, active, now)
             latest, _ = self._latest(False)
             if operation == "draft":
                 goals = validate(document, self.project, leaves)

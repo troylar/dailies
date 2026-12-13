@@ -1,5 +1,25 @@
 "use strict";
 const $ = (selector) => document.querySelector(selector);
+const appearance = $("#appearance");
+const themes = ["system", "light", "dark"];
+function setTheme(value) {
+  const theme = themes.includes(value) ? value : "system";
+  appearance.value = theme;
+  document.documentElement.dataset.theme = theme;
+}
+try {
+  setTheme(localStorage.getItem("dailies.appearance"));
+} catch (_) {
+  setTheme("system");
+}
+appearance.addEventListener("change", () => {
+  setTheme(appearance.value);
+  try {
+    localStorage.setItem("dailies.appearance", appearance.value);
+  } catch (_) {
+    // The current tab can still use the selected theme.
+  }
+});
 const paths = {
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
   folder: "M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM3 10h18",
@@ -53,7 +73,21 @@ function tone(status) {
   return ["active", "current", "running"].includes(status) ? "going" : "neutral";
 }
 
-let selected = new URLSearchParams(location.hash.slice(1)).get("issue") || "";
+const route = new URLSearchParams(location.hash.slice(1));
+const validViews = ["portfolio", "work", "briefing"];
+let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
+let projectName = route.get("project") || "";
+let selected = route.get("issue") || "";
+let expanded = "";
+function saveRoute() {
+  const state = new URLSearchParams();
+  state.set("view", view);
+  if (projectName) state.set("project", projectName);
+  if (selected && view === "work") state.set("issue", selected);
+  if (expanded && view === "portfolio") state.set("milestone", expanded);
+  history.replaceState(null, "", state.size ? "#" + state : location.pathname);
+}
+expanded = route.get("milestone") || "";
 let page = 0,
   tab = "Tasks",
   historyLimit = 8,
@@ -62,6 +96,7 @@ let page = 0,
   lastQuery,
   request;
 const folded = new Set();
+let briefPreview = false;
 function setSelection(key) {
   if (selected !== key) {
     tab = "Tasks";
@@ -69,20 +104,20 @@ function setSelection(key) {
     folded.clear();
     selected = key;
   }
-  history.replaceState(null, "", "#" + new URLSearchParams({ issue: key }));
+  saveRoute();
 }
 function showList() {
   const { rows, projects, count, pageSize } = data;
   $("#count").textContent = count;
   const project = $("#project");
-  const current = project.value;
+  const current = projectName;
   const options =
     '<option value="">All projects</option>' +
     projects.map((p) => '<option value="' + esc(p) + '">' + esc(p) + "</option>").join("");
   if (project.innerHTML !== options) {
     project.innerHTML = options;
-    project.value = current;
   }
+  project.value = current;
   const grouped = new Map();
   for (const row of rows) {
     if (!grouped.has(row.project)) grouped.set(row.project, []);
@@ -297,6 +332,130 @@ function showPanel() {
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
 }
+
+function workspaceItems(items) {
+  if (!items.length) return '<p class="quiet">No recorded blockers or review requests.</p>';
+  return `<div class="workspace-lines">${items.map((item) => `
+    <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
+      <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
+        <small>${esc(item.text)}</small></span><span class="quiet">${icon("right")}</span>
+    </button>`).join("")}</div>`;
+}
+
+function milestoneId(group) {
+  return group.id ?? "unassigned";
+}
+
+function milestoneDetail(groups) {
+  const group = groups.find((item) => milestoneId(item) === expanded);
+  if (!group) return "";
+  return `<h3>${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+    ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
+    <div class="workspace-lines">${group.issues.map((issue) => `
+      <button class="workspace-line" data-cross-project data-issue-project="${esc(projectName)}" data-key="${esc(issue.key)}">
+        <span><strong>${esc(issue.key)}</strong><small>${issue.done} of ${issue.total} milestone tasks done</small>
+          ${issue.next ? `<small class="${issue.next.rank === 0 ? "attention" : ""}">${esc(issue.next.name)}
+            ${issue.next.detail ? " · " + esc(issue.next.detail) : ""}
+            ${issue.next.owner ? " · " + esc(issue.next.owner) : ""}</small>` : ""}</span>
+        <span class="quiet">${icon("right")}</span>
+      </button>`).join("")}</div>
+    ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
+    ${group.issueCount ? "" : '<p class="quiet">No current tasks in this group.</p>'}`;
+}
+
+function milestoneRow(group) {
+  const key = milestoneId(group);
+  const segments = [
+    ["done", group.done],
+    ["blocked", group.blocked],
+    ["remaining", group.left - group.blocked],
+  ];
+  return `<button class="milestone-row" data-milestone="${esc(key)}" aria-controls="milestone-detail" aria-expanded="${expanded === key}">
+    <strong>${esc(group.name)}${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
+    <span class="milestone-track" aria-hidden="true">${segments.filter(([, count]) => count > 0).map(([status, count]) => `
+      <progress class="${status}" max="${group.total}" value="${count}"></progress>`).join("")}</span>
+    <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} blocked</small>` : ""}</span>
+    ${icon("right")}
+  </button>`;
+}
+
+function portfolioView(overview) {
+  if (!overview?.projects.length)
+    return '<h1>Portfolio</h1><p>Projects will appear here as you create issue plans.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre>';
+  const current = overview.projects.find((project) => project.name === projectName);
+  const total = overview.projects.reduce((n, p) => n + p.total, 0);
+  const done = overview.projects.reduce((n, p) => n + p.done, 0);
+  const plan = overview.plan;
+  return `<div class="overview-heading">
+    ${current ? '<button class="text-action" data-project="">All projects</button>' : ""}
+    <h1>${esc(current ? current.name : "Portfolio")}</h1>
+    <p class="quiet">${current
+      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${current.delivered} of ${current.issues} issues delivered`
+      : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
+    </div>
+    ${plan
+      ? `<section class="milestone-ledger"><div class="ledger-title">
+          <h2>Milestones</h2><div class="ledger-legend">
+            <span>Done</span><span>Blocked</span><span>Left</span>
+          </div></div>
+          ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
+          ${plan.groups.map(milestoneRow).join("")}</section>
+          <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups)}</section>`
+      : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
+        <button class="project-line" data-project="${esc(project.name)}">
+          <span><strong>${esc(project.name || "Unassigned")}</strong>
+            <small>${project.issues} issues · ${project.delivered} delivered${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
+          <progress aria-label="Task progress" max="${project.total || 1}" value="${project.done}"></progress>
+          <span><strong>${project.done} / ${project.total}</strong><small>${project.total - project.done} left</small></span>
+          ${icon("right")}
+        </button>`).join("")}</section>`}
+    <section class="focus-list"><h2>Needs attention</h2>${workspaceItems(overview.focus)}</section>`;
+}
+
+function dayChange(counts) {
+  return `${counts.finished} finished · ${counts.added} added · ${counts.removed} removed from open work · ${counts.reopened} reopened`;
+}
+
+function briefingView(brief) {
+  if (!brief) return '<h1>Daily briefing</h1><p>Start tracking work to see a daily update.</p>';
+  const counts = brief.counts;
+  const scope = projectName || "All projects";
+  const summary = `${counts.finished} tasks finished. ${counts.remaining} remain. The opening count was ${counts.opening}.`;
+  const baseline = brief.initialPlans
+    ? "Includes starting scope for plans created today."
+    : "Opening count taken at local midnight.";
+  const text = [
+    `Dailies · ${scope} · ${brief.day}`,
+    summary, dayChange(counts), baseline,
+    ...brief.focus.map((item) => `${item.key} · ${item.title} — ${item.text}`),
+  ].join("\n");
+  return `<div class="overview-heading"><h1>Daily briefing</h1>
+      <p class="quiet">${esc(scope)} · ${esc(brief.day)} · Updated ${esc(time(brief.at))}</p></div>
+    <section class="brief-lead">
+      <p class="brief-headline">${esc(summary)}</p>
+      <p>${esc(dayChange(counts))}</p>
+      <p class="quiet">${baseline}</p>
+      <div class="brief-actions">
+        <button class="solid-action" id="copy-brief">Copy standup</button>
+        <button class="text-action" id="preview-brief" aria-expanded="${briefPreview}" aria-controls="brief-text">Preview text</button>
+        <span id="brief-message" role="status"></span>
+      </div>
+      <textarea id="brief-text" aria-label="Standup text" readonly${briefPreview ? "" : " hidden"}>${esc(text)}</textarea>
+    </section>
+    <div class="brief-grid">
+      <section><h2>Needs attention</h2>${workspaceItems(brief.focus)}</section>
+      <section><h2>Updated today</h2>
+        ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
+          <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
+            <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
+              <small>${esc(dayChange(item.counts))}</small></span>
+            <span class="quiet">${esc(time(item.updated))}</span>
+          </button>`).join("")}</div>` : '<p class="quiet">No issue updates in this view today.</p>'}
+      </section>
+    </div>`;
+}
+
+
 function render() {
   const issue = data.issue;
   $("#workspace").classList.toggle("demo", data.demo);
@@ -304,6 +463,10 @@ function render() {
   $("#mode").textContent = data.demo
     ? "This demo uses sample projects. Run dailies web to see your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
   if (issue) {
     const isNew = $("#detail").dataset.issue !== issue.key;
     setSelection(issue.key);
@@ -316,6 +479,16 @@ function render() {
     }
   }
   showList();
+  if (view !== "work") {
+    delete $("#detail").dataset.issue;
+    $("#detail").innerHTML = view === "portfolio"
+      ? portfolioView(data.overview)
+      : briefingView(data.briefing);
+    document.querySelectorAll(".milestone-track progress").forEach((bar) => {
+      bar.style.flexGrow = bar.value;
+    });
+    return;
+  }
   if (!issue) {
     $("#detail").innerHTML =
       $("#search").value || $("#project").value
@@ -367,7 +540,8 @@ async function load(force = false) {
   request = controller;
   const params = new URLSearchParams({
     q: $("#search").value,
-    project: $("#project").value,
+    project: projectName,
+    view,
     key: selected,
     page,
     history: historyLimit,
@@ -384,12 +558,18 @@ async function load(force = false) {
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const restore = focus.dataset.group || focus.dataset.tab || focus.dataset.key;
+      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project"]
+        .find((attribute) => focus.hasAttribute(attribute));
+      const restore = focusAttribute && focus.getAttribute(focusAttribute);
+      const focusId = focus.id;
       render();
-      if (restore)
-        [...document.querySelectorAll("[data-group],[data-tab],[data-key]")]
-          .find((b) => [b.dataset.group, b.dataset.tab, b.dataset.key].includes(restore))
+      if (focusAttribute) {
+        [...document.querySelectorAll("[" + focusAttribute + "]")]
+          .find((b) => b.getAttribute(focusAttribute) === restore)
           ?.focus({ preventScroll: true });
+      } else if (focusId) {
+        document.getElementById(focusId)?.focus({ preventScroll: true });
+      }
     }
     $("#error").hidden = true;
     $("#connection").textContent = "Live";
@@ -420,7 +600,12 @@ $("#search").oninput = () => {
   clearTimeout(timer);
   timer = setTimeout(filter, 150);
 };
-$("#project").onchange = filter;
+$("#project").onchange = (e) => {
+  projectName = e.target.value;
+  expanded = "";
+  saveRoute();
+  filter();
+};
 $("#refresh").onclick = () => load(true);
 $("#help").onclick = () => $("dialog").showModal();
 $("#close").onclick = () => $("dialog").close();
@@ -428,7 +613,7 @@ $("#menu").onclick = () => drawer(true);
 $("#dismiss").onclick = $("#shade").onclick = () => drawer(false);
 document.addEventListener("keydown", (e) => {
   if ($("dialog").open || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "/" && e.target !== $("#search")) {
+  if (e.key === "/" && !e.target.matches("input,textarea,[contenteditable]")) {
     e.preventDefault();
     drawer(true);
     $("#search").focus();
@@ -444,7 +629,39 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if (d.view) {
+    view = d.view;
+    saveRoute();
+    window.scrollTo(0, 0);
+    load();
+  }
+  if (button.hasAttribute("data-project")) {
+    projectName = d.project;
+    expanded = "";
+    $("#project").value = projectName;
+    $("#search").value = "";
+    saveRoute();
+    filter();
+    window.scrollTo(0, 0);
+  }
+  if (button.hasAttribute("data-milestone")) {
+    expanded = expanded === d.milestone ? "" : d.milestone;
+    saveRoute();
+    button.setAttribute("aria-expanded", String(expanded === d.milestone));
+    const panel = document.getElementById("milestone-detail");
+    panel.innerHTML = expanded ? milestoneDetail(data.overview.plan.groups) : "";
+    document.querySelectorAll("[data-milestone]").forEach((other) => {
+      other.setAttribute("aria-expanded", String(other.dataset.milestone === expanded));
+    });
+  }
   if (d.key) {
+    if (button.hasAttribute("data-cross-project")) {
+      $("#search").value = "";
+      projectName = d.issueProject || "";
+      $("#project").value = projectName;
+      page = 0;
+    }
+    view = "work";
     setSelection(d.key);
     drawer(false);
     window.scrollTo(0, 0);
@@ -474,8 +691,29 @@ document.addEventListener("click", async (e) => {
   }
   if (button.id === "clear") {
     $("#search").value = "";
-    $("#project").value = "";
+    $("#project").value = projectName = "";
+    saveRoute();
     filter();
+  }
+  if (button.id === "copy-brief") {
+    const text = $("#brief-text");
+    try {
+      await navigator.clipboard.writeText(text.value);
+      if ($("#brief-message")) $("#brief-message").textContent = "Briefing copied.";
+    } catch {
+      if (view !== "briefing" || !$("#brief-text")) return;
+      $("#brief-text").hidden = false;
+      briefPreview = true;
+      $("#preview-brief").setAttribute("aria-expanded", "true");
+      $("#brief-text").select();
+      $("#brief-message").textContent = "Text selected. Use your browser’s copy command.";
+    }
+  }
+  if (button.id === "preview-brief") {
+    const text = $("#brief-text");
+    text.hidden = !text.hidden;
+    briefPreview = !text.hidden;
+    button.setAttribute("aria-expanded", String(!text.hidden));
   }
   if (button.id === "copy") {
     try {
@@ -487,6 +725,7 @@ document.addEventListener("click", async (e) => {
     setTimeout(() => (button.innerHTML = icon("link") + esc(selected)), 1200);
   }
 });
+window.addEventListener("hashchange", () => location.reload());
 load();
 setInterval(() => {
   if (!document.hidden && !request) load();

@@ -7,11 +7,13 @@ import tempfile
 import threading
 import unittest
 from contextlib import closing, redirect_stdout
+from datetime import datetime
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
 from dailies import cli, web
+from dailies.milestones import Project
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -56,6 +58,78 @@ class WebTests(unittest.TestCase):
             page = web.view(self.path, "page=1&project=Portal", None, False)[2]
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
+
+    def test_portfolio_uses_approved_milestones_and_current_scope(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        projects = web.view(self.path, "view=portfolio", None, True)[2]["overview"]["projects"]
+        self.assertEqual([(p["name"], p["done"], p["total"]) for p in projects], [("Portal", 6, 10)])
+        query = "view=portfolio&project=Portal"
+        with patch("dailies.storage.time.time", return_value=now):
+            status, tag, data = web.view(self.path, query, None, True)
+            self.assertEqual(status, 200)
+            rows = data["overview"]["plan"]["groups"]
+            profile = rows[1]
+            self.assertEqual((profile["done"], profile["blocked"], profile["total"]), (3, 1, 5))
+            self.assertEqual({i["key"] for i in profile["issues"]}, {"API-24", "QA-12", "WEB-14"})
+            self.assertIn("test inbox", data["overview"]["focus"][0]["text"])
+            plan = Project(writer, "Portal")
+            draft = plan.run("export")
+            draft["milestones"][1]["name"] = "Contact details"
+            plan.run("draft", document=draft)
+            self.assertEqual(web.view(self.path, query, tag, True)[0], 304)
+            seq = writer.latest_sequence()
+            plan.run("apply", draft="v2")
+            self.assertEqual(seq, writer.latest_sequence())
+            status, _, data = web.view(self.path, query, tag, True)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["overview"]["plan"]["groups"][1]["name"], "Contact details")
+            writer.write("WEB-14", "drop", "Riley", id=4, detail="Moved out of scope")
+            pilot = web.view(self.path, query, None, True)[2]["overview"]["plan"]["groups"][2]
+            self.assertTrue(pilot["scopeChanged"])
+
+    def test_daily_counts_reconcile_after_changes_and_rollover(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        earlier = now - 86400
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        writer.write("A", "plan", "Sam", title="Contact form", project="Portal", now=earlier)
+        for name in ("Old success", "Today’s success", "Obsolete"):
+            writer.write("A", "add", "Sam", name=name, now=earlier)
+        writer.write("A", "done", "Sam", id=1, now=earlier)
+        writer.write("B", "plan", "Sam", title="Package", project="Dispatch", now=earlier)
+        writer.write("B", "add", "Sam", name="Publish", now=earlier)
+        cache = web.web_overview.DailyCache()
+        with patch("dailies.storage.time.time", return_value=now) as clock:
+
+            def briefing(project=""):
+                return web.view(self.path, "view=briefing&project=" + project, None, False, cache)[2][
+                    "briefing"
+                ]
+
+            self.assertEqual(briefing()["counts"]["opening"], 3)
+            writer.write("A", "add", "Sam", name="New test")
+            writer.write("A", "done", "Sam", id=2)
+            writer.write("A", "drop", "Sam", id=3, detail="Deferred")
+            writer.write("A", "reopen", "Sam", id=1)
+            counts = briefing("Portal")["counts"]
+            self.assertEqual(
+                counts, dict(opening=2, added=1, removed=1, reopened=1, finished=1, remaining=2)
+            )
+            self.assertEqual(briefing()["counts"]["remaining"], 3)
+            self.assertEqual(briefing()["changes"][0]["key"], "A")
+            clock.return_value += 86400
+            self.assertEqual(briefing()["counts"]["opening"], 3)
+            self.assertEqual(briefing()["changes"], [])
+            clock.return_value -= 86400
+            writer.write("B", "suspend", "Sam")
+            unplanned = web.view(self.path, "view=portfolio&project=Dispatch", None, False)[2]["overview"]
+            self.assertIsNone(unplanned["plan"]["approved"])
+            self.assertEqual(unplanned["plan"]["groups"][0]["name"], "Unassigned")
+            self.assertEqual(unplanned["focus"][0]["kind"], "paused")
+            self.assertEqual(briefing()["focus"][0]["key"], "B")
 
     def test_loopback_refresh_and_routes(self):
         with web.server(self.path, 0, False) as http:

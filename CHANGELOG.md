@@ -16,6 +16,14 @@ Search projects and follow an issue’s progress, tasks and timeline in your bro
 
 [Launch the web view](docs/web.md) · [#28](https://github.com/troylar/dailies/issues/28)
 
+### Portfolio and briefing
+
+See projects, open approved milestones across issues and copy the day’s progress in light or dark mode.
+
+`dailies web --demo`
+
+[Explore your projects](docs/web.md#explore-the-demo) · [#30](https://github.com/troylar/dailies/issues/30)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

@@ -15,11 +15,16 @@ RELEASES = [
         version="0.4.0.dev0",
         status="Preview",
         title="A live view of your work",
-        issues={"Web view": 28},
+        issues={"Web view": 28, "Portfolio and briefing": 30},
         changes=[
             (
                 "Web view",
                 "Search projects and follow an issue’s progress, tasks and timeline in your browser.",
+                "dailies web --demo",
+            ),
+            (
+                "Portfolio and briefing",
+                "See projects, open approved milestones across issues and copy the day’s progress in light or dark mode.",
                 "dailies web --demo",
             ),
         ],

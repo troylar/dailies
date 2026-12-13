@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from . import changelog, reports
+from . import changelog, reports, web_overview
 from .demo import demo as seed_demo
 from .demo import milestone_demo
 from .storage import Store
@@ -62,8 +62,10 @@ def portfolio(store, params, now):
     }
 
 
-def view(path, query, etag, sample):
+def view(path, query, etag, sample, daily=None):
     params = {key: values[0] for key, values in parse_qs(query).items()}
+    mode = params.get("view", "work")
+    require(mode in ("work", "portfolio", "briefing"), "Unknown view.")
     if not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
     store = Store(path, read_only=True)
@@ -71,13 +73,32 @@ def view(path, query, etag, sample):
         store.db.execute("BEGIN")
         now = store.clock()
         source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
-        revision = (source, store.latest_sequence(), int(now // 30), query)
+        sequence = store.latest_sequence()
+        project = params.get("project", "")
+        plan_revision = None
+        if mode == "portfolio" and project:
+            plan_revision = store.db.execute(
+                "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
+                (project,),
+            ).fetchone()[0]
+        revision = (source, sequence, plan_revision, int(now // 30), query)
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
         data = portfolio(store, params, now)
         data["demo"] = sample
-        if data["rows"]:
+        if mode != "work":
+            summaries = {}
+            scope = (project,) if mode == "briefing" and project else ()
+            store.refresh(summaries, projects=scope)
+            rows = reports.choose(summaries, False, now)
+            if mode == "portfolio":
+                data["overview"] = web_overview.portfolio_data(store, rows, project, now)
+            else:
+                data["briefing"] = (daily or web_overview.DailyCache()).read(
+                    store, rows, now, source, sequence
+                )
+        if mode == "work" and data["rows"]:
             key = params.get("key") or data["rows"][0]["key"]
             feature = store.read(key)
             if not feature.key:
@@ -117,7 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/json"
             try:
                 status, tag, result = view(
-                    self.server.database, route.query, self.headers.get("If-None-Match"), self.server.sample
+                    self.server.database,
+                    route.query,
+                    self.headers.get("If-None-Match"),
+                    self.server.sample,
+                    self.server.daily,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -147,6 +172,7 @@ def server(path, port, sample):
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.sample = sample
+    http.daily = web_overview.DailyCache()
     return http
 
 

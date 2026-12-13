@@ -19,12 +19,17 @@
         >Dailies
       </div>
       <span class="workspace" id="workspace">Local workspace</span>
+      <nav class="views" aria-label="Workspace views">
+        <button data-view="portfolio">Portfolio</button>
+        <button data-view="work">Issues</button>
+        <button data-view="briefing">Briefing</button>
+      </nav>
       <span class="connection" id="connection" role="status">Connecting</span>
       <button id="refresh" aria-label="Refresh now" title="Refresh now" data-icon="refresh"></button>
       <button
         id="help"
-        aria-label="Help and shortcuts"
-        title="Help and shortcuts"
+        aria-label="Help and appearance"
+        title="Help and appearance"
         data-icon="help"
       ></button>
     </header>
@@ -64,6 +69,14 @@
         coding assistant.
       </p>
       <p id="mode"></p>
+      <label class="appearance" for="appearance">
+        Appearance
+        <select id="appearance">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
       <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
       <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
       <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>

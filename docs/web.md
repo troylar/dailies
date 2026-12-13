@@ -6,9 +6,21 @@
 dailies web --demo
 ```
 
+## Explore the demo
+
+Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. Select API-24 to read the blocker and its timeline. Task completion and confirmed delivery have separate counts.
+
+[![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
+
+Open **Briefing** for all projects or use the project selector to narrow it. The opening count uses local midnight for existing issues and the initial plan for work started today. The briefing reports completed, added, reopened and removed open tasks. Use **Preview text** or **Copy standup**. If clipboard access is blocked, Dailies selects the text for you to copy.
+
+[![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
+
+## Follow an issue
+
 [![Dailies web view showing a project list, the progress of GH-52, remaining tasks and timestamped work](images/web.png)](images/web.png)
 
-Start with **Publish a client update**. Six of ten tasks are complete. The dashed line shows how one extra task changed the total. The green line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
+On the **Issues** view, select **Publish a client update**. Six of ten tasks are complete. The dashed line shows how one extra task changed the total. The green line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
 
 - Press **/** to find work by issue key, title, linked reference, project or contributor. Use **All projects** to narrow the list. The list shows up to 60 issues per page.
 - Expand a task group to see its children. **Delivery** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
@@ -31,6 +43,12 @@ dailies note APP-42 "Review ready"
 ```
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only.
+
+## Change appearance
+
+Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.
+
+[![Portal milestones in dark mode](images/web-dark.png)](images/web-dark.png)
 
 ## Choose a port
 
