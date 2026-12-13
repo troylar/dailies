@@ -72,4 +72,6 @@ Replace `SESSION_ID` with the unclaimed handoff printed when Claude exits succes
 
 The launcher records the start and exit of the local process. It passes the absolute database path, feature, project, user, agent and session via `DAILIES_*` environment variables. It does not record prompts or output. The assistant must follow the skill to update tasks, time tests and record results. A clean exit never implies a passing test or a completed issue.
 
+Ctrl+C reaches the assistant. If it handles the interrupt and keeps running, Dailies keeps the session open. If the operating system cannot start the assistant, Dailies records the failed attempt and releases its handoff for retry. Once an assistant starts, it owns that handoff even if it exits with an error.
+
 A nonzero exit requests a stop. If the process disappears or work is still claimed, inspect `dailies sessions APP-42` and `dailies activity APP-42`. Release your own claims, end outstanding timers and close the session under its original user and agent. [Review what changed](changelog.md#what-changed-on-one-issue).

@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -137,14 +138,14 @@ class AssistantTests(unittest.TestCase):
         ):
 
             def launch(proc):
-                return assistants.launch(store, "W", "codex", "Sam", None, None, None, [], run=proc)
+                return assistants.launch(store, "W", "codex", "Sam", None, None, None, [], spawn=proc)
 
             with self.assertRaisesRegex(Error, "Unknown"):
                 launch(Mock())
             self.cmd("plan", "W", "Title")
             for proc, code in [
-                (Mock(return_value=Mock(returncode=-15)), 143),
-                (Mock(return_value=Mock(returncode=2)), 2),
+                (Mock(return_value=Mock(wait=Mock(return_value=-15))), 143),
+                (Mock(return_value=Mock(wait=Mock(return_value=2))), 2),
                 (Mock(side_effect=KeyboardInterrupt), 130),
                 (Mock(side_effect=OSError), 127),
             ]:
@@ -154,7 +155,7 @@ class AssistantTests(unittest.TestCase):
 
             def claim(*args, **kwargs):
                 self.cmd("start", "W", "1", "--agent", "Codex")
-                return Mock(returncode=0)
+                return Mock(wait=Mock(return_value=0))
 
             self.assertEqual(launch(claim), 1)
             self.assertIn("Could not close", err.getvalue())
@@ -176,3 +177,56 @@ class AssistantTests(unittest.TestCase):
         )
         entry = changelog.entry(None, dict(kind="stage", at=0, decision={"rollout": 9}))
         self.assertIn("rollout 9", entry["text"])
+
+    def test_failed_launch_releases_only_its_handoff(self):
+        self.cmd("plan", "W", "Title")
+        self.cmd("session", "W", "start", "first", "--agent", "Planner")
+        self.cmd("session", "W", "handoff", "first", "--agent", "Planner", "--note", "Verify the draft")
+        exe = self.root / "codex"
+        exe.write_text("#!/missing/interpreter\n")
+        exe.chmod(0o700)
+        args = ("run", "W", "codex", "--from", "first")
+        self.cmd(*args, code=127)
+        self.assertIn("Verify the draft", self.cmd("attention", "W"))
+        exe.write_text("#!/bin/sh\nexit 127\n")
+        self.cmd(*args, code=127)
+        with self.assertRaisesRegex(Error, "unclaimed"):
+            self.cmd(*args)
+        store = Store(self.db)
+        with closing(store.db):
+            f = store.read("W")
+            failures = [e for e in f.events if e.get("launch_failed")]
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0]["action"], "stop")
+            self.assertEqual(f.sessions["first"]["successor"], f.events[-1]["session"])
+            self.assertNotEqual(failures[0]["session"], f.events[-1]["session"])
+
+    def test_foreground_interrupt(self):
+        self.cmd("plan", "W", "Title")
+        exe = self.root / "codex"
+        for handles, code in [(True, 0), (False, 130)]:
+            # The wrapper and stand-in share an isolated terminal process group.
+            handler = "lambda *_: None" if handles else "signal.SIG_DFL"
+            exe.write_text(
+                f"#!{sys.executable}\n"
+                "import os,signal,time\n"
+                "assert os.getpgrp()==os.getppid()\n"
+                f"signal.signal(signal.SIGINT,{handler})\n"
+                "os.killpg(os.getpgrp(),signal.SIGINT)\n"
+                "time.sleep(0.5)\nprint('finished')\n"
+            )
+            exe.chmod(0o700)
+            result = subprocess.run(
+                [sys.executable, "-B", "-m", "dailies", "run", "W", "codex"],
+                start_new_session=True,
+                capture_output=True,
+                text=True,
+                timeout=12,
+            )
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertEqual("finished" in result.stdout, handles)
+            self.assertIn(" · end" if handles else " · stop", result.stderr)
+        child = Mock()
+        child.wait.side_effect = [KeyboardInterrupt, 0]
+        self.assertEqual(assistants.wait_for_assistant(child), 0)
+        self.assertEqual(child.wait.call_count, 2)

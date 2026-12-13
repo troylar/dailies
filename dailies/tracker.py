@@ -236,6 +236,9 @@ class Feature:
                 self.live_sessions[owner] = sid
             elif e["action"] != "pulse":
                 self.live_sessions.pop(owner)
+                # Undo just this failed reservation. The attempt remains in the event stream.
+                if e.get("launch_failed") and self.sessions[sid].get("source"):
+                    self.sessions[self.sessions[sid]["source"]]["successor"] = None
                 self.sessions[sid].update(
                     status=e["action"],
                     end=e["at"],
@@ -519,6 +522,9 @@ class Feature:
             require(sid == name, "No matching session for this user and agent.")
             if action in ("handoff", "stop"):
                 require(data.get("detail"), "Supply a handoff or interruption reason with --note.")
+        if data.get("launch_failed"):
+            require(action == "stop", "Only stopped sessions can report a failed launch.")
+            metadata["launch_failed"] = True
         emit(session=name, action=action, detail=data.get("detail"), **metadata, **totals)
 
     def _stage(self, data, emit, at):

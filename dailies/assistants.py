@@ -144,7 +144,16 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
     return int(conflict or (check and "missing" in states.values()))
 
 
-def launch(store, key, assistant, user, agent, source, handoff, argv, *, run=subprocess.run):
+def wait_for_assistant(child):
+    """The terminal sends Ctrl+C to both processes. Let the child decide whether to exit."""
+    while True:
+        try:
+            return child.wait()
+        except KeyboardInterrupt:
+            continue
+
+
+def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=subprocess.Popen):
     provider = PROVIDERS[assistant]
     executable = shutil.which(provider.command[0])
     require(executable, f"Cannot find {provider.command[0]} on PATH. Install the local CLI first.")
@@ -167,9 +176,11 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, run=sub
     store.write(key, "session", actor, operation="start", source=source, **identity)
     print(f"Dailies · {key} · {actor} · {session}", file=sys.stderr)
     code = 1
+    child = None
     try:
-        result = run([executable, *provider.command[1:], *argv], env=child_env, check=False)
-        code = result.returncode if result.returncode >= 0 else 128 - result.returncode
+        child = spawn([executable, *provider.command[1:], *argv], env=child_env)
+        status = wait_for_assistant(child)
+        code = status if status >= 0 else 128 - status
     except KeyboardInterrupt:
         code = 130
     except OSError as exc:
@@ -178,6 +189,9 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, run=sub
     finally:
         operation = "stop" if code else "handoff" if handoff else "end"
         note = f"Assistant exited with status {code}" if code else handoff
+        if child is None:
+            identity["launch_failed"] = True
+            note = f"Assistant failed to start (status {code})"
         try:
             store.write(key, "session", actor, operation=operation, detail=note, **identity)
             print(f"Dailies · {session} · {operation}", file=sys.stderr)
