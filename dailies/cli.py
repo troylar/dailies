@@ -516,8 +516,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
         display.print_gate(result, as_json)
         return 0 if result["passed"] else 1
     if action == "defaults":
-        names = store.defaults(**opts)
-        print(json.dumps(names) if as_json else (" → ".join(names) or "No default stages"))
+        names, rollout = store.stage_defaults(**opts)
+        source = f"Team policy · rollout {rollout} · " if rollout else ""
+        print(json.dumps(names) if as_json else source + (" → ".join(names) or "No default stages"))
         return
     if action in ("list", "prs", "users", "attention"):
         cache = {}

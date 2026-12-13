@@ -64,7 +64,7 @@ Check a known issue's timeline, task count, latest recorded PR commit and approv
 
 ## Resume managed work
 
-A recovered project with an existing managed binding starts on hold. Obtain the current signed package and rollout number from the maintainer. If the current number is 43, run the following commands against the recovered database.
+Restore rebuilds the feature summaries from the event history before placing managed projects on hold. This can take time on larger databases. The source database and backup stay unchanged. Obtain the current signed package and rollout number from the maintainer. If the current number is 43, run the following commands against the recovered database.
 
 ```sh
 dailies policy status Portal --json

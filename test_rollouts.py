@@ -408,3 +408,71 @@ class PolicyPilot(unittest.TestCase):
         with self.assertRaisesRegex(Error, "out of sync"):
             self.a.write("W", "stage", "Sam", name="release")
         self.assertFalse(self.a.read("W").delivery.finished)
+
+    def test_restore_uses_history_instead_of_incomplete_summaries(self):
+        self.apply(self.a, self.one, **self.first)
+        for key in ("W", "X"):
+            self.ready(self.a, key)
+        with self.a.db:
+            self.a.db.execute("DELETE FROM summaries WHERE feature='W'")
+            self.a.db.execute("UPDATE summaries SET project='Wrong' WHERE feature='X'")
+        backup = self.path / "backup.db"
+        restored = self.path / "restored.db"
+        recovery.snapshot(self.db, backup)
+        before = backup.read_bytes()
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(backup, restored, restore=True)
+        r = self.open(restored)
+        cache = {}
+        r.refresh(cache, projects=["Portal"])
+        self.assertEqual(set(cache), {"W", "X"})
+        for key in cache:
+            self.assertFalse(self.gate(r, key)["passed"])
+            self.assertTrue(self.gate(self.a, key)["passed"])
+        with r.db:
+            r.db.execute("DELETE FROM summaries WHERE feature='W'")
+        self.assertEqual(self.apply(r, self.one, checkpoint=41)["open"], 2)
+        for key in cache:
+            self.assertFalse(self.gate(r, key)["passed"])
+            with self.assertRaisesRegex(Error, "checks outstanding"):
+                r.write(key, "stage", "Sam", name="release")
+            self.review(r, key, "human")
+            r.write(key, "stage", "Sam", name="release")
+        self.assertEqual(before, backup.read_bytes())
+        self.assertEqual(self.a.db.execute("SELECT COUNT(*) FROM summaries").fetchone()[0], 1)
+
+    def test_missing_lane_stays_held_across_recovery_and_repeated_rules(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        profile = dict(rules("9"), workflows={"factory": ["test"]})
+        package = self.bundle(48, profile)
+        self.assertEqual(self.apply(self.a, package)["held"], 1)
+        recovered = self.path / "copy.db"
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(self.db, recovered, restore=True)
+        r = self.open(recovered)
+        self.assertEqual(self.apply(r, package, checkpoint=48)["held"], 1)
+        again = self.bundle(49, profile)
+        rollback = self.bundle(50)
+        for store in (self.a, r):
+            self.assertEqual(self.apply(store, again)["held"], 1)
+            self.assertFalse(store.read("W").flows)
+            self.assertEqual(self.apply(store, rollback)["held"], 0)
+            self.review(store, "W", "human")
+            store.write("W", "stage", "Sam", name="release")
+            self.assertTrue(store.read("W").delivery.finished)
+
+    def test_managed_defaults_show_effective_stages(self):
+        self.a.defaults("Portal", ["obsolete"])
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        expected = [s["name"] for s in self.a.read("W").delivery.stages]
+        self.assertEqual(self.a.defaults("Portal"), expected)
+        out = io.StringIO()
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(out):
+            cli.main(["defaults", "Portal"])
+            cli.main(["defaults", "Portal", "--json"])
+        display, encoded = out.getvalue().splitlines()
+        self.assertIn("rollout 41", display)
+        self.assertNotIn("obsolete", display)
+        self.assertEqual(json.loads(encoded), expected)

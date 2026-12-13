@@ -54,8 +54,7 @@ class Store:
                 )
                 self.db.execute("CREATE INDEX IF NOT EXISTS changed ON summaries(revision)")
                 self.db.execute("CREATE INDEX IF NOT EXISTS projects ON summaries(project,revision)")
-                for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
-                    self.publish(self.read(key), seq)
+                self.rebuild_summaries()
                 self.db.execute(
                     "CREATE TABLE IF NOT EXISTS stage_defaults(project TEXT PRIMARY KEY,names TEXT)"
                 )
@@ -82,15 +81,28 @@ class Store:
                 )
                 self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
+    def rebuild_summaries(self):
+        """Recreate the derived index from events under the caller's writer lock."""
+        self.db.execute("DELETE FROM summaries")
+        for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
+            self.publish(self.read(key), seq)
+
     def defaults(self, project, names=(), clear=False):
+        stages, _ = self.stage_defaults(project, names, clear)
+        return stages
+
+    def stage_defaults(self, project, names=(), clear=False):
+        """Return effective stages and the managed rollout, if any."""
         require(not (clear and names), "Use either stage names or --clear.")
         require(len(names) == len(set(names)), "Delivery stages must be distinct.")
         with self.db:
             if clear or names:
                 self.db.execute("BEGIN IMMEDIATE")
-                require(
-                    not rollouts.current(self.db, project), "Managed project. Stages come from Team Policy."
-                )
+            binding = rollouts.current(self.db, project)
+            if binding:
+                require(not (names or clear), "Managed project. Stages come from Team Policy.")
+                body = binding["package"]["body"]
+                return body["rules"]["stages"], body["rollout"]
             if clear:
                 self.db.execute("DELETE FROM stage_defaults WHERE project=?", (project,))
             elif names:
@@ -98,7 +110,7 @@ class Store:
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)", (project, json.dumps(names))
                 )
             row = self.db.execute("SELECT names FROM stage_defaults WHERE project=?", (project,)).fetchone()
-            return json.loads(row[0]) if row else []
+            return (json.loads(row[0]) if row else []), None
 
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]

@@ -177,10 +177,9 @@ def transition(feature, state, now):
     rules = managed(state, feature.events[0].get("profile"))
     stages = [s["name"] for s in feature.delivery.stages]
     workflows = rules.get("workflows", {})
-    structure_changed = (
-        "managed" in feature.profile
-        and workflows != feature.profile.get("workflows", {})
-        and any(lane not in feature.flows for lane in workflows)
+    # A previously held profile may already name a lane that was never installed.
+    structure_changed = "managed" in feature.profile and any(
+        lane not in feature.flows for lane in workflows
     )
     if (
         structure_changed
@@ -307,6 +306,9 @@ def activate(store, project, path, *, trust=None, checkpoint=None, baseline=None
             replace_state(store, dict(old, hold=str(exc), blocked_rollout=number), now)
         else:
             state = dict(trust=trust, baseline=floor, package=package, hold=None)
+            if old and old.get("recovered") and not preview:
+                # Also cover restores made by earlier clients with incomplete projections.
+                store.rebuild_summaries()
             if same and not preview:
                 counts = replace_state(store, state, now)
             else:

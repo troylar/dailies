@@ -41,6 +41,8 @@ def snapshot(source, destination, *, restore=False):
             store = Store(tmp)
             with closing(store.db), store.db:
                 store.db.execute("BEGIN IMMEDIATE")
+                # SQLite integrity does not establish completeness of derived summaries.
+                store.rebuild_summaries()
                 for (project,) in store.db.execute(
                     "SELECT DISTINCT project FROM policy_rollouts"
                 ).fetchall():

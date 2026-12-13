@@ -97,7 +97,7 @@ dailies delivery WEB-9
 dailies attention --project Portal
 ```
 
-Omit `--team` and `--config` on managed plans. Local stage overrides are rejected. You can still add tasks, extra workflow lanes, comments and personal display filters. A workflow declaration sets the displayed step order. Final delivery checks that all steps finished successfully. A declaration alone does not enforce the order in which timers were started.
+Run `dailies defaults Portal` to see the stages and rollout that new work will use. The JSON form keeps returning a list of stages. Omit `--team` and `--config` on managed plans. Local stage overrides are rejected. You can still add tasks, extra workflow lanes, comments and personal display filters. A workflow declaration sets the displayed step order. Final delivery checks that all steps finished successfully. A declaration alone does not enforce the order in which timers were started.
 
 ### Review an update
 
@@ -138,7 +138,7 @@ Activation saves the project state, policy events and refreshed feature summarie
 | Older rollout ignored | Compare `policy status` with the maintainer's current number. A higher rollback may already be active. |
 | Invalid signature, missing file or wrong project or team | Check the complete file and enrollment details. These failures leave the accepted package in place. |
 | Expired policy | Obtain a fresh rollout. The date is the first invalid day at midnight UTC. Tasks, notes and timers remain available. |
-| Incompatible stages or workflow | Existing stage names must match in order. Existing lane steps must start with the required sequence. A newly required missing lane on already managed work can also cause a hold. Preview compatible rules or a reviewed exception. |
+| Incompatible stages or workflow | Existing stage names must match in order. Existing lane steps must start with the required sequence. A required lane missing on already managed work stays on hold through repeated packages and recovery until the workflow is compatible. Preview compatible rules or a reviewed exception. |
 | Conflicting signed package, changed rules under a known revision, expired candidate or baseline violation | An apply on an enrolled project can commit a hold even when the command exits with an error. Read `hold` and `blocked_rollout` using `policy status --json`. Request a corrected package above that number. Preview alone leaves the active policy in place. |
 | Restored database | [Confirm a current checkpoint](recovery.md#resume-managed-work) from the maintainer. |
 | Feature policy out of sync | Stop stage confirmations. Preserve the local file and inspect the rollout, issue history and backups before attempting recovery. |
