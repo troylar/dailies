@@ -43,3 +43,11 @@ jobs:
           grep -q 'Publish a client update' status.html
           dailies publish GH-52 --demo -o status.md
           grep -q 'Publish a client update' status.md
+      - name: Check the visual handbook and CLI examples
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          python -m pip install -r docs-requirements.txt
+          python -m tools.reference --check
+          python -m tools.screens
+          python -m tools.walkthroughs
+          mkdocs build --strict

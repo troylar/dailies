@@ -29,3 +29,7 @@ The demo uses memory and the tests use disposable data. When experimenting with 
 ## Submit a change
 
 Describe the workflow that motivated the change, include a reproducible example and list the checks you ran. Add a regression test for a bug fix. Document new commands, configuration keys and changes to output formats. Use fictional data in examples, screenshots and issue reports. Leave local databases, personal reports and credentials out of contributions.
+
+## Update documentation
+
+Follow the [documentation checks](docs/maintainers.md) for dashboard, demo, CLI and report changes. Update screenshots using the built-in fixture. Include relevant documentation in the same pull request as the behavior it describes.

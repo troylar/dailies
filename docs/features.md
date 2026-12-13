@@ -48,4 +48,4 @@ Read a versioned JSON event stream, record custom observations and use opt-in ho
 
 Automatic updates from issue trackers, Git and build systems. Release rules per service. Live browser dashboards with saved views. A public API. Forecasts that account for dependencies and parallel work.
 
-[Try the demo](../README.md#quick-start) · [Set up a team profile](../GUIDE.md)
+[Try the demo](start.md) · [Set up a team profile](teams.md)

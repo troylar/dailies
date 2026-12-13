@@ -200,13 +200,13 @@ class LocalTest(unittest.TestCase):
         return r.stdout
 
     def test_users_and_pull_requests(self):
-        self.call("add", "X", "first", "--user", "Alex")
+        self.call("add", "X", "first", "--user", "Riley")
         self.call(
-            "time", "X", "tests", "--user", "Alex", "--agent", "Codex", "--", sys.executable, "-c", "pass"
+            "time", "X", "tests", "--user", "Riley", "--agent", "Codex", "--", sys.executable, "-c", "pass"
         )
         self.call("pr", "X", "org/ui#1", "draft", "--user", "Sam", "--task", "1", "--author", "Pat")
         self.call("pr", "X", "org/ui#1", "review", "--user", "Sam", "--note", "Review requested")
-        self.assertEqual(json.loads(self.call("users", "--json"))["Alex"], ["X"])
+        self.assertEqual(json.loads(self.call("users", "--json"))["Riley"], ["X"])
         items = json.loads(self.call("prs", "X", "--user", "Sam", "--open", "--json"))
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["author"], "Pat")
@@ -214,12 +214,12 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(json.loads(self.call("prs", "--project", "Other", "--json")), [])
         self.assertEqual(json.loads(self.call("show", "X", "--json"))["prs"][0]["status"], "review")
         self.assertIn("Review requested", self.call("timeline", "X", "--user", "Sam"))
-        events = json.loads(self.call("timeline", "X", "--user", "Alex", "--json"))["events"]
+        events = json.loads(self.call("timeline", "X", "--user", "Riley", "--json"))["events"]
         self.assertEqual(
             [e["kind"] for e in events if e["actor"] == "Codex" and e["kind"] in ("begin", "end")],
             ["begin", "end"],
         )
-        self.assertTrue(all(e["user"] == "Alex" for e in events))
+        self.assertTrue(all(e["user"] == "Riley" for e in events))
 
     def test_race(self):
         self.call("add", "X", "a")

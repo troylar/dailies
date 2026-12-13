@@ -1,0 +1,89 @@
+# Your first feature
+
+Go from a fresh checkout to a working task list, a timed test and a status report in one terminal session.
+
+## Install Dailies
+
+Use Python 3.9 or later on macOS or Linux. From a directory where you keep projects, run the following commands. If you already have the repository, start with `cd dailies`.
+
+```sh
+git clone https://github.com/troylar/dailies.git
+cd dailies
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+dailies demo
+```
+
+In a new terminal, activate the environment again from the repository root. If you prefer a standalone executable, run `uv tool install .` from the checkout instead.
+
+## Try the demo without writing data
+
+Look for **6 of 10 tasks done** and **4 left**. Press **3** to see the scope change, **7** for delivery and **6** to see what needs attention across all projects. Press **q** to quit.
+
+[![Attention includes a failed address test, a stale session, a review, a QA wait and a handoff](images/attention.png)](images/attention.png)
+
+The demo uses an in-memory database. It resets on exit. In a noninteractive shell, `dailies demo --once` prints a single report. [Explore every view](tour.md).
+
+## Track a real change
+
+Try a small local exercise. Use a fresh shell in the repository with the environment active. The following setup keeps the exercise separate from your usual work.
+
+```sh
+workdir="$(mktemp -d)"
+export DAILIES_DB="$workdir/practice.db"
+unset DAILIES_TEAM DAILIES_CONFIG DAILIES_LANE
+```
+
+For ongoing work, start a new shell and leave `DAILIES_DB` unset to use the default local file. Leave this shell open while you follow along.
+
+### Group related issues
+
+<!-- walkthrough -->
+```sh
+dailies plan APP-42 "Normalize display names" --project Portal --ref APP-42
+dailies link APP-42 API-18
+dailies add APP-42 "Choose a normalization rule" --milestone "Display names"
+dailies add APP-42 "Verify surrounding spaces" --parent 1 --test
+dailies show APP-42
+```
+
+The two references point to one feature. Dailies stores them as labels. The milestone gets ID **1**, the decision gets **2** and the test gets **3**. Only the two leaves count toward progress. Use the IDs your own commands return.
+
+### Record the decision
+
+<!-- walkthrough -->
+```sh
+dailies start APP-42 2
+dailies note APP-42 "Keep interior spaces and trim the ends." --task 2
+dailies done APP-42 2 "Use Python str.strip()"
+dailies show APP-42
+```
+
+Look for **1 of 2** tasks complete. To see changes live while you work, run `dailies watch APP-42` in a second terminal with the same environment and absolute database path. Use `echo "$DAILIES_DB"` to find that path.
+
+### Time a test and record its result
+
+<!-- walkthrough -->
+```sh
+dailies start APP-42 3
+dailies time APP-42 unit-tests --task 3 -- python -c "assert '  Jo Lee  '.strip() == 'Jo Lee'"
+dailies activity APP-42
+```
+
+The timer reports the command’s outcome. The test task stays open until you record the result. After confirming that the assertion passed, run the next block. If it failed, use `dailies result APP-42 3 fail "Unexpected display name"` and investigate before retrying.
+
+<!-- walkthrough -->
+```sh
+dailies result APP-42 3 pass "Outer spaces removed and inner space preserved"
+dailies today APP-42
+dailies publish APP-42 -o "$workdir/update.html"
+```
+
+Open the printed HTML path. You have **2 of 2** tasks complete and no delivery stages configured. That answers the task question. A team that tracks releases separately can [define delivery stages](teams.md).
+
+## Continue tomorrow
+
+Resume regular work with `dailies list`. Use `dailies attention` to find unfinished reviews or blockers. The practice history remains in the temporary directory until your system cleans it up. Close the exercise shell to restore your normal environment.
+
+[Understand the numbers](progress.md) · [Customize the HTML report](reports.md)
