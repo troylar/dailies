@@ -1,6 +1,6 @@
 # Manage a team policy
 
-Use a managed project when every developer should follow the same review requirements and you need to change those rules without rewriting issue history. This guide covers the **0.3.0.dev0 preview**.
+Use a managed project when every developer should follow the same review requirements and you need to change those rules without rewriting issue history. This guide covers the **0.3.0 release**.
 
 [Practice with sample data](policies.md) · [Review checks and scoring](teams.md#verify-a-specific-revision) · [Upgrade safely](recovery.md)
 

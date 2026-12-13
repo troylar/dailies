@@ -14,18 +14,13 @@ Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads s
 
 ## Quick start
 
-Choose one installation. The Python distribution is `dailies-tracker`. The command is `dailies`.
-
-| Path | Use it for |
-| --- | --- |
-| Published 0.2.0 | Local work, project milestones, optional team profiles, reports and hooks |
-| Development preview 0.3.0.dev0 | Everything above plus guided assistant setup, session tracking, a changelog, signed policies, impact previews, rollback, backup and restore |
+Dailies 0.3.0 adds guided assistant setup, session tracking, a changelog, signed policies, rollback, backup and restore. The Python distribution is `dailies-tracker`. The command is `dailies`.
 
 Install the published CLI with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. In an activated virtual environment, use `python -m pip install dailies-tracker`. Run `dailies demo` to explore in memory.
 
-### Run the preview from this checkout
+### Install from this checkout
 
-Use a checkout containing `dailies/rollouts.py`. Run these commands from its root.
+Run these commands from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -37,7 +32,7 @@ dailies policy --help
 dailies demo
 ```
 
-**Existing database?** Stop older writers and [back up the database](docs/recovery.md#before-an-upgrade) with the preview before running an ordinary command such as `list`. The preview upgrades the local file to schema 5. Older clients cannot reopen the upgraded file. The demo, version and info commands leave your usual database alone.
+**Existing database?** Stop older writers and [back up the database](docs/recovery.md#before-an-upgrade) with Dailies 0.3.0 before running an ordinary command such as `list`. Dailies 0.3.0 upgrades the local file to schema 5. Older clients cannot reopen the upgraded file. The demo, version and info commands leave your usual database alone.
 
 ### Track your first change
 
@@ -77,7 +72,7 @@ See [team settings, review rules, publishing and hooks](GUIDE.md). Example profi
 
 ## Manage changes to team standards
 
-In the development preview a maintainer can sign team rules and distribute the finished file through a shared folder. Each developer previews the local impact, then applies the rollout. One project can require a common baseline while personal work stays independent.
+A maintainer can sign team rules and distribute the finished file through a shared folder. Each developer previews the local impact, then applies the rollout. One project can require a common baseline while personal work stays independent.
 
 [![A review confirmed under an earlier policy now needs a release notes check](docs/images/policy.png)](docs/policies.md)
 

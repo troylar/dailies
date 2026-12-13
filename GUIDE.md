@@ -9,7 +9,7 @@ Each developer keeps a separate local SQLite file. Multiple agents on one machin
 | If you want to… | Use |
 | --- | --- |
 | Select different teams on individual issues | Optional YAML profiles below |
-| Require one team process across a project | [Managed project enrollment](docs/rollouts.md#enroll-once) in the development preview |
+| Require one team process across a project | [Managed project enrollment](docs/rollouts.md#enroll-once) |
 | See what happens when a mandatory check changes | [Rollback practice](docs/policies.md) with a disposable database |
 | Recover a local file or upgrade to schema 5 | [Backup and recovery](docs/recovery.md) |
 | Show progress to a manager | [A read-only HTML report](docs/reports.md) |

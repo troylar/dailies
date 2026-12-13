@@ -2,7 +2,7 @@
 
 Go from a fresh installation to a working task list, a timed test and a status report in one terminal session.
 
-Using a coding assistant? Install the development preview below, then [see your first live update](assistants.md). Check [what’s new](changelog.md) before upgrading.
+Using a coding assistant? Install Dailies 0.3.0 below, then [see your first live update](assistants.md). Check [what’s new](changelog.md) before upgrading.
 
 ## Install Dailies
 
@@ -17,11 +17,11 @@ dailies info
 dailies demo
 ```
 
-You can also use `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an activated virtual environment. Version 0.2.0 supports optional team profiles, project milestones and reports. Signed policies, backup and restore require the development preview.
+You can also use `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an activated virtual environment. For an existing installation, use `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker`, or `python -m pip install --upgrade dailies-tracker` in the active environment. Read the [backup instructions](recovery.md#before-an-upgrade) before using the upgraded CLI on an existing database.
 
-### Install the development preview
+### Install from a checkout or wheel
 
-From a checkout containing `dailies/rollouts.py`, create a separate environment. If you received a wheel, replace the dot in the install command with its local path. Run the examples from the directory containing `examples/`.
+From the repository root, create a separate environment. If you received a wheel, replace the dot in the install command with its local path. Run the examples from the directory containing `examples/`.
 
 ```sh
 python3 -m venv .venv
@@ -32,7 +32,7 @@ dailies info
 dailies policy --help
 ```
 
-Expect **0.3.0.dev0** and support for **schema 5**. Both `info` and the in-memory demo leave the normal database alone. [Back up any earlier database](recovery.md#before-an-upgrade) before running a command that opens it. In a new terminal, activate the same environment or check the executable with `command -v dailies`.
+Expect **0.3.0** and support for **schema 5**. Both `info` and the in-memory demo leave the normal database alone. [Back up any earlier database](recovery.md#before-an-upgrade) before running a command that opens it. In a new terminal, activate the same environment or check the executable with `command -v dailies`.
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
 

@@ -2,9 +2,9 @@
 
 Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before upgrading** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.3.0.dev0 · Preview
+## 0.3.0 · Released
 
 **One issue, five coding assistants**
 

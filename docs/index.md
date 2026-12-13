@@ -12,7 +12,7 @@ Dailies shows you what changed, what’s running and what still needs approval. 
 
 **Tracking your own work?** Start with a [timed test and two tasks](start.md#track-a-real-change). Use the [milestone view](milestones.md) when a goal spans issues.
 
-**Working with a team?** Share an [optional YAML profile](teams.md) or try the development preview's [signed policy walkthrough](policies.md). The walkthrough shows how a 90% review score can still leave release blocked.
+**Working with a team?** Share an [optional YAML profile](teams.md) or try the [signed policy walkthrough](policies.md). The walkthrough shows how a 90% review score can still leave release blocked.
 
 **Upgrading an existing database?** Read [backup and recovery](recovery.md) before opening it with the preview.
 
