@@ -22,7 +22,7 @@ When launched by `dailies run`, read `DAILIES_FEATURE`, `DAILIES_PROJECT`, `DAIL
 9. For new plans, use the assigned project. On a managed project omit profile overrides. Check `dailies delivery KEY` and `dailies gate KEY --json` before confirming stages. Use `dailies review --help` and `dailies session --help` for syntax. Always report changes to the PR head. AI recommendations use source ai. Never report a human or CI decision without observed evidence.
 10. Use a session ID for handoffs. Keep reporter identity stable through tasks and timers. Publish to a shared path or run an external hook only on the user's instruction.
 
-## Managed work in the development preview
+## Manage team policy
 
 - Use `dailies policy status PROJECT --json` for the project default and `dailies gate KEY --json` for the feature's effective rules. Report the rollout, revision, PR head, any hold and outstanding checks. A held project may still accept notes, timers and task updates.
 - Check for a JSON result and preserve stderr. A blocked gate and a command error can both exit 1. A local pass is not independent approval. If a policy or PR head changes, verify current evidence again.

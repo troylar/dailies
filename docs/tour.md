@@ -42,7 +42,7 @@ Only planning and implementation have been confirmed. Unit tests are next. A tea
 
 [![Two of six stages confirmed with unit tests next](images/delivery.png)](images/delivery.png)
 
-Managed projects in the development preview also show the rollout number and any hold above the checks. [See a completed review with a newly blocked release](policies.md).
+Managed projects also show the rollout number and any hold above the checks. [See a completed review with a newly blocked release](policies.md).
 
 ## 8 · Sessions
 

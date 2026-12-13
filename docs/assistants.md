@@ -2,7 +2,7 @@
 
 Choose a coding assistant. Give it one small task. Watch the task appear in Dailies while you work.
 
-[Install the development preview](start.md#install-the-development-preview) first. Check `dailies --version` for **0.3.0.dev0**. [Back up older data](recovery.md#before-an-upgrade) before opening a real project.
+[Install Dailies](start.md#install-dailies) first. Check `dailies --version` for **0.3.0**. [Back up older data](recovery.md#before-an-upgrade) before opening a real project.
 
 ## Choose an assistant
 

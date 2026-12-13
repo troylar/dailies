@@ -1,6 +1,6 @@
 # Try a policy rollback
 
-See a passing review become blocked, restore the previous rules and check which evidence survives. This exercise uses the **0.3.0.dev0 preview** and fictional work.
+See a passing review become blocked, restore the previous rules and check which evidence survives. This exercise uses the **0.3.0 release** and fictional work.
 
 [![Delivery for WEB-8 under rollout 42. Three checks pass and release notes are pending.](images/policy.png)](images/policy.png)
 
@@ -14,7 +14,7 @@ See a passing review become blocked, restore the previous rules and check which 
 
 A **revision** identifies rules. A **rollout** tells clients which rules to use. The rollback has the highest rollout number, so a delayed copy of 42 cannot undo it.
 
-[Install the preview](start.md#install-the-development-preview) · [Manage a real team](rollouts.md) · [Recover a database](recovery.md)
+[Install Dailies](start.md#install-dailies) · [Manage a real team](rollouts.md) · [Recover a database](recovery.md)
 
 ## 1. Create a private exercise
 

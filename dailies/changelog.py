@@ -12,8 +12,8 @@ from .tracker import require
 
 RELEASES = [
     dict(
-        version="0.3.0.dev0",
-        status="Preview",
+        version="0.3.0",
+        status="Released",
         title="One issue, five coding assistants",
         issues={"Setup": 5, "Sessions": 4, "History": 6, "Team policy": 9, "Upgrade": 9},
         fixes={"Sessions": [17, 19], "History": [22], "Team policy": [18, 23], "Upgrade": [16]},

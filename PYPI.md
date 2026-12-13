@@ -30,8 +30,8 @@ Dailies tracks nested work, project milestones, timed workflow steps, PR review 
 
 ## Team updates and local data
 
-Use `dailies --version` to identify your installation. The 0.3 development preview adds signed project policies and recovery commands. Version 0.2.0 supports optional profiles. The preview's `policy`, `backup` and `restore` commands require that newer build.
+Use `dailies --version` to identify your installation. Dailies 0.3.0 adds signed project policies and the `backup` and `restore` commands.
 
-Run `dailies info` to locate the database without upgrading it. Before switching to the preview, stop older writers, use the preview's `dailies backup before.db` with an unused destination and update every client that opens the file. The preview upgrades it to schema 5 on the first ordinary open. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
+Run `dailies info` to locate the database without upgrading it. When upgrading from 0.2.0, stop older writers, run `dailies backup before.db` with 0.3.0 and an unused destination, and update every client that opens the file. The first ordinary open in 0.3.0 upgrades the database to schema 5. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
 
 [Source and handbook](https://github.com/troylar/dailies) · [MIT license](https://github.com/troylar/dailies/blob/main/LICENSE)
