@@ -541,6 +541,14 @@ def other(d, mode, w):
             yield row(
                 label("Review checks"), ink(gate["team"] + " · revision " + gate["revision"], "muted"), w
             )
+            if "rollout" in gate:
+                yield ink(
+                    "   Local · rollout "
+                    + str(gate["rollout"])
+                    + " · "
+                    + (gate["hold"] or ("Passed" if gate["passed"] else "Checks outstanding")),
+                    "peach",
+                )
             for pr in gate["prs"]:
                 yield row(
                     ink(pr_key(pr["ref"]) + "  " + (pr["head"] or "No commit")[:12], "sky"),

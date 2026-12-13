@@ -29,6 +29,12 @@ Replace `APP-42` with a feature in your own database. A watched file is regenera
 
 Use **Ctrl+C** to stop refreshing. For a shared folder such as OneDrive, point `-o` at the locally synced report path and check that folder’s audience. Keep the live SQLite database in local storage. Review titles, task names and PR references before sharing.
 
+## Share a managed review
+
+In the development preview, `$gate` includes the local rollout number and the review state or hold reason. `$checks` lists the reported PRs, scores and check outcomes. For a manager, include the next stage and update time alongside the score. For example, “Review was confirmed yesterday. Rollout 42 added a release notes check. Release is waiting for that check.”
+
+A report is a snapshot of one feature on one machine. It does not combine developers' histories. Give each writer a distinct output path. A watched export updates on feature events, including a policy change. Add `--interval` to refresh time-based changes such as expiry even if nobody writes another event.
+
 ## Write a smaller brief
 
 Save this plain text as `brief-template.md`. Leave the dollar signs intact.

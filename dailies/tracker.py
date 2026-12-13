@@ -250,6 +250,16 @@ class Feature:
                 self.sessions[sid]["last"] = e["at"]
         if kind in ("stages", "stage"):
             self.delivery.apply(e)
+        if kind == "policy":
+            self.profile = e["profile"]
+            if not self.delivery.stages:
+                self.delivery.apply(dict(kind="stages", names=self.profile["stages"], at=e["at"]))
+            for lane, names in self.profile.get("workflows", {}).items():
+                if lane not in self.flows and not self.profile["managed"]["hold"]:
+                    self.flows[lane] = Flow()
+                    self.flows[lane].names = list(names)
+            for item in self.prs.values():
+                item.update(checks={}, advice={})
         if kind == "review":
             pr = self.prs[pr_key(e["ref"])]
             bucket = "advice" if e["source"] == "ai" else "checks"
@@ -427,7 +437,7 @@ class Feature:
             require(not delivery.stages, "This feature already has a delivery plan.")
             emit(names=names, project_default=data.get("project_default", False))
         if kind == "stage":
-            self._stage(data, emit)
+            self._stage(data, emit, at)
         if kind == "review":
             pr = self.prs.get(pr_key(data["ref"]))
             rule = self.profile.get("review", {}).get("checks", {}).get(data["check"])
@@ -440,7 +450,10 @@ class Feature:
                 data.get("detail") and data["outcome"] in ("pass", "fail"),
                 "Report evidence and an outcome.",
             )
-            emit(**{k: data[k] for k in ("ref", "head", "check", "source", "outcome", "detail")})
+            fields = {k: data[k] for k in ("ref", "head", "check", "source", "outcome", "detail")}
+            if "managed" in self.profile:
+                fields.update(digest=self.profile["digest"], rollout=self.profile["managed"]["rollout"])
+            emit(**fields)
         if kind == "pr":
             self._pull_request(data, emit)
         if kind == "link":
@@ -508,7 +521,7 @@ class Feature:
                 require(data.get("detail"), "Supply a handoff or interruption reason with --note.")
         emit(session=name, action=action, detail=data.get("detail"), **metadata, **totals)
 
-    def _stage(self, data, emit):
+    def _stage(self, data, emit, at):
         delivery = self.delivery
         name = data["name"]
         require(delivery.stages, "Define delivery with dailies stages first.")
@@ -530,19 +543,22 @@ class Feature:
                 require(self.counts()[0] == self.counts()[1], "Complete remaining tasks first.")
                 outstanding = [lane + "/" + step for lane, step, _ in self.outstanding()]
                 require(not outstanding, "Finish workflow steps: " + ", ".join(outstanding))
+        decision = {}
         policy = self.profile.get("review")
         if policy and not any(data.get(k) for k in ("reopen", "wait", "resume")):
+            gate = evaluate(self.profile, self.prs.values(), at)
+            require(not gate.get("hold"), gate.get("hold"))
             if delivery.index >= self.profile["stages"].index(policy["stage"]):
-                require(
-                    evaluate(self.profile, self.prs.values())["passed"],
-                    "Required checks outstanding. Run dailies gate " + self.key,
-                )
+                require(gate["passed"], "Required checks outstanding. Run dailies gate " + self.key)
+                if "managed" in self.profile:
+                    decision["decision"] = gate
         emit(
             name=name,
             detail=data.get("detail"),
             wait=data.get("wait"),
             resume=data.get("resume", False),
             reopen=data.get("reopen", False),
+            **decision,
         )
 
     def _pull_request(self, data, emit):

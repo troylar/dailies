@@ -8,11 +8,11 @@ import os
 import tempfile
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, milestone_view, publishing, reports
+from dailies import assistants, changelog, dashboard, milestone_view, publishing, reports, rollouts, welcome
 from dailies.demo import demo, milestone_demo
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -72,6 +72,60 @@ def terminal_html(lines):
     )
 
 
+def policy_screen(folder):
+    """Show the managed project after the second rollout in the handbook exercise."""
+    store = Store(":memory:", clock=lambda: NOW - 300)
+    key = folder / "practice.dailies-key"
+    public = rollouts.generate(key)["public_key"]
+    head = "1" * 40
+    ref = "team/web#83"
+
+    def write(action, at, **data):
+        store.write("WEB-8", action, "Riley", user="Riley", now=NOW - at, **data)
+
+    with closing(store.db):
+        for number, config in [(41, "teams.yaml"), (42, "web-revision-2.yaml")]:
+            package = folder / f"web-{number}.json"
+            rollouts.sign(
+                "Portal",
+                ROOT / "examples" / config,
+                "web",
+                number,
+                date(2099, 1, 1),
+                "Demo",
+                key,
+                package,
+                [],
+            )
+            options = (
+                {"trust": public, "checkpoint": 41, "baseline": ROOT / "examples/organization.yaml"}
+                if number == 41
+                else {}
+            )
+            rollouts.activate(store, "Portal", package, **options)
+            if number == 41:
+                write("plan", 3600, title="Improve keyboard navigation", project="Portal")
+                write("stage", 1200, name="build")
+                write("pr", 1100, ref=ref, head=head, status="review")
+            for check, source in [("tests", "ci"), ("accessibility", "human"), ("code-review", "human")]:
+                write(
+                    "review",
+                    900 if number == 41 else 60,
+                    ref=ref,
+                    head=head,
+                    check=check,
+                    source=source,
+                    outcome="pass",
+                    detail=f"Demo {number}",
+                )
+            if number == 41:
+                write("stage", 600, name="review")
+        feature = store.read("WEB-8")
+        data = reports.snapshot(feature, "delivery", NOW, {})
+        lines, _, _ = dashboard.screen([data], feature.key, data, "delivery", NOW, 94, 27)
+        return terminal_html(lines)
+
+
 def sources():
     os.environ["TZ"] = "UTC"
     os.environ.pop("NO_COLOR", None)
@@ -80,6 +134,14 @@ def sources():
     with closing(store.db), patch.object(dashboard, "TRUE", True):
         key = demo(store)
         feature = store.read(key)
+        chosen = {"claude", "codex", "kiro"}
+        tools = [
+            dict(id=k, name=p.name, status="missing", executable=k in chosen)
+            for k, p in assistants.PROVIDERS.items()
+        ]
+        yield "setup", terminal_html(welcome.picker(tools, chosen, "portal", 76))
+        yield "release", terminal_html(changelog.release_lines(82))
+        yield "changes", terminal_html(changelog.issue_lines(changelog.history(feature, 6), 82))
         cache = {}
         store.refresh(cache)
         rows = reports.choose(cache, False, NOW)
@@ -94,6 +156,7 @@ def sources():
         lines, _ = milestone_view.screen(project.run(), 114, 18, index=1)
         yield "milestones", terminal_html(lines)
         with tempfile.TemporaryDirectory() as tmp:
+            yield "policy", policy_screen(Path(tmp))
             file = Path(tmp) / "report.html"
             publishing.publish(store, key, file)
             yield "report", file.read_text(encoding="utf-8")

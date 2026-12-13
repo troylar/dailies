@@ -2,9 +2,21 @@
 
 [Visual handbook](docs/index.md) · [Worked gate example](docs/teams.md) · [Sample report](docs/reports.md) · [Hook tutorial](docs/hooks.md)
 
-Each developer keeps a separate local SQLite file. Commit the team YAML to your project, then use the same version on each machine. The file shares rules. The database and its contents stay local. Multiple agents on one machine can work on the same feature using the same database.
+Each developer keeps a separate local SQLite file. Multiple agents on one machine can work on the same feature using that file. Share reviewed rules or approved output through your team's folder. Keep active databases and signing keys on private local storage.
 
-## Choose a team
+## Choose a setup
+
+| If you want to… | Use |
+| --- | --- |
+| Select different teams on individual issues | Optional YAML profiles below |
+| Require one team process across a project | [Managed project enrollment](docs/rollouts.md#enroll-once) in the development preview |
+| See what happens when a mandatory check changes | [Rollback practice](docs/policies.md) with a disposable database |
+| Recover a local file or upgrade to schema 5 | [Backup and recovery](docs/recovery.md) |
+| Show progress to a manager | [A read-only HTML report](docs/reports.md) |
+
+The examples below use optional profiles. For managed work, omit local profile flags and use the bound project name. Read `dailies policy status PROJECT` for the current default, `dailies gate KEY` for an issue and `dailies policy history PROJECT` for prior rollouts.
+
+## Choose an optional team profile
 
 ```sh
 dailies config --config examples/teams.yaml
@@ -72,5 +84,7 @@ dailies record WEB-1 example.build '{"build":42,"status":"passed"}'
 ```
 
 The public contract is one UTF-8 JSON object per line. Schema `dailies.event.v1` has id (database UUID plus sequence), seq (ordered local integer), at (Unix seconds), feature, project, kind, user, agent, session and data (event-specific fields). User and session may be null. Ignore unknown fields. A write can produce multiple events. Each event is visible only after commit. Record custom data under a topic with `record`. Arbitrary payloads do not change task or review state.
+
+Read [managed policy and review event fields](docs/hooks.md#follow-managed-reviews) before building a gate consumer.
 
 Hooks run only when explicitly invoked. The supplied executable reads a batch on stdin and inherits the local environment. Run trusted programs only. A named hook starts at the beginning, filters by project, feature and repeated kind, then remembers its last successfully processed batch in the local database. Choose a new name if filters change. Exit zero after processing the entire batch. Nonzero exit or timeout leaves the batch available for retry. Deduplicate by event id because delivery is at least once. Use one worker per name. Default timeout is 30 seconds per batch. One-shot mode stops at the starting high-water mark. For a persistent consumer, put `--follow` before `--` and filter out events emitted by the consumer. Never use a self-triggering loop. No background service starts automatically.

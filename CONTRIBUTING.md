@@ -2,6 +2,16 @@
 
 Dailies tracks local work for people and coding agents. Keep the default path usable offline with a terminal and a local SQLite file.
 
+## Link every commit to an issue
+
+Search [Dailies issues](https://github.com/troylar/dailies/issues) before working. Open one for each new bug, feature or maintenance task. Record the expected outcome and how to verify it. Reuse the existing issue for work on the same change. Keep private logs and customer data out of the public tracker.
+
+Include `Refs #7` or `Refs troylar/dailies#7` in the subject or body of **each** commit, replacing 7 with the actual issue. Include the reference on merge, squash, fixup and revert commits too. PR numbers alone do not count. Keep the issue open until its acceptance criteria are met.
+
+With GitHub CLI available, check a message file using `python3 -m tools.issues --message path/to/message`. Check a branch with `python3 -m tools.issues --base "$(git rev-parse origin/main)" --head "$(git rev-parse HEAD)"` after updating the base. Offline developers can write a known issue number and validate later.
+
+The Commit references workflow checks pushed branches and PR commit ranges using read-only GitHub access. A new branch is compared with origin/main. The historical commits on PR #3 are mapped to [issue #10](https://github.com/troylar/dailies/issues/10). The original release and merged work in PRs #1 and #2 are indexed in [issue #11](https://github.com/troylar/dailies/issues/11). See `tools/issues.py` for the immutable commit IDs. The workflow reports failures after a push. Maintainers can make the issues job a required check in repository rules and include issue references in the final merge message.
+
 ## Run the project
 
 Use Python 3.9 or later on macOS or Linux. Run the following commands from the repository root.
@@ -39,6 +49,8 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 - `dailies/tracker.py` handles transitions and time accounting. Test both live updates and replay of stored histories.
 - `dailies/storage.py` handles transactions and rebuildable summaries. Test upgrades against older data and run `python -B check_scale.py` for storage or dashboard performance changes.
 - `dailies/policy.py` validates team settings and evaluates evidence. Keep existing plans reproducible when configuration changes.
+- `dailies/rollouts.py` handles signed project updates and impact previews. `dailies/policy_cli.py` exposes administration commands. `dailies/recovery.py` snapshots local data and restores to an unused destination.
+- `test_rollouts.py` exercises disconnected clients, rollback, holds, key and baseline checks, recovery and concurrent writes. Run `python -B -m unittest -v test_rollouts` for a focused check. Use temporary keys, synthetic evidence and disposable files.
 - `dailies/reports.py` supplies shared data for the terminal, JSON and published reports.
 - `dailies/hooks.py` streams committed events. Use the [hook example](examples/summary.py) to try an external integration. Consumers should handle repeated deliveries.
 

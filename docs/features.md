@@ -2,6 +2,8 @@
 
 Dailies is a local Python tracker for developers and AI coding agents. It turns updates from the people and tools doing the work into a progress report anyone can read.
 
+The [development preview](changelog.md) adds [guided assistant setup](assistants.md), session launching and changelogs. [Automatic repository status](repository-status.md) is a proposal.
+
 ## Available today
 
 ### One feature across tools
@@ -38,7 +40,7 @@ Track PRs across repositories. Record review evidence against a specific revisio
 
 ### Shared team workflows
 
-Use versioned YAML to define stages, workflows and checklists per team. Each plan keeps the rules it started with. AI review feedback stays advisory.
+Choose an optional YAML profile when creating a plan. Editing its file only changes future plans. AI review feedback stays advisory.
 
 ### Reports people can open
 
@@ -47,6 +49,17 @@ Publish a tailored HTML or Markdown brief to a local or synced folder. Refresh i
 ### Extensions in any language
 
 Read a versioned JSON event stream, record custom observations and use opt-in hooks to send updates to scripts or other tools.
+
+## In the 0.3.0.dev0 preview
+
+| Capability | What you can do |
+| --- | --- |
+| [Managed projects](rollouts.md) | Pin one signing key and optional organization baseline per project. Review the local impact of a signed update. |
+| [Policy rollback](policies.md) | Return to approved rules under a higher rollout number while keeping earlier evidence in history. |
+| [Decision records](hooks.md#follow-managed-reviews) | Trace a gate confirmation to the rule digest, commit and locally reported checks. |
+| [Recovery](recovery.md) | Back up SQLite data, restore to an unused path and reestablish the current policy. |
+
+The preview is local. Developers apply signed files individually. Dailies does not identify absent devices, combine team databases or provide centralized merge enforcement.
 
 ## Planned capabilities
 

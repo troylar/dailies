@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `dailies info` to check the installed version, database path and schema without triggering an upgrade. Then run `dailies list` and `dailies attention`.
+Start with `dailies info` to check the installed version, database path and schema without triggering an upgrade. If the file needs an upgrade, [back it up first](recovery.md#before-an-upgrade). Otherwise run `dailies list` and `dailies attention`.
 
 ## My feature is missing
 
@@ -24,6 +24,22 @@ Inspect `dailies activity KEY`. A timed command only records the step outcome. C
 2. Run `dailies gate KEY` for a feature with a review policy. Check each reported PR head and all required results. An unresolved request for changes can block the gate even when all scored checks have passed.
 3. Check `dailies show KEY` and `dailies activity KEY` before the final stage. Complete remaining tasks and retry failed or stopped steps in their original lane. An unplanned step you started also counts.
 
+## The policy command is missing
+
+Run `command -v dailies`, `dailies --version` and `dailies policy --help`. A terminal may still point to the 0.2.0 installation. Activate the [preview environment](start.md#install-the-development-preview) in each shell.
+
+## My managed project rejects a plan
+
+Use the exact enrolled project name. Run `unset DAILIES_TEAM DAILIES_CONFIG` in the current shell, then omit `--team` and `--config`. Those options select optional profiles. Run `dailies policy status PROJECT` to inspect a managed default. An older local stage default does not override it.
+
+## A previously passing gate is blocked
+
+Compare `dailies gate KEY --json` with `dailies policy status PROJECT --json`. A new commit or rollout can clear active evidence. Read `hold` first. Then check every eligible PR, its head, the required source and missing reports. The earlier decision is preserved in `dailies timeline KEY --json`. [Resolve an update problem](rollouts.md#resolve-an-update-problem).
+
+## Restore refuses the destination
+
+Choose an unused absolute `DAILIES_DB` in an existing local directory. The destination and its SQLite sidecar names must be unused. Keep the original file intact. [Follow the recovery steps](recovery.md#recover-a-real-database).
+
 ## A report seems out of date
 
 Check that the publishing process is running and writing the same file you opened. Use `--interval 60` if you need elapsed times to refresh during quiet periods. Reload the browser. A bad template leaves the last successful snapshot intact.
@@ -41,5 +57,5 @@ Use `dailies activity KEY` to inspect the sample count. A step needs comparable 
 | `DAILIES_AGENT` | Tool label. Defaults to the reporting person on writes |
 | `DAILIES_LANE` | `default` |
 | `DAILIES_CONFIG` | Optional path to a shared team configuration |
-| `DAILIES_TEAM` | Selected team for new plans |
+| `DAILIES_TEAM` | Selected team for new unmanaged plans |
 | `NO_COLOR` | Set to disable color |

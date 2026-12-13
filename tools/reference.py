@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from dailies.cli import GROUPS, parser
+from tools.updates import updates
 
 
 def reference():
@@ -15,6 +16,10 @@ def reference():
         "# Command reference",
         "",
         f"Use these {len(commands.choices)} commands with `dailies` or `python -m dailies`.",
+        "",
+        "This reference follows the development checkout. The 0.3 preview adds "
+        "[assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). "
+        "Check `dailies --version` before using those commands.",
         "",
         "Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. "
         "Replace FEATURE with a local key and TASK with the numeric task ID.",
@@ -41,12 +46,41 @@ def reference():
                         "",
                     ]
                 )
+            if name == "policy":
+                lines.extend(["[Practice a rollback](policies.md) · [Run a team rollout](rollouts.md)", ""])
+            if name == "backup":
+                lines.extend(
+                    [
+                        "Read the selected database without upgrading it. Choose a new destination. "
+                        "[Before an upgrade](recovery.md#before-an-upgrade).",
+                        "",
+                    ]
+                )
+            if name == "restore":
+                lines.extend(
+                    [
+                        "The argument is the backup. Set `DAILIES_DB` to a new destination before "
+                        "running this command. [Restore a database](recovery.md#recover-a-real-database).",
+                        "",
+                    ]
+                )
+            if name == "gate":
+                lines.extend(
+                    [
+                        "A configured gate returns 0 on a local pass and 1 when blocked. "
+                        "For automation inspect both JSON and stderr. [Interpret the result](agents.md#report-a-managed-review).",
+                        "",
+                    ]
+                )
             if name == "milestones":
                 lines.extend(["See [project milestones](milestones.md) for a working YAML example.", ""])
+            if name in ("milestones", "policy"):
                 actions = next(a for a in cmd._actions if isinstance(a, argparse._SubParsersAction))
                 for child in actions.choices.values():
                     lines.extend(
                         [
+                            f"#### {child.prog}",
+                            "",
                             child.description + ".",
                             "",
                             "```text",
@@ -61,6 +95,21 @@ def reference():
 
 
 if __name__ == "__main__":
+    for name in ["CHANGELOG.md", "docs/changelog.md"]:
+        path = Path(name)
+        expected = updates(name.startswith("docs/"))
+        if "--check" in sys.argv:
+            if path.read_text(encoding="utf-8") != expected:
+                raise SystemExit("Update the changelog with python -m tools.reference")
+        else:
+            path.write_text(expected, encoding="utf-8")
+    skill = Path("dailies/SKILL.md")
+    source = Path("SKILL.md").read_bytes()
+    if "--check" in sys.argv:
+        if skill.read_bytes() != source:
+            raise SystemExit("Update the packaged skill with python -m tools.reference")
+    else:
+        skill.write_bytes(source)
     target = Path("docs/commands.md")
     content = reference()
     if "--check" in sys.argv:

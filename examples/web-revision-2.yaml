@@ -1,0 +1,12 @@
+version: 1
+teams:
+  web:
+    revision: "2"
+    stages: [build, review, release]
+    review:
+      stage: review
+      checks:
+        tests: {source: ci, weight: 50}
+        accessibility: {source: human, weight: 20}
+        code-review: {source: human, weight: 30}
+        release-notes: {source: human, weight: 10}

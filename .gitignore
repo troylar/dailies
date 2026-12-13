@@ -12,6 +12,7 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+*.dailies-key
 *.db
 *.db-*
 *.sqlite*

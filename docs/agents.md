@@ -2,6 +2,8 @@
 
 Give every reporting tool a stable name, then record its work separately from the feature’s task list.
 
+With the preview, [connect your coding assistant](assistants.md) and let Dailies record session boundaries. Use the commands below to report work manually.
+
 ## Choose who reports each change
 
 The human defaults to your login. Set `DAILIES_USER` to choose a label. Give concurrent tools different `DAILIES_AGENT` values. Override either value for a single command with `--user` or `--agent`. These labels show attribution. Anyone who can write to the database can supply them.
@@ -55,6 +57,21 @@ dailies attention UI-7
 ```
 
 Pausing a **feature** freezes active tasks and manual steps for everyone tracking it in this database. A wrapped process must exit first. To release just your own task, use `dailies pause UI-7 1` instead. A stopped attempt remains visible. Retry the same step in the same lane when you have the missing input. Finish the declared test step before final delivery.
+
+## Report a managed review
+
+Before creating a feature, check the project name with the person assigning the work. For a managed project, omit team flags and clear conflicting `DAILIES_CONFIG` and `DAILIES_TEAM` settings. Inspect existing workflow lanes with `dailies activity KEY --json` before declaring new ones.
+
+| Question | Read | What to report |
+| --- | --- | --- |
+| Which rules apply? | `dailies policy status PROJECT --json` | Project default, expiry and any project hold |
+| Can this change pass review? | `dailies gate KEY --json` | Effective rollout, revision, hold, PR heads and outstanding checks |
+| What changed? | `dailies timeline KEY --json` | New commit, policy event or earlier stage decision |
+| Is it delivered? | `dailies delivery KEY --json` | Last confirmed stage, remaining stages and actual evidence |
+
+For a configured gate, exit **0** means the local gate passed. A blocked gate returns **1** with a JSON result. An error such as a missing policy can also exit 1. Check for valid JSON and preserve standard error. A local pass is a report about recorded evidence. Verify actual approval, merge and release separately.
+
+Use `--source ai` for an agent's own suggestions. Only report human or CI results actually observed for the full commit. If a rollout resets evidence, ask for new evidence. If an issue is held, record what is waiting and keep tracking work. A routine reporting agent has no reason to handle the signing key.
 
 ## Give your coding tool a reporting routine
 

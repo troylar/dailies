@@ -1,27 +1,44 @@
 # Your first feature
 
-Go from a fresh checkout to a working task list, a timed test and a status report in one terminal session.
+Go from a fresh installation to a working task list, a timed test and a status report in one terminal session.
+
+Using a coding assistant? Install the development preview below, then [see your first live update](assistants.md). Check [what’s new](changelog.md) before upgrading.
 
 ## Install Dailies
 
-Use Python 3.9 or later on macOS or Linux. From a directory where you keep projects, run the following commands. If you already have the repository, start with `cd dailies`.
+Use Python 3.9 or later on macOS or Linux. The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
+
+### Install the published CLI
 
 ```sh
-git clone https://github.com/troylar/dailies.git
-cd dailies
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+uv tool install dailies-tracker
 dailies --version
 dailies info
 dailies demo
 ```
 
-`dailies info` shows the database location and schema without creating or upgrading the file. When upgrading from an earlier version, back up the database and update every local client before using a command such as `list`. The demo runs entirely in memory.
+You can also use `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an activated virtual environment. Version 0.2.0 supports optional team profiles, project milestones and reports. Signed policies, backup and restore require the development preview.
 
-In a new terminal, activate the environment again from the repository root. If you prefer a standalone executable, run `uv tool install .` from the checkout instead.
+### Install the development preview
+
+From a checkout containing `dailies/rollouts.py`, create a separate environment. If you received a wheel, replace the dot in the install command with its local path. Run the examples from the directory containing `examples/`.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+dailies --version
+dailies info
+dailies policy --help
+```
+
+Expect **0.3.0.dev0** and support for **schema 5**. Both `info` and the in-memory demo leave the normal database alone. [Back up any earlier database](recovery.md#before-an-upgrade) before running a command that opens it. In a new terminal, activate the same environment or check the executable with `command -v dailies`.
+
+The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
 
 ## Try the demo without writing data
+
+Run `dailies demo` to open the sample project.
 
 Look for **6 of 10 tasks done** and **4 left**. Press **3** to see the scope change, **7** for delivery and **6** to see what needs attention across all projects. Press **q** to quit.
 

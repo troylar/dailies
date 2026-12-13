@@ -19,6 +19,7 @@ extra_css:
   - guide.css
 extra_javascript:
   - guide.js
+  - first-run.js
 markdown_extensions:
   - tables
   - attr_list
@@ -29,7 +30,9 @@ markdown_extensions:
       permalink: true
 nav:
   - Overview: index.md
+  - What’s new: changelog.md
   - Get started:
+      - Connect an assistant: assistants.md
       - Your first feature: start.md
       - Dashboard tour: tour.md
       - Project milestones: milestones.md
@@ -39,8 +42,13 @@ nav:
       - Team rules and review: teams.md
       - Publish a report: reports.md
       - Build a hook: hooks.md
+  - Team policies and data:
+      - Try a rollback: policies.md
+      - Manage a team policy: rollouts.md
+      - Backup and recovery: recovery.md
   - Reference:
       - Commands: commands.md
       - Troubleshooting: help.md
       - Features: features.md
+      - Repository status proposal: repository-status.md
       - Maintain the guide: maintainers.md

@@ -6,7 +6,7 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 [![Dailies terminal with a task tree, remaining work, burndown chart and pull requests](docs/images/show.png)](docs/tour.md)
 
-**[Visual handbook](docs/index.md)** · [First feature](docs/start.md) · [All nine views](docs/tour.md) · [Command reference](docs/commands.md) · [Troubleshooting](docs/help.md)
+**[What’s new](CHANGELOG.md)** · [Connect an assistant](docs/assistants.md) · **[Visual handbook](docs/index.md)** · [First feature](docs/start.md) · [All nine views](docs/tour.md) · [Command reference](docs/commands.md) · [Troubleshooting](docs/help.md)
 
 This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
 
@@ -14,22 +14,30 @@ Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads s
 
 ## Quick start
 
-Install Dailies in an isolated environment with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. Then run `dailies demo`. If you prefer pip, install `dailies-tracker` inside a virtual environment.
+Choose one installation. The Python distribution is `dailies-tracker`. The command is `dailies`.
 
-Upgrading an existing installation? Back up your local database and update every client that opens it. In 0.2.0, `dailies info` shows the file and schema without upgrading it. The first ordinary command that opens an older database upgrades it to schema 4.
+| Path | Use it for |
+| --- | --- |
+| Published 0.2.0 | Local work, project milestones, optional team profiles, reports and hooks |
+| Development preview 0.3.0.dev0 | Everything above plus guided assistant setup, session tracking, a changelog, signed policies, impact previews, rollback, backup and restore |
 
-To install from source for development, run the following commands.
+Install the published CLI with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. In an activated virtual environment, use `python -m pip install dailies-tracker`. Run `dailies demo` to explore in memory.
+
+### Run the preview from this checkout
+
+Use a checkout containing `dailies/rollouts.py`. Run these commands from its root.
 
 ```sh
-git clone https://github.com/troylar/dailies.git
-cd dailies
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
+dailies --version
+dailies info
+dailies policy --help
 dailies demo
 ```
 
-Alternatively, install from the checkout with `uv tool install .`. Use `python -m dailies` from the project directory to run the source directly.
+**Existing database?** Stop older writers and [back up the database](docs/recovery.md#before-an-upgrade) with the preview before running an ordinary command such as `list`. The preview upgrades the local file to schema 5. Older clients cannot reopen the upgraded file. The demo, version and info commands leave your usual database alone.
 
 ### Track your first change
 
@@ -50,7 +58,7 @@ Use the task ID printed by `add`. Press **q** when you finish watching. Once the
 
 Use the [local build instructions](docs/maintainers.md) to generate a searchable handbook. Open `site/index.html` after the build. The Markdown and screenshots here also work without any build step.
 
-## Try it first
+## Navigate the terminal
 
 Run `dailies demo` for a live example held in memory. Press `q` to quit.
 
@@ -66,6 +74,16 @@ The dashboard checks for SQLite changes every half second. A wide terminal shows
 ## Share work
 
 See [team settings, review rules, publishing and hooks](GUIDE.md). Example profiles live in [teams.yaml](examples/teams.yaml). Try `dailies demo --attention` or `dailies publish GH-52 --demo -o sample.html`.
+
+## Manage changes to team standards
+
+In the development preview a maintainer can sign team rules and distribute the finished file through a shared folder. Each developer previews the local impact, then applies the rollout. One project can require a common baseline while personal work stays independent.
+
+[![A review confirmed under an earlier policy now needs a release notes check](docs/images/policy.png)](docs/policies.md)
+
+Release is waiting on one required check. The earlier review remains in history. A rollback publishes the previous rules under a higher rollout number and requires fresh evidence. Local results rely on reported PRs and checks. Verify the actual merge and release separately.
+
+[Practice a rollback](docs/policies.md) · [Run a team rollout](docs/rollouts.md) · [Recover a backup](docs/recovery.md)
 
 ## Plan milestones across issues
 
@@ -183,7 +201,7 @@ To release one task use `dailies pause KEY ID`. Use `dailies wait KEY ID "reason
 
 ## Local data
 
-All tools must share a writable local SQLite file. Default location is `~/.local/share/dailies/dailies.db`. Set an absolute `DAILIES_DB` to choose another path, including a shared writable location for local sandboxed tools. Keep the database out of version control. Write commands append timestamped events in transactions. There is no automatic import, agent monitoring, or remote sync. Use `--json` with read commands for structured output in seconds and Unix timestamps. Set `NO_COLOR=1` for plain text.
+Tools tracking one developer's work on the same computer use the same writable local SQLite file. Other developers keep their own copies of the application and their own databases. Default location is `~/.local/share/dailies/dailies.db`. Set an absolute `DAILIES_DB` to choose another path, accessible to your local tools. Keep live databases outside synced folders. Keep the database out of version control. Write commands append timestamped events in transactions. There is no automatic import, agent monitoring, or remote sync. Use `--json` with read commands for structured output in seconds and Unix timestamps. Set `NO_COLOR=1` for plain text.
 
 Run `python3 -B -m unittest -v` in the source directory to test against temporary data. See [the agent instructions](SKILL.md) for the reporting pattern.
 
@@ -192,7 +210,7 @@ Run `python3 -B -m unittest -v` in the source directory to test against temporar
 
 Run `python3 -B check_scale.py` to exercise 20 projects, 1,000 issues, 100,000 tasks and 281,050 events in a temporary SQLite file. The baseline assumption is 100 issues with 100 tasks each. The check uses ten times the issue count and verifies total counts, project filtering, changed rows and visible dashboard text at different scroll offsets. It measures 50 individual writes and refreshes, excluding process startup and terminal I/O. The dashboard polls every 500 ms.
 
-Each update appends the event and updates that issue’s summary and timing samples in the same transaction. SQLite uses write-ahead logging on disk. Keep the database on local storage. For backups, use SQLite's backup facility. A focused issue replays its own events. The portfolio reads summaries, then reads only changed summaries. Open a new terminal after upgrading the CLI so all writers use the same format.
+Each update appends the event and updates that issue’s summary and timing samples in the same transaction. SQLite uses write-ahead logging on disk. Keep the database on local storage. The preview's `dailies backup FILE` uses SQLite's backup facility. [Rehearse a restore](docs/recovery.md#rehearse-on-a-new-path). A focused issue replays its own events. The portfolio reads summaries, then reads only changed summaries. Open a new terminal after upgrading the CLI so all writers use the same format.
 
 ## License
 

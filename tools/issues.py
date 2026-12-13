@@ -1,0 +1,73 @@
+"""Check every new commit against the Dailies issue tracker. Requires GitHub CLI."""
+
+import argparse
+import json
+import re
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+REPO = "troylar/dailies"
+REFERENCE = re.compile(r"(?<![\w./#-])(?:troylar/dailies)?#([1-9][0-9]*)\b", re.I)
+# Existing main, merged branch tips and PR 3 predate the reference requirement.
+BACKFILL = {
+    "51559bd24b4c0620edabd990560fede3d617b947": "11",
+    "4beed4034d5a4a310b7e7687f8a1c36c5e0681d6": "11",
+    "77bb85620303c1d110fa45fd1bc883b41e976261": "11",
+    "2fc99e210be110a4c64d7e6b4230fedc95e67f4a": "11",
+    "c1e46979c3e27372aa2b2a4153ab7c4f4dc15ed7": "11",
+    "b13405af0322d4aa5137d98ce0354c73f650fd8f": "10",
+    "2af54655110137446597f6b3c5672bdb700bcc8c": "10",
+}
+
+
+@lru_cache(maxsize=None)
+def is_issue(number):
+    result = subprocess.check_output(["gh", "api", f"repos/{REPO}/issues/{number}"], text=True, timeout=30)
+    item = json.loads(result)
+    return (
+        "pull_request" not in item and item.get("html_url") == f"https://github.com/{REPO}/issues/{number}"
+    )
+
+
+def check(sha, message, lookup=is_issue):
+    numbers = REFERENCE.findall(message)
+    if sha in BACKFILL:
+        numbers.append(BACKFILL[sha])
+    if not any(lookup(n) for n in dict.fromkeys(numbers)):
+        raise ValueError(f"{sha}: include a real Dailies issue, e.g. Refs #7. A PR alone does not count.")
+
+
+def commits(base, head):
+    for rev in (base, head):
+        if not re.fullmatch("[a-f0-9]{40}", rev):
+            raise ValueError("Expected full git SHAs")
+    # A branch creation push has no previous tip. Compare with the default branch.
+    start = base if base != "0" * 40 else "refs/remotes/origin/main"
+    shas = subprocess.check_output(["git", "rev-list", f"{start}..{head}"], text=True)
+    for sha in shas.splitlines():
+        yield sha, subprocess.check_output(["git", "show", "-s", "--format=%B", sha], text=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--message", type=Path, help="check a proposed commit message file")
+    parser.add_argument("--base")
+    parser.add_argument("--head")
+    args = parser.parse_args()
+    if args.message:
+        messages = [("commit", args.message.read_text(encoding="utf-8"))]
+    elif args.base and args.head:
+        messages = commits(args.base, args.head)
+    else:
+        parser.error("Use --message or --base and --head")
+    for sha, message in messages:
+        try:
+            check(sha, message)
+        except (ValueError, subprocess.SubprocessError, OSError) as exc:
+            raise SystemExit(f"{sha}: could not confirm a Dailies issue. {exc}") from exc
+        print(f"{sha} linked")
+
+
+if __name__ == "__main__":
+    main()

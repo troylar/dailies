@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 
@@ -131,7 +132,15 @@ def select(path, team):
     return available[team]
 
 
-def evaluate(profile, prs):
+def fresh(gate, now):
+    if gate and "expires" in gate and now >= gate["expires"]:
+        return dict(
+            gate, passed=False, hold=gate["hold"] or "Policy expired. Apply a current signed rollout."
+        )
+    return gate
+
+
+def evaluate(profile, prs, now=None):
     """A score measures weighted checks passed. It never overrides a missing or failed check."""
     policy = profile.get("review")
     if not policy:
@@ -145,6 +154,17 @@ def evaluate(profile, prs):
         rows = []
         for key, rule in checks.items():
             evidence = pr.get("checks", {}).get(key, {})
+            if (
+                evidence
+                and "managed" in profile
+                and (
+                    evidence.get("head") != pr.get("head")
+                    or evidence.get("source") != rule["source"]
+                    or evidence.get("digest") != profile["digest"]
+                    or evidence.get("rollout") != profile["managed"]["rollout"]
+                )
+            ):
+                evidence = {}
             rows.append(
                 {**rule, "check": key, "status": evidence.get("outcome", "pending"), "evidence": evidence}
             )
@@ -161,7 +181,7 @@ def evaluate(profile, prs):
                 "advice": pr.get("advice", {}),
             }
         )
-    return {
+    result = {
         "team": profile["team"],
         "revision": profile["revision"],
         "digest": profile["digest"],
@@ -170,3 +190,8 @@ def evaluate(profile, prs):
         "passed": bool(results) and all(row["passed"] for row in results),
         "prs": results,
     }
+    if "managed" in profile:
+        result.update(profile["managed"], assurance="local")
+        if result["hold"]:
+            result["passed"] = False
+    return fresh(result, time.time() if now is None else now)

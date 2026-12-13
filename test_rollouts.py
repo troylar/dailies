@@ -1,0 +1,410 @@
+"""Acceptance tests for the disconnected managed-policy pilot."""
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, redirect_stdout
+from datetime import date
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
+
+import yaml
+
+from dailies import cli, dashboard, policy, recovery, reports, rollouts
+from dailies.policy import ConfigError
+from dailies.storage import Store
+from dailies.tracker import Error
+
+HEAD = "a" * 40
+REF = "org/portal#7"
+EXPIRES = date(2099, 1, 1)
+
+
+def rules(revision="7", source="human"):
+    return dict(
+        revision=revision,
+        stages=["build", "review", "release"],
+        review={"stage": "review", "checks": {"tests": {"source": source, "weight": 10}}},
+    )
+
+
+class PolicyPilot(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)
+        self.key = self.path / "test.dailies-key"
+        self.public = rollouts.generate(self.key)["public_key"]
+        self.first = {"trust": self.public, "checkpoint": 41}
+        self.now = 1_900_000_000
+        self.db = self.path / "first.db"
+        self.a = self.open(self.db)
+        self.b = self.open(self.path / "second.db")
+        self.one = self.bundle(41)
+        self.two = self.bundle(42, rules("8", "ci"))
+        self.three = self.bundle(43)
+
+    def open(self, file):
+        store = Store(file, clock=lambda: self.now)
+        self.addCleanup(store.db.close)
+        return store
+
+    def config(self, profile, team="web"):
+        file = self.path / "rules.yaml"
+        file.write_text(yaml.safe_dump(dict(version=1, teams={team: profile})))
+        return file
+
+    def bundle(self, n, profile=None, *, team="web", keep=None, reason="Review", file=None):
+        name = self.path / (file or str(n))
+        rollouts.sign(
+            "Portal",
+            self.config(profile or rules(), team),
+            team,
+            n,
+            EXPIRES,
+            reason,
+            self.key,
+            name,
+            keep or [],
+        )
+        return name
+
+    def apply(self, store, path, **kw):
+        return rollouts.activate(store, "Portal", path, **kw)
+
+    def ready(self, store, key="W"):
+        store.write(key, "plan", "Sam", title="Editor", project="Portal")
+        store.write(key, "stage", "Sam", name="build")
+        store.write(key, "pr", "Sam", ref=REF, head=HEAD)
+        self.review(store, key, "human")
+        store.write(key, "stage", "Sam", name="review")
+
+    def review(self, store, key, source):
+        store.write(
+            key,
+            "review",
+            "Sam",
+            ref=REF,
+            head=HEAD,
+            check="tests",
+            source=source,
+            outcome="pass",
+            detail="Run 17",
+        )
+
+    def gate(self, store, key="W"):
+        return reports.overview(store.read(key), self.now)["gate"]
+
+    def test_disconnected_clients_rollback_and_replay(self):
+        for store in (self.a, self.b):
+            self.apply(store, self.one, **self.first)
+            self.ready(store)
+            store.write("W", "note", "Sam", detail="Ready to ship")
+            self.assertTrue(self.gate(store)["passed"])
+        original = self.a.read("W").events
+        preview = self.apply(self.a, self.two, preview=True)
+        self.assertEqual(preview["open"], 1)
+        self.assertEqual(preview["passes_reset"], 1)
+        self.assertEqual(preview["changed"], ["tests"])
+        self.assertEqual(self.a.read("W").events, original)
+        self.apply(self.a, self.two)
+        self.assertFalse(self.gate(self.a)["passed"])
+        with self.assertRaisesRegex(Error, "Expected ci"):
+            self.review(self.a, "W", "human")
+        with self.assertRaisesRegex(Error, "checks outstanding"):
+            self.a.write("W", "stage", "Sam", name="release")
+        self.review(self.a, "W", "ci")
+        for store in (self.a, self.b):
+            self.apply(store, self.three)
+            self.assertFalse(self.gate(store)["passed"])
+            self.assertEqual(store.read("W").events[: len(original)], original)
+            seq = store.latest_sequence()
+            self.assertEqual(self.apply(store, self.three)["result"], "unchanged")
+            with self.assertRaisesRegex(ConfigError, "Older"):
+                self.apply(store, self.two)
+            self.assertEqual(store.latest_sequence(), seq)
+            self.review(store, "W", "human")
+            stage = store.write("W", "stage", "Sam", name="release")[0]
+            self.assertEqual(stage["decision"]["rollout"], 43)
+            self.assertEqual(stage["decision"]["prs"][0]["checks"][0]["evidence"]["detail"], "Run 17")
+            self.assertEqual(stage["decision"]["assurance"], "local")
+        self.assertEqual(self.gate(self.a), self.gate(self.b))
+
+    def test_project_binding_baseline_and_pinning(self):
+        baseline = self.config(rules(), "org")
+        self.apply(self.a, self.one, **self.first, baseline=baseline)
+        self.ready(self.a)
+        before = self.gate(self.a)
+        with self.assertRaisesRegex(Error, "Managed"):
+            self.a.write(
+                "X", "plan", "Sam", title="Other", project="Portal", profile={"stages": ["release"]}
+            )
+        with self.assertRaisesRegex(Error, "Managed"):
+            self.a.defaults("Portal", ["release"])
+        with self.assertRaisesRegex(ConfigError, "already"):
+            self.apply(self.a, self.two, **self.first)
+        with self.assertRaisesRegex(ConfigError, "Required check"):
+            self.apply(self.a, self.two)
+        self.assertFalse(self.gate(self.a)["passed"])
+        extra = rules("9")
+        extra["review"]["checks"]["design"] = {"weight": 5, "source": "human"}
+        self.apply(self.a, self.bundle(44, extra, keep=[before["digest"]]))
+        self.assertEqual(self.gate(self.a)["revision"], "7")
+        self.a.write("X", "plan", "Sam", title="New", project="Portal")
+        self.assertEqual(self.gate(self.a, "X")["revision"], "9")
+        self.a.write("Y", "plan", "Sam", title="Personal")
+        self.assertFalse(self.a.read("Y").profile)
+        self.assertIsNone(self.gate(self.a, "Y"))
+
+    def test_required_order_workflows_and_review(self):
+        base = rules()
+        base["workflows"] = {"main": ["design", "test"]}
+        rollouts.enforce_baseline({"stages": ["review"]}, base)
+        rollouts.enforce_baseline(base, base)
+        for candidate in (
+            dict(base, stages=["review", "build", "release"]),
+            rules(),
+            dict(base, review=dict(base["review"], stage="release")),
+            dict(base, review=dict(base["review"], block_changes=False)),
+        ):
+            with self.subTest(candidate=candidate), self.assertRaises(ConfigError):
+                rollouts.enforce_baseline(base, candidate)
+
+    def test_fork_holds_until_higher_signed_policy(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        self.ready(self.a, "D")
+        self.a.write("D", "stage", "Sam", name="release")
+        done = self.a.read("D").events
+        fork = self.bundle(41, reason="Other", file="fork")
+        with self.assertRaisesRegex(ConfigError, "Conflicting"):
+            self.apply(self.a, fork)
+        self.assertEqual(self.a.read("D").events, done)
+        self.a.write("D", "stage", "Sam", name="release", reopen=True)
+        for key in ("D", "W"):
+            with self.assertRaisesRegex(Error, "Conflicting"):
+                self.a.write(key, "stage", "Sam", name="release")
+        with self.assertRaisesRegex(ConfigError, "on hold"):
+            self.apply(self.a, self.one)
+        with self.assertRaisesRegex(ConfigError, "reused"):
+            self.apply(self.a, self.bundle(45, rules("7", "ci")))
+        with self.assertRaisesRegex(ConfigError, "on hold"):
+            self.apply(self.a, self.three)
+        self.apply(self.a, self.bundle(46))
+        self.assertIsNone(self.gate(self.a)["hold"])
+
+    def test_package_identity_expiry_and_partial_delivery(self):
+        with self.assertRaisesRegex(ConfigError, "First use"):
+            self.apply(self.a, self.one)
+        with self.assertRaisesRegex(ConfigError, "checkpoint"):
+            self.apply(self.a, self.two, **self.first)
+        with self.assertRaisesRegex(ConfigError, "signature"):
+            self.apply(self.a, self.one, trust="00" * 32, checkpoint=41)
+        with self.assertRaisesRegex(ConfigError, "another project"):
+            rollouts.activate(self.a, "Other", self.one, **self.first)
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        with self.assertRaisesRegex(ConfigError, "Team binding"):
+            self.apply(self.a, self.bundle(45, team="api"))
+        broken = self.path / "broken"
+        for raw in (b"{", self.two.read_bytes().replace(b"Review", b"Changed")):
+            broken.write_bytes(raw)
+            with self.assertRaisesRegex(ConfigError, "signature"):
+                self.apply(self.a, broken)
+            self.assertTrue(self.gate(self.a)["passed"])
+        cache = {}
+        self.a.refresh(cache)
+        self.now = self.gate(self.a)["expires"]
+        self.assertFalse(reports.choose(cache, False, self.now)[0]["gate"]["passed"])
+        with self.assertRaisesRegex(ConfigError, "expired"):
+            self.apply(self.b, self.one, **self.first)
+        with self.assertRaisesRegex(Error, "expired"):
+            self.a.write("W", "stage", "Sam", name="release")
+        self.a.write("W", "note", "Sam", detail="Offline")
+        self.assertEqual(self.a.read("W").events[-1]["detail"], "Offline")
+
+    def test_crash_during_application_rolls_back_every_issue(self):
+        self.apply(self.a, self.one, **self.first)
+        for key in ("A", "B"):
+            self.ready(self.a, key)
+        seq = self.a.latest_sequence()
+        with (
+            patch.object(self.a, "publish", side_effect=[None, sqlite3.OperationalError("interrupted")]),
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            self.apply(self.a, self.two)
+        reopened = self.open(self.db)
+        self.assertEqual(reopened.latest_sequence(), seq)
+        self.assertEqual(rollouts.current(reopened.db, "Portal")["package"]["body"]["rollout"], 41)
+        self.assertTrue(all(self.gate(reopened, k)["passed"] for k in ("A", "B")))
+
+    def test_unstaged_plan_and_incompatible_stage_hold(self):
+        for key in ("A", "B"):
+            self.a.write(key, "plan", "Sam", title="Old", project="Portal")
+        self.a.write("B", "stages", "Sam", names=["ship"])
+        package = self.bundle(47, dict(rules(), workflows={"main": ["test"]}))
+        result = self.apply(self.a, package, trust=self.public, checkpoint=47)
+        self.assertEqual(result["held"], 1)
+        self.assertEqual(self.a.read("A").flows["main"].names, ["test"])
+        self.assertEqual(self.a.read("A").delivery.summary()["next"], "build")
+        with self.assertRaisesRegex(Error, "Incompatible"):
+            self.a.write("B", "stage", "Sam", name="ship")
+        self.a.write("B", "note", "Sam", detail="Waiting")
+        self.assertEqual(self.a.read("B").delivery.summary()["next"], "ship")
+
+    def test_revalidate_managed_evidence_at_evaluation(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        f = self.a.read("W")
+        check = f.prs[REF]["checks"]["tests"]
+        for field, value in (("source", "ci"), ("head", "b" * 40), ("digest", "old"), ("rollout", 39)):
+            with self.subTest(field=field), patch.dict(check, {field: value}):
+                self.assertFalse(policy.evaluate(f.profile, f.prs.values(), self.now)["passed"])
+
+    def test_private_keys_and_no_overwrite(self):
+        with self.assertRaises(FileExistsError):
+            rollouts.generate(self.key)
+        with self.assertRaises(FileExistsError):
+            self.bundle(41)
+        self.key.chmod(0o644)
+        with self.assertRaisesRegex(ConfigError, "permissions"):
+            self.bundle(55)
+        self.key.chmod(0o600)
+        self.key.write_bytes(b"partial")
+        with self.assertRaisesRegex(ConfigError, "Ed25519"):
+            self.bundle(55)
+
+    def test_backup_before_schema_upgrade_preserves_source(self):
+        old = self.path / "old.db"
+        dest = sqlite3.connect(old)
+        self.b.db.backup(dest)
+        with closing(dest):
+            dest.execute("DROP TABLE policy_rollouts")
+            dest.execute("PRAGMA user_version=4")
+        copy = self.path / "backup.db"
+        recovery.snapshot(old, copy)
+        with closing(sqlite3.connect(old)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+        upgraded = self.open(copy)
+        self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 5)
+        with self.assertRaisesRegex(Error, "never replaced"):
+            recovery.snapshot(old, copy)
+        with self.assertRaisesRegex(Error, "existing"):
+            recovery.snapshot(self.path / "missing", old)
+        (self.path / "empty").touch()
+        with self.assertRaisesRegex(Error, "supported"):
+            recovery.snapshot(self.path / "empty", self.path / "other")
+
+    def test_cli_recovery_and_live_surfaces(self):
+        def cmd(*args, code=0):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cli.main(list(map(str, args))) or 0, code)
+            return out.getvalue()
+
+        key = self.path / "admin.dailies-key"
+        signed = self.path / "signed.json"
+        backup = self.path / "wal-backup.db"
+        restored = self.path / "restored.db"
+        with (
+            patch.dict(os.environ, DAILIES_DB=str(self.db), DAILIES_CONFIG="", DAILIES_TEAM=""),
+            patch("dailies.storage.time.time", return_value=self.now),
+        ):
+            public = json.loads(cmd("policy", "keygen", key, "--json"))["public_key"]
+            cmd(
+                "policy",
+                "sign",
+                "Portal",
+                "--team",
+                "web",
+                "--config",
+                self.config(rules()),
+                "--rollout",
+                1,
+                "--reason",
+                "First",
+                "--expires",
+                EXPIRES,
+                "--signing-key",
+                key,
+                "--output",
+                signed,
+            )
+            initial = ["Portal", signed, "--trust", public, "--checkpoint", 1]
+            self.assertIn("preview", cmd("policy", "preview", *initial))
+            cmd("policy", "apply", *initial)
+            self.assertIn("First", cmd("policy", "history", "Portal"))
+            self.assertIn("2099", cmd("policy", "status", "Portal"))
+            self.ready(self.a)
+            self.assertIn("Local evaluation", cmd("gate", "W"))
+            report = self.path / "report.md"
+            cmd("publish", "W", "-o", report)
+            self.assertIn("Local · rollout", report.read_text())
+            f = self.a.read("W")
+            data = reports.snapshot(f, "delivery", self.now, {})
+            lines, _, _ = dashboard.screen([data], "W", data, "delivery", self.now, 120, 50)
+            self.assertIn("Local · rollout", " ".join(lines))
+            cmd("backup", backup)
+            os.environ["DAILIES_DB"] = str(restored)
+            cmd("restore", backup)
+            self.assertIn("Restored database", cmd("gate", "W", code=1))
+            self.assertIn("Restored database", cmd("attention"))
+            with self.assertRaisesRegex(ConfigError, "checkpoint"):
+                cmd("policy", "apply", "Portal", signed)
+            cmd("policy", "apply", "Portal", signed, "--checkpoint", 1)
+            self.assertNotIn("HOLD", cmd("gate", "W", code=1))
+            self.assertTrue(self.gate(self.a)["passed"])
+
+    def test_workflow_change_then_rollback_does_not_leave_phantom_steps(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        package = self.bundle(48, dict(rules("9"), workflows={"factory": ["test"]}))
+        self.assertEqual(self.apply(self.a, package)["held"], 1)
+        self.assertFalse(self.a.read("W").flows)
+        self.assertEqual(self.apply(self.a, self.bundle(49))["held"], 0)
+        self.review(self.a, "W", "human")
+        self.a.write("W", "stage", "Sam", name="release")
+        self.assertTrue(self.a.read("W").delivery.finished)
+
+    def test_concurrent_release_rechecks_after_rollout(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        started = Event()
+
+        def confirm():
+            store = Store(self.db, clock=lambda: self.now)
+            with closing(store.db):
+                store.db.set_trace_callback(lambda sql: started.set() if sql == "BEGIN IMMEDIATE" else None)
+                return store.write("W", "stage", "Sam", name="release")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            original = self.a.append
+
+            def schedule(*args):
+                nonlocal release
+                release = pool.submit(confirm)
+                self.assertTrue(started.wait(timeout=4))
+                original(*args)
+
+            release = None
+            with patch.object(self.a, "append", side_effect=schedule):
+                self.apply(self.a, self.two)
+            with self.assertRaisesRegex(Error, "outstanding"):
+                release.result(timeout=10)
+        self.assertFalse(self.a.read("W").delivery.finished)
+        self.assertEqual(self.gate(self.a)["rollout"], 42)
+
+    def test_incomplete_summary_cannot_skip_a_new_gate(self):
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        with self.a.db:
+            self.a.db.execute("DELETE FROM summaries WHERE feature='W'")
+        self.apply(self.a, self.two)
+        with self.assertRaisesRegex(Error, "out of sync"):
+            self.a.write("W", "stage", "Sam", name="release")
+        self.assertFalse(self.a.read("W").delivery.finished)

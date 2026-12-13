@@ -12,6 +12,17 @@ Use the task count to explain scope, the activity log to explain time and the de
 
 A **feature** has one unique local key across the database. A **project** groups features. An external reference gives you context and never triggers a request to an issue tracker.
 
+## Does 100% mean ready to release?
+
+| Measure | Denominator | Why release might still be pending |
+| --- | --- | --- |
+| Task progress | Current leaf tasks | Required workflow steps or delivery stages remain |
+| Milestone progress | Current leaf tasks assigned to that milestone | Unassigned tasks or work outside that milestone may remain |
+| Review score | Sum of check weights for one PR | Another PR, an objection or a [policy hold](rollouts.md#resolve-an-update-problem) can block confirmation |
+| Delivery | Ordered stage confirmations | This records local observations. Check actual deployment evidence before reporting a release. |
+
+A new managed rollout can clear the current review score while leaving task completion and prior confirmations intact. [Follow one issue through a rollback](policies.md).
+
 ## Why did my percentage go down?
 
 Dailies counts the lowest-level tasks equally. A parent with children becomes a group. Dropped leaves leave the denominator, and a reopened leaf returns to the outstanding count.

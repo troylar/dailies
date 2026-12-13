@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .reports import attention_items, choose, identity, pulls, snapshot
 from .reports import daily as daily
@@ -567,6 +567,15 @@ def print_gate(result, as_json):
         " · ",
         "PASS" if result["passed"] else "BLOCKED",
     )
+    if "rollout" in result:
+        print(
+            "  Local evaluation · rollout",
+            result["rollout"],
+            "· expires",
+            datetime.fromtimestamp(result["expires"], timezone.utc).isoformat(),
+        )
+        if result["hold"]:
+            print("  HOLD ·", result["hold"])
     if not result["prs"]:
         print("  Report a PR and its full commit hash with dailies pr --head.")
     for pr in result["prs"]:
