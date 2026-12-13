@@ -12,6 +12,10 @@ With GitHub CLI available, check a message file using `python3 -m tools.issues -
 
 The Commit references workflow checks pushed branches and PR commit ranges using read-only GitHub access. A new branch is compared with origin/main. The historical commits on PR #3 are mapped to [issue #10](https://github.com/troylar/dailies/issues/10). The original release and merged work in PRs #1 and #2 are indexed in [issue #11](https://github.com/troylar/dailies/issues/11). See `tools/issues.py` for the immutable commit IDs. The workflow reports failures after a push. Maintainers can make the issues job a required check in repository rules and include issue references in the final merge message.
 
+## CI and releases
+
+See [Release Dailies](docs/releases.md) for the required checks, version policy, annotated tags, trusted publisher setup and recovery steps. Only the tag workflow can publish. Keep the distribution, runtime and changelog versions in sync.
+
 ## Run the project
 
 Use Python 3.9 or later on macOS or Linux. Run the following commands from the repository root.

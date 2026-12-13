@@ -68,6 +68,10 @@ See unresolved change requests after delivery. Inspect your database version and
 
 [Check a review](teams.md) · [#10](https://github.com/troylar/dailies/issues/10)
 
+## Release verification
+
+[How releases are tested and published](releases.md) · [Git tags](https://github.com/troylar/dailies/tags) · [CI #12](https://github.com/troylar/dailies/issues/12) · [Versioning #13](https://github.com/troylar/dailies/issues/13) · [Publishing #14](https://github.com/troylar/dailies/issues/14)
+
 ## In the terminal
 
 [![Release notes with version, status, linked issues and example commands](images/release.png)](images/release.png)

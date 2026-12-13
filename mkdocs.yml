@@ -52,3 +52,4 @@ nav:
       - Features: features.md
       - Repository status proposal: repository-status.md
       - Maintain the guide: maintainers.md
+      - Release Dailies: releases.md

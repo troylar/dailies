@@ -39,12 +39,12 @@ def check(sha, message, lookup=is_issue):
 
 
 def commits(base, head):
-    for rev in (base, head):
+    for rev in (base, head) if base else (head,):
         if not re.fullmatch("[a-f0-9]{40}", rev):
             raise ValueError("Expected full git SHAs")
     # A branch creation push has no previous tip. Compare with the default branch.
     start = base if base != "0" * 40 else "refs/remotes/origin/main"
-    shas = subprocess.check_output(["git", "rev-list", f"{start}..{head}"], text=True)
+    shas = subprocess.check_output(["git", "rev-list", f"{start}..{head}" if start else head], text=True)
     for sha in shas.splitlines():
         yield sha, subprocess.check_output(["git", "show", "-s", "--format=%B", sha], text=True)
 
@@ -57,10 +57,10 @@ def main():
     args = parser.parse_args()
     if args.message:
         messages = [("commit", args.message.read_text(encoding="utf-8"))]
-    elif args.base and args.head:
+    elif args.head:
         messages = commits(args.base, args.head)
     else:
-        parser.error("Use --message or --base and --head")
+        parser.error("Use --message or --head with an optional --base")
     for sha, message in messages:
         try:
             check(sha, message)

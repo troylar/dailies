@@ -41,6 +41,10 @@ def updates(handbook):
             )
     lines.extend(
         [
+            "## Release verification",
+            "",
+            f"[How releases are tested and published]({prefix}releases.md) · [Git tags](https://github.com/troylar/dailies/tags) · [CI #12](https://github.com/troylar/dailies/issues/12) · [Versioning #13](https://github.com/troylar/dailies/issues/13) · [Publishing #14](https://github.com/troylar/dailies/issues/14)",
+            "",
             "## In the terminal",
             "",
             f"[![Release notes with version, status, linked issues and example commands]({prefix}images/release.png)]({prefix}images/release.png)",

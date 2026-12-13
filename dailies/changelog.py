@@ -6,13 +6,13 @@ import textwrap
 from datetime import datetime
 from itertools import islice
 
-from . import __version__, display, welcome
+from . import display, welcome
 from .dashboard import ESC, cell, ink, row
 from .tracker import require
 
 RELEASES = [
     dict(
-        version=__version__,
+        version="0.3.0.dev0",
         status="Preview",
         title="One issue, five coding assistants",
         issues={"Setup": 5, "Sessions": 4, "History": 6, "Team policy": 9, "Upgrade": 9},
