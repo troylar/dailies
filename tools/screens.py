@@ -12,7 +12,17 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import assistants, changelog, dashboard, milestone_view, publishing, reports, rollouts, welcome
+from dailies import (
+    assistants,
+    changelog,
+    dashboard,
+    milestone_view,
+    publishing,
+    reports,
+    rollouts,
+    web,
+    welcome,
+)
 from dailies.demo import demo, milestone_demo
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -162,7 +172,23 @@ def sources():
             yield "report", file.read_text(encoding="utf-8")
 
 
-def capture(pages):
+def browser_sample():
+    """Use the normal response and packaged assets without a running server."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sample.db"
+        store = Store(path, clock=lambda: NOW)
+        with closing(store.db):
+            milestone_demo(store)
+            demo(store)
+        with patch("dailies.storage.time.time", return_value=NOW):
+            _, _, response = web.view(path, "key=GH-52&history=8", None, True)
+    assets = {
+        route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
+    }
+    return {**assets, "/api/work": json.dumps(response, sort_keys=True)}
+
+
+def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
@@ -175,6 +201,24 @@ def capture(pages):
                 page.screenshot(path=path, full_page=True)
             else:
                 page.locator("pre").screenshot(path=path)
+        browser_page = browser.new_page(
+            viewport={"width": 1440, "height": 1080},
+            locale="en-US",
+            timezone_id="UTC",
+            reduced_motion="reduce",
+        )
+
+        def respond(route):
+            from urllib.parse import urlsplit
+
+            key = urlsplit(route.request.url).path
+            mime = web.ASSETS[key][1] if key in web.ASSETS else "application/json"
+            route.fulfill(content_type=mime, body=sample[key])
+
+        browser_page.route("**/*", respond)
+        browser_page.goto("http://127.0.0.1/")
+        browser_page.locator(".now").wait_for()
+        browser_page.screenshot(path=IMAGES / "web.png")
         browser.close()
 
 
@@ -183,9 +227,11 @@ def main():
     parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
     args = parser.parse_args()
     pages = dict(sources())
+    sample = browser_sample()
     if args.refresh:
         IMAGES.mkdir(exist_ok=True)
-        capture(pages)
+        capture(pages, sample)
+    pages["web"] = json.dumps(sample, sort_keys=True)
     fingerprint = {}
     for name, source in pages.items():
         image = (IMAGES / f"{name}.png").read_bytes()

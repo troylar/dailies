@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Web view": ("Launch the web view", "web.md"),
         "Setup": ("Connect an assistant", "assistants.md"),
         "Sessions": ("Hand off an issue", "assistants.md#switch-assistants"),
         "History": ("Read a work history", "changelog.md#what-changed-on-one-issue"),

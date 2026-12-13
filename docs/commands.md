@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 49 commands with `dailies` or `python -m dailies`.
+Use these 50 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.3.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -58,6 +58,14 @@ Follow progress live.
 
 ```text
 dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [--once] [keys ...]
+```
+
+### web
+
+Open the local, live, read-only dashboard.
+
+```text
+dailies web [-h] [--demo] [--port PORT] [--no-open]
 ```
 
 ### list

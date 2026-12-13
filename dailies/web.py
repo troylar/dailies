@@ -1,0 +1,168 @@
+"""Read-only, loopback-only web view of the local tracker."""
+
+import json
+import sqlite3
+import time
+import webbrowser
+from contextlib import closing
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
+
+from . import changelog, reports
+from .demo import demo as seed_demo
+from .demo import milestone_demo
+from .storage import Store
+from .tracker import require
+
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+}
+PAGE_SIZE = 60
+
+
+def portfolio(store, params, now):
+    """Page through summaries. Only replay events for the selected issue."""
+    project = params.get("project", "")
+    search = params.get("q", "").casefold().strip()
+    page = int(params.get("page", 0))
+    require(0 <= page < 10**7, "Invalid page")
+    projects = [
+        row[0] for row in store.db.execute("SELECT DISTINCT project FROM summaries ORDER BY project")
+    ]
+    where, values = (" WHERE project=?", [project]) if project else ("", [])
+    if search:
+        store.db.create_function(
+            "matches",
+            1,
+            lambda body: (
+                search
+                in " ".join(
+                    str(value)
+                    for name, value in json.loads(body).items()
+                    if name in ("key", "title", "project", "refs", "users")
+                ).casefold()
+            ),
+        )
+        where += (" AND " if where else " WHERE ") + "matches(body)"
+    total = store.db.execute("SELECT count(*) FROM summaries" + where, values).fetchone()[0]
+    query = "SELECT feature,body FROM summaries" + where + " ORDER BY revision DESC LIMIT ? OFFSET ?"
+    records = store.db.execute(query, [*values, PAGE_SIZE, page * PAGE_SIZE])
+    rows = reports.choose({key: json.loads(body) for key, body in records}, False, now)
+    fields = ("key", "title", "project", "status", "done", "total", "updated")
+    return {
+        "projects": projects,
+        "count": total,
+        "pageSize": PAGE_SIZE,
+        "rows": [{name: row[name] for name in fields} for row in rows],
+    }
+
+
+def view(path, query, etag, sample):
+    params = {key: values[0] for key, values in parse_qs(query).items()}
+    if not path.exists():
+        return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
+    store = Store(path, read_only=True)
+    with closing(store.db):
+        store.db.execute("BEGIN")
+        now = store.clock()
+        source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+        revision = (source, store.latest_sequence(), int(now // 30), query)
+        tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
+        if tag == etag:
+            return 304, tag, None
+        data = portfolio(store, params, now)
+        data["demo"] = sample
+        if data["rows"]:
+            key = params.get("key") or data["rows"][0]["key"]
+            feature = store.read(key)
+            if not feature.key:
+                feature = store.read(data["rows"][0]["key"])
+            detail = reports.snapshot(feature, "show", now, store.history(feature))
+            detail["stages"] = feature.delivery.report(now)
+            detail["events"] = changelog.history(feature, int(params.get("history", 30)))["entries"]
+            # Restrict the response to fields the view uses. In particular don't send raw events.
+            for name in ("recent", "sessions", "signals", "running", "profile_digest"):
+                detail.pop(name)
+            for flow in detail["flows"]:
+                flow.pop("attempts")
+                flow.pop("current")
+            data["issue"] = detail
+        return 200, tag, data
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # Keep search terms and issue identifiers out of the terminal.
+        pass
+
+    def do_GET(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (
+            self.headers.get("Host") != host
+            or self.headers.get("Origin", "http://" + host) != "http://" + host
+        ):
+            self.send_error(403)
+            return
+        route = urlsplit(self.path)
+        status, tag = 200, ""
+        if route.path in ASSETS:
+            name, mime = ASSETS[route.path]
+            body = (Path(__file__).parent / "static" / name).read_bytes()
+        elif route.path == "/api/work" and self.headers.get("X-Dailies") == "1":
+            mime = "application/json"
+            try:
+                status, tag, result = view(
+                    self.server.database, route.query, self.headers.get("If-None-Match"), self.server.sample
+                )
+            except (ValueError, sqlite3.Error, OSError):
+                status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
+            body = b"" if result is None else json.dumps(result).encode()
+        else:
+            self.send_error(404)
+            return
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+        )
+        if tag:
+            self.send_header("ETag", tag)
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def server(path, port, sample):
+    require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
+    http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    http.database = Path(path).expanduser()
+    http.sample = sample
+    return http
+
+
+def serve(path, *, demo, port, no_open):
+    with TemporaryDirectory() as folder:
+        if demo:
+            path = Path(folder) / "demo.db"
+            started = time.time()
+            sample = Store(path, clock=lambda: started)
+            with closing(sample.db):
+                milestone_demo(sample)
+                seed_demo(sample)
+        with server(path, port, demo) as http:
+            url = f"http://127.0.0.1:{http.server_port}/"
+            print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
+            if not no_open:
+                webbrowser.open(url)
+            http.serve_forever()
+    return 0

@@ -34,6 +34,7 @@ nav:
   - Get started:
       - Connect an assistant: assistants.md
       - Your first feature: start.md
+      - Web dashboard: web.md
       - Dashboard tour: tour.md
       - Project milestones: milestones.md
       - Progress and timing: progress.md

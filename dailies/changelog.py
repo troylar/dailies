@@ -12,6 +12,19 @@ from .tracker import require
 
 RELEASES = [
     dict(
+        version="0.4.0.dev0",
+        status="Preview",
+        title="A live view of your work",
+        issues={"Web view": 28},
+        changes=[
+            (
+                "Web view",
+                "Search projects and follow an issue’s progress, tasks and timeline in your browser.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.3.0",
         status="Released",
         title="One issue, five coding assistants",

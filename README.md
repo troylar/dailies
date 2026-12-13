@@ -90,6 +90,12 @@ Try `dailies milestones watch --demo` for a project with three milestones, a run
 
 ## Open a dashboard
 
+The **0.4 development preview** includes a live browser view. [Install this checkout](#install-from-this-checkout), then run `dailies web --demo` for sample projects or `dailies web` for your local database. [See launch options and shortcuts](docs/web.md).
+
+[![Dailies browser showing work across projects and the selected issue’s task progress and timeline](docs/images/web.png)](docs/web.md)
+
+### Terminal views
+
 ```sh
 dailies watch
 dailies watch GH-52 APP-312

@@ -2,7 +2,19 @@
 
 Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+
+## 0.4.0.dev0 · Preview
+
+**A live view of your work**
+
+### Web view
+
+Search projects and follow an issue’s progress, tasks and timeline in your browser.
+
+`dailies web --demo`
+
+[Launch the web view](docs/web.md) · [#28](https://github.com/troylar/dailies/issues/28)
 
 ## 0.3.0 · Released
 

@@ -1,4 +1,4 @@
-"""Dailies. One local database, no services or network clients."""
+"""Dailies. One local database, optional local web view."""
 
 import argparse
 import getpass
@@ -22,7 +22,7 @@ from .tracker import PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init run changelog",
-    "Find work": "demo info watch list attention show users milestones",
+    "Find work": "demo info watch web list attention show users milestones",
     "Plan and update": "plan link add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
@@ -93,6 +93,10 @@ Start here
     p.add_argument("--version", action="version", version=f"Dailies {__version__}")
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
+    browser = sub.add_parser("web", help="Open the local, live, read-only dashboard")
+    browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
+    browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
+    browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
     assistants.register(sub, clean)
     changelog.register(sub, clean)
     policy_cli.register(sub, clean)
@@ -416,6 +420,10 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "web":
+        from .web import serve
+
+        return serve(path, **opts)
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):

@@ -4,8 +4,8 @@
     "image": "cda1c121efc3f002f635c9f96135b712cd705c356b78171274a92a7f2109c47a"
   },
   "release": {
-    "source": "8be7cec05c290c27df4f9eaeccac6e28009a7ea5d966402f49d00ea2e1a5382a",
-    "image": "90050dcc5a107a483e93875dfc09d338b08b6ae8141f6f8fde1ffbd81c1e5993"
+    "source": "71da3df7cc682f99e548b945d99d7da6fe42404119ceacc28fa7f5158c528062",
+    "image": "b40f920dfc165ce48387870e2890440d7066f684343243a685a8a801c874b82f"
   },
   "changes": {
     "source": "50d11359f4913b272ff0316bf5aacf4c57f0e9124e71ab95068e7374ae234ee3",
@@ -58,5 +58,9 @@
   "report": {
     "source": "02e8601e65fc9309d72b1e9acba35f7f547a68b3c4b64effb1e471fd05800f13",
     "image": "428c637e99c351bcf847141024262404614e4d63b8fb7ad18fb4316a6c690ce6"
+  },
+  "web": {
+    "source": "4ffaaa372195a93d228014ff59054110c76cdb2a8c5b3b4852412a171f19cf75",
+    "image": "53c1658aede8d5f0327050db7a060ad9e38057ec12ec93a549e9cd8c0c6e8a5e"
   }
 }

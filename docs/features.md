@@ -61,8 +61,12 @@ Read a versioned JSON event stream, record custom observations and use opt-in ho
 
 Developers apply signed files individually. Dailies does not identify absent devices, combine team databases or provide centralized merge enforcement.
 
+## In the 0.4 preview
+
+[Open the local web dashboard](web.md) and follow a selected issue while your team or coding assistant reports work.
+
 ## Planned capabilities
 
-Automatic updates from issue trackers, Git and build systems. Release rules per service. Live browser dashboards with saved views. A public API. Forecasts that account for dependencies and parallel work.
+Automatic updates from issue trackers, Git and build systems. Release rules per service. Saved browser views. A public API. Forecasts that account for dependencies and parallel work.
 
 [Try the demo](start.md) · [Set up a team profile](teams.md)

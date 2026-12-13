@@ -6,7 +6,7 @@ Dailies shows you what changed, what’s running and what still needs approval. 
 
 **Read the screen.** Riley has one task in progress. Three more are waiting under “Verify with client.” Unit tests are running, and two of six delivery stages are confirmed.
 
-[What’s new](changelog.md) · [Connect an assistant](assistants.md) · [Install and try the demo](start.md) · [Tour all nine views](tour.md) · [Open the command reference](commands.md)
+[Web dashboard](web.md) · [What’s new](changelog.md) · [Connect an assistant](assistants.md) · [Install and try the demo](start.md) · [Tour all nine views](tour.md) · [Open the command reference](commands.md)
 
 ## Choose your workflow
 

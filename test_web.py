@@ -1,0 +1,113 @@
+"""Exercise the installed dashboard protocol with a real CLI writer and temporary SQLite data."""
+
+import io
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing, redirect_stdout
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, web
+from dailies.storage import Store
+from dailies.tracker import Error
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "work #1.db"
+
+    def test_read_only_and_results(self):
+        self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
+        self.assertFalse(self.path.exists())
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("PRAGMA user_version=4")
+        with self.assertRaisesRegex(Error, "dailies info"):
+            web.view(self.path, "", None, False)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.path = self.path.with_name("work.db")
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        web.seed_demo(writer)
+        reader = Store(self.path, read_only=True)
+        self.addCleanup(reader.db.close)
+        with self.assertRaises(sqlite3.OperationalError):
+            reader.db.execute("DELETE FROM events")
+        data = web.view(self.path, "key=GH-52&history=6", None, True)[2]
+        self.assertEqual(data["count"], 9)
+        issue = data["issue"]
+        self.assertEqual((issue["done"], issue["total"]), (6, 10))
+        self.assertEqual(len(issue["events"]), 6)
+        self.assertEqual(issue["stages"][2]["status"], "current")
+        self.assertEqual(issue["flows"][0]["steps"][2]["status"], "running")
+        self.assertNotIn("recent", issue)
+        for query in ("q=app-312", "q=RILEY&project=Dailies", "project=Dailies&key=unknown"):
+            result = web.view(self.path, query, None, False)[2]
+            self.assertEqual([row["key"] for row in result["rows"]], ["GH-52"])
+            self.assertEqual(result["issue"]["key"], "GH-52")
+        with patch.object(web, "PAGE_SIZE", 2):
+            page = web.view(self.path, "page=1&project=Portal", None, False)[2]
+            self.assertEqual((page["count"], len(page["rows"])), (3, 1))
+        self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
+
+    def test_loopback_refresh_and_routes(self):
+        with web.server(self.path, 0, False) as http:
+            self.assertEqual(http.server_address[0], "127.0.0.1")
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+
+                def get(route, **headers):
+                    with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
+                        client.request("GET", route, headers=headers)
+                        response = client.getresponse()
+                        return response.status, response.getheader("ETag"), response.read()
+
+                for route in web.ASSETS:
+                    status, _, content = get(route)
+                    self.assertEqual(status, 200)
+                    self.assertTrue(content)
+                self.assertEqual(get("/", Host="foreign.example")[0], 403)
+                self.assertEqual(get("/", Origin="https://foreign.example")[0], 403)
+                self.assertEqual(get("/api/work")[0], 404)
+                self.assertEqual(get("/../pyproject.toml")[0], 404)
+                headers = {"X-Dailies": "1"}
+                self.assertEqual(get("/api/work", **headers)[0], 200)
+                writer = Store(self.path)
+                self.addCleanup(writer.db.close)
+                writer.write("ABC-1", "plan", "Riley", title="Web", project="Demo")
+                with patch("dailies.storage.time.time", return_value=writer.clock()):
+                    status, tag, raw = get("/api/work", **headers)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(raw)["issue"]["total"], 0)
+                    headers["If-None-Match"] = tag
+                    self.assertEqual(get("/api/work", **headers), (304, tag, b""))
+                    writer.write("ABC-1", "add", "Riley", name="Check dashboard")
+                    status, revised, raw = get("/api/work", **headers)
+                    self.assertNotEqual(tag, revised)
+                    self.assertEqual(json.loads(raw)["issue"]["total"], 1)
+                    self.assertEqual(get("/api/work?page=-1", **headers)[0], 503)
+            finally:
+                http.shutdown()
+                thread.join()
+
+    def test_launch(self):
+        with (
+            patch.object(web.ThreadingHTTPServer, "serve_forever"),
+            patch.object(web.webbrowser, "open") as launch,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(cli.main(["web", "--demo"]), 0)
+            self.assertIn("http://127.0.0.1:", output.getvalue())
+            launch.assert_called_once()
+            self.assertEqual(cli.main(["web", "--no-open", "--port", "0"]), 0)
+            launch.assert_called_once()
+        with self.assertRaises(Error):
+            web.server(self.path, 65536, False)

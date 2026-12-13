@@ -15,8 +15,15 @@ SCHEMA_VERSION = 5
 
 
 class Store:
-    def __init__(self, path, *, clock=None):
+    def __init__(self, path, *, clock=None, read_only=False):
         self.clock = clock or time.time
+        if read_only:
+            uri = Path(path).expanduser().resolve().as_uri() + "?mode=ro"
+            self.db = sqlite3.connect(uri, uri=True, timeout=2)
+            if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                self.db.close()
+                raise Error("Database version differs. Run dailies info and check the upgrade guide.")
+            return
         if path != ":memory:":
             path = Path(path).expanduser()
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
