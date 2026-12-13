@@ -18,3 +18,9 @@ Use the local `dailies` command when the user wants progress tracked. Keep the n
 
 9. For new plans, use the configured team and project. Check `dailies delivery KEY` and `dailies gate KEY --json` before confirming stages. Read [GUIDE.md](GUIDE.md) for review and session commands. Always report changes to the PR head. AI recommendations use source ai. Never report a human or CI decision without observed evidence.
 10. Use a session ID for handoffs. Keep reporter identity stable through tasks and timers. Publish to a shared path or run an external hook only on the user's instruction.
+
+## Project milestones
+
+When asked to organize work across issues, use the [project plan workflow](docs/milestones.md). Inspect `dailies milestones show PROJECT --json` and export the approved YAML with `dailies milestones export PROJECT`. Preserve its base and existing milestone IDs. Propose measurable outcomes with success conditions. Map each feature key and leaf ID once, leave uncertain work unassigned, and preserve task history. Save the complete plan as YAML and run `dailies milestones draft PROJECT --from plan.yaml --json`.
+
+Review the exact proposal using `dailies milestones diff PROJECT --draft vN --json`. Report moves, removals and unassigned tasks. Wait for approval of that draft before using `dailies milestones apply PROJECT --draft vN`. If stale, export again, reconcile and resubmit for review. Continue reporting task results through the normal commands. Do not infer release from a milestone percentage.

@@ -48,6 +48,14 @@ The dashboard checks for SQLite changes every half second. A wide terminal shows
 
 See [team settings, review rules, publishing and hooks](GUIDE.md). Example profiles live in [teams.yaml](examples/teams.yaml). Try `dailies demo --attention` or `dailies publish GH-52 --demo -o sample.html`.
 
+## Plan milestones across issues
+
+Try `dailies milestones watch --demo` for a project with three milestones, a running test and a blocked email check. Press Tab to explore the work behind each outcome.
+
+[![Project progress with three milestones](docs/images/milestones.png)](docs/milestones.md)
+
+[Create a plan with your coding agent](docs/milestones.md) or [start with the sample YAML](examples/milestones.yaml). Existing installations upgrade to database schema 4 on first open. Back up your database and update all clients sharing it together.
+
 ## Open a dashboard
 
 ```sh

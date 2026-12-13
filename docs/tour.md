@@ -60,4 +60,6 @@ Find the next intervention. The address test failed, QA is waiting for an enviro
 
 [![Attention queue with actionable reasons and elapsed time](images/attention.png)](images/attention.png)
 
+To organize tasks across issues by outcome, try the separate [project milestone view](milestones.md).
+
 These captures use the same dashboard renderer as the CLI, a fixed demo clock and a 114-column viewport. Your times, estimates and visible rows will vary. [Refresh the screenshots](maintainers.md).

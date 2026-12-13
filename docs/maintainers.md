@@ -27,7 +27,7 @@ python -m tools.screens --refresh
 python -m tools.screens
 ```
 
-The capture script uses the built-in demo, a fixed UTC clock, an in-memory store and the dashboard’s own ANSI output. Chromium renders the terminal cells and the default HTML report. Review all ten images for clipping and readability. Commit the changed images and `tools/screens.json` together.
+The capture script uses the built-in demo, a fixed UTC clock, an in-memory store and the dashboard’s own ANSI output. Chromium renders the terminal cells and the default HTML report. Review all eleven images for clipping and readability. Commit the changed images and `tools/screens.json` together.
 
 The normal check compares both the rendered source and the image bytes with the manifest. It needs no browser. A new dashboard layout, different demo text or a changed report invalidates the matching snapshot. Visual review still matters for font rendering and layout.
 

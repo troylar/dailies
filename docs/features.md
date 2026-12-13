@@ -8,6 +8,10 @@ Dailies is a local Python tracker for developers and AI coding agents. It turns 
 
 Link multiple Jira issues to one feature. Organize multiple projects with nested tasks and tests.
 
+### Project milestones
+
+[Group tasks from multiple features](milestones.md) into a reviewed YAML plan. Track completion, recent changes and blockers while preserving the original task histories.
+
 ### Live terminal dashboard
 
 Filter by project, issue, person or active work. See remaining tasks, a burndown chart and a queue of reviews, blockers and stale work.

@@ -1,0 +1,14 @@
+version: 1
+project: Portal
+milestones:
+  - id: profile
+    name: Profile ready
+    goal: A pilot customer can save a profile and verify their email.
+    tasks:
+      WEB-14: [2]
+      API-24: [1]
+  - id: handoff
+    name: Pilot handoff
+    goal: The pilot team has a welcome guide.
+    tasks:
+      WEB-14: [3]

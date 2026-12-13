@@ -66,6 +66,34 @@ def parser():
     )
     sub = p.add_subparsers(dest="action")
 
+    milestones = sub.add_parser("milestones", help="Plan and track project milestones across features")
+    commands = milestones.add_subparsers(dest="operation", required=True)
+    for operation, description in {
+        "show": "Show approved milestones, task IDs and unassigned work",
+        "watch": "Follow live project totals and browse milestones",
+        "export": "Print editable YAML for the current plan or a specific draft",
+        "draft": "Validate and save a proposal without changing the approved plan",
+        "diff": "Inspect a proposed revision and task moves",
+        "apply": "Approve an exact draft after review",
+        "history": "Show proposal and approval timestamps",
+    }.items():
+        op = commands.add_parser(operation, help=description, description=description)
+        demoable = operation in ("show", "watch", "export")
+        op.add_argument("project", metavar="PROJECT", type=clean, nargs="?" if demoable else None)
+        if demoable:
+            op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
+        if operation in ("apply", "diff", "export"):
+            op.add_argument("--draft", type=clean, required=operation == "apply", metavar="vN")
+        if operation == "draft":
+            op.add_argument("--from", dest="source", type=clean, required=True, metavar="FILE")
+        if operation in ("draft", "apply"):
+            op.add_argument(
+                "--user", type=clean, default=os.environ.get("DAILIES_USER") or getpass.getuser()
+            )
+            op.add_argument("--agent", type=clean, default=os.environ.get("DAILIES_AGENT") or None)
+        if operation != "watch":
+            op.add_argument("--json", action="store_true")
+
     for action, help_text in (
         ("events", "Stream committed events as JSON Lines"),
         ("hook", "Deliver events to a named consumer via stdin. Append -- COMMAND"),
@@ -323,6 +351,32 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "milestones":
+        from . import milestone_view
+        from .demo import milestone_demo
+        from .milestones import Project, load_plan
+
+        project = opts.pop("project")
+        if opts.pop("demo", False):
+            require(project in (None, "Portal"), "The demo uses project Portal.")
+            project = milestone_demo(store)
+        require(project, "Choose a project or use --demo.")
+        view = Project(store, project)
+        operation = opts.pop("operation")
+        if operation == "watch":
+            return milestone_view.watch(view)
+        if operation == "draft":
+            opts["document"] = load_plan(opts.pop("source"))
+        if "agent" in opts:
+            opts["agent"] = actor
+        result = view.run(operation, **opts)
+        if operation == "export" and not as_json:
+            import yaml
+
+            print(yaml.safe_dump(result, allow_unicode=True, sort_keys=False), end="")
+        else:
+            milestone_view.snapshot(result, as_json)
+        return 0
     if action == "publish":
         from .publishing import publish
 

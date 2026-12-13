@@ -19,6 +19,7 @@ The estimate on this screen covers the remaining **tasks**. A reviewer’s avail
 | If you need to… | Start here |
 | --- | --- |
 | Create a plan, run a test and see the result | [Your first feature](start.md#track-a-real-change) |
+| Plan and track outcomes across issues | [Project milestones](milestones.md) |
 | Understand a percentage or explain a changing estimate | [Progress and timing](progress.md) |
 | Switch between assignments or hand one to an agent | [Work with agents](agents.md) |
 | Apply a shared checklist to pull requests | [Team rules and review](teams.md) |

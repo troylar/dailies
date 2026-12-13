@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK = re.compile(r"<!-- walkthrough -->\s+" + chr(96) * 3 + r"sh\n(.*?)\n" + chr(96) * 3, re.S)
 CHECKS = {
+    "milestones": """dailies milestones show Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["totals"]["percent"]==33 and d["milestones"][0]["blocked"]==1 and d["approved"]=="v1"'""",
     "start": 'test -s "$workdir/update.html"\ndailies show APP-42 --json | python -c \'import json,sys; d=json.load(sys.stdin); assert d["done"]==d["total"]==2\'',
     "agents": "dailies attention UI-7 | grep -q 'Need sample draft'",
     "teams": "dailies gate WEB-8",

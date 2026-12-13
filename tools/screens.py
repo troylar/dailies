@@ -12,8 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, publishing, reports
-from dailies.demo import demo
+from dailies import dashboard, milestone_view, publishing, reports
+from dailies.demo import demo, milestone_demo
+from dailies.milestones import Project
 from dailies.storage import Store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +62,16 @@ def terminal_row(line):
     return "".join(parts)
 
 
+def terminal_html(lines):
+    body = "\n".join(terminal_row(line) for line in lines)
+    return (
+        '<!doctype html><meta charset="utf-8"><style>'
+        "body{margin:0;background:#0d1627}pre{width:max-content;margin:0;padding:12px;"
+        'font:16px/22px Menlo,"DejaVu Sans Mono",monospace;font-variant-ligatures:none}'
+        f"span{{line-height:22px}}</style><pre>{body}</pre>"
+    )
+
+
 def sources():
     os.environ["TZ"] = "UTC"
     os.environ.pop("NO_COLOR", None)
@@ -78,16 +89,10 @@ def sources():
             if focus and mode != "prs":
                 data = reports.snapshot(feature, mode, NOW, store.history(feature))
             lines, _, _ = dashboard.screen(rows, focus, data, mode, NOW, 114, height)
-            body = "\n".join(terminal_row(line) for line in lines)
-            yield (
-                mode,
-                (
-                    '<!doctype html><meta charset="utf-8"><style>'
-                    "body{margin:0;background:#0d1627}pre{width:max-content;margin:0;padding:12px;"
-                    'font:16px/22px Menlo,"DejaVu Sans Mono",monospace;font-variant-ligatures:none}'
-                    f"span{{line-height:22px}}</style><pre>{body}</pre>"
-                ),
-            )
+            yield mode, terminal_html(lines)
+        project = Project(store, milestone_demo(store))
+        lines, _ = milestone_view.screen(project.run(), 114, 18, index=1)
+        yield "milestones", terminal_html(lines)
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / "report.html"
             publishing.publish(store, key, file)

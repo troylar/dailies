@@ -10,7 +10,7 @@ from pathlib import Path
 from .reports import overview
 from .tracker import Error, Feature, historical, require
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class Store:
@@ -33,10 +33,12 @@ class Store:
         self.db.execute("CREATE INDEX IF NOT EXISTS by_feature ON events(feature,seq)")
 
         if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
-            # Build the disposable read model once for databases created before v3.
+            # Upgrade under the writer lock. Keep existing v3 feature projections intact.
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
-                if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                previous = self.db.execute("PRAGMA user_version").fetchone()[0]
+                require(previous <= SCHEMA_VERSION, "This database requires a newer version of Dailies.")
+                if previous < 3:
                     self.db.execute(
                         "CREATE TABLE IF NOT EXISTS summaries(feature TEXT PRIMARY KEY,project TEXT,revision INTEGER,body TEXT,samples TEXT)"
                     )
@@ -55,6 +57,14 @@ class Store:
                     )
                     self.db.execute(
                         "INSERT OR IGNORE INTO metadata VALUES ('source',?)", (str(uuid.uuid4()),)
+                    )
+                if previous < 4:
+                    self.db.execute(
+                        """CREATE TABLE IF NOT EXISTS milestone_plans(
+                            project TEXT NOT NULL, revision INTEGER NOT NULL, base TEXT NOT NULL,
+                            plan TEXT NOT NULL, created REAL NOT NULL, author TEXT NOT NULL,
+                            agent TEXT NOT NULL, approved REAL, approver TEXT,
+                            PRIMARY KEY(project,revision))"""
                     )
                     self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 

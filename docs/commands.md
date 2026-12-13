@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 41 commands with `dailies` or `python -m dailies`.
+Use these 42 commands with `dailies` or `python -m dailies`.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -54,6 +54,58 @@ List contributors to locally tracked features.
 
 ```text
 dailies users [-h] [--json] [--project PROJECT]
+```
+
+### milestones
+
+Plan and track project milestones across features.
+
+```text
+dailies milestones [-h] {show,watch,export,draft,diff,apply,history} ...
+```
+
+See [project milestones](milestones.md) for a working YAML example.
+
+Show approved milestones, task IDs and unassigned work.
+
+```text
+dailies milestones show [-h] [--demo] [--json] [PROJECT]
+```
+
+Follow live project totals and browse milestones.
+
+```text
+dailies milestones watch [-h] [--demo] [PROJECT]
+```
+
+Print editable YAML for the current plan or a specific draft.
+
+```text
+dailies milestones export [-h] [--demo] [--draft vN] [--json] [PROJECT]
+```
+
+Validate and save a proposal without changing the approved plan.
+
+```text
+dailies milestones draft [-h] --from FILE [--user USER] [--agent AGENT] [--json] PROJECT
+```
+
+Inspect a proposed revision and task moves.
+
+```text
+dailies milestones diff [-h] [--draft vN] [--json] PROJECT
+```
+
+Approve an exact draft after review.
+
+```text
+dailies milestones apply [-h] --draft vN [--user USER] [--agent AGENT] [--json] PROJECT
+```
+
+Show proposal and approval timestamps.
+
+```text
+dailies milestones history [-h] [--json] PROJECT
 ```
 
 ## Plan and update

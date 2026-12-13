@@ -7,7 +7,7 @@ from pathlib import Path
 from dailies.cli import parser
 
 GROUPS = {
-    "Find work": "demo watch list attention show users",
+    "Find work": "demo watch list attention show users milestones",
     "Plan and update": "plan link add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
@@ -42,6 +42,20 @@ def reference():
             lines.extend(
                 [f"### {name}", "", descriptions[name].rstrip(".") + ".", "", "```text", usage, "```", ""]
             )
+            if name == "milestones":
+                lines.extend(["See [project milestones](milestones.md) for a working YAML example.", ""])
+                actions = next(a for a in cmd._actions if isinstance(a, argparse._SubParsersAction))
+                for child in actions.choices.values():
+                    lines.extend(
+                        [
+                            child.description + ".",
+                            "",
+                            "```text",
+                            " ".join(child.format_usage().split()[1:]),
+                            "```",
+                            "",
+                        ]
+                    )
     if sorted(seen) != sorted(commands.choices):
         raise ValueError("Update the groups to include every CLI command exactly once")
     return "\n".join(lines)

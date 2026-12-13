@@ -1,0 +1,108 @@
+# Project milestones
+
+Organize work across issues by the outcomes you want to demonstrate. Keep your original task trees, timers and delivery history intact.
+
+## Try the live view
+
+```sh
+dailies milestones watch --demo
+```
+
+[![Portal at 60 percent with three milestones. Profile ready has three of five tasks complete, a running test and a wait for an inbox.](images/milestones.png)](images/milestones.png)
+
+**First sign-in** has all three tasks complete. **Profile ready** covers work in three features. Its remaining tasks are a test in progress and a blocked email check. **Pilot handoff** has two open tasks.
+
+Use **Tab** or the **arrow keys** to change milestones, **j/k** to scroll and **q** to exit. In a pipe the command prints one snapshot. The demo uses a separate in-memory project. Use `dailies milestones show --demo --json` for the same data in a script.
+
+## Ask an agent to organize your work
+
+Give any coding agent with local CLI access this instruction. Replace Portal with your project name.
+
+> Read the Portal backlog with `dailies milestones show Portal --json`. Export the current plan with `dailies milestones export Portal`. Propose milestones around outcomes a customer can demonstrate. Give each one a clear success condition. Keep existing IDs, map each leaf task once and flag work you cannot place. Save the YAML, run `dailies milestones draft Portal --from plan.yaml --agent planner` and show me the diff. Wait for my approval before applying that exact revision.
+
+A tool can create tasks first with `dailies plan` and `dailies add`. The CLI stores the proposal and checks the task references. Your chosen agent writes the plan. Dailies itself makes no model calls.
+
+## Build a plan from scratch
+
+Run the walkthrough from the repository root in a fresh, activated shell. Work here uses a temporary database. For real projects, use your regular database and the task IDs it returns.
+
+<!-- walkthrough -->
+```sh
+export DAILIES_DB="$(mktemp -d)/milestone-demo.db"
+unset DAILIES_CONFIG DAILIES_TEAM
+dailies plan WEB-14 "Profile editor" --project Portal
+dailies add WEB-14 "Save profile" --milestone "Profile form"
+dailies add WEB-14 "Write welcome guide"
+dailies plan API-24 "Email changes" --project Portal
+dailies add API-24 "Verify new email" --test
+dailies milestones show Portal
+```
+
+The first feature has a local task group called **Profile form** with ID 1. Its child has ID 2. The second feature has its own ID 1. The pair of feature key and leaf ID uniquely identifies the work. Before you approve any plan all three leaves appear under **Unassigned**.
+
+### Describe the outcomes
+
+The included `examples/milestones.yaml` assigns two tasks from different features to the same outcome.
+
+```yaml
+version: 1
+project: Portal
+milestones:
+  - id: profile
+    name: Profile ready
+    goal: A pilot customer can save a profile and verify their email.
+    tasks:
+      WEB-14: [2]
+      API-24: [1]
+  - id: handoff
+    name: Pilot handoff
+    goal: The pilot team has a welcome guide.
+    tasks:
+      WEB-14: [3]
+```
+
+Use a stable lowercase ID starting with a letter. Use letters, digits, underscores and hyphens, up to 64 characters. Give each milestone a unique name. List goals in the order you want to see them. Use `tasks: {}` to outline a future milestone with no tasks.
+
+### Review and apply
+
+<!-- walkthrough -->
+```sh
+dailies milestones draft Portal --from examples/milestones.yaml --agent planner
+dailies milestones diff Portal --draft v1
+```
+
+Inspect the proposed assignments. The current view remains unchanged. To revise the proposal, export that draft with `dailies milestones export Portal --draft v1 > revision.yaml`, edit the file and draft it again. A new draft supersedes the previous one.
+
+In the unmodified walkthrough, the first proposal is `v1`. Use the actual ID you reviewed.
+
+<!-- walkthrough -->
+```sh
+dailies milestones apply Portal --draft v1
+dailies done WEB-14 2 "Profile saved"
+dailies wait API-24 1 "Waiting for a test inbox"
+dailies milestones show Portal
+dailies milestones history Portal
+```
+
+**Profile ready** now has one of two tasks complete and one blocker. The project has one of three tasks complete. Approval records your local identity and timestamp. It grants no permissions. A person or process that can write to this database can apply a draft.
+
+Run `dailies milestones watch Portal` to see updates. In another terminal, set `DAILIES_DB` to the same absolute path. When the inbox is ready, run `dailies start API-24 1`, perform the check and record its actual result. A passing test brings **Profile ready** to 100%. The project still has the welcome guide outstanding.
+
+## Change the plan safely
+
+1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `base` value. It captures the approved revision and the latest project event.
+2. Rename a milestone by keeping its ID and changing the name. To move a task, remove it from the old list and add it to the new one. Remove an empty feature entry. A plan replaces the whole prior plan.
+3. Draft again. Check the moves, removals and unassigned work with `dailies milestones diff Portal`. Apply the exact new draft ID. Review earlier versions with `history` and `export --draft vN`.
+
+A newer proposal or any new event in that project makes an earlier draft stale. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft.
+
+## Read the totals
+
+- Each current leaf counts once, including unassigned work. Moving a task affects the two milestone totals while preserving project progress.
+- Dropped tasks and parents stop counting. Old references appear as retired. Reopening a leaf restores its assignment if the approved plan still references it. Newly created children start unassigned.
+- Today’s starting point is local midnight for existing features or the initial scope for a new feature. The milestone’s finished-today count follows its current membership. Active, waiting, failed and stale tasks remain visible.
+- Task completion describes work done. Confirm the success condition and [delivery stages](teams.md) separately. Project totals do not predict a release date.
+
+## Upgrading an existing installation
+
+This version upgrades a local database to schema 4 on first open. It adds the milestone plan history and keeps the existing feature events. Older clients refuse a newer schema, so update the tools using the same file together. Keep a backup before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.
