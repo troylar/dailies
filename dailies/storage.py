@@ -10,20 +10,25 @@ from pathlib import Path
 from .reports import overview
 from .tracker import Error, Feature, historical, require
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, clock=None):
+        self.clock = clock or time.time
         if path != ":memory:":
             path = Path(path).expanduser()
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             if not path.exists():
                 path.touch(exist_ok=True, mode=0o600)
         self.db = sqlite3.connect(path, timeout=8)
-        if self.db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+        schema = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if schema > SCHEMA_VERSION:
             self.db.close()
-            raise Error("This database requires a newer version of Dailies.")
+            raise Error(
+                f"Database schema {schema} requires a newer version of Dailies. "
+                f"This client supports up to {SCHEMA_VERSION}. Run dailies info."
+            )
         if self.db.execute("PRAGMA journal_mode").fetchone()[0] == "delete":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
@@ -32,31 +37,43 @@ class Store:
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS by_feature ON events(feature,seq)")
 
-        if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
-            # Build the disposable read model once for databases created before v3.
-            with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
-                if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
-                    self.db.execute(
-                        "CREATE TABLE IF NOT EXISTS summaries(feature TEXT PRIMARY KEY,project TEXT,revision INTEGER,body TEXT,samples TEXT)"
-                    )
-                    self.db.execute("CREATE INDEX IF NOT EXISTS changed ON summaries(revision)")
-                    self.db.execute("CREATE INDEX IF NOT EXISTS projects ON summaries(project,revision)")
-                    for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
-                        self.publish(self.read(key), seq)
-                    self.db.execute(
-                        "CREATE TABLE IF NOT EXISTS stage_defaults(project TEXT PRIMARY KEY,names TEXT)"
-                    )
-                    self.db.execute(
-                        "CREATE TABLE IF NOT EXISTS hook_cursors(name TEXT PRIMARY KEY,selection TEXT NOT NULL,seq INTEGER NOT NULL)"
-                    )
-                    self.db.execute(
-                        "CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
-                    )
-                    self.db.execute(
-                        "INSERT OR IGNORE INTO metadata VALUES ('source',?)", (str(uuid.uuid4()),)
-                    )
-                    self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        if schema < SCHEMA_VERSION:
+            # Upgrade under the writer lock. Keep existing v3 feature projections intact.
+            self._upgrade()
+
+    def _upgrade(self):
+        """Recheck the version under lock in case another opener upgraded first."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            previous = self.db.execute("PRAGMA user_version").fetchone()[0]
+            require(previous <= SCHEMA_VERSION, "This database requires a newer version of Dailies.")
+            if previous < 3:
+                self.db.execute(
+                    "CREATE TABLE IF NOT EXISTS summaries(feature TEXT PRIMARY KEY,project TEXT,revision INTEGER,body TEXT,samples TEXT)"
+                )
+                self.db.execute("CREATE INDEX IF NOT EXISTS changed ON summaries(revision)")
+                self.db.execute("CREATE INDEX IF NOT EXISTS projects ON summaries(project,revision)")
+                for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
+                    self.publish(self.read(key), seq)
+                self.db.execute(
+                    "CREATE TABLE IF NOT EXISTS stage_defaults(project TEXT PRIMARY KEY,names TEXT)"
+                )
+                self.db.execute(
+                    "CREATE TABLE IF NOT EXISTS hook_cursors(name TEXT PRIMARY KEY,selection TEXT NOT NULL,seq INTEGER NOT NULL)"
+                )
+                self.db.execute(
+                    "CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
+                )
+                self.db.execute("INSERT OR IGNORE INTO metadata VALUES ('source',?)", (str(uuid.uuid4()),))
+            if previous < 4:
+                self.db.execute(
+                    """CREATE TABLE IF NOT EXISTS milestone_plans(
+                        project TEXT NOT NULL, revision INTEGER NOT NULL, base TEXT NOT NULL,
+                        plan TEXT NOT NULL, created REAL NOT NULL, author TEXT NOT NULL,
+                        agent TEXT NOT NULL, approved REAL, approver TEXT,
+                        PRIMARY KEY(project,revision))"""
+                )
+                self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def defaults(self, project, names=(), clear=False):
         require(not (clear and names), "Use either stage names or --clear.")
@@ -87,7 +104,13 @@ class Store:
                 sql += " AND " + field + " IN (" + ",".join("?" for _ in items) + ")"
                 values.extend(items)
         for seq, key, body in self.db.execute(sql, values):
-            cache[key] = json.loads(body)
+            row = json.loads(body)
+            # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
+            # affected rows until the next write replaces the cached projection.
+            gate = row.get("gate")
+            if gate and "block_changes" not in gate:
+                row = overview(self.read(key), row["updated"])
+            cache[key] = row
             after = max(after, seq)
         return after
 
@@ -111,7 +134,7 @@ class Store:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             feature = self.read(key)
-            t = time.time() if now is None else now
+            t = self.clock() if now is None else now
             if feature.events:
                 require(t >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")
             if action == "plan":

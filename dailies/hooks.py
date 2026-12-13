@@ -21,6 +21,8 @@ def dispatch(
     kind=None,
     follow=False,
     timeout=30,
+    run=subprocess.run,
+    sleep=time.sleep,
 ):
     """Read committed pages. A hook acknowledges an entire page by exiting zero."""
     require(
@@ -51,9 +53,7 @@ def dispatch(
             payload = "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in entries)
             if name:
                 try:
-                    result = subprocess.run(
-                        argv, input=payload.encode("utf-8"), timeout=timeout, check=False
-                    )
+                    result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
                 except subprocess.TimeoutExpired as exc:
                     raise Error(f"Hook {name} timed out. Checkpoint unchanged.") from exc
                 require(
@@ -70,4 +70,4 @@ def dispatch(
         elif not follow:
             return
         if follow and len(page) < size:
-            time.sleep(0.5)
+            sleep(0.5)

@@ -1,10 +1,10 @@
 # Troubleshooting
 
-Start with `dailies list` and `dailies attention` in the terminal where the problem occurs.
+Start with `dailies info` to check the installed version, database path and schema without triggering an upgrade. Then run `dailies list` and `dailies attention`.
 
 ## My feature is missing
 
-Run `echo "${DAILIES_DB:-$HOME/.local/share/dailies/dailies.db}"` in both shells. Check that they point to the same local file. A relative path can select a different file in each worktree. Clear project, user and active filters. The demo and published demo reports use a separate in-memory database.
+Run `dailies info` in both shells. Check that they point to the same local file. A relative path can select a different file in each worktree. Clear project, user and active filters. The demo and published demo reports use a separate in-memory database.
 
 ## The dashboard printed once and exited
 
@@ -21,7 +21,7 @@ Inspect `dailies activity KEY`. A timed command only records the step outcome. C
 ## A stage refuses to finish
 
 1. Inspect `dailies delivery KEY`. Confirm the next stage in order. Resume a wait if necessary.
-2. Run `dailies gate KEY` for a feature with a review policy. Check each reported PR head and all required results. A score below 100% cannot pass.
+2. Run `dailies gate KEY` for a feature with a review policy. Check each reported PR head and all required results. An unresolved request for changes can block the gate even when all scored checks have passed.
 3. Check `dailies show KEY` and `dailies activity KEY` before the final stage. Complete remaining tasks and retry failed or stopped steps in their original lane. An unplanned step you started also counts.
 
 ## A report seems out of date

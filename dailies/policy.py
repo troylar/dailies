@@ -46,8 +46,13 @@ def validate(profile):
         return
     review = profile["review"]
     check(
-        isinstance(review, dict) and set(review) == {"stage", "checks"},
-        "Expected review.stage and review.checks.",
+        isinstance(review, dict)
+        and {"stage", "checks"} <= review.keys()
+        and not review.keys() - {"stage", "checks", "block_changes"},
+        "Expected review.stage, review.checks and optional review.block_changes.",
+    )
+    check(
+        isinstance(review.get("block_changes", True), bool), "review.block_changes must be true or false."
     )
     check(review["stage"] in profile["stages"], "Review must refer to a delivery stage.")
     checks = review["checks"]
@@ -136,6 +141,7 @@ def evaluate(profile, prs):
     for pr in prs:
         if pr["status"] == "closed":
             continue
+        blocked = (pr["status"] == "changes" or "changes_since" in pr) and policy.get("block_changes", True)
         rows = []
         for key, rule in checks.items():
             evidence = pr.get("checks", {}).get(key, {})
@@ -149,7 +155,8 @@ def evaluate(profile, prs):
                 "ref": pr["ref"],
                 "head": pr.get("head"),
                 "score": 100 * passed // total,
-                "passed": passed == total and bool(pr.get("head")),
+                "blocked_by_changes": blocked,
+                "passed": passed == total and bool(pr.get("head")) and not blocked,
                 "checks": rows,
                 "advice": pr.get("advice", {}),
             }
@@ -159,6 +166,7 @@ def evaluate(profile, prs):
         "revision": profile["revision"],
         "digest": profile["digest"],
         "stage": policy["stage"],
+        "block_changes": policy.get("block_changes", True),
         "passed": bool(results) and all(row["passed"] for row in results),
         "prs": results,
     }

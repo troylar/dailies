@@ -1,11 +1,9 @@
 """Sample work for the in-memory demo."""
 
-import time
-
 
 def demo(store):
     key = "GH-52"
-    t = time.time() - 300 * 60
+    t = store.clock() - 300 * 60
 
     def put(m, verb, **kw):
         user = kw.pop("user", "Sam" if 115 <= m < 190 else "Riley")
@@ -123,3 +121,77 @@ def demo(store):
         for minute, kind, fields in events:
             store.write(sample, kind, "Claude", user="Sam", now=t + 60 * minute, **fields)
     return key
+
+
+def milestone_demo(store):
+    """A project plan covering tasks in different features, isolated from real data."""
+    from .milestones import Project
+
+    now = store.clock()
+    project = "Portal"
+
+    def put(minutes, key, action, **fields):
+        user = "Sam" if key.startswith("API") else "Riley"
+        store.write(key, action, "Codex", now=now - minutes * 60, user=user, **fields)
+
+    for key, title, tasks in [
+        (
+            "WEB-14",
+            "Customer portal",
+            [
+                "Create an invitation",
+                "Build the profile form",
+                "Show validation errors",
+                "Write the welcome guide",
+            ],
+        ),
+        ("API-24", "Customer API", ["Validate invitation links", "Save contact details"]),
+        (
+            "QA-12",
+            "Pilot checks",
+            ["Test the first sign-in", "Test profile changes", "Walk through the pilot"],
+        ),
+    ]:
+        put(210, key, "plan", title=title, project=project)
+        for name in tasks:
+            put(209, key, "add", name=name, test=key == "QA-12")
+        put(200, key, "start", id=1)
+        if key == "QA-12":
+            put(178, key, "result", id=1, outcome="pass")
+        else:
+            put(178, key, "done", id=1)
+    put(146, "WEB-14", "done", id=2)
+    put(128, "WEB-14", "done", id=3)
+    put(110, "API-24", "done", id=2)
+    put(90, "API-24", "add", name="Verify email delivery")
+    put(42, "API-24", "wait", id=3, detail="Waiting for a test inbox")
+    put(6, "QA-12", "start", id=2)
+    put(6, "QA-12", "begin", name="unit-tests", lane="factory", tasks=[2])
+    plan = {
+        "version": 1,
+        "project": project,
+        "milestones": [
+            {
+                "id": "access",
+                "name": "First sign-in",
+                "goal": "An invited customer can access the portal.",
+                "tasks": {"WEB-14": [1], "API-24": [1], "QA-12": [1]},
+            },
+            {
+                "id": "profile",
+                "name": "Profile ready",
+                "goal": "A customer can update and verify their contact details.",
+                "tasks": {"WEB-14": [2, 3], "API-24": [2, 3], "QA-12": [2]},
+            },
+            {
+                "id": "pilot",
+                "name": "Pilot handoff",
+                "goal": "Pilot customers can complete onboarding without help.",
+                "tasks": {"WEB-14": [4], "QA-12": [3]},
+            },
+        ],
+    }
+    view = Project(store, project)
+    view.run("draft", document=plan, agent="planner", user="Riley", now=now - 60)
+    view.run("apply", draft="v1", user="Riley", now=now)
+    return project

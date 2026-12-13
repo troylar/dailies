@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from dailies import dashboard, display
+from dailies.milestones import Project
 from dailies.storage import Store
 
 
@@ -80,6 +81,26 @@ def exercise():
             limited = {}
             store.refresh(limited, projects=["Project-0"])
             assert len(limited) == 50
+            project = Project(store, "Project-0")
+            document = project.run("export")
+            document["milestones"] = [
+                {
+                    "id": "pilot",
+                    "name": "Pilot",
+                    "goal": "All pilot tasks complete",
+                    "tasks": {key: list(range(1, 101)) for key in limited},
+                }
+            ]
+            start = time.perf_counter()
+            draft = project.run("draft", document=document)
+            plan = project.run("apply", draft=draft["draft"])
+            assert plan["milestones"][0]["total"] == 5000
+            assert plan["milestones"][0]["done"] == 4500
+            print(
+                "Draft and approve 5,000 milestone tasks",
+                round((time.perf_counter() - start) * 1000, 2),
+                "ms",
+            )
             writes, reads = [], []
             for i in range(50):
                 start = time.perf_counter()
@@ -96,6 +117,7 @@ def exercise():
                 )
                 assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
                 reads.append(1000 * (time.perf_counter() - start))
+            assert project.run()["milestones"][0]["active"] == 3
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10
             for name, values in [("Write", writes), ("Read delta + 30-row window", reads)]:

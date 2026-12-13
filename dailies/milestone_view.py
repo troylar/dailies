@@ -1,0 +1,265 @@
+"""Terminal projection of a project plan, shared by snapshots and live views."""
+
+import json
+import os
+import select
+import shutil
+import sys
+import termios
+import tty
+
+from .dashboard import bar, cell, ink, row, surface
+from .display import clock, duration
+
+
+def rate(group):
+    return f"{group['percent']}%" if group["percent"] is not None else "—"
+
+
+def scope_notice(group):
+    changes = group["scope_changes"]
+    count = sum(len(change["successors"]) for change in changes)
+    return (
+        f"Scope changed · {len(changes)} retired · review {count} successor tasks"
+        if count
+        else f"Scope changed · {len(changes)} retired · review the plan"
+    )
+
+
+def groups(report):
+    return report["milestones"] + ([report["unassigned"]] if report["unassigned"]["total"] else [])
+
+
+def heading(report):
+    t = report["totals"]
+    return (
+        f"{report['project']}   ·   {t['done']}/{t['total']} done   ·   {rate(t)}"
+        f"   ·   {t['left']} left   ·   {t['blocked']} blocked"
+    )
+
+
+def day_line(report):
+    day = report["today"]
+    return (
+        f"Today   {day['opening']} open at start   +{day['added']} added   "
+        f"−{day['removed']} removed   +{day['reopened']} reopened   "
+        f"−{day['finished']} finished   →   {day['remaining']} left"
+    )
+
+
+def task_label(t, now):
+    status = t["status"]
+    who = " / ".join(dict.fromkeys(x for x in (t["user"], t["agent"]) if x))
+    if status in ("active", "waiting", "failed", "stale", "suspended"):
+        who += (" · " if who else "") + duration(max(0, now - t["since"]))
+    if status in ("waiting", "failed") and t["detail"]:
+        who = t["detail"] + " · " + who
+    return who
+
+
+def snapshot(report, as_json=False):
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False))
+        return
+    if "history" in report:
+        for r in report["history"]:
+            approval = (
+                "approved by " + r["approver"] + " " + clock(r["approved"], "%Y-%m-%d %H:%M")
+                if r["approved"] is not None
+                else "unapplied"
+            )
+            print(r["draft"], clock(r["created"], "%Y-%m-%d %H:%M"), r["author"], r["agent"], approval)
+        return
+    print(heading(report))
+    print(day_line(report))
+    print("Approved plan", report["approved"] or "none", " · base", report["base"].rsplit("/", 1)[0])
+    if "draft" in report:
+        state = "Applied" if report["applied"] else "STALE draft" if report["stale_draft"] else "Proposed"
+        print(state, report["draft"])
+        changes = report["changes"]
+        if changes["order"] is not None:
+            print("  order", " → ".join(changes["order"]) or "(empty)")
+        for k in ("created", "removed"):
+            for uid in changes[k]:
+                print(" ", k, uid)
+        for change in changes["edited"]:
+            print(
+                "  edited",
+                change["id"],
+                "· previously",
+                change["before"]["name"],
+                "·",
+                change["before"]["goal"],
+            )
+        for move in changes["moves"]:
+            print(
+                f"  {move['feature']} #{move['task']}   {move['from'] or 'unassigned'} → {move['to'] or 'unassigned'}"
+            )
+    for group in groups(report):
+        print(
+            f"\n{group['name']}  [{group['id'] or 'unassigned'}]   {group['done']}/{group['total']}   "
+            f"{rate(group)}   ·   {group['blocked']} blocked"
+        )
+        print(" ", group["goal"])
+        if group["scope_changes"]:
+            print(" ", scope_notice(group))
+            for ref in group["scope_changes"]:
+                children = ", ".join(f"#{i}" for i in ref["successors"])
+                detail = " → " + children if children else ""
+                print(f"  {ref['feature']} #{ref['task']} {ref['reason']}{detail}")
+        for t in group["tasks"]:
+            print(
+                f"  {t['feature']} #{t['task']}   {t['status']:<10} {t['name']}   {task_label(t, report['at'])}".rstrip()
+            )
+    if not report["milestones"]:
+        print("No milestones. Export a plan and add your first milestone.")
+
+
+def screen(report, w, h, index=0, offset=0):
+    """Keep the selected milestone and its open work visible on short terminals."""
+    items = groups(report)
+    if not items:
+        items = [report["unassigned"]]
+    index = index % len(items)
+    selected = items[index]
+    n = max(8, w - 4)
+    rows = []
+
+    def add(text="", bg="base"):
+        rows.append(surface("  " + text, w, bg))
+
+    add(
+        row(
+            ink("▂▄▆ DAILIES  /  Milestones", "mint", True),
+            ink((report["approved"] or "No plan") + "   " + clock(report["at"]), "text"),
+            n,
+        ),
+        "surface",
+    )
+    add(ink(heading(report), "ink", True))
+    day = report["today"]
+    summary = (
+        day_line(report)
+        if n >= 90
+        else f"Today   {day['opening']} start   +{day['added']} scope   {day['finished']} finished   {day['remaining']} left"
+    )
+    add(ink(summary, "muted"))
+    add()
+    visible = max(1, min(8, (h - 10) // 2))
+    start = min(max(0, index - visible // 2), max(0, len(items) - visible))
+    for i, g in enumerate(items[start : start + visible], start):
+        color = "mint" if i == index else "text"
+        status = (
+            f"{g['blocked']} blocked"
+            if g["blocked"]
+            else f"{g['left']} left"
+            if g["left"]
+            else "Tasks done"
+            if g["total"]
+            else "No scope"
+        )
+        extra = ink(f"  {status:>12}", "rose" if g["blocked"] else "muted") if n >= 60 else ""
+        progress = bar(g["done"], g["total"], min(30, n // 4)) + "  " if n >= 60 else ""
+        detail = progress + ink(f"{g['done']}/{g['total']}   {rate(g):>4}", color, True) + extra
+        if g["scope_changes"]:
+            detail = ink("Scope changed", "peach", True)
+        add(
+            row(ink(("› " if i == index else "  ") + g["name"], color, i == index), detail, n),
+            "surface" if i == index else "base",
+        )
+    add()
+    activity = f"{selected['finished_today']} finished today  ·  {selected['active']} active  ·  {index + 1}/{len(items)}"
+    add(
+        row(
+            ink(selected["name"], "ink", True),
+            ink(activity if n >= 64 else f"{index + 1}/{len(items)}", "muted"),
+            n,
+        )
+    )
+    add(ink(selected["goal"], "sky"))
+    if selected["scope_changes"]:
+        add(ink(scope_notice(selected), "peach"))
+    add(ink("─" * n, "rule"))
+    tasks = sorted(selected["tasks"], key=lambda t: t["status"] == "done")
+    room = max(0, h - len(rows) - 1)
+    offset = max(0, min(offset, len(tasks) - max(1, room)))
+    for t in tasks[offset : offset + room]:
+        state = t["status"]
+        color = {
+            "done": "mint",
+            "active": "peach",
+            "waiting": "rose",
+            "failed": "rose",
+            "stale": "rose",
+        }.get(state, "muted")
+        prefix = ink(f"{state.upper():<10} ", color, True) + ink(f"{t['feature']} #{t['task']}  ", "sky")
+        who = cell(ink(task_label(t, report["at"]), "muted"), min(54, n // 2), True) if n >= 76 else ""
+        add(row(prefix + ink(t["name"], "ink"), who, n), "hot" if state == "active" else "base")
+    if not tasks:
+        add(ink("No tasks assigned.", "muted"))
+    while len(rows) < h - 1:
+        add()
+    rows = rows[: max(0, h - 1)]
+    footer = f"Tab next  ·  j/k scroll  ·  q quit    {offset + 1 if tasks else 0}–{min(len(tasks), offset + room)} of {len(tasks)} tasks"
+    if report["retired"]:
+        footer += f"   ·   {len(report['retired'])} retired"
+    add(ink(footer, "mint"), "surface")
+    return rows, offset
+
+
+def navigate(key, index, offset):
+    """Return the requested milestone and first visible task for one keypress."""
+    if key in (b"\t", b"\x1b[C", b"\x1b[D"):
+        return index + (-1 if key == b"\x1b[D" else 1), 0
+    if key in (b"j", b"\x1b[B"):
+        return index, offset + 1
+    if key in (b"k", b"\x1b[A"):
+        return index, max(0, offset - 1)
+    return index, offset
+
+
+def watch(project):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return snapshot(project.run())
+    fd = sys.stdin.fileno()
+    previous = termios.tcgetattr(fd)
+    index = None
+    offset = 0
+    stamp = None
+    last_lines = []
+    try:
+        tty.setcbreak(fd)
+        sys.stdout.write("\033[?1049h\033[?25l")
+        while True:
+            # Read the generation before the snapshot so a concurrent write triggers another frame.
+            current = (
+                project.db.execute("PRAGMA data_version").fetchone()[0],
+                int(project.store.clock() // 60),
+            )
+            if current != stamp:
+                report = project.run()
+                if index is None:
+                    index = next((i for i, g in enumerate(groups(report)) if g["left"]), 0)
+                stamp = current
+            report["at"] = project.store.clock()
+            w, h = shutil.get_terminal_size()
+            lines, offset = screen(report, max(10, w - 1), max(2, h), index, offset)
+            sys.stdout.write(
+                "".join(
+                    f"\033[{y + 1};1H{line}\033[K"
+                    for y, line in enumerate(lines)
+                    if y >= len(last_lines) or last_lines[y] != line
+                )
+            )
+            last_lines = lines
+            sys.stdout.flush()
+            if not select.select([fd], [], [], 0.5)[0]:
+                continue
+            key = os.read(fd, 16)
+            if key in (b"q", b"Q", b"\x03", b""):
+                return
+            index, offset = navigate(key, index, offset)
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, previous)
+        sys.stdout.write("\033[?25h\033[?1049l")
+        sys.stdout.flush()

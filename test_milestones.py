@@ -1,0 +1,332 @@
+"""Cross-feature planning, review races, scope changes and the terminal view."""
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from dailies import cli, milestone_view, policy
+from dailies.dashboard import ESC, width
+from dailies.demo import milestone_demo
+from dailies.milestones import Project
+from dailies.storage import Store
+from dailies.tracker import Error
+
+NOW = datetime(2026, 12, 11, 15).timestamp()
+
+
+def goal(uid, tasks):
+    return {"id": uid, "name": uid.title(), "goal": "Confirm " + uid, "tasks": tasks}
+
+
+def plan():
+    return {
+        "version": 1,
+        "project": "Portal",
+        "milestones": [goal("profile", {"W": [2], "A": [1]}), goal("pilot", {})],
+    }
+
+
+class MilestoneTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "demo.db"
+        self.store = Store(self.path)
+        self.addCleanup(self.store.db.close)
+        self.project = Project(self.store, "Portal")
+        for key in ("W", "A", "X"):
+            self.write(key, "plan", title=key, project="Portal" if key != "X" else "Separate")
+            self.write(key, "add", name="Profile", milestone="Form" if key == "W" else None)
+        self.write("A", "add", name="Verify", test=True)
+
+    def write(self, key, verb, **data):
+        self.store.write(key, verb, "builder", user="Sam", now=NOW, **data)
+
+    def run_action(self, operation="show", **kwargs):
+        return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
+
+    def apply(self):
+        self.run_action("draft", document=plan())
+        return self.run_action("apply", draft="v1")
+
+    def test_proposal_never_edits_features_and_can_be_reviewed(self):
+        self.assertEqual(self.run_action()["unassigned"]["total"], 3)
+        before = self.store.latest_sequence()
+        preview = self.run_action("draft", document=plan())
+        self.assertEqual(preview["draft"], "v1")
+        self.assertEqual(self.run_action()["milestones"], [])
+        self.assertEqual(self.run_action("diff"), preview)
+        applied = self.run_action("apply", draft="v1")
+        self.assertEqual(applied["milestones"][0]["total"], 2)
+        self.assertIsNone(applied["milestones"][1]["percent"])
+        self.assertEqual(applied["unassigned"]["total"], 1)
+        self.assertEqual(self.store.latest_sequence(), before)
+        row = self.run_action("history")["history"][0]
+        self.assertEqual((row["approver"], row["agent"], row["approved"]), ("Riley", "planner", NOW))
+        with self.assertRaisesRegex(Error, "already applied"):
+            self.run_action("apply", draft="v1")
+        self.assertEqual(self.run_action("export", draft="v1")["milestones"], plan()["milestones"])
+
+    def test_rename_and_move_once(self):
+        self.apply()
+        self.write("W", "done", id=2)
+        doc = self.run_action("export")
+        profile, pilot = doc["milestones"]
+        profile["name"] = "Release candidate"
+        pilot["tasks"]["W"] = profile["tasks"].pop("W")
+        delta = self.run_action("draft", document=doc)["changes"]
+        self.assertEqual(delta["edited"][0]["before"]["name"], "Profile")
+        self.assertEqual(delta["moves"], [{"feature": "W", "task": 2, "from": "profile", "to": "pilot"}])
+        current = self.run_action("apply", draft="v2")
+        self.assertEqual([g["percent"] for g in current["milestones"]], [0, 100])
+        self.assertEqual(current["totals"]["done"], 1)
+        self.assertEqual(current["totals"]["total"], 3)
+        with self.assertRaisesRegex(Error, "stale base"):
+            self.run_action("draft", document=doc)
+
+    def test_bad_references_never_mutate_the_plan(self):
+        for mapping in (
+            {"A": [True]},
+            {"A": [1, 1]},
+            {"W": [1]},
+            {"A": [99]},
+            {"X": [1]},
+            {"A": []},
+            {"A": [0]},
+        ):
+            doc = plan()
+            doc["milestones"][0]["tasks"] = mapping
+            with self.subTest(mapping=mapping), self.assertRaises(Error):
+                self.run_action("draft", document=doc)
+        for bad in (
+            goal("profile", {}),
+            goal("unassigned", {}),
+            goal("again", {"A": [1]}),
+            goal("no spaces", {}),
+        ):
+            doc = plan()
+            doc["milestones"].append(bad)
+            with self.assertRaises(Error):
+                self.run_action("draft", document=doc)
+        self.assertFalse(self.run_action("history")["history"])
+
+    def test_stale_or_superseded_proposal(self):
+        self.run_action("draft", document=plan())
+        other = Store(self.path)
+        self.addCleanup(other.db.close)
+        other.write("W", "note", "Sam", now=NOW, detail="New context")
+        self.assertTrue(self.run_action("diff")["stale_draft"])
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.run_action("apply", draft="v1")
+        for _ in range(2):
+            self.run_action("draft", document=plan())
+        with self.assertRaisesRegex(Error, "superseded"):
+            self.run_action("apply", draft="v2")
+        self.write("X", "done", id=1)
+        self.assertEqual(self.run_action("apply", draft="v3")["approved"], "v3")
+
+    def test_split_dropped_reopened_and_unassigned(self):
+        self.apply()
+        self.write("W", "add", parent=2, name="New child")
+        self.write("A", "drop", id=1, detail="Deferred")
+        self.assertEqual(len(self.run_action()["retired"]), 2)
+        self.assertEqual(self.run_action()["unassigned"]["total"], 2)
+        self.assertEqual(self.run_action("export")["milestones"][0]["tasks"], {})
+        self.write("A", "reopen", id=1)
+        self.assertEqual(self.run_action()["milestones"][0]["total"], 1)
+        self.assertEqual(self.run_action()["totals"]["total"], 3)
+
+    def test_split_requires_review_until_explicit_reassignment(self):
+        self.apply()
+        self.write("A", "done", id=1)
+        self.assertEqual(self.run_action()["milestones"][0]["percent"], 50)
+        self.write("W", "add", parent=2, name="Test")
+        self.write("W", "add", parent=3, name="Unit")
+        self.write("W", "add", parent=2, name="Integration")
+        report = self.run_action()
+        group = report["milestones"][0]
+        self.assertIsNone(group["percent"])
+        self.assertEqual(group["scope_changes"][0]["successors"], [4, 5])
+        self.assertEqual(report["totals"]["total"], 4)
+        self.assertEqual(report["unassigned"]["total"], 3)
+        self.assertEqual(report["retired"][0]["milestone"], "profile")
+        for width_chars in (50, 114):
+            lines, _ = milestone_view.screen(report, width_chars, 20)
+            text = ESC.sub("", "\n".join(lines))
+            self.assertIn("Scope changed", text)
+            self.assertNotIn("Tasks done", text)
+            self.assertNotIn("100%", text)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            milestone_view.snapshot(report)
+        self.assertIn("W #2 split → #4, #5", output.getvalue())
+        doc = self.run_action("export")
+        doc["milestones"][0]["tasks"]["W"] = [4, 5]
+        self.run_action("draft", document=doc)
+        self.assertIsNone(self.run_action()["milestones"][0]["percent"])
+        applied = self.run_action("apply", draft="v2")
+        self.assertEqual(applied["milestones"][0]["percent"], 33)
+        self.assertEqual(applied["retired"], [])
+
+    def test_retired_task_can_be_removed_with_approval(self):
+        self.apply()
+        self.write("A", "done", id=1)
+        self.write("W", "drop", id=2, detail="Removed")
+        self.assertEqual(self.run_action()["retired"][0]["reason"], "dropped")
+        self.assertIsNone(self.run_action()["milestones"][0]["percent"])
+        self.run_action("draft", document=self.run_action("export"))
+        self.assertEqual(self.run_action("apply", draft="v2")["milestones"][0]["percent"], 100)
+
+    def test_export_rejects_foreign_and_divergent_task_ids(self):
+        other = Store(":memory:")
+        self.addCleanup(other.db.close)
+        other.write("W", "plan", "Sam", title="Work", project="Portal")
+        other.write("W", "add", "Sam", milestone="Form", name="Unrelated")
+        other.write("A", "plan", "Sam", title="API", project="Portal")
+        other.write("A", "add", "Sam", name="Request")
+        # The fixture's last event is in Portal, after two events in Separate.
+        other.write("X", "plan", "Sam", title="Elsewhere", project="Separate")
+        other.write("X", "add", "Sam", name="Other")
+        other.write("A", "add", "Sam", name="Test")
+        original = self.run_action("export")
+        original["milestones"] = plan()["milestones"]
+        destination = Project(other, "Portal")
+        self.assertEqual(destination.run()["base"].split("/")[:2], original["base"].split("/")[:2])
+        with self.assertRaisesRegex(Error, "different database"):
+            destination.run("draft", document=original)
+        with self.assertRaisesRegex(Error, "stale base"):
+            destination.run("draft", document=dict(original, source=destination.source))
+        self.assertEqual(destination.run("history")["history"], [])
+        self.run_action("draft", document=original)
+        self.assertEqual(self.run_action("export", draft="v1"), original)
+
+    def test_cloned_database_with_divergent_tasks(self):
+        clone = Store(":memory:")
+        self.addCleanup(clone.db.close)
+        self.store.db.backup(clone.db)
+        self.write("A", "add", name="Send invitation")
+        clone.write("A", "add", "Sam", name="Rewrite billing", now=NOW)
+        doc = self.run_action("export")
+        doc["milestones"] = [goal("pilot", {"A": [3]})]
+        with self.assertRaisesRegex(Error, "stale base"):
+            Project(clone, "Portal").run("draft", document=doc)
+
+    def test_wait_pause_active_and_clock_only_expiry(self):
+        self.apply()
+        self.write("W", "wait", id=2, detail="Test inbox")
+        self.write("A", "start", id=1)
+        report = self.run_action()
+        self.assertEqual(report["milestones"][0]["blocked"], 1)
+        self.assertEqual(report["totals"]["active"], 1)
+        self.assertEqual(self.project.run(now=NOW + 5500)["totals"]["stale"], 1)
+        self.write("A", "suspend")
+        self.assertEqual(self.run_action()["totals"]["active"], 0)
+        self.write("A", "resume")
+        self.assertEqual(self.run_action()["totals"]["active"], 1)
+        self.write("A", "done", id=1)
+        self.assertEqual(self.run_action()["milestones"][0]["finished_today"], 1)
+        tomorrow = self.project.run(now=NOW + 86400)
+        self.assertEqual(tomorrow["today"]["opening"], 2)
+        self.assertEqual(tomorrow["milestones"][0]["finished_today"], 0)
+
+    def test_upgrade_from_v3_preserves_existing_data(self):
+        before = self.store.event_batch(0, 20)
+        self.store.db.close()
+        with sqlite3.connect(self.path) as db:
+            db.execute("DROP TABLE milestone_plans")
+            db.execute("PRAGMA user_version=3")
+        db.close()
+        reopened = Store(self.path)
+        self.addCleanup(reopened.db.close)
+        self.assertEqual(reopened.event_batch(0, 20), before)
+        self.assertEqual(Project(reopened, "Portal").run()["totals"]["total"], 3)
+
+    def test_cli_yaml_roundtrip(self):
+        def command(*args):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(["milestones", *args]), 0)
+            return output.getvalue()
+
+        with patch.dict(os.environ, DAILIES_DB=str(self.path)):
+            path = self.path.with_suffix(".yaml")
+            doc = yaml.safe_load(command("export", "Portal"))
+            doc["milestones"] = plan()["milestones"]
+            path.write_text(yaml.safe_dump(doc))
+            draft = json.loads(command("draft", "Portal", "--from", str(path), "--json"))
+            self.assertIn("unassigned → profile", command("diff", "Portal"))
+            command("apply", "Portal", "--draft", draft["draft"])
+            self.assertEqual(json.loads(command("show", "Portal", "--json"))["approved"], "v1")
+            self.assertIn("approved by", command("history", "Portal"))
+            path.write_text("version: 1\nversion: 2")
+            with self.assertRaises(policy.ConfigError):
+                command("draft", "Portal", "--from", str(path))
+
+    def test_demo_and_screen(self):
+        stage = Store(":memory:", clock=lambda: NOW)
+        self.addCleanup(stage.db.close)
+        name = milestone_demo(stage)
+        data = Project(stage, name).run()
+        self.assertEqual(data["totals"]["percent"], 60)
+        self.assertEqual(data["today"]["opening"], 9)
+        self.assertEqual(data["today"]["added"], 1)
+        self.assertEqual([g["percent"] for g in data["milestones"]], [100, 60, 0])
+        for w, h in [(114, 21), (80, 24), (40, 10), (12, 3)]:
+            lines, _ = milestone_view.screen(data, w, h, index=1)
+            self.assertEqual(len(lines), h)
+            self.assertTrue(all(width(line) == w for line in lines))
+            if w == 114:
+                text = ESC.sub("", "\n".join(lines))
+                self.assertIn("Profile ready", text)
+                self.assertIn("Waiting for a test inbox", text)
+
+    def test_real_watch_tracks_another_process_and_tab(self):
+        import pty
+        import select
+        import subprocess
+        import sys
+        import time
+
+        self.apply()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        env = {**os.environ, "DAILIES_DB": str(self.path), "NO_COLOR": "1", "COLUMNS": "115", "LINES": "24"}
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-m", "dailies", "milestones", "watch", "Portal"],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=env,
+        )
+        os.close(slave)
+
+        def expect(text):
+            end = time.monotonic() + 5
+            seen = b""
+            while text not in seen and time.monotonic() < end:
+                if select.select([master], [], [], 0.2)[0]:
+                    seen += os.read(master, 65536)
+            self.assertIn(text, seen)
+
+        try:
+            expect(b"Confirm profile")
+            self.write("A", "done", id=1)
+            expect(b"1/3 done")
+            os.write(master, b"\t")
+            expect(b"Confirm pilot")
+            os.write(master, b"q")
+            expect(b"\033[?1049l")
+            self.assertEqual(proc.wait(timeout=4), 0)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=4)
