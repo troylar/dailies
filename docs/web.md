@@ -57,3 +57,9 @@ dailies web --no-open --port 8765
 ```
 
 Open the printed URL on this computer. Omit `--port` to choose an available port. Dailies binds to `127.0.0.1` and serves the page and its assets locally. Anyone with local access to that port can read the displayed work. Stop the server with **Ctrl+C** when you finish. The demo uses an isolated temporary database.
+
+## Web performance
+
+The issue list loads up to 60 rows at a time. The browser keeps the existing list when a refresh produces the same rows. Unchanged requests return an empty 304 response. The milestone view reuses the latest project’s task projection and replays only changed issues during the same local day.
+
+Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times. These measurements cover the local API.

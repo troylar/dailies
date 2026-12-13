@@ -62,7 +62,7 @@ def portfolio(store, params, now):
     }
 
 
-def view(path, query, etag, sample, daily=None):
+def view(path, query, etag, sample, daily=None, milestones=None):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
     require(mode in ("work", "portfolio", "briefing"), "Unknown view.")
@@ -93,7 +93,10 @@ def view(path, query, etag, sample, daily=None):
             store.refresh(summaries, projects=scope)
             rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
-                data["overview"] = web_overview.portfolio_data(store, rows, project, now)
+                cache = milestones or web_overview.MilestoneCache()
+                data["overview"] = web_overview.portfolio_data(
+                    rows, project, now, lambda: cache.read(store, project, now, source, sequence)
+                )
             else:
                 data["briefing"] = (daily or web_overview.DailyCache()).read(
                     store, rows, now, source, sequence
@@ -143,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.headers.get("If-None-Match"),
                     self.server.sample,
                     self.server.daily,
+                    self.server.milestones,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -173,6 +177,7 @@ def server(path, port, sample):
     http.database = Path(path).expanduser()
     http.sample = sample
     http.daily = web_overview.DailyCache()
+    http.milestones = web_overview.MilestoneCache()
     return http
 
 

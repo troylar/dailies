@@ -60,19 +60,19 @@
     "image": "428c637e99c351bcf847141024262404614e4d63b8fb7ad18fb4316a6c690ce6"
   },
   "web": {
-    "source": "5ef8051404be64f523bbd2e83aaf1c348911b650c4638279346b8bd9d981d068",
+    "source": "b0ee5508786244155ab22d077adbbd1d266c17410322713868b24deb3f8fa3f5",
     "image": "357b0bce406eee3e84f75a0699780bf7fb9ce09c7a308b39a5477766ede746f9"
   },
   "web-milestones": {
-    "source": "3a0fbeb15059b44ccdffb24409a7a218e461726551289ae80cc98e0a88b1bfd2",
+    "source": "acc5d65138ea1b24417aa59c22ac08a5524b0a33d36bb54f326b48dd79f6d595",
     "image": "75692af2c0efd69598a61a908231526d59a9a193984922ba9dfba49b3ba9fca7"
   },
   "web-briefing": {
-    "source": "57c83c5318771b72b0a5afe6791f166d6792036774aa43bb5497f020b7ea678d",
+    "source": "fa0c2bd5b7ef38d8d6c9e1ae18b130cb51fc4ab4e746ce8ceea7133c1ea3a905",
     "image": "365aa89ccfed1eaf67d4a4f5fe12c00d84585b9fbc056413a27667b1256151af"
   },
   "web-dark": {
-    "source": "eb2a75f2b52bafbcef1bf77b0c65e9c59bda9c3fea415a8ead57cf99321ba8c4",
-    "image": "8dbecc9f5e06e2d752f89b3d4f064c55915e0d96f2b6a8cba5bd89aac5216bbc"
+    "source": "f50879bbd109e874732219deb60d428fac6fd4bb63fc834abf4498deb6125006",
+    "image": "37951bbed90b8a2600a4fbf5ca51b517f6429ef67b4803b1005632d721d7637b"
   }
 }

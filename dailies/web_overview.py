@@ -7,7 +7,7 @@ from itertools import islice
 from threading import Lock
 
 from . import reports
-from .milestones import Project, day_scope
+from .milestones import Project, ProjectScope, day_scope
 
 MAX_ITEMS = 12
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
@@ -35,11 +35,33 @@ def next_items(rows, now):
             }
 
 
-def portfolio_data(store, rows, project, now):
+class MilestoneCache:
+    """Reuse the leaf projection for the most recently viewed project."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.identity = None
+        self.sequence = 0
+        self.scope = ProjectScope()
+
+    def read(self, store, project, now, source, sequence):
+        with self.lock:
+            identity = (source, project)
+            if self.identity != identity or sequence < self.sequence:
+                self.scope = ProjectScope()
+                self.identity = identity
+            self.sequence = sequence
+            return Project(store, project, scope=self.scope).current(now)
+
+
+def portfolio_data(rows, project, now, milestone_report):
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["project"]].append(row)
-    result = {"projects": [], "focus": list(islice(next_items(rows, now), MAX_ITEMS))}
+    result = {
+        "projects": [],
+        "focus": list(islice(next_items(grouped.get(project, rows), now), MAX_ITEMS)),
+    }
     for name, members in sorted(grouped.items(), key=lambda pair: pair[0].casefold()):
         result["projects"].append(
             {
@@ -53,7 +75,7 @@ def portfolio_data(store, rows, project, now):
             }
         )
     if project and project in grouped:
-        model = Project(store, project).current(now)
+        model = milestone_report()
         groups = model["milestones"]
         if model["unassigned"]["total"] or not groups:
             groups.append(model["unassigned"])
@@ -79,7 +101,6 @@ def portfolio_data(store, rows, project, now):
             group["issues"] = list(islice(members.values(), MAX_ITEMS))
             group["scopeChanged"] = bool(group.pop("scope_changes"))
         result["plan"] = {"approved": model["approved"], "groups": groups}
-        result["focus"] = list(islice(next_items(grouped[project], now), MAX_ITEMS))
     return result
 
 

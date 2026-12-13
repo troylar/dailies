@@ -67,8 +67,9 @@ class WebTests(unittest.TestCase):
         projects = web.view(self.path, "view=portfolio", None, True)[2]["overview"]["projects"]
         self.assertEqual([(p["name"], p["done"], p["total"]) for p in projects], [("Portal", 6, 10)])
         query = "view=portfolio&project=Portal"
+        cache = web.web_overview.MilestoneCache()
         with patch("dailies.storage.time.time", return_value=now):
-            status, tag, data = web.view(self.path, query, None, True)
+            status, tag, data = web.view(self.path, query, None, True, milestones=cache)
             self.assertEqual(status, 200)
             rows = data["overview"]["plan"]["groups"]
             profile = rows[1]
@@ -79,15 +80,30 @@ class WebTests(unittest.TestCase):
             draft = plan.run("export")
             draft["milestones"][1]["name"] = "Contact details"
             plan.run("draft", document=draft)
-            self.assertEqual(web.view(self.path, query, tag, True)[0], 304)
+            self.assertEqual(web.view(self.path, query, tag, True, milestones=cache)[0], 304)
             seq = writer.latest_sequence()
             plan.run("apply", draft="v2")
             self.assertEqual(seq, writer.latest_sequence())
-            status, _, data = web.view(self.path, query, tag, True)
+            status, _, data = web.view(self.path, query, tag, True, milestones=cache)
             self.assertEqual(status, 200)
             self.assertEqual(data["overview"]["plan"]["groups"][1]["name"], "Contact details")
+            with patch.object(
+                Store, "read", side_effect=AssertionError("Replayed unchanged issue history")
+            ):
+                fresh = web.view(self.path, query, None, True, milestones=cache)[2]
+            self.assertEqual(fresh["overview"]["plan"]["groups"][1]["name"], "Contact details")
+            read = Store.read
+            replays = []
+
+            def record_read(store, key):
+                replays.append(key)
+                return read(store, key)
+
             writer.write("WEB-14", "drop", "Riley", id=4, detail="Moved out of scope")
-            pilot = web.view(self.path, query, None, True)[2]["overview"]["plan"]["groups"][2]
+            with patch.object(Store, "read", record_read):
+                updated = web.view(self.path, query, None, True, milestones=cache)[2]
+            self.assertEqual(replays, ["WEB-14"])
+            pilot = updated["overview"]["plan"]["groups"][2]
             self.assertTrue(pilot["scopeChanged"])
 
     def test_daily_counts_reconcile_after_changes_and_rollover(self):

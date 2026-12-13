@@ -97,6 +97,8 @@ let page = 0,
   request;
 const folded = new Set();
 let briefPreview = false;
+let renderedProjects;
+let renderedList;
 function setSelection(key) {
   if (selected !== key) {
     tab = "Tasks";
@@ -114,8 +116,9 @@ function showList() {
   const options =
     '<option value="">All projects</option>' +
     projects.map((p) => '<option value="' + esc(p) + '">' + esc(p) + "</option>").join("");
-  if (project.innerHTML !== options) {
+  if (renderedProjects !== options) {
     project.innerHTML = options;
+    renderedProjects = options;
   }
   project.value = current;
   const grouped = new Map();
@@ -141,13 +144,17 @@ function showList() {
       .join("")}</section>`,
     )
     .join("");
-  $("#list").innerHTML =
+  const markup =
     groups +
     (count > pageSize
       ? `<div class="pager"><button data-page="-1" ${page ? "" : "disabled"}>Previous</button>
     <span>${page + 1} / ${Math.ceil(count / pageSize)}</span>
     <button data-page="1" ${(page + 1) * pageSize >= count ? "disabled" : ""}>Next</button></div>`
       : "");
+  if (renderedList !== markup) {
+    $("#list").innerHTML = markup;
+    renderedList = markup;
+  }
 }
 
 // Each step is a real task transition. Time gaps and changes to scope retain their width.

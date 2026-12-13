@@ -6,8 +6,9 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
-from dailies import dashboard, display
+from dailies import dashboard, display, web, web_overview
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -101,6 +102,28 @@ def exercise():
                 round((time.perf_counter() - start) * 1000, 2),
                 "ms",
             )
+            daily = web_overview.DailyCache()
+            milestones = web_overview.MilestoneCache()
+            view_latencies = {
+                "view=portfolio": [],
+                "view=portfolio&project=Project-0": [],
+                "view=briefing": [],
+            }
+
+            def check_web_views():
+                for query, timings in view_latencies.items():
+                    with patch("dailies.storage.time.time", return_value=time.time()):
+                        started = time.perf_counter()
+                        status, tag, payload = web.view(path, query, None, False, daily, milestones)
+                        timings.append(1000 * (time.perf_counter() - started))
+                        assert status == 200
+                        assert len(payload["rows"]) <= web.PAGE_SIZE
+                        assert len(json.dumps(payload).encode()) < 64 * 1024
+                        assert web.view(path, query, tag, False, daily, milestones) == (304, tag, None)
+                    if query == "view=portfolio":
+                        assert sum(p["total"] for p in payload["overview"]["projects"]) == 100000
+
+            check_web_views()
             writes, reads = [], []
             for i in range(50):
                 start = time.perf_counter()
@@ -117,6 +140,10 @@ def exercise():
                 )
                 assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
                 reads.append(1000 * (time.perf_counter() - start))
+                check_web_views()
+            for query, timings in view_latencies.items():
+                warm_p95 = statistics.quantiles(timings[1:], n=20)[18]
+                print(f"{query}: cold {timings[0]:.1f} ms, update p95 {warm_p95:.1f} ms")
             assert project.run()["milestones"][0]["active"] == 3
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10

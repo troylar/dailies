@@ -163,34 +163,46 @@ def project_tasks(feature, midnight):
     return FeatureScope(tasks, today, children, identity)
 
 
+class ProjectScope:
+    """Reusable leaf projection without a database connection."""
+
+    def __init__(self):
+        self.features = {}
+        self.day = None
+        self.revision = 0
+
+
 class Project:
     """One consistent SQLite read per report, refreshing only changed features."""
 
-    def __init__(self, store, project):
+    def __init__(self, store, project, *, scope=None):
         self.store = store
         self.db = store.db
         self.project = project
         self.source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
-        self.cache = {}
-        self.day = None
-        self.revision = 0
+        self.scope = scope or ProjectScope()
 
     def _refresh(self, now):
         day = date.fromtimestamp(now)
-        if day != self.day:
-            self.day, self.revision, self.cache = day, 0, {}
+        if day != self.scope.day:
+            self.scope.day = day
+            self.scope.revision = 0
+            self.scope.features.clear()
         midnight = datetime.combine(day, datetime.min.time()).timestamp()
         changed = self.db.execute(
             "SELECT feature,revision FROM summaries WHERE project=? AND revision>? ORDER BY revision",
-            (self.project, self.revision),
+            (self.project, self.scope.revision),
         )
         for key, seq in changed:
-            self.cache[key] = project_tasks(self.store.read(key), midnight)
-            self.revision = seq
-        require(self.cache, f"No features in project {self.project}. Use dailies list to find a project.")
+            self.scope.features[key] = project_tasks(self.store.read(key), midnight)
+            self.scope.revision = seq
+        require(
+            self.scope.features,
+            f"No features in project {self.project}. Use dailies list to find a project.",
+        )
         leaves = {}
         daily = Counter()
-        for scope in self.cache.values():
+        for scope in self.scope.features.values():
             for ref, task in scope.tasks.items():
                 leaves[ref] = (
                     dict(task, status="stale")
@@ -210,14 +222,14 @@ class Project:
         digest = hashlib.sha256(self.source.encode())
         # Independent copies can approve different plans at the same revision.
         digest.update(json.dumps(goals, sort_keys=True).encode())
-        for key in sorted(self.cache):
-            digest.update(self.cache[key].identity)
-        return f"v{active}/{self.revision}/{digest.hexdigest()}"
+        for key in sorted(self.scope.features):
+            digest.update(self.scope.features[key].identity)
+        return f"v{active}/{self.scope.revision}/{digest.hexdigest()}"
 
     def _retired(self, mapping, leaves):
         """Find live successors of split tasks without assigning unapproved work."""
         for key, task in sorted(mapping.keys() - leaves.keys()):
-            tree = self.cache[key].children
+            tree = self.scope.features[key].children
             pending = list(tree.get(task, ()))
             successors = []
             while pending:
