@@ -21,7 +21,7 @@ class TeamTest(unittest.TestCase):
         self.send(0, "plan", title="Client update")
         self.send(1, "add", name="Write")
 
-    def send(self, t, verb, user="Alex", **data):
+    def send(self, t, verb, user="Riley", **data):
         return self.store.write("X", verb, "Codex", now=t, user=user, **data)
 
     def test_shared_tool_and_handoff(self):
@@ -37,12 +37,12 @@ class TeamTest(unittest.TestCase):
         rev = self.store.refresh(cache)
         self.assertEqual(display.choose(cache, True, 6, ["Pat"]), [])
         self.assertEqual(len(display.choose(cache, False, 6, ["Pat"])), 1)
-        self.assertEqual(len(display.choose(cache, True, 6, ["Alex"])), 1)
+        self.assertEqual(len(display.choose(cache, True, 6, ["Riley"])), 1)
         self.send(7, "end", name="build", lane="build", outcome="ok")
         self.send(8, "pause", id=1)
         self.send(9, "start", "Pat", id=1)
         self.store.refresh(cache, rev)
-        self.assertEqual(display.choose(cache, True, 10, ["Alex"]), [])
+        self.assertEqual(display.choose(cache, True, 10, ["Riley"]), [])
         self.assertEqual(display.choose(cache, True, 10, ["Pat"])[0]["running"][0]["user"], "Pat")
 
     def test_review_windows_and_aliases(self):
@@ -147,7 +147,7 @@ class TeamTest(unittest.TestCase):
                         self.assertTrue(all(dashboard.width(line) == w for line in lines), (mode, w))
                         self.assertEqual(any("\033" in line for line in lines), not plain)
                         if mode == "show" and w >= 110:
-                            for text in ["BURNDOWN", "demo/api#91", "Alex / Codex", "60%"]:
+                            for text in ["BURNDOWN", "demo/api#91", "Riley / Codex", "60%"]:
                                 self.assertIn(text, "".join(lines))
                 empty, _, _ = dashboard.screen([], None, None, "show", t, 80, 24)
                 self.assertIn("dailies plan", "".join(empty))

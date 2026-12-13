@@ -1,5 +1,7 @@
 # A shared process with local data
 
+[Visual handbook](docs/index.md) · [Worked gate example](docs/teams.md) · [Sample report](docs/reports.md) · [Hook tutorial](docs/hooks.md)
+
 Each developer keeps a separate local SQLite file. Commit the team YAML to your project, then use the same version on each machine. The file shares rules. The database and its contents stay local. Multiple agents on one machine can work on the same feature using the same database.
 
 ## Choose a team

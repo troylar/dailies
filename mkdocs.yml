@@ -1,0 +1,45 @@
+site_name: Dailies
+site_description: A visual guide to tracking software work from plan to release.
+use_directory_urls: false
+theme:
+  name: material
+  custom_dir: overrides
+  logo: mark.svg
+  favicon: mark.svg
+  font: false
+  features:
+    - navigation.sections
+    - navigation.footer
+    - content.code.copy
+    - toc.follow
+plugins: []
+hooks:
+  - tools/search.py
+extra_css:
+  - guide.css
+extra_javascript:
+  - guide.js
+markdown_extensions:
+  - tables
+  - attr_list
+  - pymdownx.highlight:
+      pygments_lang_class: true
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+nav:
+  - Overview: index.md
+  - Get started:
+      - Your first feature: start.md
+      - Dashboard tour: tour.md
+      - Progress and timing: progress.md
+  - Work together:
+      - Work with agents: agents.md
+      - Team rules and review: teams.md
+      - Publish a report: reports.md
+      - Build a hook: hooks.md
+  - Reference:
+      - Commands: commands.md
+      - Troubleshooting: help.md
+      - Features: features.md
+      - Maintain the guide: maintainers.md

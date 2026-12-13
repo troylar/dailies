@@ -4,13 +4,9 @@
 
 Dailies is a local Python tracker for developers and coding agents. Group related issues into a feature, break it into nested tasks and watch the work change as people and tools report progress.
 
-```text
-GH-52   Publish a client update                           ACTIVE
-Tasks       6 of 10 complete  ━━━━━━━━━━━━────────  4 left
-Workflow    3 of 5  ·  unit-tests running for 6 min
-Delivery    2 of 6 stages confirmed  ·  Unit tests next
-Time        4h 10m active  ·  50m paused  ·  5h elapsed
-```
+[![Dailies terminal with a task tree, remaining work, burndown chart and pull requests](docs/images/show.png)](docs/tour.md)
+
+**[Visual handbook](docs/index.md)** · [First feature](docs/start.md) · [All nine views](docs/tour.md) · [Command reference](docs/commands.md) · [Troubleshooting](docs/help.md)
 
 This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
 
@@ -30,6 +26,10 @@ dailies demo
 Alternatively, install from the checkout with `uv tool install .`. Use `python -m dailies` from the project directory to run the source directly.
 
 [Feature overview](docs/features.md) · [Team guide](GUIDE.md) · [Agent instructions](SKILL.md) · [Contributing](CONTRIBUTING.md)
+
+### Read the guide offline
+
+Use the [local build instructions](docs/maintainers.md) to generate a searchable handbook. Open `site/index.html` after the build. The Markdown and screenshots here also work without any build step.
 
 ## Try it first
 
@@ -55,7 +55,7 @@ dailies watch
 dailies watch GH-52 APP-312
 dailies watch --project Dailies --project Dispatch
 dailies watch --active
-dailies watch --user Alex --active
+dailies watch --user Riley --active
 ```
 
 Combine filters to narrow the display. Keep different selections open in separate terminal panes. Run `dailies list` for the short version. A single issue key opens its task tree directly. Multiple issues start in the portfolio. Use `--active` to show only issues with a running task or step.
@@ -65,11 +65,11 @@ Combine filters to narrow the display. Keep different selections open in separat
 A person and a coding tool can report separately. Dailies defaults to your local login name. Set the person once in each shell, then give each concurrent tool a distinct name. Override either on one write with `--user` or `--agent`. Local labels provide attribution only. Anyone with access to the same writable database can supply them. Dailies has no login, permissions or remote team sync. Existing events keep their original actor and have no inferred user.
 
 ```sh
-export DAILIES_USER=Alex
+export DAILIES_USER=Riley
 export DAILIES_AGENT=Codex
 dailies users
-dailies list --user Alex --user Sam
-dailies timeline GH-52 --user Alex
+dailies list --user Riley --user Sam
+dailies timeline GH-52 --user Riley
 ```
 
 On `list`, `watch` and `prs`, repeating `--user` includes features touched by any listed person. Add `--active` to require current work by one of those people. The timeline filter selects individual events. To hand off a running task, pause it with the same person and tool that claimed it, then have the next person start it. Use different lanes for parallel step timers.
@@ -114,7 +114,7 @@ The command wrapper passes through output and returns the process exit code. Onl
 One feature can span multiple PRs and repositories. A user or agent records each observed change. The following examples assume GH-52 and tasks 2 and 4 exist in your local database.
 
 ```sh
-dailies pr GH-52 'team/web#83' draft --title "Draft editor" --author Alex --task 2
+dailies pr GH-52 'team/web#83' draft --title "Draft editor" --author Riley --task 2
 dailies pr GH-52 'https://github.com/team/web/pull/83' review
 dailies pr GH-52 'team/api#91' open --task 2 --task 4
 dailies pr GH-52 'team/web#83' changes --note "Add a keyboard test"

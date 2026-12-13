@@ -33,7 +33,7 @@ class DeliveryTests(unittest.TestCase):
         self.addCleanup(self.store.db.close)
         self.send(0, "plan", title="A < B & C", project="Demo")
 
-    def send(self, t, kind, user="Alex", **fields):
+    def send(self, t, kind, user="Riley", **fields):
         return self.store.write("X", kind, "Codex", now=t, user=user, **fields)
 
     def test_stages_snapshot_and_reopen(self):
@@ -190,7 +190,7 @@ class DeliveryTests(unittest.TestCase):
         self.store.write("W", "plan", "Codex", now=0, profile=rules, title="Review")
 
         def write(t, kind, **data):
-            return self.store.write("W", kind, "Codex", now=t, user="Alex", **data)
+            return self.store.write("W", kind, "Codex", now=t, user="Riley", **data)
 
         write(1, "stage", name="build")
         ref = "a/b#1"

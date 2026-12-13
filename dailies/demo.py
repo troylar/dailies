@@ -8,8 +8,8 @@ def demo(store):
     t = time.time() - 300 * 60
 
     def put(m, verb, **kw):
-        user = kw.pop("user", "Sam" if 115 <= m < 190 else "Alex")
-        store.write(key, verb, "Codex" if user == "Alex" else "Claude", user=user, now=t + m * 60, **kw)
+        user = kw.pop("user", "Sam" if 115 <= m < 190 else "Riley")
+        store.write(key, verb, "Codex" if user == "Riley" else "Claude", user=user, now=t + m * 60, **kw)
 
     put(
         0,
@@ -53,20 +53,20 @@ def demo(store):
                 ref="demo/web#83",
                 status="draft",
                 title="Draft comparison",
-                author="Alex",
+                author="Riley",
                 tasks=[2, 3, 4],
             )
         if i == 7:
             put(165, "add", name="Reject stale drafts", parent=5)
             put(178, "pr", ref="demo/web#83", status="approved", user="Sam")
-        put(b, "done", id=i, user="Sam" if i in (6, 7) else "Alex")
+        put(b, "done", id=i, user="Sam" if i in (6, 7) else "Riley")
         if i == 4:
             put(
                 115,
                 "pr",
                 ref="demo/web#83",
                 status="review",
-                user="Alex",
+                user="Riley",
             )
         if i == 7:
             put(190, "pr", ref="demo/web#83", status="merged", user="Sam")
@@ -80,7 +80,7 @@ def demo(store):
         ref="demo/api#91",
         status="draft",
         title="Stale draft check",
-        author="Alex",
+        author="Riley",
         tasks=[8, 13],
     )
     put(294, "end", name="implement", lane="factory", outcome="ok")
