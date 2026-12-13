@@ -1,19 +1,80 @@
+import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 
+from dailies import __version__, cli
 from dailies.demo import demo
 from dailies.reports import choose, daily, snapshot
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error, Feature, flow_eta, historical, task_eta
+
+
+class FirstRunTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.db = Path(work.name) / "practice #1.db"
+        env = patch.dict(os.environ, DAILIES_DB=str(self.db), DAILIES_TEAM="", DAILIES_CONFIG="")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def command(self, *args, interactive=True):
+        out = io.StringIO()
+        with redirect_stdout(out), patch.object(out, "isatty", return_value=interactive):
+            try:
+                cli.main(args)
+            except SystemExit as exc:
+                self.assertEqual(exc.code, 0)
+        return out.getvalue()
+
+    def test_discovery_does_not_create_or_migrate_storage(self):
+        self.assertIn("Start here", self.command("--help"))
+        self.assertIn("dailies add", self.command("--help"))
+        self.assertIn("dailies add", self.command("add", "--help"))
+        self.assertIn(__version__, self.command("--version"))
+        self.assertIn(f'version = "{__version__}"', Path(__file__).with_name("pyproject.toml").read_text())
+        self.assertIn("No database yet", self.command("info"))
+        self.assertFalse(self.db.exists())
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("PRAGMA user_version=3")
+            data = json.loads(self.command("info", "--json"))
+            self.assertEqual(data["database"], str(self.db.resolve()))
+            self.assertEqual(data["schema"], 3)
+            self.assertIn("Back up", self.command("info"))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0], 0)
+
+    def test_guidance_uses_real_keys_and_ids(self):
+        self.assertIn("dailies plan", self.command())
+        self.assertIn("dailies add APP-42", self.command("plan", "APP-42", "Invite"))
+        self.assertIn("dailies add APP-42", self.command("show", "APP-42"))
+        text = self.command("add", "APP-42", "Write", "--group", "Email")
+        self.assertIn("Group #1", text)
+        self.assertIn("Task #2", text)
+        self.assertIn("dailies start APP-42 2", text)
+        with self.assertRaisesRegex(Error, "dailies start APP-42 2"):
+            self.command("start", "APP-42", "1")
+        self.assertIn("dailies watch APP-42", self.command("start", "APP-42", "2"))
+        self.assertIn("dailies today APP-42", self.command("done", "APP-42", "2"))
+
+    def test_legacy_alias_and_pipes(self):
+        self.command("plan", "A", "New")
+        text = self.command("add", "A", "First", "--milestone", "Pilot", interactive=False)
+        self.assertIn("add #2 First", text)
+        self.assertNotIn("Next", text)
+        second = json.loads(self.command("add", "A", "Second", "--group", "Pilot", "--json"))
+        self.assertEqual((second["parent"], second["id"]), (1, 3))
 
 
 class TrackerTest(unittest.TestCase):

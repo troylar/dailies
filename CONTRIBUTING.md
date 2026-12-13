@@ -18,6 +18,22 @@ ruff format --check .
 
 The demo uses memory and the tests use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
 
+## Check coverage
+
+Use Python 3.13 for the coverage job. The application and ordinary unit tests still support Python 3.9. The optional test dependency stays out of the runtime install.
+
+```sh
+python -m pip install '.[test]'
+python -m coverage erase
+python -B -m coverage run -m unittest -v
+python -m coverage report --fail-under=100
+python -m coverage html
+```
+
+Open `htmlcov/index.html` for individual lines and missing branches. The report includes all modules in `dailies/` and Python subprocesses launched by the tests. Examples, tests and documentation tooling are outside that package. CI checks the combined statement and branch result on Ubuntu with Python 3.13. A covered line still needs an assertion about observable behavior.
+
+Use a disposable Store for each test. Supply a clock to `Store` or pass `now` for individual events. Exercise navigation with `display.navigate` and `milestone_view.navigate`. For subprocess failures, supply `spawn` to `cli.timed` or `run` and `sleep` to `hooks.dispatch`. Keep the real terminal, SQLite and installed CLI tests as a second check.
+
 ## Where changes belong
 
 - `dailies/tracker.py` handles transitions and time accounting. Test both live updates and replay of stored histories.

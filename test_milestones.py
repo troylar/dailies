@@ -145,6 +145,81 @@ class MilestoneTest(unittest.TestCase):
         self.assertEqual(self.run_action()["milestones"][0]["total"], 1)
         self.assertEqual(self.run_action()["totals"]["total"], 3)
 
+    def test_split_requires_review_until_explicit_reassignment(self):
+        self.apply()
+        self.write("A", "done", id=1)
+        self.assertEqual(self.run_action()["milestones"][0]["percent"], 50)
+        self.write("W", "add", parent=2, name="Test")
+        self.write("W", "add", parent=3, name="Unit")
+        self.write("W", "add", parent=2, name="Integration")
+        report = self.run_action()
+        group = report["milestones"][0]
+        self.assertIsNone(group["percent"])
+        self.assertEqual(group["scope_changes"][0]["successors"], [4, 5])
+        self.assertEqual(report["totals"]["total"], 4)
+        self.assertEqual(report["unassigned"]["total"], 3)
+        self.assertEqual(report["retired"][0]["milestone"], "profile")
+        for width_chars in (50, 114):
+            lines, _ = milestone_view.screen(report, width_chars, 20)
+            text = ESC.sub("", "\n".join(lines))
+            self.assertIn("Scope changed", text)
+            self.assertNotIn("Tasks done", text)
+            self.assertNotIn("100%", text)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            milestone_view.snapshot(report)
+        self.assertIn("W #2 split → #4, #5", output.getvalue())
+        doc = self.run_action("export")
+        doc["milestones"][0]["tasks"]["W"] = [4, 5]
+        self.run_action("draft", document=doc)
+        self.assertIsNone(self.run_action()["milestones"][0]["percent"])
+        applied = self.run_action("apply", draft="v2")
+        self.assertEqual(applied["milestones"][0]["percent"], 33)
+        self.assertEqual(applied["retired"], [])
+
+    def test_retired_task_can_be_removed_with_approval(self):
+        self.apply()
+        self.write("A", "done", id=1)
+        self.write("W", "drop", id=2, detail="Removed")
+        self.assertEqual(self.run_action()["retired"][0]["reason"], "dropped")
+        self.assertIsNone(self.run_action()["milestones"][0]["percent"])
+        self.run_action("draft", document=self.run_action("export"))
+        self.assertEqual(self.run_action("apply", draft="v2")["milestones"][0]["percent"], 100)
+
+    def test_export_rejects_foreign_and_divergent_task_ids(self):
+        other = Store(":memory:")
+        self.addCleanup(other.db.close)
+        other.write("W", "plan", "Sam", title="Work", project="Portal")
+        other.write("W", "add", "Sam", milestone="Form", name="Unrelated")
+        other.write("A", "plan", "Sam", title="API", project="Portal")
+        other.write("A", "add", "Sam", name="Request")
+        # The fixture's last event is in Portal, after two events in Separate.
+        other.write("X", "plan", "Sam", title="Elsewhere", project="Separate")
+        other.write("X", "add", "Sam", name="Other")
+        other.write("A", "add", "Sam", name="Test")
+        original = self.run_action("export")
+        original["milestones"] = plan()["milestones"]
+        destination = Project(other, "Portal")
+        self.assertEqual(destination.run()["base"].split("/")[:2], original["base"].split("/")[:2])
+        with self.assertRaisesRegex(Error, "different database"):
+            destination.run("draft", document=original)
+        with self.assertRaisesRegex(Error, "stale base"):
+            destination.run("draft", document=dict(original, source=destination.source))
+        self.assertEqual(destination.run("history")["history"], [])
+        self.run_action("draft", document=original)
+        self.assertEqual(self.run_action("export", draft="v1"), original)
+
+    def test_cloned_database_with_divergent_tasks(self):
+        clone = Store(":memory:")
+        self.addCleanup(clone.db.close)
+        self.store.db.backup(clone.db)
+        self.write("A", "add", name="Send invitation")
+        clone.write("A", "add", "Sam", name="Rewrite billing", now=NOW)
+        doc = self.run_action("export")
+        doc["milestones"] = [goal("pilot", {"A": [3]})]
+        with self.assertRaisesRegex(Error, "stale base"):
+            Project(clone, "Portal").run("draft", document=doc)
+
     def test_wait_pause_active_and_clock_only_expiry(self):
         self.apply()
         self.write("W", "wait", id=2, detail="Test inbox")
@@ -197,11 +272,10 @@ class MilestoneTest(unittest.TestCase):
                 command("draft", "Portal", "--from", str(path))
 
     def test_demo_and_screen(self):
-        with patch("time.time", return_value=NOW):
-            stage = Store(":memory:")
-            self.addCleanup(stage.db.close)
-            name = milestone_demo(stage)
-            data = Project(stage, name).run()
+        stage = Store(":memory:", clock=lambda: NOW)
+        self.addCleanup(stage.db.close)
+        name = milestone_demo(stage)
+        data = Project(stage, name).run()
         self.assertEqual(data["totals"]["percent"], 60)
         self.assertEqual(data["today"]["opening"], 9)
         self.assertEqual(data["today"]["added"], 1)

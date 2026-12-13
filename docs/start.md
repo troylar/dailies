@@ -12,8 +12,12 @@ cd dailies
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
+dailies --version
+dailies info
 dailies demo
 ```
+
+`dailies info` shows the database location and schema without creating or upgrading the file. When upgrading from an earlier version, back up the database and update every local client before using a command such as `list`. The demo runs entirely in memory.
 
 In a new terminal, activate the environment again from the repository root. If you prefer a standalone executable, run `uv tool install .` from the checkout instead.
 
@@ -43,12 +47,14 @@ For ongoing work, start a new shell and leave `DAILIES_DB` unset to use the defa
 ```sh
 dailies plan APP-42 "Normalize display names" --project Portal --ref APP-42
 dailies link APP-42 API-18
-dailies add APP-42 "Choose a normalization rule" --milestone "Display names"
+dailies add APP-42 "Choose a normalization rule" --group "Display names"
 dailies add APP-42 "Verify surrounding spaces" --parent 1 --test
 dailies show APP-42
 ```
 
-The two references point to one feature. Dailies stores them as labels. The milestone gets ID **1**, the decision gets **2** and the test gets **3**. Only the two leaves count toward progress. Use the IDs your own commands return.
+The two references point to one feature. Dailies stores them as labels. The task group gets ID **1**, the decision gets **2** and the test gets **3**. Only the two leaves count toward progress. Use the IDs your own commands return. In a terminal Dailies labels the group and task separately, then suggests a command using the new task ID. Piped output and `--json` stay suitable for scripts.
+
+Use `--group` to organize one feature. The older `--milestone` flag still creates a group. [Project milestones](milestones.md) are separate outcomes that can combine tasks from several features.
 
 ### Record the decision
 
@@ -60,7 +66,7 @@ dailies done APP-42 2 "Use Python str.strip()"
 dailies show APP-42
 ```
 
-Look for **1 of 2** tasks complete. To see changes live while you work, run `dailies watch APP-42` in a second terminal with the same environment and absolute database path. Use `echo "$DAILIES_DB"` to find that path.
+Look for **1 of 2** tasks complete. To see changes live while you work, run `dailies watch APP-42` in a second terminal with the same environment and absolute database path. Run `dailies info` in both terminals to compare paths.
 
 ### Time a test and record its result
 

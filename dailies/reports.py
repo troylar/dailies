@@ -305,22 +305,43 @@ def attention_items(rows, t):
                 )
             )
 
-        if r["status"] == "delivered":
-            continue
+        delivered = r["status"] == "delivered"
+        gate = r.get("gate")
+        pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else set()
         for p in r["prs"]:
+            status = p["status"]
+            if "changes_since" in p and status != "closed":
+                status = "changes"
+            if delivered:
+                # Keep the release receipt. A later review is a separate action.
+                if status in ("changes", "review") or p["ref"] in pending:
+                    reason = {"changes": "Changes requested", "review": "Review requested"}.get(
+                        status, "Checks outstanding"
+                    )
+                    revision = " @ " + p["head"][:12] if p.get("head") else ""
+                    action = " · reopen " + gate["stage"] + " if needed" if gate else ""
+                    add(
+                        status if status in ("changes", "review") else "checks",
+                        f"{pr_key(p['ref'])}{revision} · {reason} · delivered{action}",
+                        p.get("changes_since", p["transitions"][-1][0])
+                        if status in ("changes", "review")
+                        else p["updated"],
+                        0,
+                    )
+                continue
             action = {
                 "review": "Review requested",
                 "changes": "Changes requested",
                 "approved": "Approved · verify merge checks",
-            }.get(p["status"])
+            }.get(status)
             if action:
                 add(
-                    p["status"],
+                    status,
                     pr_key(p["ref"]) + " · " + action,
-                    p["transitions"][-1][0],
-                    0 if p["status"] == "changes" else 1,
+                    p.get("changes_since", p["transitions"][-1][0]),
+                    0 if status == "changes" else 1,
                 )
-        if r["status"] == "paused":
+        if delivered or r["status"] == "paused":
             continue
         before = len(items)
         for kind, reason, since in r["signals"]:
@@ -338,7 +359,6 @@ def attention_items(rows, t):
             elif t > s["last"] + IDLE:
                 add("stale", identity(s) + " · session " + s["session"], s["last"])
         delivery = r["delivery"]
-        gate = r.get("gate")
         if gate and not gate["passed"] and (delivery["next"] == gate["stage"] or gate["prs"]):
             add("checks", "Review incomplete · dailies gate " + r["key"], r["updated"], 0)
         if delivery["waiting"]:

@@ -39,6 +39,7 @@ def render(data, template, web):
             + " · "
             + str(pr["score"])
             + "% · "
+            + ("Blocked · changes requested · " if pr.get("blocked_by_changes") else "")
             + ", ".join(c["check"] + " " + c["status"] for c in pr["checks"])
             for pr in gate["prs"]
         ]
@@ -96,7 +97,7 @@ def publish(store, key, output, template=None, watch=False, interval=None):
         require(latest, "Unknown feature.")
         if not revision or (watch and latest != revision) or (interval and time.monotonic() >= due):
             feature = store.read(key)
-            now = time.time()
+            now = store.clock()
             report = snapshot(feature, "show", now, store.history(feature))
             report["stages"] = feature.delivery.report(now)
             body = render(report, source.read_text(encoding="utf-8"), suffix == ".html")

@@ -1,11 +1,9 @@
 """Sample work for the in-memory demo."""
 
-import time
-
 
 def demo(store):
     key = "GH-52"
-    t = time.time() - 300 * 60
+    t = store.clock() - 300 * 60
 
     def put(m, verb, **kw):
         user = kw.pop("user", "Sam" if 115 <= m < 190 else "Riley")
@@ -129,7 +127,7 @@ def milestone_demo(store):
     """A project plan covering tasks in different features, isolated from real data."""
     from .milestones import Project
 
-    now = time.time()
+    now = store.clock()
     project = "Portal"
 
     def put(minutes, key, action, **fields):

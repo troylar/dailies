@@ -65,12 +65,11 @@ def cell(s, n, right=False):
     if size > n:
         used = 0
         i = 0
-        while i < len(s):
-            if s[i] == "\033":
-                match = ESC.match(s, i)
-                if match:
-                    i = match.end()
-                    continue
+        # Visible width exceeds n, so a printable cell will cross the limit.
+        while True:
+            if match := ESC.match(s, i):
+                i = match.end()
+                continue
             used += width(s[i])
             if used >= n:
                 break
@@ -548,6 +547,8 @@ def other(d, mode, w):
                     ink(str(pr["score"]) + "%", "mint" if pr["passed"] else "peach"),
                     w,
                 )
+                if pr.get("blocked_by_changes"):
+                    yield ink("   Blocked · changes requested", "rose")
                 for c in pr["checks"]:
                     yield row(ink("   " + c["check"] + " · " + c["source"]), badge(c["status"]), w)
             yield ""

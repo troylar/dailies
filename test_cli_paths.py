@@ -1,0 +1,311 @@
+"""Exercise the public interface with disposable databases and controlled process outcomes."""
+
+import argparse
+import importlib
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing, redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from dailies import cli, hooks, policy
+from dailies.storage import Store
+from dailies.tracker import Error
+
+CONFIG = str(Path(__file__).with_name("examples") / "teams.yaml")
+
+
+class CommandTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.path = self.folder / "work.db"
+        env = patch.dict(
+            os.environ,
+            DAILIES_DB=str(self.path),
+            DAILIES_USER="Sam",
+            DAILIES_CONFIG="",
+            DAILIES_TEAM="",
+            DAILIES_AGENT="",
+            DAILIES_LANE="main",
+            NO_COLOR="1",
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def cmd(self, *args, code=0, tty=False):
+        out = io.StringIO()
+        with (
+            redirect_stdout(out),
+            patch.object(out, "isatty", return_value=tty),
+            patch.object(sys.stdin, "isatty", return_value=False),
+        ):
+            result = cli.main(args)
+        self.assertEqual(result or 0, code, args)
+        return out.getvalue()
+
+    def test_importing_entrypoint_has_no_side_effects(self):
+        with patch.object(cli, "entrypoint") as entry:
+            importlib.import_module("dailies.__main__")
+        entry.assert_not_called()
+        self.assertFalse(self.path.exists())
+
+    def test_draft_records_tool_and_author_separately(self):
+        self.cmd("plan", "W", "Draft", "--project", "Portal")
+        path = self.folder / "plan.yaml"
+        path.write_text(self.cmd("milestones", "export", "Portal"))
+        self.cmd("milestones", "draft", "Portal", "--from", str(path), "--agent", "planner")
+        row = json.loads(self.cmd("milestones", "history", "Portal", "--json"))["history"][0]
+        self.assertEqual((row["author"], row["agent"]), ("Sam", "planner"))
+
+    def test_demo_suggestions_and_snapshots_leave_no_data(self):
+        self.assertIn("Demo closed", self.cmd("demo", tty=True))
+        self.assertIn("ATTENTION", self.cmd("demo", "--attention", "--once"))
+        self.assertIn("Profile ready", self.cmd("milestones", "watch", "--demo"))
+        self.assertIn("Portal", self.cmd("milestones", "show", "--demo"))
+        dest = self.folder / "report.md"
+        self.cmd("publish", "GH-52", "--demo", "-o", str(dest))
+        self.assertIn("Publish a client update", dest.read_text())
+        self.assertFalse(self.path.exists())
+
+    def test_info_and_filters(self):
+        with patch.dict(os.environ, DAILIES_DB=":memory:"):
+            self.assertIn("In memory", self.cmd("info"))
+        self.cmd("plan", "W", "Draft", "--ref", "WEB-99")
+        self.assertIn("up to date", self.cmd("info"))
+        self.assertNotIn("Start here", self.cmd("list", "--active", tty=True))
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("PRAGMA user_version=999")
+            self.assertIn("Update this client", self.cmd("info"))
+
+    def test_paused_guidance_matches_allowed_commands(self):
+        self.cmd("plan", "W", "Draft")
+        self.cmd("pause", "W", tty=True)
+        self.assertIn("dailies resume W", self.cmd("add", "W", "First", tty=True))
+        self.cmd("resume", "W")
+        self.cmd("start", "W", "1")
+        self.assertIn("1/1 left", self.cmd("list"))
+        self.cmd("wait", "W", "1", "Legal review")
+        self.assertIn("Legal review", self.cmd("watch", "W", "--once"))
+        self.assertIn("Legal review", self.cmd("list"))
+        self.assertEqual(json.loads(self.cmd("list", "--user", "Jo", "--json")), [])
+        self.assertIn("Legal review", self.cmd("attention"))
+        self.assertEqual(json.loads(self.cmd("attention", "--json"))[0]["kind"], "waiting")
+        self.cmd("done", "W", "1")
+        self.assertIn("1 finished", self.cmd("today", "W"))
+
+    def test_workflow_history_sessions_and_directory(self):
+        self.cmd("plan", "W", "Welcome")
+        self.assertIn("Start with", self.cmd("sessions", "W"))
+        self.assertIn("Start with", self.cmd("activity", "W"))
+        self.assertIn("Define stages", self.cmd("delivery", "W"))
+        self.cmd("link", "W", "APP-42")
+        self.cmd("session", "W", "start", "job", "--skill", "verify")
+        self.cmd("session", "W", "pulse", "job")
+        self.cmd("flow", "W", "build", "verify")
+        self.cmd("begin", "W", "build")
+        self.assertIn("build", self.cmd("list"))
+        self.assertIn("WORKFLOW", self.cmd("show", "W"))
+        self.cmd("end", "W", "build", "failed", "Timeout")
+        self.assertIn("Timeout", self.cmd("activity", "W"))
+        self.cmd("session", "W", "end", "job", "--tokens", "100", "--cost-usd", "0.25")
+        self.assertIn("cost usd  0.25", self.cmd("sessions", "W"))
+        self.cmd("pr", "W", "team/app#1", "review", "--author", "Sam")
+        self.assertIn("author Sam", self.cmd("prs"))
+        self.assertIn("Sam", self.cmd("users"))
+        self.cmd("record", "W", "test.summary", '{"passed":12}')
+        data = json.loads(self.cmd("events", "--kind", "record"))
+        self.assertEqual(data["data"]["payload"], {"passed": 12})
+
+    def test_review_requires_resolution_on_the_same_head(self):
+        ref = "team/app#31"
+        sha = "d" * 40
+        self.assertIn("web", self.cmd("config", "--config", CONFIG))
+        self.assertEqual(
+            list(json.loads(self.cmd("config", "--config", CONFIG, "--team", "web", "--json"))), ["web"]
+        )
+        self.cmd("plan", "W", "Draft", "--config", CONFIG, "--team", "web")
+        self.assertIn("Report a PR", self.cmd("gate", "W", code=1))
+        self.cmd("stage", "W", "build")
+        self.cmd("stage", "W", "review", "--wait", "Reviewer away")
+        self.assertIn("Reviewer away", self.cmd("delivery", "W"))
+        self.cmd("stage", "W", "review", "--resume")
+        self.cmd("pr", "W", ref, "review", "--head", sha)
+        for name, source in [
+            ("tests", "ci"),
+            ("accessibility", "human"),
+            ("code-review", "ai"),
+            ("code-review", "human"),
+        ]:
+            self.cmd(
+                "review",
+                "W",
+                ref,
+                name,
+                "pass",
+                "--source",
+                source,
+                "--head",
+                sha,
+                "--evidence",
+                "Verified",
+            )
+        self.assertIn("AI suggestion", self.cmd("gate", "W"))
+        self.cmd("pr", "W", ref, "changes")
+        self.assertIn("Changes requested", self.cmd("gate", "W", code=1))
+        self.cmd("pr", "W", ref, "review")
+        self.assertFalse(json.loads(self.cmd("gate", "W", "--json", code=1))["passed"])
+        self.assertIn("Changes requested", self.cmd("attention"))
+        with self.assertRaisesRegex(Error, "checks outstanding"):
+            self.cmd("stage", "W", "review")
+        self.cmd("pr", "W", ref, "approved")
+        self.cmd("stage", "W", "review")
+        self.cmd("stage", "W", "release")
+        self.assertIn("Complete", self.cmd("delivery", "W"))
+        self.cmd("pr", "W", ref, "closed")
+        self.assertEqual(json.loads(self.cmd("prs", "--open", "--json")), [])
+        self.assertEqual(json.loads(self.cmd("gate", "W", "--json", code=1))["prs"], [])
+
+    def test_opt_in_to_defaults_and_validate_note_targets(self):
+        self.cmd("plan", "W", "Draft", "--project", "Portal")
+        self.cmd("defaults", "Portal", "check", "ship")
+        self.assertIn("Define stages", self.cmd("delivery", "W"))
+        self.cmd("stages", "W")
+        self.assertIn("Next: check", self.cmd("delivery", "W"))
+        self.cmd("add", "W", "Test mail")
+        self.cmd("note", "W", "Verified receipt", "--task", "1")
+        with self.assertRaisesRegex(Error, "Unknown task"):
+            self.cmd("note", "W", "Unknown receipt", "--task", "9")
+        notes = [
+            e for e in json.loads(self.cmd("timeline", "W", "--json"))["events"] if e["kind"] == "note"
+        ]
+        self.assertEqual([(e["id"], e["detail"]) for e in notes], [(1, "Verified receipt")])
+
+    def test_defaults_and_repeatable_migration(self):
+        self.assertIn("No default", self.cmd("defaults", "Portal"))
+        self.assertEqual(
+            json.loads(self.cmd("defaults", "Portal", "build", "release", "--json")), ["build", "release"]
+        )
+        self.cmd("plan", "W", "Draft", "--project", "Portal")
+        self.assertIn("Next: build", self.cmd("delivery", "W"))
+        self.cmd("defaults", "Portal", "--clear")
+        self.cmd("plan", "A", "No stages")
+        self.cmd("stages", "A", "QA", "release", "--project-default")
+        self.assertIn("QA", self.cmd("defaults", "Personal"))
+        store = Store(self.path)
+        with closing(store.db):
+            before = store.event_batch(0, 50)
+            store._upgrade()
+            self.assertEqual(store.event_batch(0, 50), before)
+
+    def test_reject_invalid_parameters_before_writing(self):
+        for parse, value in (
+            (cli.clean, " "),
+            (cli.cost, "-1"),
+            (cli.cost, "inf"),
+            (cli.tokens, "-2"),
+            (cli.payload, "{"),
+            (cli.payload, "[1]"),
+            (cli.payload, '{"a":NaN}'),
+            (cli.head, "abc"),
+        ):
+            with self.subTest(parse=parse, value=value), self.assertRaises(argparse.ArgumentTypeError):
+                parse(value)
+        self.assertEqual(cli.head("A" * 64), "a" * 64)
+        with (
+            patch.object(cli, "main", side_effect=KeyboardInterrupt),
+            self.assertRaises(SystemExit) as error,
+        ):
+            cli.entrypoint()
+        self.assertEqual(error.exception.code, 130)
+        self.assertFalse(self.path.exists())
+
+    def test_bad_files_and_single_team_selection(self):
+        path = self.folder / "config.json"
+        path.write_text("not json")
+        with self.assertRaises(policy.ConfigError):
+            policy.profiles(path)
+        profile = {"revision": "1", "stages": ["build"]}
+        path.write_text(json.dumps({"version": 1, "teams": {"only": profile}}))
+        self.assertEqual(policy.select(path, None)["team"], "only")
+        with self.assertRaisesRegex(policy.ConfigError, "aliases"):
+            policy.load_yaml("one: &id [1]\ntwo: *id")
+        with patch.dict(sys.modules, yaml=None), self.assertRaisesRegex(policy.ConfigError, "PyYAML"):
+            policy.load_yaml("version: 1")
+        path.write_bytes(b"\xff")
+        with self.assertRaisesRegex(policy.ConfigError, "UTF-8"):
+            self.cmd("milestones", "draft", "Portal", "--from", str(path))
+
+
+class ProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000
+        self.store = Store(":memory:", clock=lambda: self.now)
+        self.addCleanup(self.store.db.close)
+        self.store.write("W", "plan", "Riley", title="Draft")
+
+    def timed(self, spawn):
+        with redirect_stderr(io.StringIO()):
+            return cli.timed(
+                self.store,
+                "W",
+                "Riley",
+                dict(user="Riley", lane="checks", name="verify"),
+                ["tool"],
+                spawn=spawn,
+            )
+
+    def test_long_running_process_sends_heartbeat_and_records_signal(self):
+        child = Mock()
+        child.wait.side_effect = [subprocess.TimeoutExpired("tool", 300), -15]
+        self.assertEqual(self.timed(lambda args: child), 143)
+        events = self.store.read("W").events
+        self.assertEqual([e["kind"] for e in events], ["plan", "begin", "pulse", "end"])
+        self.assertEqual(events[-1]["outcome"], "failed")
+
+    def test_interruption_cleans_up_child_and_ends_activity(self):
+        for exited in (None, 0):
+            child = Mock()
+            child.wait.side_effect = [KeyboardInterrupt, 0]
+            child.poll.return_value = exited
+            self.assertEqual(self.timed(Mock(return_value=child)), 130)
+            self.assertEqual(child.terminate.called, exited is None)
+            self.assertEqual(self.store.read("W").events[-1]["outcome"], "stopped")
+        self.assertEqual(self.timed(Mock(side_effect=FileNotFoundError("tool"))), 127)
+        self.assertFalse(self.store.read("W").flows["checks"].current)
+
+    def test_timeout_retries_identical_page_and_preserves_cursor(self):
+        run = Mock(side_effect=[subprocess.TimeoutExpired("hook", 1), subprocess.CompletedProcess([], 0)])
+        with self.assertRaisesRegex(Error, "timed out"):
+            hooks.dispatch(self.store, ["tool"], name="build", run=run)
+        hooks.dispatch(self.store, ["tool"], name="build", run=run)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0], run.call_args_list[1])
+
+    def test_stream_filter_and_idle_wait(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            hooks.dispatch(self.store, [], limit=1, kind=["note"])
+            self.assertEqual(out.getvalue(), "")
+            idle = Mock(side_effect=KeyboardInterrupt)
+            with self.assertRaises(KeyboardInterrupt):
+                hooks.dispatch(self.store, [], follow=True, limit=1, sleep=idle)
+            idle.assert_called_once_with(0.5)
+            self.assertEqual(json.loads(out.getvalue())["kind"], "plan")
+
+    def test_empty_page_does_not_spin_or_advance_a_hook(self):
+        # A page can disappear between reading the high-water mark and fetching it.
+        run = Mock()
+        with patch.object(self.store, "event_batch", return_value=[]):
+            hooks.dispatch(self.store, ["tool"], name="snapshot", run=run)
+        run.assert_not_called()
+        run.return_value = subprocess.CompletedProcess([], 0)
+        hooks.dispatch(self.store, ["tool"], name="snapshot", run=run)
+        self.assertEqual(json.loads(run.call_args.kwargs["input"])["seq"], 1)

@@ -26,9 +26,9 @@ def clock(t, fmt="%H:%M:%S"):
     return datetime.fromtimestamp(t).strftime(fmt)
 
 
-def directory(action, projects, as_json, opened):
+def directory(action, projects, as_json, opened, *, now=None):
     if action == "prs":
-        rows = pulls(projects, time.time(), opened)
+        rows = pulls(projects, time.time() if now is None else now, opened)
         if as_json:
             print(json.dumps(rows, ensure_ascii=False))
         else:
@@ -414,8 +414,8 @@ def output(data, mode):
         print(color(s))
 
 
-def show_list(projects):
-    for s in board(projects, time.time()):
+def show_list(projects, *, now=None):
+    for s in board(projects, time.time() if now is None else now):
         print(color(s))
 
 
@@ -428,20 +428,63 @@ def fit(text, w):
     return text
 
 
+def draw_updates(rows, stream):
+    if rows:
+        stream.write("".join(rows))
+        stream.flush()
+
+
+def navigate(ch, selected, focus, mode, offset, count):
+    """Apply one navigation action without touching the terminal or database."""
+    if ch in (b"j", b"\x1b[B"):
+        offset += 1
+    elif ch in (b"k", b"\x1b[A"):
+        offset -= 1
+    elif ch == b"g":
+        offset = 0
+    elif ch == b"G":
+        offset = count
+    elif ch == b"0":
+        focus = None
+        mode = "show"
+        offset = 0
+    elif ch in (b"5", b"6"):
+        mode = "prs" if ch == b"5" else "attention"
+        if ch == b"6":
+            focus = None
+        offset = 0
+    elif selected and ch in (b"\t", b"1", b"2", b"3", b"4", b"7", b"8"):
+        current = next((r for r in selected if r["key"] == focus), None)
+        if ch == b"\t":
+            focus = selected[(selected.index(current) + 1) % len(selected) if current else 0]["key"]
+        else:
+            focus = current["key"] if current else selected[0]["key"]
+            mode = {
+                b"1": "show",
+                b"2": "activity",
+                b"3": "today",
+                b"4": "timeline",
+                b"7": "delivery",
+                b"8": "sessions",
+            }[ch]
+        offset = 0
+    return focus, mode, offset
+
+
 def watch(store, keys, project, active, once, user=None, attention=False, initial=None):
     cache = {}
     rev = store.refresh(cache, keys=keys, projects=project)
     for key in keys:
         require(key in cache, "Unknown feature in this selection: " + key)
-    selected = choose(cache, active, time.time(), user)
+    selected = choose(cache, active, store.clock(), user)
     if once or not (sys.stdin.isatty() and sys.stdout.isatty()):
         if attention:
-            return print_attention(selected, False)
+            return print_attention(selected, False, now=store.clock())
         if initial or (len(keys) == 1 and selected):
             f = store.read(initial or keys[0])
-            output(snapshot(f, "show", time.time(), store.history(f)), "show")
+            output(snapshot(f, "show", store.clock(), store.history(f)), "show")
         else:
-            show_list(selected)
+            show_list(selected, now=store.clock())
         return
     import select
     import termios
@@ -462,7 +505,7 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
         tty.setcbreak(fd)
         sys.stdout.write("\033[?1049h\033[?25l")
         while True:
-            t = time.time()
+            t = store.clock()
             w, h = shutil.get_terminal_size()
             w = max(10, (w or 80) - 1)
             h = max(2, h or 24)
@@ -488,54 +531,22 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
             for y, line in enumerate(screen):
                 if y >= len(previous) or line != previous[y]:
                     dirty_rows.append(f"\033[{y + 1};1H" + line.rstrip() + "\033[K")
-            if dirty_rows:
-                sys.stdout.write("".join(dirty_rows))
-                sys.stdout.flush()
+            draw_updates(dirty_rows, sys.stdout)
             previous = screen
             if not select.select([fd], [], [], 0.5)[0]:
                 continue
             ch = os.read(fd, 16)
             if ch in (b"q", b"Q", b"\x03", b""):
                 return
-            if ch in (b"j", b"\x1b[B"):
-                offset += 1
-            elif ch in (b"k", b"\x1b[A"):
-                offset -= 1
-            elif ch == b"g":
-                offset = 0
-            elif ch == b"G":
-                offset = count
-            elif ch == b"0":
-                focus = None
-                mode = "show"
-                offset = 0
-            elif ch in (b"5", b"6"):
-                mode = "prs" if ch == b"5" else "attention"
-                if ch == b"6":
-                    focus = None
-                offset = 0
-            elif selected and ch in (b"\t", b"1", b"2", b"3", b"4", b"7", b"8"):
-                if ch == b"\t":
-                    focus = selected[(selected.index(current) + 1) % len(selected) if current else 0]["key"]
-                else:
-                    focus = current["key"] if current else selected[0]["key"]
-                    mode = {
-                        b"1": "show",
-                        b"2": "activity",
-                        b"3": "today",
-                        b"4": "timeline",
-                        b"7": "delivery",
-                        b"8": "sessions",
-                    }[ch]
-                offset = 0
+            focus, mode, offset = navigate(ch, selected, focus, mode, offset, count)
     finally:
         termios.tcsetattr(fd, termios.TCSANOW, old)
         sys.stdout.write("\033[?25h\033[?1049l")
         sys.stdout.flush()
 
 
-def print_attention(rows, as_json):
-    items = attention_items(rows, time.time())
+def print_attention(rows, as_json, *, now=None):
+    items = attention_items(rows, time.time() if now is None else now)
     if as_json:
         print(json.dumps(items, ensure_ascii=False))
         return
@@ -560,6 +571,8 @@ def print_gate(result, as_json):
         print("  Report a PR and its full commit hash with dailies pr --head.")
     for pr in result["prs"]:
         print(" ", pr["ref"], " · ", pr["head"] or "Missing head", " · ", str(pr["score"]) + "%")
+        if pr.get("blocked_by_changes"):
+            print("    BLOCKED   Changes requested on this revision")
         for check in pr["checks"]:
             evidence = check["evidence"]
             print(

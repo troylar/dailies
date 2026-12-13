@@ -1,6 +1,7 @@
 """Local, append-only issue histories. All timestamps are Unix seconds."""
 
 import re
+import shlex
 from collections import defaultdict
 from dataclasses import dataclass, field
 from math import ceil, floor
@@ -270,6 +271,12 @@ class Feature:
             )
             if e.get("head") and e["head"] != pr.get("head"):
                 pr.update(head=e["head"], checks={}, advice={})
+                pr.pop("changes_since", None)
+            # A fresh request for review does not itself resolve an objection.
+            if e["status"] == "changes":
+                pr.setdefault("changes_since", e["at"])
+            elif e["status"] in ("approved", "merged"):
+                pr.pop("changes_since", None)
             if pr["review_since"] is not None and e["status"] != "review":
                 pr["review_seconds"] += e["at"] - pr["review_since"]
                 pr["review_since"] = None
@@ -565,19 +572,21 @@ class Feature:
             detail=data.get("detail"),
         )
 
+    def _check_sibling(self, name, parent):
+        require(
+            not any(
+                x.name == name and x.parent == parent and x.status != "dropped" for x in self.tasks.values()
+            ),
+            "Duplicate task under this parent.",
+        )
+
     def _add(self, data, emit):
         if data.get("parent") is not None:
             self.task(data["parent"])
         parent = data.get("parent") or 0
 
         def insert(name, test=False):
-            require(
-                not any(
-                    x.name == name and x.parent == parent and x.status != "dropped"
-                    for x in self.tasks.values()
-                ),
-                "Duplicate task under this parent.",
-            )
+            self._check_sibling(name, parent)
             emit(id=len(self.tasks) + 1, name=name, test=test, parent=parent)
 
         if data.get("milestone"):
@@ -604,9 +613,23 @@ class Feature:
     def _task_change(self, kind, at, actor, user, data, emit):
         task = self.task(data["id"])
         old = task.status
-        require(not task.children, "Group progress is calculated from its children.")
+        if task.children:
+            pending = list(reversed(task.children)) if kind == "start" else []
+            while pending:
+                child = self.tasks[pending.pop()]
+                if child.children:
+                    pending.extend(reversed(child.children))
+                elif child.status == "todo":
+                    raise Error(
+                        f"#{task.id} is a group. Start a task with dailies start {shlex.quote(self.key)} {child.id}"
+                    )
+            raise Error(
+                f"Group progress is calculated from its children. Run dailies show {shlex.quote(self.key)}."
+            )
         if kind == "reopen":
             require(old in ("done", "dropped"), "Task is already open.")
+            if old == "dropped":
+                self._check_sibling(task.name, task.parent)
             state = "todo"
         else:
             require(old not in ("done", "dropped"), "Task is closed. Use reopen first.")

@@ -14,6 +14,12 @@ Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads s
 
 ## Quick start
 
+Install Dailies in an isolated environment with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. Then run `dailies demo`. If you prefer pip, install `dailies-tracker` inside a virtual environment.
+
+Upgrading an existing installation? Back up your local database and update every client that opens it. In 0.2.0, `dailies info` shows the file and schema without upgrading it. The first ordinary command that opens an older database upgrades it to schema 4.
+
+To install from source for development, run the following commands.
+
 ```sh
 git clone https://github.com/troylar/dailies.git
 cd dailies
@@ -24,6 +30,19 @@ dailies demo
 ```
 
 Alternatively, install from the checkout with `uv tool install .`. Use `python -m dailies` from the project directory to run the source directly.
+
+### Track your first change
+
+Press **q** to leave the demo. Its examples disappear on exit. Pick a new feature key and try these commands in your own database.
+
+```sh
+dailies plan APP-42 "Invite a user" --project Portal
+dailies add APP-42 "Write the email"
+dailies start APP-42 1
+dailies watch APP-42
+```
+
+Use the task ID printed by `add`. Press **q** when you finish watching. Once the email is ready, run `dailies done APP-42 1 "Verified the text"` and `dailies today APP-42`. To practice with a disposable database, follow [Your first feature](docs/start.md). Use `dailies --help` to find commands by purpose and `dailies info` to check which database each terminal uses.
 
 [Feature overview](docs/features.md) · [Team guide](GUIDE.md) · [Agent instructions](SKILL.md) · [Contributing](CONTRIBUTING.md)
 
@@ -54,7 +73,7 @@ Try `dailies milestones watch --demo` for a project with three milestones, a run
 
 [![Project progress with three milestones](docs/images/milestones.png)](docs/milestones.md)
 
-[Create a plan with your coding agent](docs/milestones.md) or [start with the sample YAML](examples/milestones.yaml). Existing installations upgrade to database schema 4 on first open. Back up your database and update all clients sharing it together.
+[Create a plan with your coding agent](docs/milestones.md) or [start with the sample YAML](examples/milestones.yaml). Use `add --group` to organize tasks within one feature. Project milestones combine tasks across features after plan approval. Older scripts can keep using `add --milestone` as an alias for `add --group`.
 
 ## Open a dashboard
 
@@ -92,8 +111,8 @@ dailies plan GH-52 "Publish a client update" --project Dailies --ref 'team/web#5
 dailies link GH-52 APP-312 'API-101'
 dailies flow GH-52 plan build unit-tests review --lane factory
 dailies begin GH-52 plan --lane factory
-dailies add GH-52 "Build editor" --milestone "Draft update"
-dailies add GH-52 "Run unit tests" --milestone "Verify" --test
+dailies add GH-52 "Build editor" --group "Draft update"
+dailies add GH-52 "Run unit tests" --group "Verify" --test
 dailies end GH-52 plan ok --lane factory
 dailies show GH-52
 ```

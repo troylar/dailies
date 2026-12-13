@@ -6,7 +6,6 @@ import select
 import shutil
 import sys
 import termios
-import time
 import tty
 
 from .dashboard import bar, cell, ink, row, surface
@@ -14,7 +13,17 @@ from .display import clock, duration
 
 
 def rate(group):
-    return f"{group['percent']}%" if group["total"] else "—"
+    return f"{group['percent']}%" if group["percent"] is not None else "—"
+
+
+def scope_notice(group):
+    changes = group["scope_changes"]
+    count = sum(len(change["successors"]) for change in changes)
+    return (
+        f"Scope changed · {len(changes)} retired · review {count} successor tasks"
+        if count
+        else f"Scope changed · {len(changes)} retired · review the plan"
+    )
 
 
 def groups(report):
@@ -63,7 +72,7 @@ def snapshot(report, as_json=False):
         return
     print(heading(report))
     print(day_line(report))
-    print("Approved plan", report["approved"] or "none", " · base", report["base"])
+    print("Approved plan", report["approved"] or "none", " · base", report["base"].rsplit("/", 1)[0])
     if "draft" in report:
         state = "Applied" if report["applied"] else "STALE draft" if report["stale_draft"] else "Proposed"
         print(state, report["draft"])
@@ -92,12 +101,16 @@ def snapshot(report, as_json=False):
             f"{rate(group)}   ·   {group['blocked']} blocked"
         )
         print(" ", group["goal"])
+        if group["scope_changes"]:
+            print(" ", scope_notice(group))
+            for ref in group["scope_changes"]:
+                children = ", ".join(f"#{i}" for i in ref["successors"])
+                detail = " → " + children if children else ""
+                print(f"  {ref['feature']} #{ref['task']} {ref['reason']}{detail}")
         for t in group["tasks"]:
             print(
                 f"  {t['feature']} #{t['task']}   {t['status']:<10} {t['name']}   {task_label(t, report['at'])}".rstrip()
             )
-    for ref in report["retired"]:
-        print(f"  No longer a leaf: {ref['feature']} #{ref['task']}")
     if not report["milestones"]:
         print("No milestones. Export a plan and add your first milestone.")
 
@@ -148,6 +161,8 @@ def screen(report, w, h, index=0, offset=0):
         extra = ink(f"  {status:>12}", "rose" if g["blocked"] else "muted") if n >= 60 else ""
         progress = bar(g["done"], g["total"], min(30, n // 4)) + "  " if n >= 60 else ""
         detail = progress + ink(f"{g['done']}/{g['total']}   {rate(g):>4}", color, True) + extra
+        if g["scope_changes"]:
+            detail = ink("Scope changed", "peach", True)
         add(
             row(ink(("› " if i == index else "  ") + g["name"], color, i == index), detail, n),
             "surface" if i == index else "base",
@@ -162,6 +177,8 @@ def screen(report, w, h, index=0, offset=0):
         )
     )
     add(ink(selected["goal"], "sky"))
+    if selected["scope_changes"]:
+        add(ink(scope_notice(selected), "peach"))
     add(ink("─" * n, "rule"))
     tasks = sorted(selected["tasks"], key=lambda t: t["status"] == "done")
     room = max(0, h - len(rows) - 1)
@@ -190,6 +207,17 @@ def screen(report, w, h, index=0, offset=0):
     return rows, offset
 
 
+def navigate(key, index, offset):
+    """Return the requested milestone and first visible task for one keypress."""
+    if key in (b"\t", b"\x1b[C", b"\x1b[D"):
+        return index + (-1 if key == b"\x1b[D" else 1), 0
+    if key in (b"j", b"\x1b[B"):
+        return index, offset + 1
+    if key in (b"k", b"\x1b[A"):
+        return index, max(0, offset - 1)
+    return index, offset
+
+
 def watch(project):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return snapshot(project.run())
@@ -204,13 +232,16 @@ def watch(project):
         sys.stdout.write("\033[?1049h\033[?25l")
         while True:
             # Read the generation before the snapshot so a concurrent write triggers another frame.
-            current = (project.db.execute("PRAGMA data_version").fetchone()[0], int(time.time() // 60))
+            current = (
+                project.db.execute("PRAGMA data_version").fetchone()[0],
+                int(project.store.clock() // 60),
+            )
             if current != stamp:
                 report = project.run()
                 if index is None:
                     index = next((i for i, g in enumerate(groups(report)) if g["left"]), 0)
                 stamp = current
-            report["at"] = time.time()
+            report["at"] = project.store.clock()
             w, h = shutil.get_terminal_size()
             lines, offset = screen(report, max(10, w - 1), max(2, h), index, offset)
             sys.stdout.write(
@@ -227,13 +258,7 @@ def watch(project):
             key = os.read(fd, 16)
             if key in (b"q", b"Q", b"\x03", b""):
                 return
-            if key in (b"\t", b"\x1b[C", b"\x1b[D"):
-                index += -1 if key == b"\x1b[D" else 1
-                offset = 0
-            elif key in (b"j", b"\x1b[B"):
-                offset += 1
-            elif key in (b"k", b"\x1b[A"):
-                offset -= 1
+            index, offset = navigate(key, index, offset)
     finally:
         termios.tcsetattr(fd, termios.TCSANOW, previous)
         sys.stdout.write("\033[?25h\033[?1049l")

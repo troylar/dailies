@@ -4,16 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from dailies.cli import parser
-
-GROUPS = {
-    "Find work": "demo watch list attention show users milestones",
-    "Plan and update": "plan link add start note wait pause resume done result drop reopen",
-    "Time a workflow": "flow begin pulse end time activity",
-    "Trace the day": "today timeline session sessions",
-    "Review and deliver": "config defaults stages stage delivery pr prs review gate",
-    "Report and integrate": "publish events hook record",
-}
+from dailies.cli import GROUPS, parser
 
 
 def reference():
@@ -42,6 +33,14 @@ def reference():
             lines.extend(
                 [f"### {name}", "", descriptions[name].rstrip(".") + ".", "", "```text", usage, "```", ""]
             )
+            if name == "add":
+                lines.extend(
+                    [
+                        "Use `--group` to nest tasks in a feature. `--milestone` remains an alias for `--group`. "
+                        "Use `milestones` to plan project outcomes.",
+                        "",
+                    ]
+                )
             if name == "milestones":
                 lines.extend(["See [project milestones](milestones.md) for a working YAML example.", ""])
                 actions = next(a for a in cmd._actions if isinstance(a, argparse._SubParsersAction))

@@ -76,8 +76,8 @@ def sources():
     os.environ["TZ"] = "UTC"
     os.environ.pop("NO_COLOR", None)
     time.tzset()
-    store = Store(":memory:")
-    with closing(store.db), patch("time.time", return_value=NOW), patch.object(dashboard, "TRUE", True):
+    store = Store(":memory:", clock=lambda: NOW)
+    with closing(store.db), patch.object(dashboard, "TRUE", True):
         key = demo(store)
         feature = store.read(key)
         cache = {}

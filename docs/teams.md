@@ -60,13 +60,15 @@ dailies stage WEB-8 review
 dailies delivery WEB-8
 ```
 
+A PR marked `changes` blocks the gate by default, even with a 100% checklist score. Requesting another review on the same commit keeps the objection open. Report an observed approval or merge to resolve it. A different commit starts with no check evidence. A team that treats requested changes as advisory can set `block_changes: false` beside `stage` under `review` in its YAML before creating a feature. Required checks still apply.
+
 A passing gate exits with status **0**. At least one eligible PR needs to exist. All required checks must pass on every tracked PR except closed ones. Merged PRs still count. A changed head clears current evidence for that PR. Earlier reports remain in the timeline.
 
 ## Distinguish review from release
 
 [![Demo PRs with a merged web change and an API draft](images/prs.png)](images/prs.png)
 
-Use `dailies pr` to record the observed merge separately. Confirm `dailies stage WEB-8 release --note "…"` only when the release actually happened. Manual stage confirmation can mark delivery while a PR is still open. A new head can invalidate checks without automatically reopening a completed delivery. Check the current gate and use `dailies stage WEB-8 review --reopen` when the new work needs review.
+Use `dailies pr` to record the observed merge separately. Confirm `dailies stage WEB-8 release --note "…"` only when the release actually happened. Manual stage confirmation can mark delivery while a PR is still open. A new head can invalidate checks without automatically reopening a completed delivery. The attention queue still flags requested reviews, requested changes and PRs with invalidated checks, including the revision when known. Check the current gate and use `dailies stage WEB-8 review --reopen` when the new work needs review.
 
 [![Delivery history with two stages confirmed and four left](images/delivery.png)](images/delivery.png)
 

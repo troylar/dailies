@@ -230,6 +230,80 @@ class DeliveryTests(unittest.TestCase):
                 11, "review", ref=ref, head=sha, check="tests", source="ci", detail="late", outcome="pass"
             )
 
+    def test_changes_block_review_and_later_activity_surfaces_after_delivery(self):
+        rules = policy.select(CONFIG, "web")
+        ref = "org/app#17"
+        sha = "a" * 40
+
+        def write(kind, **data):
+            self.store.write("W", kind, "Riley", **data)
+
+        def status():
+            rows = {}
+            self.store.refresh(rows)
+            return rows["W"], reports.attention_items([rows["W"]], time.time())
+
+        write("plan", profile=rules, title="Review")
+        write("stage", name="build")
+        write("pr", ref=ref, head=sha)
+        for check, rule in rules["review"]["checks"].items():
+            write(
+                "review",
+                ref=ref,
+                head=sha,
+                check=check,
+                source=rule["source"],
+                detail="evidence",
+                outcome="pass",
+            )
+        write("pr", ref=ref, status="changes")
+        row, items = status()
+        self.assertFalse(row["gate"]["passed"])
+        self.assertTrue(row["gate"]["prs"][0]["blocked_by_changes"])
+        self.assertEqual(row["gate"]["prs"][0]["score"], 100)
+        with self.assertRaisesRegex(Error, "checks outstanding"):
+            write("stage", name="review")
+        # A cached pre-upgrade summary should give the same answer.
+        row["gate"].pop("block_changes")
+        row["gate"]["prs"][0].pop("blocked_by_changes")
+        row["gate"]["passed"] = True
+        with self.store.db:
+            self.store.db.execute("UPDATE summaries SET body=? WHERE feature='W'", (json.dumps(row),))
+        self.assertFalse(status()[0]["gate"]["passed"])
+        write("pr", ref=ref, status="approved")
+        write("stage", name="review")
+        write("stage", name="release")
+        self.assertEqual(status()[1], [])
+        write("pr", ref=ref, status="changes")
+        row, items = status()
+        self.assertEqual(row["status"], "delivered")
+        self.assertEqual(items[0]["kind"], "changes")
+        self.assertIn(ref, items[0]["text"])
+        write("pr", ref=ref, status="approved")
+        self.assertEqual(status()[1], [])
+        write("pr", ref=ref, head="b" * 40, status="review")
+        row, items = status()
+        self.assertEqual(row["status"], "delivered")
+        self.assertFalse(row["gate"]["passed"])
+        self.assertEqual(items[0]["kind"], "review")
+        self.assertIn("b" * 12, items[0]["text"])
+        write("pr", ref=ref, status="open")
+        self.assertEqual(status()[1][0]["kind"], "checks")
+        write("stage", name="review", reopen=True)
+        self.assertNotEqual(status()[0]["status"], "delivered")
+
+    def test_changes_policy_can_be_advisory(self):
+        rules = policy.select(CONFIG, "web")
+        checks = {k: {"outcome": "pass"} for k in rules["review"]["checks"]}
+        prs = [dict(status="changes", ref="org/app#12", head="a" * 40, checks=checks)]
+        rules["review"]["block_changes"] = False
+        self.assertTrue(policy.evaluate(rules, prs)["passed"])
+        profile = {k: rules[k] for k in ("revision", "stages", "review")}
+        policy.validate(profile)
+        profile["review"]["block_changes"] = "false"
+        with self.assertRaises(policy.ConfigError):
+            policy.validate(profile)
+
     def test_team_selection_and_config_validation(self):
         platform = policy.select(CONFIG, "platform")
         with self.assertRaises(policy.ConfigError):

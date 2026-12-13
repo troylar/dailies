@@ -6,18 +6,28 @@ import json
 import math
 import os
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
-import time
 from contextlib import closing
 from datetime import date
+from pathlib import Path
 
-from . import display, policy
+from . import __version__, display, policy
 from .demo import demo
 from .hooks import dispatch
-from .storage import Store
+from .storage import SCHEMA_VERSION, Store
 from .tracker import PR_STATES, Error, require
+
+GROUPS = {
+    "Find work": "demo info watch list attention show users milestones",
+    "Plan and update": "plan link add start note wait pause resume done result drop reopen",
+    "Time a workflow": "flow begin pulse end time activity",
+    "Trace the day": "today timeline session sessions",
+    "Review and deliver": "config defaults stages stage delivery pr prs review gate",
+    "Report and integrate": "publish events hook record",
+}
 
 
 def clean(s):
@@ -61,10 +71,26 @@ def tokens(s):
 def parser():
     p = argparse.ArgumentParser(
         prog="dailies",
-        description="Dailies · local feature plans and workflow timing",
-        epilog="Set DAILIES_USER for the person and DAILIES_AGENT for each tool. Set DAILIES_DB to share a database path across worktrees. Use --json for reports or events for JSON Lines.",
+        usage="dailies [--version] COMMAND [options]",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Dailies · Track work locally, from first task to delivery.
+
+Start here
+  dailies demo                           Explore sample work. Press q to quit.
+  dailies plan APP-42 "Invite a user"    Create your own feature.
+  dailies add APP-42 "Write the email"   Get a task ID.
+  dailies start APP-42 1                 Use the ID you received.
+  dailies watch APP-42                   Follow progress live.""",
+        epilog="Commands by purpose\n"
+        + "\n".join(f"  {group:<22} {names}" for group, names in GROUPS.items())
+        + "\n\nRun dailies COMMAND --help for available options."
+        + "\nUse dailies info to locate your database. Use --json for machine-readable reports.",
     )
-    sub = p.add_subparsers(dest="action")
+    p.add_argument("--version", action="version", version=f"Dailies {__version__}")
+    sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
+
+    info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
+    info.add_argument("--json", action="store_true")
 
     milestones = sub.add_parser("milestones", help="Plan and track project milestones across features")
     commands = milestones.add_subparsers(dest="operation", required=True)
@@ -175,8 +201,15 @@ def parser():
     a = cmd("add", "Add a task or group. Returns its local ID.")
     a.add_argument("name", type=clean)
     group = a.add_mutually_exclusive_group()
-    group.add_argument("--parent", type=int)
-    group.add_argument("--milestone", type=clean)
+    group.add_argument("--parent", type=int, help="nest under a queued task or group ID")
+    group.add_argument(
+        "--group",
+        "--milestone",
+        dest="milestone",
+        metavar="NAME",
+        type=clean,
+        help="nest under a local task group. Use dailies milestones for project outcomes",
+    )
     a.add_argument("--test", action="store_true", help="require a passing test result to complete")
     for verb, desc in [
         ("start", "Claim or resume a task"),
@@ -298,14 +331,14 @@ def parser():
     return p
 
 
-def timed(store, key, actor, params, argv):
+def timed(store, key, actor, params, argv, *, spawn=subprocess.Popen):
     require(argv, "Supply a command after --")
     event = store.write(key, "begin", actor, wrapped=True, **params)[0]
     ident = {"user": params["user"], "lane": params["lane"], "name": params["name"], "token": event["at"]}
     outcome, code = "stopped", 130
     child = None
     try:
-        child = subprocess.Popen(argv)
+        child = spawn(argv)
         while True:
             try:
                 code = child.wait(timeout=300)
@@ -331,6 +364,34 @@ def timed(store, key, actor, params, argv):
     return code
 
 
+def database_info(path, as_json):
+    """Inspect the selected file without running any Store migrations."""
+    schema = None
+    if path != ":memory:":
+        file = Path(path).expanduser().resolve()
+        path = str(file)
+        if file.exists():
+            with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
+                schema = db.execute("PRAGMA user_version").fetchone()[0]
+    if as_json:
+        print(
+            json.dumps(
+                dict(version=__version__, database=path, schema=schema, supported_schema=SCHEMA_VERSION)
+            )
+        )
+        return
+    print(f"Dailies {__version__}  ·  supports schema {SCHEMA_VERSION}")
+    print("Database", path)
+    if schema is None:
+        print("In memory" if path == ":memory:" else "No database yet. Try dailies demo or dailies plan.")
+    elif schema < SCHEMA_VERSION:
+        print(f"Schema {schema} · Back up this file and update all local clients before opening it.")
+    elif schema > SCHEMA_VERSION:
+        print(f"Schema {schema} · Update this client before opening the database.")
+    else:
+        print(f"Schema {schema} · up to date")
+
+
 def main(args):
     argv = []
     if args and args[0] in ("time", "hook") and "--" in args:
@@ -340,12 +401,13 @@ def main(args):
     action = opts.pop("action")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
-    actor = opts.pop("agent", None) or opts.get("user")
-    store = Store(
-        ":memory:"
-        if action in ("config", "demo") or opts.get("demo")
-        else os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
-    )
+    # Project commands record the author and tool separately. Other writes
+    # use the agent or fall back to the user as the event actor.
+    actor = None if action == "milestones" else opts.pop("agent", None) or opts.get("user")
+    path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "info":
+        return database_info(path, as_json)
+    store = Store(":memory:" if action in ("config", "demo") or opts.get("demo") else path)
     with closing(store.db):
         return execute(store, action, key, actor, opts, as_json, argv)
 
@@ -367,8 +429,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             return milestone_view.watch(view)
         if operation == "draft":
             opts["document"] = load_plan(opts.pop("source"))
-        if "agent" in opts:
-            opts["agent"] = actor
+            opts["agent"] = opts.get("agent") or ""
         result = view.run(operation, **opts)
         if operation == "export" and not as_json:
             import yaml
@@ -390,10 +451,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
         action = "suspend"
     if action == "demo":
         key = demo(store)
-        action = "watch"
-        opts.update(
-            keys=[], initial=None if opts["attention"] else key, project=None, active=False, user=None
+        display.watch(
+            store,
+            keys=[],
+            initial=None if opts["attention"] else key,
+            project=None,
+            active=False,
+            user=None,
+            **opts,
         )
+        if sys.stdout.isatty() and not opts["once"]:
+            print('Demo closed. Start your own feature with dailies plan APP-42 "Invite a user"')
+        return
     if action == "config":
         profiles = policy.profiles(opts["config"])
         if opts["team"]:
@@ -433,30 +502,36 @@ def execute(store, action, key, actor, opts, as_json, argv):
         store.refresh(cache, projects=opts["project"], keys=opts.get("keys", []))
         for key in opts.get("keys", []):
             require(key in cache, "Unknown feature in this selection: " + key)
-        projects = display.choose(cache, opts.get("active", False), time.time(), opts.get("user"))
+        now = store.clock()
+        projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
         if action == "attention":
-            return display.print_attention(projects, as_json)
+            return display.print_attention(projects, as_json, now=now)
         if action in ("prs", "users"):
-            return display.directory(action, projects, as_json, opts.get("open", False))
+            return display.directory(action, projects, as_json, opts.get("open", False), now=now)
         if as_json:
             print(json.dumps(projects))
         else:
-            display.show_list(projects)
+            display.show_list(projects, now=now)
+            if sys.stdout.isatty() and not projects and not any(opts.values()):
+                print('Start here · dailies plan APP-42 "Invite a user"')
+                print("For a guided example, run dailies --help. Check your database with dailies info.")
         return
     if action == "watch":
         display.watch(store, **opts)
         return
     if action in ("show", "timeline", "today", "activity", "delivery", "sessions"):
         f = store.read(key)
-        require(f.key, "Unknown feature. Use dailies plan first.")
+        require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
-        data = display.snapshot(f, action, time.time(), hist, opts.get("date"))
+        data = display.snapshot(f, action, store.clock(), hist, opts.get("date"))
         if action == "timeline" and opts.get("user"):
             data["events"] = [e for e in data["events"] if e.get("user") == opts["user"]]
         if as_json:
             print(json.dumps(data, ensure_ascii=False))
         else:
             display.output(data, action)
+            if action == "show" and sys.stdout.isatty() and not f.tasks and not f.delivery.finished:
+                print(f'Next · dailies add {shlex.quote(key)} "First task"')
         return
     if action == "time":
         return timed(store, key, actor, opts, argv)
@@ -465,7 +540,24 @@ def execute(store, action, key, actor, opts, as_json, argv):
         print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))
     else:
         for e in changes:
-            print(display.event_text(e))
+            if action == "add" and sys.stdout.isatty():
+                label = "Task" if e is changes[-1] else "Group"
+                print(f"{label} #{e['id']}  {e['name']}")
+            else:
+                print(display.event_text(e))
+        if sys.stdout.isatty():
+            feature = shlex.quote(key)
+            if action == "plan":
+                print(f'Next · dailies add {feature} "First task"')
+            elif action == "add":
+                if store.read(key).paused:
+                    print(f"Next · dailies resume {feature} && dailies start {feature} {changes[-1]['id']}")
+                else:
+                    print(f"Next · dailies start {feature} {changes[-1]['id']}")
+            elif action == "start":
+                print(f"Next · dailies watch {feature}")
+            elif action in ("done", "result"):
+                print(f"Next · dailies today {feature}")
 
 
 def entrypoint():

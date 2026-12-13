@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 42 commands with `dailies` or `python -m dailies`.
+Use these 43 commands with `dailies` or `python -m dailies`.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -14,6 +14,14 @@ Explore the sample in memory.
 
 ```text
 dailies demo [-h] [--attention] [--once]
+```
+
+### info
+
+Show the local database path and version without upgrading it.
+
+```text
+dailies info [-h] [--json]
 ```
 
 ### watch
@@ -131,8 +139,10 @@ dailies link [-h] [--json] [--user USER] [--agent AGENT] FEATURE refs [refs ...]
 Add a task or group. Returns its local ID.
 
 ```text
-dailies add [-h] [--json] [--user USER] [--agent AGENT] [--parent PARENT | --milestone MILESTONE] [--test] FEATURE name
+dailies add [-h] [--json] [--user USER] [--agent AGENT] [--parent PARENT | --group NAME] [--test] FEATURE name
 ```
+
+Use `--group` to nest tasks in a feature. `--milestone` remains an alias for `--group`. Use `milestones` to plan project outcomes.
 
 ### start
 

@@ -1,11 +1,12 @@
 """Project plans reference existing leaf tasks. They never edit a feature's history."""
 
+import hashlib
 import json
 import re
-import time
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from . import policy
 from .tracker import IDLE, Feature, require
@@ -27,8 +28,8 @@ def assignments(goals):
 def validate(doc, project, leaves):
     """A plan is a complete replacement. Missing tasks remain visible as unassigned."""
     require(
-        isinstance(doc, dict) and not doc.keys() - {"version", "project", "base", "milestones"},
-        "Expected version, project, optional base and milestones.",
+        isinstance(doc, dict) and not doc.keys() - {"version", "project", "source", "base", "milestones"},
+        "Expected version, project, optional source and base, and milestones.",
     )
     require(type(doc.get("version")) is int and doc["version"] == 1, "Expected milestone plan version 1.")
     require(doc.get("project") == project, "Plan project does not match the selected project.")
@@ -106,6 +107,13 @@ def totals(items):
     )
 
 
+class FeatureScope(NamedTuple):
+    tasks: dict
+    today: Counter
+    children: dict
+    identity: bytes
+
+
 def project_tasks(feature, midnight):
     """Keep only current leaves plus a small local-day baseline for the live view."""
     if feature.events[0]["at"] < midnight:
@@ -139,7 +147,12 @@ def project_tasks(feature, midnight):
         finished=len(finished - done),
         remaining=len(current - finished),
     )
-    return tasks, today
+    # Include the tree, not just numeric IDs. Copies of one database can diverge
+    # at the same event sequence. Hash once per changed feature.
+    tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
+    identity = hashlib.sha256(json.dumps([feature.key, feature.title, tree]).encode()).digest()
+    children = {t.id: t.children for t in feature.tasks.values() if t.children}
+    return FeatureScope(tasks, today, children, identity)
 
 
 class Project:
@@ -149,6 +162,7 @@ class Project:
         self.store = store
         self.db = store.db
         self.project = project
+        self.source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         self.cache = {}
         self.day = None
         self.revision = 0
@@ -168,15 +182,43 @@ class Project:
         require(self.cache, f"No features in project {self.project}. Use dailies list to find a project.")
         leaves = {}
         daily = Counter()
-        for tasks, today in self.cache.values():
-            for ref, task in tasks.items():
+        for scope in self.cache.values():
+            for ref, task in scope.tasks.items():
                 leaves[ref] = (
                     dict(task, status="stale")
                     if task["status"] == "active" and now - task["since"] > IDLE
                     else task
                 )
-            daily.update(today)
+            daily.update(scope.today)
         return leaves, dict(daily)
+
+    def _base(self, active, goals):
+        digest = hashlib.sha256(self.source.encode())
+        # Independent copies can approve different plans at the same revision.
+        digest.update(json.dumps(goals, sort_keys=True).encode())
+        for key in sorted(self.cache):
+            digest.update(self.cache[key].identity)
+        return f"v{active}/{self.revision}/{digest.hexdigest()}"
+
+    def _retired(self, mapping, leaves):
+        """Find live successors of split tasks without assigning unapproved work."""
+        for key, task in sorted(mapping.keys() - leaves.keys()):
+            tree = self.cache[key].children
+            pending = list(tree.get(task, ()))
+            successors = []
+            while pending:
+                child = pending.pop()
+                if (key, child) in leaves:
+                    successors.append(child)
+                else:
+                    pending.extend(tree.get(child, ()))
+            yield dict(
+                feature=key,
+                task=task,
+                milestone=mapping[key, task],
+                reason="split" if task in tree else "dropped",
+                successors=sorted(successors),
+            )
 
     def _latest(self, approved):
         condition = "AND approved IS NOT NULL" if approved else ""
@@ -211,12 +253,12 @@ class Project:
         """Pin each proposal to both the approved plan and the project event cursor."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
-            now = time.time() if now is None else now
+            now = self.store.clock() if now is None else now
             if operation == "history":
                 return {"project": self.project, "history": self._history()}
             leaves, today = self._refresh(now)
             active, old = self._latest(True)
-            base = f"v{active}/{self.revision}"
+            base = self._base(active, old)
             if operation == "export" and draft:
                 require(re.fullmatch(r"v[1-9][0-9]{0,17}", draft), "Expected a draft ID such as v1.")
                 entry = self.db.execute(
@@ -224,7 +266,13 @@ class Project:
                     (self.project, int(draft[1:])),
                 ).fetchone()
                 require(entry, "Unknown milestone draft.")
-                return dict(version=1, project=self.project, base=entry[0], milestones=json.loads(entry[1]))
+                return dict(
+                    version=1,
+                    project=self.project,
+                    source=self.source,
+                    base=entry[0],
+                    milestones=json.loads(entry[1]),
+                )
             if operation == "export":
                 # Prune obsolete references when starting the next revision.
                 for goal in old:
@@ -233,16 +281,23 @@ class Project:
                         for k, ids in goal["tasks"].items()
                         if any((k, i) in leaves for i in ids)
                     }
-                return dict(version=1, project=self.project, base=base, milestones=old)
+                return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
             if operation == "show":
                 return self._report(old, leaves, today, base, active, now)
             latest, _ = self._latest(False)
             if operation == "draft":
                 goals = validate(document, self.project, leaves)
-                require(
-                    document.get("base", base if not active else None) == base,
-                    "Missing or stale base. Export the current plan before editing.",
-                )
+                # A handwritten first plan may omit both fields. Exported plans
+                # are tied to the original database, even before any approval.
+                if active or "source" in document or "base" in document:
+                    require(
+                        document.get("source") == self.source,
+                        "Missing source or different database. Export a local plan and remap the task IDs.",
+                    )
+                    require(
+                        document.get("base") == base,
+                        "Missing or stale base. Export the current plan before editing.",
+                    )
                 revision = latest + 1
                 self.db.execute(
                     """INSERT INTO milestone_plans(project,revision,base,plan,created,author,agent)
@@ -264,9 +319,9 @@ class Project:
                     (self.project, revision),
                 ).fetchone()
                 require(row, "Unknown milestone draft.")
-                source, raw, approved = row
+                draft_base, raw, approved = row
                 goals = json.loads(raw)
-                stale = base != source
+                stale = base != draft_base
                 if operation == "apply":
                     require(approved is None, "This plan was already applied.")
                     require(
@@ -278,7 +333,7 @@ class Project:
                         (now, user, self.project, revision),
                     )
                     active = revision
-                    base = f"v{active}/{self.revision}"
+                    base = self._base(active, goals)
                 elif approved is not None:
                     raise policy.ConfigError("Already applied. Use milestones show or history.")
                 else:
@@ -300,8 +355,15 @@ class Project:
         mapping = assignments(goals)
         for ref, task in sorted(leaves.items()):
             groups[mapping.get(ref)]["tasks"].append(task)
+        retired = list(self._retired(mapping, leaves))
         for group in groups.values():
             group.update(totals(group["tasks"]))
+            group["scope_changes"] = []
+        for ref in retired:
+            group = groups[ref["milestone"]]
+            group["scope_changes"].append(ref)
+            # Don't present a smaller denominator as an approved completion.
+            group["percent"] = None
         unassigned = groups.pop(None)
         return dict(
             project=self.project,
@@ -312,5 +374,5 @@ class Project:
             totals=totals(list(leaves.values())),
             milestones=list(groups.values()),
             unassigned=unassigned,
-            retired=[{"feature": k, "task": i} for k, i in sorted(mapping.keys() - leaves.keys())],
+            retired=retired,
         )

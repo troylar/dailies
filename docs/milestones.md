@@ -31,7 +31,7 @@ Run the walkthrough from the repository root in a fresh, activated shell. Work h
 export DAILIES_DB="$(mktemp -d)/milestone-demo.db"
 unset DAILIES_CONFIG DAILIES_TEAM
 dailies plan WEB-14 "Profile editor" --project Portal
-dailies add WEB-14 "Save profile" --milestone "Profile form"
+dailies add WEB-14 "Save profile" --group "Profile form"
 dailies add WEB-14 "Write welcome guide"
 dailies plan API-24 "Email changes" --project Portal
 dailies add API-24 "Verify new email" --test
@@ -90,16 +90,23 @@ Run `dailies milestones watch Portal` to see updates. In another terminal, set `
 
 ## Change the plan safely
 
-1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `base` value. It captures the approved revision and the latest project event.
+1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `source` and `base` values unchanged. They identify the database, approved revision, latest project event and task tree.
 2. Rename a milestone by keeping its ID and changing the name. To move a task, remove it from the old list and add it to the new one. Remove an empty feature entry. A plan replaces the whole prior plan.
 3. Draft again. Check the moves, removals and unassigned work with `dailies milestones diff Portal`. Apply the exact new draft ID. Review earlier versions with `history` and `export --draft vN`.
 
 A newer proposal or any new event in that project makes an earlier draft stale. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft.
 
+### Moving a plan between machines
+
+Each developer has independent task IDs. A YAML export from a different database is rejected even if both projects have identical names and task numbers. Independently edited copies with different task trees or approved plans also fail the base check. Export the destination project, compare its task names with `dailies milestones show PROJECT`, then map the intended outcomes to local IDs and review the diff. Re-export plans and redraft pending proposals created before 0.2.0. Approved history remains readable.
+
+A handwritten starter plan like the example can omit both `source` and `base` before the first approval. Verify the actual task names in the proposed plan before applying it. Keep both fields on every exported plan.
+
 ## Read the totals
 
 - Each current leaf counts once, including unassigned work. Moving a task affects the two milestone totals while preserving project progress.
 - Dropped tasks and parents stop counting. Old references appear as retired. Reopening a leaf restores its assignment if the approved plan still references it. Newly created children start unassigned.
+- **Scope changed** replaces a milestone’s percentage when an approved task is split or dropped. Review its retired IDs and successors, then export, assign or deliberately omit the new tasks, and approve the revised plan. Current project totals still count every live leaf once. JSON returns `percent: null` and `scope_changes` on the affected milestone. Each retired entry includes the milestone, reason and successor IDs.
 - Today’s starting point is local midnight for existing features or the initial scope for a new feature. The milestone’s finished-today count follows its current membership. Active, waiting, failed and stale tasks remain visible.
 - Task completion describes work done. Confirm the success condition and [delivery stages](teams.md) separately. Project totals do not predict a release date.
 

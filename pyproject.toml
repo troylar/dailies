@@ -4,12 +4,13 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
+module-name = "dailies"
 
 [project]
-name = "dailies"
-version = "0.1.0"
+name = "dailies-tracker"
+version = "0.2.0"
 description = "Local task, delivery and workflow tracking for humans and coding agents"
-readme = "README.md"
+readme = "PYPI.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
@@ -28,3 +29,16 @@ line-length = 108
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[project.optional-dependencies]
+test = ["coverage>=7.18,<8; python_version >= '3.11'"]
+
+[tool.coverage.run]
+branch = true
+source = ["dailies"]
+patch = ["subprocess"]
+sigterm = true
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
