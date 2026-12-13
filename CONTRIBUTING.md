@@ -6,7 +6,7 @@ Dailies tracks local work for people and coding agents. Keep the default path us
 
 Search [Dailies issues](https://github.com/troylar/dailies/issues) before working. Open one for each new bug, feature or maintenance task. Record the expected outcome and how to verify it. Reuse the existing issue for work on the same change. Keep private logs and customer data out of the public tracker.
 
-Include `Refs #7` or `Refs troylar/dailies#7` in the subject or body of **each** commit, replacing 7 with the actual issue. Include the reference on merge, squash, fixup and revert commits too. PR numbers alone do not count. Keep the issue open until its acceptance criteria are met.
+Include `Refs #7` or `Refs troylar/dailies#7` in the subject or body of **each** commit, replacing 7 with the actual issue. Include the reference on merge, squash, fixup and revert commits too. Use `Refs #7, #12 and #13` for a list. Closing keywords such as `Fixes #7` and fully qualified `troylar/dailies#7` also count. Unrelated numbers in prose and PR numbers alone do not count. Keep the issue open until its acceptance criteria are met.
 
 With GitHub CLI available, check a message file using `python3 -m tools.issues --message path/to/message`. Check a branch with `python3 -m tools.issues --base "$(git rev-parse origin/main)" --head "$(git rev-parse HEAD)"` after updating the base. Offline developers can write a known issue number and validate later.
 

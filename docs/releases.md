@@ -11,7 +11,7 @@ A version tag identifies a single commit. The Release workflow builds the distri
 | Manual CI run | Verify the selected revision without publishing |
 | New annotated `vX.Y.Z` tag on a commit reachable from main | Run CI, wait for the `pypi` reviewer and publish the approved files |
 
-CI checks issue references, workflow syntax, formatting and the release version. It builds a source archive, builds the wheel from that archive and checks their metadata and package contents. Linux jobs install that same wheel on Python 3.9 through 3.14. macOS runs Python 3.13. The Linux 3.13 job enforces 100% package line and branch coverage and checks the handbook, examples, CLI and 100,000-task fixture.
+CI checks issue references, workflow syntax, formatting and the release version. It builds a source archive, builds the wheel from that archive and compares their metadata, full file lists and package contents with the checkout. Missing, duplicate, unexpected and changed files fail verification. Linux jobs install that same wheel on Python 3.9 through 3.14. macOS runs Python 3.13. The Linux 3.13 job enforces 100% package line and branch coverage and checks the handbook, examples, CLI and 100,000-task fixture.
 
 The aggregate check fails if any dependency fails, is cancelled or is skipped. After the workflow first runs, make **Dailies CI** a required check for main in the repository rules. Keep the issue reference in the final squash or merge message.
 

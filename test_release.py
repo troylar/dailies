@@ -1,8 +1,12 @@
 """Validate release policy without touching a remote or invoking a publisher."""
 
+import io
 import subprocess
+import tarfile
 import tempfile
 import unittest
+import warnings
+import zipfile
 from pathlib import Path
 
 from tools import release
@@ -82,3 +86,51 @@ class ReleaseTests(unittest.TestCase):
                 Path(tmp, file).touch()
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 release.verify_dist(Path(tmp), "1.2.3")
+
+    def test_verify_exact_distribution_contents(self):
+        stem = "dailies_tracker-1.2.3"
+        metadata = b"Name: dailies-tracker\nVersion: 1.2.3\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist = root / "dist"
+            dist.mkdir()
+            (root / "dailies").mkdir()
+            member = ("dailies/__init__.py", b"original")
+            (root / member[0]).write_bytes(member[1])
+
+            def build(wheel_files, source_files):
+                with zipfile.ZipFile(dist / (stem + "-py3-none-any.whl"), "w") as whl:
+                    for name in ("WHEEL", "RECORD", "METADATA", "entry_points.txt", "licenses/LICENSE"):
+                        whl.writestr(stem + ".dist-info/" + name, metadata)
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings("ignore", "Duplicate name", UserWarning)
+                        for name, data in wheel_files:
+                            whl.writestr(name, data)
+                with tarfile.open(dist / (stem + ".tar.gz"), "w:gz") as archive:
+                    files = [
+                        (name, metadata)
+                        for name in (
+                            "PKG-INFO",
+                            "pyproject.toml",
+                            "pyproject.toml.orig",
+                            "LICENSE",
+                            "PYPI.md",
+                        )
+                    ]
+                    for name, data in files + source_files:
+                        entry = tarfile.TarInfo(stem + "/" + name)
+                        entry.size = len(data)
+                        archive.addfile(entry, io.BytesIO(data))
+
+            build([member], [member])
+            self.assertEqual(len(release.verify_dist(dist, "1.2.3", root=root).splitlines()), 2)
+            for bad in (
+                [],
+                [member, member],
+                [member, ("dailies/obsolete.py", b"extra")],
+                [(member[0], b"altered")],
+            ):
+                for pair in ((bad, [member]), ([member], bad)):
+                    with self.subTest(pair=pair), self.assertRaises(ValueError):
+                        build(*pair)
+                        release.verify_dist(dist, "1.2.3", root=root)

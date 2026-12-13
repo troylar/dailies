@@ -58,21 +58,48 @@ def verify_metadata(data, version):
         raise ValueError("Incorrect distribution name or version")
 
 
-def verify_dist(folder, version):
+def check_members(archive, names, expected):
+    members = set(names)
+    if len(names) != len(members):
+        raise ValueError(f"Duplicate file in {archive}")
+    if members != expected:
+        raise ValueError(
+            f"{archive} package files differ from the checkout. "
+            f"Missing {sorted(expected - members)}, unexpected {sorted(members - expected)}"
+        )
+
+
+def verify_dist(folder, version, *, root=Path(".")):
     stem = f"dailies_tracker-{version}"
     wheel = folder / (stem + "-py3-none-any.whl")
     source = folder / (stem + ".tar.gz")
     if set(folder.iterdir()) - {folder / ".gitignore", folder / "SHA256SUMS"} != {wheel, source}:
         raise ValueError("Expected exactly one matching wheel and source archive")
     with zipfile.ZipFile(wheel) as whl, tarfile.open(source, "r:gz") as sdist:
-        verify_metadata(whl.read(stem + ".dist-info/METADATA"), version)
+        expected = {
+            path.relative_to(root).as_posix()
+            for path in (root / "dailies").rglob("*")
+            if path.is_file() and "__pycache__" not in path.relative_to(root).parts
+        }
+        wheel_files = [item.filename for item in whl.infolist() if not item.is_dir()]
+        source_files = [item.name for item in sdist if not item.isdir()]
+        # The backend generates distribution metadata separately from package files.
+        info = stem + ".dist-info/"
+        metadata = {
+            info + f for f in ("METADATA", "WHEEL", "RECORD", "entry_points.txt", "licenses/LICENSE")
+        }
+        packaging = {
+            stem + "/" + f
+            for f in ("PKG-INFO", "pyproject.toml", "pyproject.toml.orig", "LICENSE", "PYPI.md")
+        }
+        check_members("wheel", wheel_files, expected | metadata)
+        check_members("source archive", source_files, {stem + "/" + name for name in expected} | packaging)
+        verify_metadata(whl.read(info + "METADATA"), version)
         verify_metadata(sdist.extractfile(stem + "/PKG-INFO").read(), version)
-        for local in Path("dailies").rglob("*"):
-            if local.is_file() and "__pycache__" not in local.parts:
-                name = local.as_posix()
-                data = local.read_bytes()
-                if whl.read(name) != data or sdist.extractfile(stem + "/" + name).read() != data:
-                    raise ValueError(f"Package contents differ from the checkout: {name}")
+        for name in sorted(expected):
+            data = (root / name).read_bytes()
+            if whl.read(name) != data or sdist.extractfile(stem + "/" + name).read() != data:
+                raise ValueError(f"Package contents differ from the checkout: {name}")
     return "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (wheel, source))
 
 

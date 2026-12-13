@@ -8,7 +8,14 @@ from functools import lru_cache
 from pathlib import Path
 
 REPO = "troylar/dailies"
-REFERENCE = re.compile(r"(?<![\w./#-])(?:troylar/dailies)?#([1-9][0-9]*)\b", re.I)
+# A bare number in ordinary prose could be a row, test case or sample count.
+ISSUE = rf"(?:{re.escape(REPO)})?#[1-9][0-9]*\b"
+REFERENCES = re.compile(
+    r"\b(?:refs?|references?|fix(?:es|ed)?|close[sd]?|resolve[sd]?|related to)\b:?[ \t]+"
+    rf"{ISSUE}(?:(?:,[ \t]*(?:and[ \t]+)?|[ \t]+and[ \t]+){ISSUE})*",
+    re.I,
+)
+QUALIFIED = re.compile(rf"(?<![\w./#-]){re.escape(REPO)}#([1-9][0-9]*)\b", re.I)
 # Existing main, merged branch tips and PR 3 predate the reference requirement.
 BACKFILL = {
     "51559bd24b4c0620edabd990560fede3d617b947": "11",
@@ -23,7 +30,14 @@ BACKFILL = {
 
 @lru_cache(maxsize=None)
 def is_issue(number):
-    result = subprocess.check_output(["gh", "api", f"repos/{REPO}/issues/{number}"], text=True, timeout=30)
+    try:
+        result = subprocess.check_output(
+            ["gh", "api", f"repos/{REPO}/issues/{number}"], text=True, timeout=30, stderr=subprocess.PIPE
+        )
+    except subprocess.CalledProcessError as exc:
+        if "HTTP 404" in (exc.stderr or ""):
+            return False
+        raise
     item = json.loads(result)
     return (
         "pull_request" not in item and item.get("html_url") == f"https://github.com/{REPO}/issues/{number}"
@@ -31,7 +45,10 @@ def is_issue(number):
 
 
 def check(sha, message, lookup=is_issue):
-    numbers = REFERENCE.findall(message)
+    numbers = [
+        number for group in REFERENCES.findall(message) for number in re.findall(r"#([0-9]+)", group)
+    ]
+    numbers.extend(QUALIFIED.findall(message))
     if sha in BACKFILL:
         numbers.append(BACKFILL[sha])
     if not any(lookup(n) for n in dict.fromkeys(numbers)):
