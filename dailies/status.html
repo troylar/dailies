@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$key · $title</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a2b;color:#ecf3ff;font:16px/1.6 system-ui,sans-serif}
+main{width:min(94%,1020px);margin:3rem auto;padding:0 2vw;overflow-wrap:anywhere}
+header,footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:1em;color:#aec2df}
+b{color:#77e8bf}header b,h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.1em}
+h1{margin:1em 0 .15em;font-size:clamp(2em,4vw,3em);line-height:1.15;letter-spacing:-.035em}
+h2{color:#9abfff;margin:0 0 .5rem}section,footer{border-top:1px solid #374b66;padding:1.3em 0}
+section{display:grid;grid-template-columns:1fr 1fr;gap:1.8em}strong{font-size:clamp(2rem,6vw,4rem);letter-spacing:-.05em;display:block;line-height:1.2}
+p{color:#c3d1e7;margin:.4rem 0 1.5rem}ul{margin:.5em 0;padding-left:1.1rem}
+li{padding:.18em 0}li::marker{color:#77e8bf}progress{display:block;accent-color:#77e8bf;width:100%;height:1em;margin:1em 0}
+@media(max-width:620px){section{grid-template-columns:1fr}main{margin:1.5rem auto}}
+</style>
+<main>
+<header><b>▂▄▆ &nbsp;Dailies</b><span>$project &nbsp; / &nbsp; $key</span></header>
+<h1>$title</h1><p>$status &nbsp; · &nbsp; Updated $updated</p>
+<section><div><h2>Task progress</h2><strong>$progress</strong>
+<progress value="$done" max="$total">$progress</progress>$done of $total complete &nbsp; · &nbsp; $left left</div>
+<div><h2>Delivery stages confirmed</h2><strong>$delivery</strong><p>$next_stage</p><b>Task estimate &nbsp; · &nbsp; $estimate</b></div></section>
+<section><div><h2>In progress</h2>$working</div><div><h2>Time spent</h2>$active active &nbsp; · &nbsp; $wait_only waiting only<br>$paused paused &nbsp; · &nbsp; $untracked untracked</div></section>
+<section><div><h2>Delivery</h2>$stages</div><div><h2>Review &nbsp; · &nbsp; $gate</h2>$checks<p></p><h2>Pull requests</h2>$prs</div></section>
+<section><div><h2>Tasks</h2>$tasks</div></section>
+<footer>Dailies <span>Local snapshot &nbsp; / &nbsp; $updated</span></footer></main></html>

@@ -1,0 +1,355 @@
+"""Read models shared by terminal, JSON and future service adapters."""
+
+from datetime import date, datetime, timedelta
+
+from .policy import evaluate
+from .tracker import IDLE, Feature, band, flow_eta, merged, pr_key, require, session_status, task_eta
+
+
+def overview(f, t):
+    done, total = f.counts()
+    tasks = f.leaves()
+    runs = [a for a in tasks if a.status == "active" and not a.stale(t)]
+    working = [a.name for a in runs]
+    blocked = [a.detail or a.name for a in tasks if a.status in ("waiting", "failed")]
+    steps = []
+    stale = any(a.stale(t) for a in tasks)
+    for lane, flow in f.flows.items():
+        a = flow.open(t)
+        if a:
+            if a["stale"]:
+                stale = True
+            elif not f.paused:
+                working.insert(0, a["name"])
+            steps.append(
+                {
+                    "lane": lane,
+                    "expires": a["last"] + IDLE,
+                    "pos": f"{flow.names.index(a['name']) + 1}/{len(flow.names)}  " if flow.names else "",
+                    "name": a["name"],
+                    "seconds": a["seconds"],
+                    "actor": a["actor"],
+                    "user": a.get("user", ""),
+                    "stale": a["stale"],
+                }
+            )
+    pending = list(f.outstanding())
+    signals = []
+    for lane, name, state in pending:
+        if state not in ("failed", "stopped"):
+            continue
+        attempts = [a for a in f.flows[lane].attempts if a["name"] == name]
+        count = 0
+        for attempt in reversed(attempts):
+            if attempt["outcome"] != state:
+                break
+            count += 1
+        reason = lane + "/" + name + " " + state + (f" ×{count}" if count > 1 else "")
+        blocked.append(reason)
+        signals.append((state, reason, attempts[-1]["end"]))
+    for task in tasks:
+        if task.status in ("failed", "waiting", "active"):
+            reason = f"#{task.id} " + task.name + (" · " + task.detail if task.detail else "")
+            signals.append((task.status, reason, task.since))
+    status = (
+        "delivered"
+        if f.delivery.finished
+        else "paused"
+        if f.paused
+        else "stale"
+        if stale
+        else "blocked"
+        if blocked
+        else "active"
+        if working
+        else "workflow pending"
+        if done and done == total and pending
+        else "waiting"
+        if f.delivery.waiting
+        else "delivery pending"
+        if f.delivery.stages and done == total
+        else "tasks done"
+        if done and done == total
+        else "ready"
+        if total
+        else "planning"
+    )
+    return {
+        "key": f.key,
+        "title": f.title,
+        "project": f.project,
+        "team": f.profile.get("team"),
+        "revision": f.profile.get("revision"),
+        "profile_digest": f.profile.get("digest"),
+        "refs": f.refs,
+        "users": sorted(f.users),
+        "prs": list(f.prs.values()),
+        "signals": signals,
+        "delivery": f.delivery.summary(),
+        "gate": evaluate(f.profile, f.prs.values()),
+        "sessions": [
+            dict(
+                session=s["session"],
+                status=session_status(s, t, f.paused),
+                actor=s["actor"],
+                user=s["user"],
+                last=s["last"],
+                reason=s.get("reason"),
+            )
+            for s in f.sessions.values()
+            if s["status"] == "running" or (s["status"] == "handoff" and not s["successor"])
+        ],
+        "done": done,
+        "total": total,
+        "left": total - done,
+        "status": status,
+        "running": [
+            {"name": a.name, "actor": a.actor, "user": a.user, "expires": a.since + IDLE} for a in runs
+        ],
+        "working": working,
+        "blocked": blocked,
+        "steps": steps,
+        "updated": f.events[-1]["at"],
+    }
+
+
+def daily(f, t, day):
+    d = day or date.fromtimestamp(t)
+    lower = datetime.combine(d, datetime.min.time()).timestamp()
+    upper = datetime.combine(d + timedelta(days=1), datetime.min.time()).timestamp()
+    require(lower <= t and f.events[0]["at"] < upper, "No history for this day.")
+    before = Feature(e for e in f.events if e["at"] < lower)
+    finish = Feature(e for e in f.events if e["at"] < upper)
+    origin = {x.id for x in before.leaves()} if before.events else finish.original
+    if origin is None:
+        origin = {x.id for x in finish.leaves()}
+    completed = {x.id for x in before.leaves() if x.status == "done"}
+    end = {x.id for x in finish.leaves()}
+    now_done = {x.id for x in finish.leaves() if x.status == "done"}
+    stop = min(t, upper)
+    return {
+        "key": f.key,
+        "date": str(d),
+        "opening": len(origin - completed),
+        "added": sorted(end - origin),
+        "removed": sorted(origin - end),
+        "reopened": sorted((completed - now_done) & end),
+        "finished": [{"id": i, "name": finish.tasks[i].name} for i in sorted(now_done - completed)],
+        "remaining": len(end - now_done),
+        "times": finish.times(stop, lower, detailed=True),
+        "history": [e for e in finish.events if e["at"] >= lower],
+        "status": overview(finish, stop)["status"],
+        "baseline": "midnight" if before.events else "initial plan",
+    }
+
+
+def snapshot(f, mode, t, hist, day=None):
+    if mode == "timeline":
+        return {"key": f.key, "events": f.events}
+    if mode == "today":
+        return daily(f, t, day)
+    data = overview(f, t)
+    if mode == "sessions":
+        return {**data, "sessions": list(f.session_report(t))}
+    if mode == "delivery":
+        return {**data, "stages": f.delivery.report(t), "times": f.times(t, detailed=True)}
+    flows = []
+    for lane, flow in f.flows.items():
+        names = flow.names or list(dict.fromkeys(a["name"] for a in flow.attempts + [flow.current] if a))
+        reason, eta = flow_eta(flow, lane, t, hist)
+        stages = []
+        for n in names:
+            a = flow.open(t) if flow.current.get("name") == n else {}
+            samples = hist.get((lane, n), [])
+            attempts = [b for b in flow.attempts if b["name"] == n]
+            stages.append(
+                {
+                    "name": n,
+                    "attempts": len(attempts) + bool(a),
+                    "status": ("paused" if f.paused else "stale" if a.get("stale") else "running")
+                    if a
+                    else flow.status(n),
+                    "seconds": sum(b["seconds"] for b in attempts) + a.get("seconds", 0),
+                    "samples": len(samples),
+                    "range": band(samples),
+                }
+            )
+        flows.append(
+            {
+                "lane": lane,
+                "planned": bool(flow.names),
+                "steps": stages,
+                "current": flow.open(t),
+                "attempts": flow.attempts,
+                "eta": None if f.paused else eta,
+                "reason": "Paused" if f.paused else reason,
+            }
+        )
+    data.update(flows=flows, times=f.times(t, detailed=True))
+    if mode == "activity":
+        return data
+    reason, eta = task_eta(f, t)
+    if data["status"] in ("paused", "blocked", "stale"):
+        eta, reason = None, data["status"].title()
+    tasks = {}
+    for a in reversed(list(f.tasks.values())):
+        kids = [tasks[i] for i in a.children]
+        total = sum(k["total"] for k in kids) if kids else int(a.status != "dropped")
+        done = sum(k["done"] for k in kids) if kids else int(a.status == "done")
+        tasks[a.id] = {
+            "id": a.id,
+            "name": a.name,
+            "parent": a.parent,
+            "test": a.test,
+            "children": a.children,
+            "actor": a.actor,
+            "user": a.user,
+            "detail": a.detail,
+            "status": "group" if kids else "stale" if a.stale(t) else a.status,
+            "seconds": merged(a.intervals(t)),
+            "total": total,
+            "done": done,
+        }
+    start = next((e["at"] for e in f.events if e["kind"] in ("start", "done", "result")), None)
+    changes = (
+        [(start, 0, len(f.original))] + [c for c in f.changes if c[0] >= start]
+        if start is not None
+        else f.changes
+    )
+    data.update(
+        tasks=list(reversed(list(tasks.values()))),
+        changes=changes,
+        recent=f.events[-4:][::-1],
+        original=len(f.original) if f.original is not None else None,
+        reason=reason,
+        eta=eta,
+        at=t,
+    )
+    return data
+
+
+def identity(e):
+    user = e.get("user")
+    actor = e.get("actor", "")
+    return user + " / " + actor if user and user != actor else actor or user or "—"
+
+
+def pulls(projects, t, opened=False):
+    rows = []
+    for project in projects:
+        for pr in project["prs"]:
+            if opened and pr["status"] in ("merged", "closed"):
+                continue
+            review = pr["review_seconds"] + (
+                max(0, t - pr["review_since"]) if pr["review_since"] is not None else 0
+            )
+            rows.append(
+                {**pr, "key": project["key"], "project": project["project"], "review_seconds": review}
+            )
+    return sorted(rows, key=lambda p: (p["status"] in ("merged", "closed"), -p["updated"]))
+
+
+def choose(cache, active, t, users=None):
+    rows = []
+    for row in cache.values():
+        if users and not any(u in row["users"] for u in users):
+            continue
+        d = row
+        if row["status"] != "paused" and (row["running"] or row["steps"]):
+            d = dict(row)
+            d["running"] = [r for r in row["running"] if r["expires"] >= t]
+            d["steps"] = [
+                {
+                    **r,
+                    "stale": t > r["expires"],
+                    "seconds": r["seconds"] + max(0, min(t, r["expires"]) - row["updated"]),
+                }
+                for r in row["steps"]
+            ]
+            if len(d["running"]) < len(row["running"]) or any(r["stale"] for r in d["steps"]):
+                d["status"] = "stale"
+            d["working"] = [r["name"] for r in d["steps"] + d["running"] if not r.get("stale")]
+        if r_sessions := row["sessions"]:
+            d = dict(
+                d,
+                sessions=[
+                    dict(s, status=session_status(s, t, row["status"] == "paused")) for s in r_sessions
+                ],
+            )
+        if not active or (
+            d["working"]
+            and (
+                not users
+                or any(r.get("user") in users and not r.get("stale") for r in d["steps"] + d["running"])
+            )
+        ):
+            rows.append(d)
+    return sorted(rows, key=lambda r: -r["updated"])
+
+
+def attention_items(rows, t):
+    """Derive actionable observations from the current summaries, including clock-only changes."""
+    items = []
+    for r in rows:
+
+        def add(kind, text, since, priority=1, *, row=r):
+            items.append(
+                dict(
+                    key=row["key"],
+                    project=row["project"],
+                    kind=kind,
+                    text=text,
+                    since=since,
+                    seconds=max(0, t - since),
+                    priority=priority,
+                )
+            )
+
+        if r["status"] == "delivered":
+            continue
+        for p in r["prs"]:
+            action = {
+                "review": "Review requested",
+                "changes": "Changes requested",
+                "approved": "Approved · verify merge checks",
+            }.get(p["status"])
+            if action:
+                add(
+                    p["status"],
+                    pr_key(p["ref"]) + " · " + action,
+                    p["transitions"][-1][0],
+                    0 if p["status"] == "changes" else 1,
+                )
+        if r["status"] == "paused":
+            continue
+        before = len(items)
+        for kind, reason, since in r["signals"]:
+            if kind == "active":
+                if t > since + IDLE:
+                    add("stale", reason, since)
+            else:
+                add(kind, reason, since, 0)
+        for step in r["steps"]:
+            if t > step["expires"]:
+                add("stale", step["lane"] + "/" + step["name"], step["expires"] - IDLE)
+        for s in r["sessions"]:
+            if s["status"] == "handoff":
+                add("handoff", s["session"] + " · " + s["reason"], s["last"])
+            elif t > s["last"] + IDLE:
+                add("stale", identity(s) + " · session " + s["session"], s["last"])
+        delivery = r["delivery"]
+        gate = r.get("gate")
+        if gate and not gate["passed"] and (delivery["next"] == gate["stage"] or gate["prs"]):
+            add("checks", "Review incomplete · dailies gate " + r["key"], r["updated"], 0)
+        if delivery["waiting"]:
+            wait = delivery["waiting"]
+            add("waiting", delivery["next"] + " · " + wait["reason"], wait["at"])
+        elif r["status"] == "delivery pending" and len(items) == before:
+            add("next", "Confirm " + delivery["next"] + " when verified", delivery["since"], 2)
+        elif (
+            len(items) == before
+            and r["status"] not in ("tasks done", "active")
+            and t - r["updated"] >= 86400
+        ):
+            add("idle", r["title"] + " · no update in 24h", r["updated"], 2)
+    return sorted(items, key=lambda item: (item["priority"], item["since"], item["key"]))

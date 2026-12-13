@@ -1,0 +1,199 @@
+"""Atomic SQLite event writes and rebuildable feature summaries."""
+
+import json
+import sqlite3
+import time
+import uuid
+from collections import defaultdict
+from pathlib import Path
+
+from .reports import overview
+from .tracker import Error, Feature, historical, require
+
+SCHEMA_VERSION = 3
+
+
+class Store:
+    def __init__(self, path):
+        if path != ":memory:":
+            path = Path(path).expanduser()
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not path.exists():
+                path.touch(exist_ok=True, mode=0o600)
+        self.db = sqlite3.connect(path, timeout=8)
+        if self.db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION:
+            self.db.close()
+            raise Error("This database requires a newer version of Dailies.")
+        if self.db.execute("PRAGMA journal_mode").fetchone()[0] == "delete":
+            self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, feature TEXT NOT NULL, event TEXT NOT NULL)"
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS by_feature ON events(feature,seq)")
+
+        if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            # Build the disposable read model once for databases created before v3.
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if self.db.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                    self.db.execute(
+                        "CREATE TABLE IF NOT EXISTS summaries(feature TEXT PRIMARY KEY,project TEXT,revision INTEGER,body TEXT,samples TEXT)"
+                    )
+                    self.db.execute("CREATE INDEX IF NOT EXISTS changed ON summaries(revision)")
+                    self.db.execute("CREATE INDEX IF NOT EXISTS projects ON summaries(project,revision)")
+                    for key, seq in self.db.execute("SELECT feature,max(seq) FROM events GROUP BY feature"):
+                        self.publish(self.read(key), seq)
+                    self.db.execute(
+                        "CREATE TABLE IF NOT EXISTS stage_defaults(project TEXT PRIMARY KEY,names TEXT)"
+                    )
+                    self.db.execute(
+                        "CREATE TABLE IF NOT EXISTS hook_cursors(name TEXT PRIMARY KEY,selection TEXT NOT NULL,seq INTEGER NOT NULL)"
+                    )
+                    self.db.execute(
+                        "CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)"
+                    )
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO metadata VALUES ('source',?)", (str(uuid.uuid4()),)
+                    )
+                    self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+
+    def defaults(self, project, names=(), clear=False):
+        require(not (clear and names), "Use either stage names or --clear.")
+        require(len(names) == len(set(names)), "Delivery stages must be distinct.")
+        with self.db:
+            if clear:
+                self.db.execute("DELETE FROM stage_defaults WHERE project=?", (project,))
+            elif names:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)", (project, json.dumps(names))
+                )
+            row = self.db.execute("SELECT names FROM stage_defaults WHERE project=?", (project,)).fetchone()
+            return json.loads(row[0]) if row else []
+
+    def publish(self, f, seq):
+        durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
+        body = overview(f, f.events[-1]["at"])
+        self.db.execute(
+            "INSERT OR REPLACE INTO summaries VALUES (?,?,?,?,?)",
+            (f.key, f.project, seq, json.dumps(body), json.dumps(durations)),
+        )
+
+    def refresh(self, cache, after=0, keys=(), projects=()):
+        sql = "SELECT revision,feature,body FROM summaries WHERE revision>?"
+        values = [after]
+        for field, items in (("feature", keys), ("project", projects)):
+            if items:
+                sql += " AND " + field + " IN (" + ",".join("?" for _ in items) + ")"
+                values.extend(items)
+        for seq, key, body in self.db.execute(sql, values):
+            cache[key] = json.loads(body)
+            after = max(after, seq)
+        return after
+
+    def history(self, f):
+        samples = defaultdict(list)
+        for (row,) in self.db.execute(
+            "SELECT samples FROM summaries WHERE project=? AND feature<>? AND samples<>'[]'",
+            (f.project, f.key),
+        ):
+            for lane, name, seconds in json.loads(row):
+                samples[lane, name].append(seconds)
+        return samples
+
+    def read(self, key):
+        return Feature(
+            json.loads(e)
+            for (e,) in self.db.execute("SELECT event FROM events WHERE feature=? ORDER BY seq", (key,))
+        )
+
+    def write(self, key, action, actor, now=None, **data):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            feature = self.read(key)
+            t = time.time() if now is None else now
+            if feature.events:
+                require(t >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")
+            if action == "plan":
+                data["key"] = key
+            if action in ("plan", "stages"):
+                project = (data.get("project") or "Personal") if action == "plan" else feature.project
+                row = self.db.execute(
+                    "SELECT names FROM stage_defaults WHERE project=?", (project,)
+                ).fetchone()
+                defaults = json.loads(row[0]) if row else []
+                if action == "plan" and data.get("profile"):
+                    defaults = data["profile"]["stages"]
+                if action == "stages" and not data.get("names"):
+                    data["names"] = defaults
+            changes = feature.change(action, t, actor, **data)
+            if action == "plan" and defaults:
+                changes += feature.change("stages", t, actor, user=data.get("user", ""), names=defaults)
+            if action == "plan":
+                for lane, names in data.get("profile", {}).get("workflows", {}).items():
+                    changes += feature.change(
+                        "flow", t, actor, user=data.get("user", ""), lane=lane, names=names
+                    )
+            if action == "stages" and data.get("project_default"):
+                self.db.execute(
+                    "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)",
+                    (project, json.dumps(data["names"])),
+                )
+            self.db.executemany(
+                "INSERT INTO events(feature,event) VALUES (?,?)", [(key, json.dumps(e)) for e in changes]
+            )
+            self.publish(feature, self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
+            return changes
+
+    def latest_sequence(self) -> int:
+        return self.db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]
+
+    def event_batch(self, after: int, limit: int) -> list:
+        """Materialize a bounded page before invoking outside code."""
+        source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+        rows = self.db.execute(
+            """
+            SELECT e.seq,e.feature,s.project,e.event
+            FROM events e JOIN summaries s ON s.feature=e.feature
+            WHERE e.seq>? ORDER BY e.seq LIMIT ?
+            """,
+            (after, limit),
+        )
+        batch = []
+        for seq, key, project, raw in rows:
+            event = json.loads(raw)
+            batch.append(
+                {
+                    "schema": "dailies.event.v1",
+                    "id": f"{source}:{seq}",
+                    "seq": seq,
+                    "feature": key,
+                    "project": project,
+                    "kind": event["kind"],
+                    "at": event["at"],
+                    "user": event.get("user") or None,
+                    "agent": event["actor"],
+                    "session": event.get("session"),
+                    "data": event,
+                }
+            )
+        return batch
+
+    def checkpoint(self, name: str, selection: str) -> int:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO hook_cursors VALUES (?,?,0)", (name, selection))
+            saved, seq = self.db.execute(
+                "SELECT selection,seq FROM hook_cursors WHERE name=?", (name,)
+            ).fetchone()
+            require(
+                saved == selection,
+                "Hook filters changed. Choose a new hook name for a different subscription.",
+            )
+            return seq
+
+    def acknowledge(self, name: str, after: int, seq: int) -> None:
+        with self.db:
+            update = self.db.execute(
+                "UPDATE hook_cursors SET seq=? WHERE name=? AND seq=?", (seq, name, after)
+            )
+            require(update.rowcount == 1, "Hook checkpoint changed. Run only one worker per name.")

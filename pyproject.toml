@@ -1,0 +1,30 @@
+[build-system]
+requires = ["uv_build>=0.9,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[project]
+name = "dailies"
+version = "0.1.0"
+description = "Local task, delivery and workflow tracking for humans and coding agents"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = ["PyYAML>=6.0.2,<7"]
+
+[project.urls]
+Repository = "https://github.com/troylar/dailies"
+Issues = "https://github.com/troylar/dailies/issues"
+
+[project.scripts]
+dailies = "dailies.cli:entrypoint"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 108
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]

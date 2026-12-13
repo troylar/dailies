@@ -1,0 +1,809 @@
+"""Local, append-only issue histories. All timestamps are Unix seconds."""
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from math import ceil, floor
+from statistics import median
+
+from .policy import evaluate
+
+IDLE = 90 * 60
+PR_STATES = ("draft", "open", "review", "changes", "approved", "merged", "closed")
+
+
+def pr_key(ref):
+    """Treat a github.com pull URL and its short reference as one PR."""
+    m = re.fullmatch(
+        r"https?://github[.]com/([^/?#]+/[^/?#]+)/pull/([0-9]+)(?:[/?#].*)?", ref, re.IGNORECASE
+    )
+    if m:
+        return f"{m[1]}#{m[2]}".lower()
+    if re.fullmatch(r"[^/ ]+/[^/ ]+#[0-9]+", ref):
+        return ref.lower()
+    return ref
+
+
+class Error(ValueError):
+    pass
+
+
+def require(test, message):
+    if not test:
+        raise Error(message)
+
+
+def merged(intervals, lo=0, hi=float("inf")):
+    total = 0
+    for a, b in sorted(intervals):
+        total += max(0, min(b, hi) - max(a, lo))
+        lo = max(lo, b)
+    return total
+
+
+def band(samples):
+    seq = sorted(samples)
+    if len(seq) < 3:
+        return None
+    n = len(seq) - 1
+    return [seq[floor(0.25 * n)], median(seq), seq[ceil(0.75 * n)]]
+
+
+@dataclass
+class Task:
+    id: int
+    name: str
+    parent: int = 0
+    test: bool = False
+    status: str = "todo"
+    since: float = 0
+    actor: str = ""
+    user: str = ""
+    detail: str = ""
+    children: list = field(default_factory=list)
+    spans: list = field(default_factory=list)
+
+    def stale(self, t):
+        return self.status == "active" and t - self.since > IDLE
+
+    def intervals(self, t):
+        return self.spans + ([(self.since, min(t, self.since + IDLE))] if self.status == "active" else [])
+
+    def change(self, event):
+        t = event["at"]
+        if self.status == "active":
+            self.spans.append((self.since, min(t, self.since + IDLE)))
+        self.since = t
+        self.status = event["state"]
+        self.actor = event["actor"]
+        self.user = event.get("user", "")
+        self.detail = event.get("detail", "")
+
+
+@dataclass
+class Flow:
+    names: list = field(default_factory=list)
+    attempts: list = field(default_factory=list)
+    current: dict = field(default_factory=dict)
+
+    def status(self, name):
+        return next((a["outcome"] for a in reversed(self.attempts) if a["name"] == name), "todo")
+
+    def stale(self, t):
+        return bool(self.current) and self.current["start"] is not None and t - self.current["last"] > IDLE
+
+    def open(self, t):
+        if not self.current:
+            return {}
+        a = self.current
+        seconds = merged(a["pieces"]) + (
+            min(t, a["last"] + IDLE) - a["start"] if a["start"] is not None else 0
+        )
+        return {**a, "seconds": seconds, "stale": self.stale(t)}
+
+    def intervals(self, t):
+        spans = [i for a in self.attempts for i in a["pieces"]]
+        if self.current:
+            spans.extend(self.current["pieces"])
+            if self.current["start"] is not None:
+                spans.append((self.current["start"], min(t, self.current["last"] + IDLE)))
+        return spans
+
+
+def session_status(s, t, paused):
+    if s["status"] not in ("running", "stale", "paused"):
+        return s["status"]
+    return "paused" if paused else "stale" if t - s["last"] > IDLE else "running"
+
+
+class Delivery:
+    """An ordered set of explicitly reported project milestones."""
+
+    def __init__(self):
+        self.stages = []
+        self.index = 0
+        self.waits = []
+        self.waiting = None
+
+    @property
+    def finished(self):
+        return bool(self.stages) and self.index == len(self.stages)
+
+    def apply(self, e):
+        t = e["at"]
+        if e["kind"] == "stages":
+            self.stages = [{"name": n, "start": None, "end": None} for n in e["names"]]
+            self.stages[0]["start"] = t
+            return
+        if self.waiting:
+            self.waits.append((self.waiting["at"], t))
+            self.waiting = None
+        if e.get("reopen"):
+            self.index = next(i for i, s in enumerate(self.stages) if s["name"] == e["name"])
+            for i in range(self.index, len(self.stages)):
+                self.stages[i] = {"name": self.stages[i]["name"], "start": None, "end": None}
+            self.stages[self.index]["start"] = t
+        elif e.get("wait"):
+            self.waiting = {"at": t, "reason": e["wait"]}
+        elif not e.get("resume"):
+            self.stages[self.index].update(end=t, actor=e["actor"], user=e["user"], detail=e.get("detail"))
+            self.index += 1
+            if not self.finished:
+                self.stages[self.index]["start"] = t
+
+    def summary(self):
+        current = self.stages[self.index] if self.stages and not self.finished else {}
+        return {
+            "done": self.index,
+            "total": len(self.stages),
+            "finished": self.finished,
+            "next": current.get("name"),
+            "since": current.get("start"),
+            "waiting": self.waiting,
+            "finished_at": self.stages[-1]["end"] if self.finished else None,
+        }
+
+    def report(self, t):
+        rows = []
+        for i, s in enumerate(self.stages):
+            seconds = 0 if s["start"] is None else (s["end"] if s["end"] is not None else t) - s["start"]
+            status = (
+                "done"
+                if i < self.index
+                else "todo"
+                if i > self.index
+                else "waiting"
+                if self.waiting
+                else "current"
+            )
+            rows.append({**s, "seconds": seconds, "status": status})
+        return rows
+
+
+class Feature:
+    def __init__(self, events=()):
+        self.key = self.title = self.project = ""
+        self.paused = False
+        self.refs = []
+        self.users = set()
+        self.prs = {}
+        self.profile = {}
+        self.delivery = Delivery()
+        self.sessions = {}
+        self.live_sessions = {}
+        self.tasks = {}
+        self.flows = {}
+        self.events = []
+        self.changes = []
+        self.original = None
+        for e in events:
+            self.apply(e)
+
+    def leaves(self):
+        return [t for t in self.tasks.values() if not t.children and t.status != "dropped"]
+
+    def outstanding(self):
+        for lane, flow in self.flows.items():
+            names = dict.fromkeys([*flow.names, *(a["name"] for a in flow.attempts)])
+            if flow.current:
+                names[flow.current["name"]] = None
+            for name in names:
+                status = "running" if flow.current.get("name") == name else flow.status(name)
+                if status != "ok":
+                    yield lane, name, status
+
+    def counts(self):
+        return self.changes[-1][1:] if self.changes else (0, 0)
+
+    def apply(self, e):
+        kind = e["kind"]
+        if e.get("user"):
+            self.users.add(e["user"])
+        if kind == "session":
+            owner = (e["user"], e["actor"])
+            sid = e["session"]
+            if e["action"] == "start":
+                if e.get("source"):
+                    self.sessions[e["source"]]["successor"] = sid
+                self.sessions[sid] = {
+                    **e,
+                    "status": "running",
+                    "end": None,
+                    "last": e["at"],
+                    "successor": None,
+                }
+                self.live_sessions[owner] = sid
+            elif e["action"] != "pulse":
+                self.live_sessions.pop(owner)
+                self.sessions[sid].update(
+                    status=e["action"],
+                    end=e["at"],
+                    reason=e.get("detail"),
+                    tokens=e.get("tokens"),
+                    cost_usd=e.get("cost_usd"),
+                )
+        if e.get("session"):
+            self.sessions[e["session"]]["last"] = e["at"]
+        if kind == "resume":
+            for sid in self.live_sessions.values():
+                self.sessions[sid]["last"] = e["at"]
+        if kind in ("stages", "stage"):
+            self.delivery.apply(e)
+        if kind == "review":
+            pr = self.prs[pr_key(e["ref"])]
+            bucket = "advice" if e["source"] == "ai" else "checks"
+            pr.setdefault(bucket, {})[e["check"]] = e
+        if kind == "pr":
+            pr = self.prs.setdefault(
+                pr_key(e["ref"]),
+                {
+                    "ref": e["ref"],
+                    "created": e["at"],
+                    "title": "",
+                    "tasks": [],
+                    "review_seconds": 0,
+                    "transitions": [],
+                    "review_since": None,
+                    "merged_at": None,
+                    "author": "",
+                },
+            )
+            if e.get("head") and e["head"] != pr.get("head"):
+                pr.update(head=e["head"], checks={}, advice={})
+            if pr["review_since"] is not None and e["status"] != "review":
+                pr["review_seconds"] += e["at"] - pr["review_since"]
+                pr["review_since"] = None
+            if e["status"] == "review" and pr["review_since"] is None:
+                pr["review_since"] = e["at"]
+            if e["status"] == "merged" and pr["merged_at"] is None:
+                pr["merged_at"] = e["at"]
+            if e["status"] != pr.get("status"):
+                # Keep summaries small. The timeline retains the entire history.
+                pr["transitions"] = (pr["transitions"] + [[e["at"], e["status"]]])[-5:]
+            pr.update(status=e["status"], updated=e["at"], user=e.get("user", ""), actor=e["actor"])
+            for k in ("title", "author", "tasks"):
+                if e.get(k):
+                    pr[k] = e[k]
+            if e["ref"].startswith(("https://", "http://")):
+                pr["ref"] = e["ref"]
+        done, total = self.counts()
+        if kind == "plan":
+            self.profile = e.get("profile", {})
+            self.key = e["key"]
+            self.project = e["project"]
+            self.title = e["title"]
+        if kind in ("suspend", "resume"):
+            self.paused = kind == "suspend"
+            for task in self.tasks.values():
+                if task.status == ("active" if self.paused else "suspended"):
+                    task.change(
+                        {
+                            "at": e["at"],
+                            "actor": task.actor,
+                            "user": task.user,
+                            "state": "suspended" if self.paused else "active",
+                        }
+                    )
+            for f in self.flows.values():
+                a = f.current
+                if a:
+                    if self.paused:
+                        a["pieces"].append((a["start"], min(e["at"], a["last"] + IDLE)))
+                        a["start"] = None
+                    else:
+                        a["start"] = a["last"] = e["at"]
+        if kind in ("plan", "link"):
+            self.refs.extend(e["refs"])
+        if kind == "add":
+            task = Task(e["id"], e["name"], e["parent"], e["test"], since=e["at"])
+            self.tasks[task.id] = task
+            if not task.parent or self.tasks[task.parent].children:
+                total += 1
+            if task.parent:
+                self.tasks[task.parent].children.append(task.id)
+        if "state" in e:
+            if self.original is None and kind in ("start", "done", "result"):
+                self.original = {task.id for task in self.leaves()}
+            task = self.tasks[e["id"]]
+            done += int(e["state"] == "done") - int(task.status == "done")
+            total += int(task.status == "dropped") - int(e["state"] == "dropped")
+            task.change(e)
+        if kind in ("flow", "begin", "end", "pulse"):
+            f = self.flows.setdefault(e["lane"], Flow())
+            if kind == "flow":
+                f.names = list(e["names"])
+            if kind == "begin":
+                if f.names and e["name"] not in f.names:
+                    f.names.append(e["name"])
+                f.current = {**e, "last": e["at"], "start": e["at"], "pieces": []}
+            if kind == "pulse":
+                f.current["last"] = e["at"]
+            if kind == "end":
+                a = f.current
+                cutoff = min(e["at"], a["last"] + IDLE) if e["outcome"] == "stopped" else e["at"]
+                a["pieces"].append((a["start"], cutoff))
+                f.attempts.append(
+                    {
+                        **a,
+                        "end": e["at"],
+                        "seconds": merged(a["pieces"]),
+                        "outcome": e["outcome"],
+                        "exit": e.get("exit"),
+                        "detail": e.get("detail", ""),
+                    }
+                )
+                f.current = {}
+        self.events.append(e)
+        if (kind == "add" or "state" in e) and (not self.changes or self.changes[-1][1:] != (done, total)):
+            self.changes.append((e["at"], done, total))
+
+    def task(self, i):
+        require(i in self.tasks, f"Unknown task {i} in {self.key}")
+        return self.tasks[i]
+
+    def change(self, kind, at, actor, user="", **data):
+        """Validate a command and return just the new events for this transaction."""
+        start = len(self.events)
+
+        owner = (user, actor)
+        sid = self.live_sessions.get(owner)
+
+        def emit(**fields):
+            if sid:
+                fields.setdefault("session", sid)
+            self.apply(dict(at=at, actor=actor, user=user, kind=kind, **fields))
+
+        if kind == "plan":
+            require(not self.key, "Feature already exists. Use link or add.")
+            emit(
+                key=data["key"],
+                profile=data.get("profile", {}),
+                project=data.get("project") or "Personal",
+                title=data["title"],
+                refs=list(dict.fromkeys(data.get("refs", []))),
+            )
+        else:
+            require(self.key, "Unknown feature. Use dailies plan first.")
+        delivery = self.delivery
+        if delivery.finished:
+            require(
+                kind in ("link", "note", "pr", "stage", "record")
+                or (kind == "session" and data["operation"] != "start"),
+                "Delivery complete. Reopen a stage first.",
+            )
+        if kind in ("suspend", "resume"):
+            require(self.paused == (kind == "resume"), "Already paused." if self.paused else "Not paused.")
+            require(
+                not any(f.current.get("wrapped") for f in self.flows.values()),
+                "A timed process is still running. Wait for it to exit before pausing.",
+            )
+            emit()
+        elif self.paused and kind not in (
+            "link",
+            "note",
+            "add",
+            "flow",
+            "pr",
+            "session",
+            "record",
+            "review",
+        ):
+            raise Error("Feature paused. Use dailies resume first.")
+        if kind == "session":
+            self._session(owner, sid, data, emit)
+        if kind == "stages":
+            names = data["names"]
+            require(
+                names and len(names) == len(set(names)),
+                "Supply distinct stages or configure a project default.",
+            )
+            require(not delivery.stages, "This feature already has a delivery plan.")
+            emit(names=names, project_default=data.get("project_default", False))
+        if kind == "stage":
+            self._stage(data, emit)
+        if kind == "review":
+            pr = self.prs.get(pr_key(data["ref"]))
+            rule = self.profile.get("review", {}).get("checks", {}).get(data["check"])
+            require(rule, "Unknown check for this feature's review policy.")
+            require(
+                pr and pr.get("head") and data["head"] == pr["head"], "Expected the full current PR head."
+            )
+            require(data["source"] in (rule["source"], "ai"), "Expected " + rule["source"] + " evidence.")
+            require(
+                data.get("detail") and data["outcome"] in ("pass", "fail"),
+                "Report evidence and an outcome.",
+            )
+            emit(**{k: data[k] for k in ("ref", "head", "check", "source", "outcome", "detail")})
+        if kind == "pr":
+            self._pull_request(data, emit)
+        if kind == "link":
+            refs = [s for s in dict.fromkeys(data["refs"]) if s not in self.refs]
+            require(refs, "Already linked.")
+            emit(refs=refs)
+        if kind == "record":
+            emit(topic=data["topic"], payload=data["payload"])
+        if kind == "note":
+            if data.get("id") is not None:
+                self.task(data["id"])
+            emit(id=data.get("id"), detail=data["detail"])
+        if kind == "add":
+            self._add(data, emit)
+        if kind in ("start", "wait", "pause", "done", "result", "drop", "reopen"):
+            self._task_change(kind, at, actor, user, data, emit)
+        if kind in ("flow", "begin", "end", "pulse"):
+            self._workflow(kind, at, actor, user, data, emit)
+        require(len(self.events) > start, "No changes.")
+        return self.events[start:]
+
+    def _session(self, owner, sid, data, emit):
+        action = data["operation"]
+        name = data["session"]
+        require(action in ("start", "end", "stop", "pulse", "handoff"), "Unknown session action.")
+        metadata = {
+            k: data[k]
+            for k in ("model", "skill", "version", "repo", "branch", "worktree", "source")
+            if data.get(k)
+        }
+        totals = {k: data[k] for k in ("tokens", "cost_usd") if data.get(k) is not None}
+        require(
+            not totals or action in ("end", "stop", "handoff"), "Report totals when closing the session."
+        )
+        require(not metadata or action == "start", "Set session metadata at start.")
+        if action != "pulse":
+            require(
+                not any(
+                    t.status in ("active", "suspended") and (t.user, t.actor) == owner
+                    for t in self.tasks.values()
+                ),
+                "Release your running tasks first.",
+            )
+            require(
+                not any(
+                    f.current and (f.current.get("user"), f.current["actor"]) == owner
+                    for f in self.flows.values()
+                ),
+                "End your workflow steps first.",
+            )
+        if action == "start":
+            require(not self.paused, "Resume the feature before starting a session.")
+            require(
+                not sid and name not in self.sessions, "End the open session or choose a new session ID."
+            )
+            if data.get("source"):
+                prior = self.sessions.get(data["source"])
+                require(
+                    prior and prior["status"] == "handoff" and not prior["successor"],
+                    "Expected an unclaimed handoff.",
+                )
+        else:
+            require(sid == name, "No matching session for this user and agent.")
+            if action in ("handoff", "stop"):
+                require(data.get("detail"), "Supply a handoff or interruption reason with --note.")
+        emit(session=name, action=action, detail=data.get("detail"), **metadata, **totals)
+
+    def _stage(self, data, emit):
+        delivery = self.delivery
+        name = data["name"]
+        require(delivery.stages, "Define delivery with dailies stages first.")
+        if data.get("reopen"):
+            require(
+                any(s["name"] == name for s in delivery.stages[: delivery.index]),
+                "Reopen a completed stage.",
+            )
+        else:
+            require(
+                not delivery.finished and delivery.stages[delivery.index]["name"] == name,
+                "Report the next stage shown by dailies delivery.",
+            )
+            if data.get("resume"):
+                require(delivery.waiting, "No stage wait to resume.")
+            elif data.get("wait"):
+                require(not delivery.waiting, "Already waiting. Use --resume first.")
+            elif delivery.index == len(delivery.stages) - 1:
+                require(self.counts()[0] == self.counts()[1], "Complete remaining tasks first.")
+                outstanding = [lane + "/" + step for lane, step, _ in self.outstanding()]
+                require(not outstanding, "Finish workflow steps: " + ", ".join(outstanding))
+        policy = self.profile.get("review")
+        if policy and not any(data.get(k) for k in ("reopen", "wait", "resume")):
+            if delivery.index >= self.profile["stages"].index(policy["stage"]):
+                require(
+                    evaluate(self.profile, self.prs.values())["passed"],
+                    "Required checks outstanding. Run dailies gate " + self.key,
+                )
+        emit(
+            name=name,
+            detail=data.get("detail"),
+            wait=data.get("wait"),
+            resume=data.get("resume", False),
+            reopen=data.get("reopen", False),
+        )
+
+    def _pull_request(self, data, emit):
+        ref = data["ref"]
+        prior = self.prs.get(pr_key(ref), {})
+        head = data.get("head")
+        changed = head and head != prior.get("head")
+        require(
+            not (changed and prior.get("head") and prior.get("status") == "merged"),
+            "A merged head cannot change.",
+        )
+        status = data.get("status") or (
+            "open" if changed and prior.get("status") != "merged" else prior.get("status", "open")
+        )
+        require(status in PR_STATES, "Unknown pull request status.")
+        require(prior.get("status") != "merged" or status == "merged", "A merged PR cannot reopen.")
+        tasks = list(dict.fromkeys(data.get("tasks", [])))
+        for i in tasks:
+            self.task(i)
+        emit(
+            ref=ref,
+            head=head,
+            status=status,
+            tasks=tasks,
+            title=data.get("title"),
+            author=data.get("author"),
+            detail=data.get("detail"),
+        )
+
+    def _add(self, data, emit):
+        if data.get("parent") is not None:
+            self.task(data["parent"])
+        parent = data.get("parent") or 0
+
+        def insert(name, test=False):
+            require(
+                not any(
+                    x.name == name and x.parent == parent and x.status != "dropped"
+                    for x in self.tasks.values()
+                ),
+                "Duplicate task under this parent.",
+            )
+            emit(id=len(self.tasks) + 1, name=name, test=test, parent=parent)
+
+        if data.get("milestone"):
+            name = data["milestone"]
+            parent = next(
+                (
+                    x.id
+                    for x in self.tasks.values()
+                    if not x.parent and x.name == name and x.status != "dropped"
+                ),
+                0,
+            )
+            if not parent:
+                insert(name)
+                parent = len(self.tasks)
+        if parent:
+            p = self.task(parent)
+            require(
+                not p.test and p.status == "todo",
+                "Only queued tasks or existing groups can have children. Pause or reopen first.",
+            )
+        insert(data["name"], data.get("test", False))
+
+    def _task_change(self, kind, at, actor, user, data, emit):
+        task = self.task(data["id"])
+        old = task.status
+        require(not task.children, "Group progress is calculated from its children.")
+        if kind == "reopen":
+            require(old in ("done", "dropped"), "Task is already open.")
+            state = "todo"
+        else:
+            require(old not in ("done", "dropped"), "Task is closed. Use reopen first.")
+            if old == "active":
+                require(
+                    (actor == task.actor and (not task.user or task.user == user))
+                    or (task.stale(at) and kind == "start"),
+                    f"Task is active under {task.user or 'legacy'}/{task.actor}. Pause it before handing off.",
+                )
+            state = {
+                "start": "active",
+                "pause": "todo",
+                "wait": "waiting",
+                "drop": "dropped",
+                "done": "done",
+                "result": "done" if data.get("outcome") == "pass" else "failed",
+            }[kind]
+            if kind == "start":
+                require(old != "active" or task.stale(at), "Already running.")
+            if kind == "pause":
+                require(old in ("active", "waiting"), "Start or wait before pausing.")
+            if kind == "done":
+                require(not task.test and old != "failed", "Use result pass or result fail for a test.")
+            if kind == "result":
+                require(task.test, "Use add --test to record a test task.")
+        emit(id=task.id, state=state, detail=data.get("detail", ""), outcome=data.get("outcome"))
+
+    def _workflow(self, kind, at, actor, user, data, emit):
+        lane = data["lane"]
+        f = self.flows.get(lane, Flow())
+        if kind == "flow":
+            require(
+                not f.current and not f.names and not f.attempts,
+                "Use a new lane for a different workflow.",
+            )
+            names = data["names"]
+            require(len(set(names)) == len(names), "Use distinct step names. Repeat begin for retries.")
+            emit(lane=lane, names=names)
+        elif kind == "begin":
+            require(not f.current, f"Lane {lane} is busy. End the current step or use another --lane.")
+            name = data["name"]
+
+            for i in data.get("tasks", []):
+                self.task(i)
+            emit(lane=lane, name=name, tasks=data.get("tasks", []), wrapped=data.get("wrapped", False))
+        else:
+            a = f.current
+            require(a and a["name"] == data["name"], "No matching active step.")
+            require(
+                (actor == a["actor"] and (not a.get("user") or a["user"] == user))
+                or (kind == "end" and data.get("outcome") == "stopped" and f.stale(at)),
+                "Another agent owns that step.",
+            )
+            if a.get("wrapped") and data.get("token") is None:
+                require(
+                    kind == "end" and data.get("outcome") == "stopped" and f.stale(at),
+                    "Wait for the timed process to exit.",
+                )
+            if data.get("token") is not None:
+                require(a["at"] == data["token"], "The step was replaced.")
+            if kind == "pulse":
+                emit(lane=lane, name=a["name"])
+            else:
+                emit(
+                    lane=lane,
+                    name=a["name"],
+                    outcome=data["outcome"],
+                    detail=data.get("detail", ""),
+                    exit=data.get("exit"),
+                )
+
+    def session_report(self, t):
+        for s in reversed(list(self.sessions.values())):
+            yield {
+                **s,
+                "status": session_status(s, t, self.paused),
+                "elapsed": (s["end"] if s["end"] is not None else t) - s["at"],
+            }
+
+    def times(self, t, lo=0, detailed=False):
+        if self.delivery.finished:
+            t = min(t, self.delivery.stages[-1]["end"])
+        work = [i for task in self.tasks.values() for i in task.intervals(t)]
+        activity = [i for f in self.flows.values() for i in f.intervals(t)]
+        waiting = []
+        pauses = []
+        paused_at = None
+        held = {}
+        reviewing = {}
+        reviews = []
+        for e in self.events:
+            if e["kind"] == "pr":
+                key = pr_key(e["ref"])
+                if e["status"] == "review":
+                    reviewing.setdefault(key, e["at"])
+                elif key in reviewing:
+                    reviews.append((reviewing.pop(key), e["at"]))
+            if e["kind"] == "suspend":
+                paused_at = e["at"]
+            elif e["kind"] == "resume":
+                pauses.append((paused_at, e["at"]))
+                paused_at = None
+            if "state" not in e:
+                continue
+            i = e["id"]
+            if i in held:
+                waiting.append((held.pop(i), e["at"]))
+            if e["state"] == "waiting":
+                held[i] = e["at"]
+        waiting.extend((start, t) for start in held.values())
+        if paused_at is not None:
+            pauses.append((paused_at, t))
+        reviews.extend((at, t) for at in reviewing.values())
+        stage_waits = list(self.delivery.waits)
+        if self.delivery.waiting:
+            stage_waits.append((self.delivery.waiting["at"], t))
+        waiting += stage_waits + reviews
+        paused = merged(pauses, lo, t)
+        times = {
+            "paused": paused,
+            "active": merged(work + activity, lo, t),
+            "workflow": merged(activity, lo, t),
+            "waiting": merged(waiting + pauses, lo, t) - paused,
+            "elapsed": max(0, t - max(lo, self.events[0]["at"])),
+        }
+        if detailed:
+            # Priority: feature pause, actual work, explicit waiting, unobserved time.
+            observed = merged(pauses + work + activity + waiting, lo, t)
+            times.update(
+                wait_only=max(0, observed - paused - times["active"]),
+                untracked=max(0, times["elapsed"] - observed),
+                review_wait=merged(reviews + pauses, lo, t) - paused,
+                stage_wait=merged(stage_waits + pauses, lo, t) - paused,
+            )
+        return times
+
+
+def historical(features):
+    """One successful sample per issue/lane/step. Account for failed attempts."""
+    samples = defaultdict(list)
+    for feature in features:
+        for lane, f in feature.flows.items():
+            totals = defaultdict(float)
+            for a in f.attempts:
+                if a["outcome"] != "stopped":
+                    totals[a["name"]] += a["seconds"]
+            for name, seconds in totals.items():
+                if f.status(name) == "ok" and seconds > 0 and f.current.get("name") != name:
+                    samples[lane, name].append(seconds)
+    return samples
+
+
+def flow_eta(f, lane, t, samples):
+    pending = [n for n in f.names if f.status(n) != "ok" or f.current.get("name") == n]
+    if not f.names or not pending:
+        return "Unplanned" if not f.names else "Finished", None
+    if f.stale(t):
+        return "Stale timer", None
+    if any(f.status(n) in ("failed", "stopped") and n != f.current.get("name") for n in pending):
+        return "On hold", None
+    total = [0.0, 0.0, 0.0]
+    for name in pending:
+        b = band(samples.get((lane, name), []))
+        if not b:
+            return "Learning", None
+        spent = sum(a["seconds"] for a in f.attempts if a["name"] == name and a["outcome"] != "stopped")
+        if f.current.get("name") == name:
+            spent += f.open(t)["seconds"]
+        if spent >= b[-1]:
+            return "Past range", None
+        total = [total[i] + max(0, v - spent) for i, v in enumerate(b)]
+    return "Step history", total
+
+
+def task_eta(feature, t):
+    leaves = feature.leaves()
+    todo = [a for a in leaves if a.status != "done"]
+    active = [a for a in todo if a.status == "active"]
+    if not leaves:
+        return "No tasks", None
+    if not todo:
+        return "Finished", None
+    if any(a.stale(t) for a in active):
+        return "Stale task", None
+    if any(a.status in ("waiting", "failed") for a in todo):
+        return "On hold", None
+    if len(active) > 1:
+        return "Parallel work", None
+    samples = [
+        merged(a.spans)
+        for a in leaves
+        if a.status == "done" and a.spans and all(y - x < IDLE for x, y in a.spans)
+    ]
+    b = band([x for x in samples if x > 0])
+    if not b:
+        return "Learning", None
+    spent = [merged(a.intervals(t)) for a in todo]
+    if max(spent) >= b[-1]:
+        return "Past range", None
+    return f"{sum(x > 0 for x in samples)} timed tasks", [sum(max(0, d - x) for x in spent) for d in b]

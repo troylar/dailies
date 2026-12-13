@@ -1,0 +1,45 @@
+version: 1
+teams:
+  web:
+    revision: '1'
+    stages:
+    - build
+    - review
+    - release
+    review:
+      stage: review
+      checks:
+        tests:
+          source: ci
+          weight: 50
+        accessibility:
+          source: human
+          weight: 20
+        code-review:
+          source: human
+          weight: 30
+  platform:
+    revision: '2'
+    stages:
+    - design
+    - build
+    - review
+    - QA
+    - production
+    workflows:
+      factory:
+      - plan
+      - implement
+      - test
+    review:
+      stage: review
+      checks:
+        tests:
+          source: ci
+          weight: 40
+        migration-plan:
+          source: human
+          weight: 30
+        rollback-plan:
+          source: human
+          weight: 30

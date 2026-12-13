@@ -1,0 +1,118 @@
+"""Standalone scale exercise. Creates a temporary event database, never the user's."""
+
+import json
+import statistics
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+
+from dailies import dashboard, display
+from dailies.storage import Store
+
+
+def exercise():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "scale.db"
+        with closing(Store(path).db) as db:
+            # Load fixture history directly, then use the real v0 -> v2 index rebuild.
+            db.execute("DROP TABLE summaries")
+            db.execute("PRAGMA user_version=0")
+
+            def records():
+                rows = [
+                    {
+                        "kind": "add",
+                        "id": i,
+                        "name": f"Task {i}",
+                        "parent": 0,
+                        "test": False,
+                        "at": i,
+                        "actor": "agent",
+                    }
+                    for i in range(1, 101)
+                ]
+                for i in range(1, 91):
+                    rows.extend(
+                        [
+                            {
+                                "kind": "start",
+                                "id": i,
+                                "state": "active",
+                                "actor": "agent",
+                                "at": 100 + 2 * i,
+                            },
+                            {"kind": "done", "id": i, "state": "done", "actor": "agent", "at": 101 + 2 * i},
+                        ]
+                    )
+                common = [json.dumps(row) for row in rows]
+                for i in range(1000):
+                    key = f"A-{i}"
+                    yield (
+                        key,
+                        json.dumps(
+                            {
+                                "kind": "plan",
+                                "key": key,
+                                "title": "Issue " + key,
+                                "project": f"Project-{i % 20}",
+                                "refs": [],
+                                "actor": "agent",
+                                "at": 0,
+                            }
+                        ),
+                    )
+                    for e in common:
+                        yield key, e
+
+            with db:
+                db.executemany("INSERT INTO events(feature,event) VALUES (?,?)", records())
+        start = time.perf_counter()
+        store = Store(path)
+        with closing(store.db):
+            print("Rebuild summaries (one time)", round(time.perf_counter() - start, 3), "s")
+            start = time.perf_counter()
+            all_rows = {}
+            revision = store.refresh(all_rows)
+            assert len(all_rows) == 1000 and sum(r["total"] for r in all_rows.values()) == 100000
+            assert sum(r["done"] for r in all_rows.values()) == 90000
+            print("Read 1000 summaries", round((time.perf_counter() - start) * 1000, 2), "ms")
+            limited = {}
+            store.refresh(limited, projects=["Project-0"])
+            assert len(limited) == 50
+            writes, reads = [], []
+            for i in range(50):
+                start = time.perf_counter()
+                store.write(f"A-{i}", "start", "test", user=f"person-{i % 5}", id=91)
+                writes.append(1000 * (time.perf_counter() - start))
+                start = time.perf_counter()
+                delta = {}
+                revision = store.refresh(delta, revision)
+                assert list(delta) == [f"A-{i}"]
+                all_rows.update(delta)
+                rows = display.choose(all_rows, False, time.time())
+                screen, offset, count = dashboard.screen(
+                    rows, None, None, "show", time.time(), 110, 30, 0 if i % 2 else 99999
+                )
+                assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
+                reads.append(1000 * (time.perf_counter() - start))
+            assert len(display.choose(all_rows, True, time.time())) == 50
+            assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10
+            for name, values in [("Write", writes), ("Read delta + 30-row window", reads)]:
+                print(
+                    name,
+                    "ms median",
+                    round(statistics.median(values), 2),
+                    "p95",
+                    round(sorted(values)[47], 2),
+                )
+            t = time.time()
+            full = list(display.board(rows, t))
+            for offset in (0, 2, 7, 100, 300, 1200, 3000, 99999):
+                window, start, count = display.board_window(rows, t, offset, 30)
+                assert window == full[start : start + 30] and count == len(full)
+            print("Events", store.db.execute("SELECT count(*) FROM events").fetchone()[0])
+
+
+if __name__ == "__main__":
+    exercise()

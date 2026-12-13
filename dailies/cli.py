@@ -1,0 +1,423 @@
+"""Dailies. One local database, no services or network clients."""
+
+import argparse
+import getpass
+import json
+import math
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from datetime import date
+
+from . import display, policy
+from .demo import demo
+from .hooks import dispatch
+from .storage import Store
+from .tracker import PR_STATES, Error, require
+
+
+def clean(s):
+    if not s.strip() or not s.isprintable():
+        raise argparse.ArgumentTypeError("Expected a nonempty, single-line value.")
+    return s.strip()
+
+
+def payload(text):
+    """Allow structured plugin observations, never arbitrary event fields."""
+    try:
+        value = json.loads(text)
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except (ValueError, RecursionError) as exc:
+        raise argparse.ArgumentTypeError("Expected a finite JSON object.") from exc
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError("Expected a JSON object.")
+    return value
+
+
+def head(s):
+    if not re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", s):
+        raise argparse.ArgumentTypeError("Supply the full commit hash.")
+    return s.lower()
+
+
+def cost(s):
+    value = float(s)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("Expected a nonnegative cost.")
+    return value
+
+
+def tokens(s):
+    value = int(s)
+    if value < 0:
+        raise argparse.ArgumentTypeError("Expected a nonnegative token count.")
+    return value
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        prog="dailies",
+        description="Dailies · local feature plans and workflow timing",
+        epilog="Set DAILIES_USER for the person and DAILIES_AGENT for each tool. Set DAILIES_DB to share a database path across worktrees. Use --json for reports or events for JSON Lines.",
+    )
+    sub = p.add_subparsers(dest="action")
+
+    for action, help_text in (
+        ("events", "Stream committed events as JSON Lines"),
+        ("hook", "Deliver events to a named consumer via stdin. Append -- COMMAND"),
+    ):
+        stream = sub.add_parser(action, help=help_text, description=help_text)
+        if action == "hook":
+            stream.add_argument("name", type=clean)
+            stream.add_argument("--timeout", type=int, default=30)
+        else:
+            stream.add_argument("--after", type=int, default=0)
+        stream.add_argument("--follow", action="store_true")
+        stream.add_argument(
+            "--limit", type=int, help="source events to scan (per page with --follow, 1–5000)"
+        )
+        stream.add_argument("--kind", action="append", type=clean)
+        stream.add_argument("--project", type=clean)
+        stream.add_argument("--feature", type=clean)
+
+    export = sub.add_parser("publish", help="Write a Markdown or HTML snapshot to a local file")
+    export.add_argument("key", type=clean, metavar="FEATURE")
+    export.add_argument("--output", "-o", type=clean, required=True)
+    export.add_argument("--template", type=clean)
+    export.add_argument("--watch", action="store_true", help="update when the feature changes")
+    export.add_argument("--interval", type=int, metavar="SECONDS", help="refresh at a regular interval")
+    export.add_argument("--demo", action="store_true", help="use in-memory sample work")
+
+    def cmd(name, help, key=True):
+        a = sub.add_parser(name, help=help, description=help)
+        if key:
+            a.add_argument("key", type=clean, metavar="FEATURE")
+        if name not in ["demo", "watch", "time"]:
+            a.add_argument("--json", action="store_true")
+        if name not in [
+            "defaults",
+            "config",
+            "gate",
+            "demo",
+            "watch",
+            "show",
+            "list",
+            "today",
+            "timeline",
+            "activity",
+            "prs",
+            "users",
+            "delivery",
+            "sessions",
+            "attention",
+        ]:
+            a.add_argument(
+                "--user",
+                type=clean,
+                default=os.environ.get("DAILIES_USER") or getpass.getuser(),
+                help="human reporting this change",
+            )
+            a.add_argument("--agent", type=clean, default=os.environ.get("DAILIES_AGENT") or None)
+        return a
+
+    def lane(a):
+        a.add_argument(
+            "--lane",
+            type=clean,
+            default=os.environ.get("DAILIES_LANE") or "default",
+            help="stable workflow name shared across issues",
+        )
+
+    def team_options(a):
+        a.add_argument("--config", type=clean, default=os.environ.get("DAILIES_CONFIG") or None)
+        a.add_argument("--team", type=clean, default=os.environ.get("DAILIES_TEAM") or None)
+
+    team_options(cmd("config", "Validate and display shared team profiles", False))
+    a = cmd("plan", "Create a feature with optional issue links")
+    team_options(a)
+    a.add_argument("title", type=clean)
+    a.add_argument("--project", type=clean)
+    a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
+    a = cmd("link", "Link issue keys, URLs or other references")
+    a.add_argument("refs", nargs="+", type=clean)
+    a = cmd("add", "Add a task or group. Returns its local ID.")
+    a.add_argument("name", type=clean)
+    group = a.add_mutually_exclusive_group()
+    group.add_argument("--parent", type=int)
+    group.add_argument("--milestone", type=clean)
+    a.add_argument("--test", action="store_true", help="require a passing test result to complete")
+    for verb, desc in [
+        ("start", "Claim or resume a task"),
+        ("done", "Complete a task"),
+        ("wait", "Record a blocker"),
+        ("pause", "Pause a feature or release one task"),
+        ("result", "Record a test result"),
+        ("drop", "Remove a task from scope with its history intact"),
+        ("reopen", "Restore a closed task"),
+        ("note", "Add a timeline comment"),
+    ]:
+        a = cmd(verb, desc)
+        if verb == "note":
+            a.add_argument("--task", dest="id", type=int)
+        else:
+            a.add_argument("id", type=int, metavar="TASK", nargs="?" if verb == "pause" else None)
+        if verb == "result":
+            a.add_argument("outcome", choices=["pass", "fail"])
+        if verb != "start":
+            if verb in ("note", "wait", "drop"):
+                a.add_argument("detail", type=clean)
+            else:
+                a.add_argument("detail", nargs="?", type=clean, default=None)
+    cmd("resume", "Resume a paused feature and its timers")
+    a = cmd("flow", "Declare the ordered steps of a workflow. Tasks are tracked separately.")
+    a.add_argument("names", nargs="+", type=clean)
+    lane(a)
+    for verb, desc in [
+        ("begin", "Start a named step timer"),
+        ("end", "End a timer and record the outcome"),
+        ("pulse", "Confirm a long-running step is active"),
+        ("time", "Time a command. Append -- followed by its arguments."),
+    ]:
+        a = cmd(verb, desc)
+        a.add_argument("name", type=clean, metavar="STEP")
+        lane(a)
+        if verb == "end":
+            a.add_argument("outcome", choices=["ok", "failed", "stopped"])
+            a.add_argument("detail", nargs="?", type=clean, default=None)
+        if verb in ("time", "begin"):
+            a.add_argument("--task", dest="tasks", type=int, action="append", default=[])
+
+    def filters(a):
+        a.add_argument("--project", action="append", type=clean)
+        a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
+        a.add_argument("--active", action="store_true", help="only currently running work")
+
+    filters(cmd("list", "Show all features", False))
+    a = cmd("record", "Append a namespaced plugin observation")
+    a.add_argument("topic", type=clean)
+    a.add_argument("payload", type=payload, metavar="JSON")
+    cmd("show", "Print the feature and task tree")
+    a = cmd("defaults", "Show or update the delivery stages for future features", False)
+    a.add_argument("project", type=clean)
+    a.add_argument("names", nargs="*", metavar="STAGE", type=clean)
+    a.add_argument("--clear", action="store_true")
+    a = cmd("attention", "List items needing attention", False)
+    a.add_argument("keys", nargs="*", type=clean)
+    filters(a)
+    a = cmd("stages", "Set an ordered delivery plan, or adopt the project default")
+    a.add_argument("names", type=clean, nargs="*", metavar="STAGE")
+    a.add_argument(
+        "--project-default",
+        action="store_true",
+        help="also use these stages for future features in this project",
+    )
+    a = cmd("stage", "Confirm the next delivery stage or record a wait")
+    a.add_argument("name", type=clean, metavar="STAGE")
+    group = a.add_mutually_exclusive_group()
+    group.add_argument("--wait", type=clean, metavar="REASON")
+    group.add_argument("--resume", action="store_true")
+    group.add_argument("--reopen", action="store_true", help="reset this stage and every later one")
+    a.add_argument("--note", type=clean, dest="detail")
+    cmd("delivery", "Delivery stages, evidence and elapsed times")
+    cmd("sessions", "Agent session history and handoffs")
+    a = cmd("session", "Track one session per user and agent on a feature")
+    a.add_argument("operation", choices=("start", "end", "pulse", "stop", "handoff"))
+    a.add_argument("session", type=clean, metavar="ID")
+    for field in ("model", "skill", "version", "repo", "branch", "worktree"):
+        a.add_argument("--" + field, type=clean)
+    a.add_argument("--from", dest="source", type=clean, help="claim a previous handoff by session ID")
+    a.add_argument("--note", dest="detail", type=clean)
+    a.add_argument("--tokens", type=tokens)
+    a.add_argument("--cost-usd", type=cost)
+    a = cmd("timeline", "Show timestamped events")
+    a.add_argument("--user", type=clean)
+    cmd("gate", "Evaluate all required checks against the reported PR heads")
+    a = cmd("review", "Report one checklist result for an exact PR commit")
+    a.add_argument("ref", type=clean)
+    a.add_argument("check", type=clean)
+    a.add_argument("outcome", choices=("pass", "fail"))
+    a.add_argument("--source", choices=("human", "ci", "ai"), required=True)
+    a.add_argument("--evidence", type=clean, dest="detail", required=True)
+    a.add_argument("--head", type=head, required=True)
+    a = cmd("pr", "Record a pull request or update its last reported state")
+    a.add_argument("--head", type=head)
+    a.add_argument("ref", type=clean)
+    a.add_argument("status", nargs="?", choices=PR_STATES)
+    a.add_argument("--title", type=clean)
+    a.add_argument("--author", type=clean)
+    a.add_argument("--note", dest="detail", type=clean)
+    a.add_argument("--task", dest="tasks", type=int, action="append", default=[])
+    a = cmd("prs", "List tracked pull requests", False)
+    a.add_argument("keys", nargs="*", type=clean)
+    a.add_argument("--open", action="store_true")
+    filters(a)
+    a = cmd("users", "List contributors to locally tracked features", False)
+    a.add_argument("--project", action="append", type=clean)
+    a = cmd("today", "Compare the start and end of a local calendar day")
+    a.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    cmd("activity", "Step timings, current work, retries and historical estimates")
+    for verb, desc in [("watch", "Follow progress live"), ("demo", "Explore the sample in memory")]:
+        a = cmd(verb, desc, False)
+        a.add_argument("--attention", action="store_true", help="open the attention view")
+        if verb == "watch":
+            a.add_argument("keys", nargs="*", type=clean)
+            filters(a)
+        a.add_argument("--once", action="store_true")
+    return p
+
+
+def timed(store, key, actor, params, argv):
+    require(argv, "Supply a command after --")
+    event = store.write(key, "begin", actor, wrapped=True, **params)[0]
+    ident = {"user": params["user"], "lane": params["lane"], "name": params["name"], "token": event["at"]}
+    outcome, code = "stopped", 130
+    child = None
+    try:
+        child = subprocess.Popen(argv)
+        while True:
+            try:
+                code = child.wait(timeout=300)
+                break
+            except subprocess.TimeoutExpired:
+                store.write(key, "pulse", actor, **ident)
+        if code < 0:
+            code = 128 - code
+        outcome = "ok" if code == 0 else "failed"
+    except KeyboardInterrupt:
+        if child and child.poll() is None:
+            child.terminate()
+            child.wait()
+    except OSError as err:
+        code = 127
+        print("dailies:", err, file=sys.stderr)
+    finally:
+        closing = store.write(key, "end", actor, outcome=outcome, exit=code, **ident)[0]
+        print(
+            f"dailies · {key} · {params['name']} · {outcome} · {display.duration(closing['at'] - event['at'])}",
+            file=sys.stderr,
+        )
+    return code
+
+
+def main(args):
+    argv = []
+    if args and args[0] in ("time", "hook") and "--" in args:
+        cut = args.index("--")
+        args, argv = args[:cut], args[cut + 1 :]
+    opts = vars(parser().parse_args(args or ["list"]))
+    action = opts.pop("action")
+    key = opts.pop("key", None)
+    as_json = opts.pop("json", False)
+    actor = opts.pop("agent", None) or opts.get("user")
+    store = Store(
+        ":memory:"
+        if action in ("config", "demo") or opts.get("demo")
+        else os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    )
+    with closing(store.db):
+        return execute(store, action, key, actor, opts, as_json, argv)
+
+
+def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "publish":
+        from .publishing import publish
+
+        if opts.pop("demo"):
+            demo(store)
+        return publish(store, key, **opts)
+    if action in ("events", "hook"):
+        return dispatch(store, argv, **opts)
+    if action == "pause" and opts.get("id") is None:
+        require(not opts.get("detail"), "Use pause FEATURE or pause FEATURE TASK.")
+        action = "suspend"
+    if action == "demo":
+        key = demo(store)
+        action = "watch"
+        opts.update(
+            keys=[], initial=None if opts["attention"] else key, project=None, active=False, user=None
+        )
+    if action == "config":
+        profiles = policy.profiles(opts["config"])
+        if opts["team"]:
+            require(opts["team"] in profiles, "Unknown team.")
+            profiles = {opts["team"]: profiles[opts["team"]]}
+        if as_json:
+            print(json.dumps(profiles))
+        else:
+            for name, team in profiles.items():
+                print(
+                    name,
+                    " · revision",
+                    team["revision"],
+                    " · ",
+                    team["digest"][:12],
+                    " · ",
+                    " → ".join(team["stages"]),
+                )
+        return
+    if action == "plan":
+        path, team = opts.pop("config"), opts.pop("team")
+        if path or team:
+            opts["profile"] = policy.select(path, team)
+    if action == "gate":
+        f = store.read(key)
+        require(f.key, "Unknown feature.")
+        result = policy.evaluate(f.profile, f.prs.values())
+        require(result, "No review policy on this feature.")
+        display.print_gate(result, as_json)
+        return 0 if result["passed"] else 1
+    if action == "defaults":
+        names = store.defaults(**opts)
+        print(json.dumps(names) if as_json else (" → ".join(names) or "No default stages"))
+        return
+    if action in ("list", "prs", "users", "attention"):
+        cache = {}
+        store.refresh(cache, projects=opts["project"], keys=opts.get("keys", []))
+        for key in opts.get("keys", []):
+            require(key in cache, "Unknown feature in this selection: " + key)
+        projects = display.choose(cache, opts.get("active", False), time.time(), opts.get("user"))
+        if action == "attention":
+            return display.print_attention(projects, as_json)
+        if action in ("prs", "users"):
+            return display.directory(action, projects, as_json, opts.get("open", False))
+        if as_json:
+            print(json.dumps(projects))
+        else:
+            display.show_list(projects)
+        return
+    if action == "watch":
+        display.watch(store, **opts)
+        return
+    if action in ("show", "timeline", "today", "activity", "delivery", "sessions"):
+        f = store.read(key)
+        require(f.key, "Unknown feature. Use dailies plan first.")
+        hist = store.history(f) if action in ("activity", "show") else {}
+        data = display.snapshot(f, action, time.time(), hist, opts.get("date"))
+        if action == "timeline" and opts.get("user"):
+            data["events"] = [e for e in data["events"] if e.get("user") == opts["user"]]
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False))
+        else:
+            display.output(data, action)
+        return
+    if action == "time":
+        return timed(store, key, actor, opts, argv)
+    changes = store.write(key, action, actor, **opts)
+    if as_json:
+        print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))
+    else:
+        for e in changes:
+            print(display.event_text(e))
+
+
+def entrypoint():
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Error, policy.ConfigError, sqlite3.Error, OSError) as e:
+        sys.exit(f"dailies: {e}")
+    except KeyboardInterrupt:
+        sys.exit(130)

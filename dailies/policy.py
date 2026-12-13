@@ -1,0 +1,164 @@
+"""Validate shared, declarative project rules and evaluate reported review evidence."""
+
+import hashlib
+import json
+from pathlib import Path
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def check(condition, message):
+    if not condition:
+        raise ConfigError(message)
+
+
+def unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        check(key not in obj, "Duplicate configuration key.")
+        obj[key] = value
+    return obj
+
+
+def label(value):
+    return isinstance(value, str) and bool(value) and value.strip() == value and value.isprintable()
+
+
+def sequence(names):
+    return isinstance(names, list) and names and all(map(label, names)) and len(set(names)) == len(names)
+
+
+def validate(profile):
+    check(
+        isinstance(profile, dict) and not profile.keys() - {"revision", "stages", "workflows", "review"},
+        "Unknown team setting.",
+    )
+    check(label(profile.get("revision")), "Set a team revision string.")
+    check(sequence(profile.get("stages")), "Expected distinct delivery stages.")
+    flows = profile.get("workflows", {})
+    check(
+        isinstance(flows, dict) and all(label(k) and sequence(v) for k, v in flows.items()),
+        "Invalid workflow.",
+    )
+    if "review" not in profile:
+        return
+    review = profile["review"]
+    check(
+        isinstance(review, dict) and set(review) == {"stage", "checks"},
+        "Expected review.stage and review.checks.",
+    )
+    check(review["stage"] in profile["stages"], "Review must refer to a delivery stage.")
+    checks = review["checks"]
+    check(isinstance(checks, dict) and checks, "Review needs at least one check.")
+    for key, rule in checks.items():
+        check(
+            label(key) and isinstance(rule, dict) and set(rule) == {"source", "weight"},
+            "Invalid review check.",
+        )
+        check(rule["source"] in ("human", "ci"), "Checks require human or ci evidence.")
+        check(
+            type(rule["weight"]) is int and 1 <= rule["weight"] <= 1000,
+            "Use integer weights between 1 and 1000.",
+        )
+
+
+def load_yaml(text):
+    try:
+        import yaml
+    except ImportError as exc:
+        raise ConfigError(
+            "Install PyYAML 6 or install Dailies from pyproject.toml for YAML support."
+        ) from exc
+
+    class Loader(yaml.SafeLoader):
+        def compose_node(self, parent, index):
+            if self.check_event(yaml.AliasEvent):
+                raise ConfigError("Use explicit configuration values instead of YAML aliases.")
+            return super().compose_node(parent, index)
+
+        def construct_mapping(self, node, deep=False):
+            pairs = self.construct_pairs(node, deep=deep)
+            check(all(isinstance(k, str) for k, _ in pairs), "Use string keys in the team configuration.")
+            return unique_object(pairs)
+
+    try:
+        return yaml.load(text, Loader=Loader)
+    except (yaml.YAMLError, RecursionError, ValueError) as exc:
+        raise ConfigError("Invalid YAML configuration: " + str(exc)) from exc
+
+
+def profiles(path):
+    check(path, "Select a configuration file using --config or DAILIES_CONFIG.")
+    try:
+        file = Path(path).expanduser()
+        text = file.read_text(encoding="utf-8")
+        doc = (
+            json.loads(text, object_pairs_hook=unique_object)
+            if file.suffix.lower() == ".json"
+            else load_yaml(text)
+        )
+    except (json.JSONDecodeError, RecursionError, UnicodeError) as exc:
+        raise ConfigError("Invalid JSON configuration.") from exc
+    check(
+        isinstance(doc, dict)
+        and set(doc) == {"version", "teams"}
+        and type(doc["version"]) is int
+        and doc["version"] == 1,
+        "Expected version 1 and teams.",
+    )
+    check(isinstance(doc["teams"], dict) and doc["teams"], "No teams configured.")
+    result = {}
+    for team, profile in doc["teams"].items():
+        check(label(team), "Invalid team name.")
+        validate(profile)
+        canonical = json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()
+        result[team] = dict(profile, team=team, digest=hashlib.sha256(canonical).hexdigest())
+    return result
+
+
+def select(path, team):
+    available = profiles(path)
+    if team is None and len(available) == 1:
+        return next(iter(available.values()))
+    check(team in available, "Choose --team from " + ", ".join(available))
+    return available[team]
+
+
+def evaluate(profile, prs):
+    """A score measures weighted checks passed. It never overrides a missing or failed check."""
+    policy = profile.get("review")
+    if not policy:
+        return None
+    checks = policy["checks"]
+    results = []
+    for pr in prs:
+        if pr["status"] == "closed":
+            continue
+        rows = []
+        for key, rule in checks.items():
+            evidence = pr.get("checks", {}).get(key, {})
+            rows.append(
+                {**rule, "check": key, "status": evidence.get("outcome", "pending"), "evidence": evidence}
+            )
+        passed = sum(row["weight"] for row in rows if row["status"] == "pass")
+        total = sum(row["weight"] for row in rows)
+        results.append(
+            {
+                "ref": pr["ref"],
+                "head": pr.get("head"),
+                "score": 100 * passed // total,
+                "passed": passed == total and bool(pr.get("head")),
+                "checks": rows,
+                "advice": pr.get("advice", {}),
+            }
+        )
+    return {
+        "team": profile["team"],
+        "revision": profile["revision"],
+        "digest": profile["digest"],
+        "stage": policy["stage"],
+        "passed": bool(results) and all(row["passed"] for row in results),
+        "prs": results,
+    }
