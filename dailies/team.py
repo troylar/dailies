@@ -227,7 +227,7 @@ class Folder:
         warnings = []
         incoming = {}
         current = {}
-        for path, stamp in zip(paths, signature):
+        for path, stamp in zip(paths, signature, strict=True):
             try:
                 doc = self.files.get(stamp) or read_file(path)
                 require(doc["published"] <= now + 300, "Check publisher clock.")

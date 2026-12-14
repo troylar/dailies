@@ -28,6 +28,7 @@ RELEASES = [
             "Team dashboard": 46,
             "Demo tour": 5,
             "Assistant skill": 4,
+            "Python support": 50,
         },
         fixes={"Assistant skill": [17]},
         changes=[
@@ -40,6 +41,11 @@ RELEASES = [
                 "Assistant skill",
                 "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
                 "dailies init --all --dry-run",
+            ),
+            (
+                "Python support",
+                "Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.",
+                "python3 --version",
             ),
             (
                 "Web view",

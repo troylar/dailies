@@ -72,11 +72,18 @@ class ReleaseTests(unittest.TestCase):
                 release.check_tag("v1.2.4", folder)
 
     def test_distribution_mismatches(self):
-        good = b"Name: dailies-tracker\nVersion: 1.2.3\n"
-        release.verify_metadata(good, "1.2.3")
+        good = b"Name: dailies-tracker\nVersion: 1.2.3\nRequires-Python: >=3.11\n"
+        release.verify_metadata(good, "1.2.3", ">=3.11")
+        for data in (
+            good.split(b"Requires-")[0],
+            good.replace(b"3.11", b"3.12"),
+            good + b"Requires-Python: >=3.11\n",
+        ):
+            with self.assertRaisesRegex(ValueError, "Requires-Python"):
+                release.verify_metadata(data, "1.2.3", ">=3.11")
         for data in (good.replace(b"tracker", b"other"), good.replace(b"1.2.3", b"1.2.4")):
             with self.assertRaises(ValueError):
-                release.verify_metadata(data, "1.2.3")
+                release.verify_metadata(data, "1.2.3", ">=3.11")
         with tempfile.TemporaryDirectory() as tmp:
             for file in (
                 "dailies_tracker-1.2.3.tar.gz",
@@ -85,11 +92,11 @@ class ReleaseTests(unittest.TestCase):
             ):
                 Path(tmp, file).touch()
             with self.assertRaisesRegex(ValueError, "exactly one"):
-                release.verify_dist(Path(tmp), "1.2.3")
+                release.verify_dist(Path(tmp), "1.2.3", ">=3.11")
 
     def test_verify_exact_distribution_contents(self):
         stem = "dailies_tracker-1.2.3"
-        metadata = b"Name: dailies-tracker\nVersion: 1.2.3\n"
+        metadata = b"Name: dailies-tracker\nVersion: 1.2.3\nRequires-Python: >=3.11\n"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             dist = root / "dist"
@@ -123,7 +130,7 @@ class ReleaseTests(unittest.TestCase):
                         archive.addfile(entry, io.BytesIO(data))
 
             build([member], [member])
-            self.assertEqual(len(release.verify_dist(dist, "1.2.3", root=root).splitlines()), 2)
+            self.assertEqual(len(release.verify_dist(dist, "1.2.3", ">=3.11", root=root).splitlines()), 2)
             for bad in (
                 [],
                 [member, member],
@@ -133,7 +140,7 @@ class ReleaseTests(unittest.TestCase):
                 for pair in ((bad, [member]), ([member], bad)):
                     with self.subTest(pair=pair), self.assertRaises(ValueError):
                         build(*pair)
-                        release.verify_dist(dist, "1.2.3", root=root)
+                        release.verify_dist(dist, "1.2.3", ">=3.11", root=root)
 
     def test_guide_tracks_current_release(self):
         from unittest.mock import patch

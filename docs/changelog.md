@@ -24,6 +24,14 @@ Guide an assistant through nested work, local checks, repository observations an
 
 [Verify your assistant setup](assistants.md) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17)
 
+### Python support
+
+Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.
+
+`python3 --version`
+
+[Install Dailies](start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50)
+
 ### Web view
 
 Search projects and follow an issue’s progress, tasks and timeline in your browser.

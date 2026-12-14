@@ -10,7 +10,7 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
 
-Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
+Python 3.11+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
 
 ## Quick start
 

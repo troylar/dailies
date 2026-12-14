@@ -6,7 +6,9 @@ For the full guided demo, install the preview below. To track work in a real pro
 
 ## Install Dailies
 
-Use Python 3.9 or later on macOS or Linux. The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
+Use Python 3.11 or later on macOS or Linux. The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
+
+Run `python3 --version` before installing. If it reports a version below 3.11, install a newer Python and create a fresh virtual environment with that interpreter. An existing virtual environment keeps its original Python version.
 
 ### Install from a checkout or wheel
 

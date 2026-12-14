@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Python support": ("Install Dailies", "start.md#install-dailies"),
         "Demo tour": ("Walk through the sample team", "web.md#explore-the-demo"),
         "Assistant skill": ("Verify your assistant setup", "assistants.md"),
         "Team dashboard": ("Share work with your team", "team-dashboard.md"),

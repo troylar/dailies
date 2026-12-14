@@ -5,6 +5,7 @@ import hashlib
 import re
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from email.parser import BytesParser
 from pathlib import Path
@@ -52,10 +53,12 @@ def check_tag(tag, cwd="."):
     return git("rev-parse", ref)
 
 
-def verify_metadata(data, version):
+def verify_metadata(data, version, requires_python):
     fields = BytesParser().parsebytes(data, headersonly=True)
     if fields["Name"] != "dailies-tracker" or fields["Version"] != version:
         raise ValueError("Incorrect distribution name or version")
+    if fields.get_all("Requires-Python") != [requires_python]:
+        raise ValueError("Distribution Requires-Python must match pyproject.toml")
 
 
 def check_members(archive, names, expected):
@@ -69,7 +72,7 @@ def check_members(archive, names, expected):
         )
 
 
-def verify_dist(folder, version, *, root=Path(".")):
+def verify_dist(folder, version, requires_python, *, root=Path(".")):
     stem = f"dailies_tracker-{version}"
     wheel = folder / (stem + "-py3-none-any.whl")
     source = folder / (stem + ".tar.gz")
@@ -94,8 +97,8 @@ def verify_dist(folder, version, *, root=Path(".")):
         }
         check_members("wheel", wheel_files, expected | metadata)
         check_members("source archive", source_files, {stem + "/" + name for name in expected} | packaging)
-        verify_metadata(whl.read(info + "METADATA"), version)
-        verify_metadata(sdist.extractfile(stem + "/PKG-INFO").read(), version)
+        verify_metadata(whl.read(info + "METADATA"), version, requires_python)
+        verify_metadata(sdist.extractfile(stem + "/PKG-INFO").read(), version, requires_python)
         for name in sorted(expected):
             data = (root / name).read_bytes()
             if whl.read(name) != data or sdist.extractfile(stem + "/" + name).read() != data:
@@ -104,8 +107,6 @@ def verify_dist(folder, version, *, root=Path(".")):
 
 
 def main():
-    import tomllib  # The release job uses Python 3.13. The runtime still supports 3.9.
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
     parser.add_argument("--dist", type=Path)
@@ -115,7 +116,7 @@ def main():
     version = validate_version(project, __version__, RELEASES, args.tag)
     tag_object = check_tag(args.tag) if args.tag else ""
     if args.dist:
-        checksums = verify_dist(args.dist, version)
+        checksums = verify_dist(args.dist, version, project["requires-python"])
         (args.dist / "SHA256SUMS").write_text(checksums, encoding="ascii")
         print(checksums, end="")
     if args.output:
