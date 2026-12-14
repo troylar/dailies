@@ -23,7 +23,7 @@ from dailies import (
     web,
     welcome,
 )
-from dailies.demo import activity_demo, demo, milestone_demo
+from dailies.demo import activity_demo, demo, forecast_demo, milestone_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -181,12 +181,15 @@ def browser_sample():
             milestone_demo(store)
             demo(store)
             activity_demo(store)
+            forecast_demo(store)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
                 "web-activity": "view=activity&hours=1",
+                "web-forecast": "view=forecast&key=REL-17&project=Launch+checks&hypothetical=1",
+                "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
     assets = {
@@ -222,12 +225,14 @@ def capture(pages, sample):
             if url.path in web.ASSETS:
                 route.fulfill(content_type=web.ASSETS[url.path][1], body=sample[url.path])
                 return
-            mode = parse_qs(url.query).get("view", ["work"])[0]
+            query = parse_qs(url.query)
+            mode = query.get("view", ["work"])[0]
             key = {
                 "work": "web",
                 "portfolio": "web-milestones",
                 "briefing": "web-briefing",
                 "activity": "web-activity",
+                "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
             route.fulfill(content_type="application/json", body=sample[key])
 
@@ -243,6 +248,12 @@ def capture(pages, sample):
             ("web-briefing", "view=briefing&project=Portal", ".brief-headline", "light"),
             ("web-activity", "view=activity", "#agent-history", "dark"),
             (
+                "web-forecast",
+                "view=forecast&issue=REL-17&project=Launch+checks",
+                "#forecast-scenario",
+                "light",
+            ),
+            (
                 "web-dark",
                 "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "#scoped-tasks [data-milestone-group]",
@@ -252,6 +263,9 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name == "web-forecast":
+                browser_page.locator("#forecast-scenario").click()
+                browser_page.locator(".forecast-chart").wait_for()
             if name == "web-activity":
                 browser_page.locator("[data-activity-lane]").filter(has_text="API-24").click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
@@ -270,6 +284,10 @@ def main():
     assets = {route: sample[route] for route in web.ASSETS}
     for name in ("web", "web-milestones", "web-briefing", "web-activity"):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-forecast"] = json.dumps(
+        {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
+        sort_keys=True,
+    )
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     fingerprint = {}
     for name, source in pages.items():

@@ -74,7 +74,7 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
-const validViews = ["portfolio", "work", "briefing", "activity"];
+const validViews = ["portfolio", "work", "briefing", "activity", "forecast"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
@@ -83,6 +83,7 @@ let taskIssue = route.get("taskIssue") || "";
 let taskPage = 0;
 let activityHours = 1;
 let activityLane = "";
+let forecastHypothetical = false;
 const milestoneFolded = new Set();
 function resetMilestoneTasks() {
   taskIssue = "";
@@ -93,7 +94,7 @@ function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
   if (projectName) state.set("project", projectName);
-  if (selected && view === "work") state.set("issue", selected);
+  if (selected && (view === "work" || view === "forecast")) state.set("issue", selected);
   if (expanded && view === "portfolio") {
     state.set("milestone", expanded);
     if (taskIssue) state.set("taskIssue", taskIssue);
@@ -577,6 +578,78 @@ function activityView(window) {
 }
 
 
+
+const forecastReason = {
+  paused: ["Work is paused", "Resume the issue before estimating the remaining active time."],
+  stale: ["Timing needs a fresh update", "A task or workflow has a stale timer. Confirm what is running before using an estimate."],
+  parallel: ["Multiple steps or tasks are active", "A single workflow estimate cannot account for the work running in parallel."],
+  complete: ["Recorded workflow complete", "Check the remaining issue tasks and delivery evidence below."],
+  unplanned: ["No remaining workflow to estimate", "Declare the workflow steps and record comparable attempts to build a history."],
+  sequence: ["Workflow sequence changed", "The remaining steps do not form the same sequence as the declared workflow."],
+  blocked: ["Waiting on a hold", "The active work estimate depends on this hold clearing."],
+  learning: ["More comparable runs needed", "The recorded history cannot yet support a range for this checkpoint."],
+};
+
+function forecastChart(samples) {
+  const ordered = [...samples].sort((a, b) => a.seconds - b.seconds);
+  return `<div class="forecast-chart" aria-hidden="true">
+    ${ordered.map((sample, index) => `
+      <div class="forecast-column ${index === 4 || index === 7 ? "forecast-percentile" : ""}">
+        <div class="forecast-bar" data-height="${100 * sample.seconds / ordered.at(-1).seconds}">
+          <span>${esc(duration(sample.seconds))}</span>
+          ${index === 4 || index === 7 ? `<strong>P${index === 4 ? 50 : 80}</strong>` : ""}
+        </div>
+      </div>`).join("")}
+  </div>
+  <p class="quiet">Ten comparable runs, ordered by active time remaining at this checkpoint.</p>`;
+}
+
+function forecastView(model, evidenceOpen) {
+  if (!model) return '<h1>Remaining effort</h1><p>Select an issue with a workflow to inspect its estimate.</p>';
+  const ready = model.reason === "estimated";
+  const [title, description] = ready
+    ? [
+        `${duration(model.p50)} to ${duration(model.p80)} of active work`,
+        `Half of the sample runs finished within ${duration(model.p50)}. Eight of ten finished within ${duration(model.p80)}.${model.spent ? ` The estimate accounts for ${duration(model.spent)} already spent at this step.` : ""}`,
+      ]
+    : forecastReason[model.reason];
+  const delivery = model.delivery;
+  return `<div class="overview-heading">
+      <h1>Remaining effort</h1><p class="quiet">${esc(model.key)} · ${esc(model.title)}</p>
+      <p class="quiet">${model.tasksLeft} tasks left${model.testsLeft ? ` · ${model.testsLeft} of them tests` : ""}${model.checkpoint ? ` · ${esc(model.lane)} / ${esc(model.checkpoint)}` : ""}</p>
+    </div>
+    <section class="forecast-summary">
+      <div class="forecast-title"><h2>${esc(title)}</h2>
+        ${model.hypothetical ? '<span class="status warning">If the hold clears</span>' : ""}
+      </div>
+      <p>${esc(description)}</p>
+      ${!model.hypothetical && model.blocked.length ? `<p class="attention">${esc(model.blocked.join(" · "))}</p>` : ""}
+      ${model.samples ? `<p class="quiet">${model.samples.length} of ${model.required} comparable runs · ${model.screened} recent issue histories checked${model.exhausted ? ` · ${model.exhausted} already exceeded` : ""}</p>` : ""}
+      ${ready ? forecastChart(model.samples) : ""}
+      ${model.canSimulate ? `<button class="solid-action" id="forecast-scenario" aria-pressed="${model.hypothetical}">
+        ${model.hypothetical ? "Return to current status" : "Suppose the hold clears"}
+      </button>` : ""}
+    </section>
+    <div class="brief-grid">
+      <section><h2>Delivery</h2>
+        <p>${delivery.finished ? "Delivery confirmed." : delivery.next ? `Next stage · ${esc(delivery.next)}${delivery.waiting ? " · waiting" : ""}` : "No delivery stage recorded."}</p>
+        <p class="quiet">${delivery.finished ? "See the issue for the release record." : "Review, waiting time, and deployment are outside the active work estimate."}</p>
+        <button class="text-action" data-open-forecast-issue="${esc(model.key)}">Open issue</button>
+      </section>
+      <section><h2>Estimate evidence</h2>
+        <details id="forecast-evidence"${evidenceOpen ? " open" : ""}><summary>View method and source issues</summary>
+          <p class="quiet">Dailies checks up to 60 recent issue histories in this project. It matches the declared lane and steps, the policy digest when recorded, and the remaining test and task counts at the checkpoint. Stopped attempts and incomplete workflows are excluded.</p>
+          <div class="workspace-lines">${(model.samples || []).map((sample) => `
+            <button class="workspace-line" data-open-forecast-issue="${esc(sample.key)}">
+              <span><strong>${esc(sample.key)}</strong><small>Completed ${esc(date(sample.finished))}</small></span>
+              <span>${esc(duration(sample.seconds))}</span>
+            </button>`).join("")}</div>
+        </details>
+      </section>
+    </div>`;
+}
+
+
 function render() {
   const issue = data.issue;
   $("#workspace").classList.toggle("demo", data.demo);
@@ -599,14 +672,20 @@ function render() {
       $("#detail").dataset.issue = issue.key;
     }
   }
+  if (data.forecast) setSelection(data.forecast.key);
   showList();
   if (view !== "work") {
     delete $("#detail").dataset.issue;
     $("#detail").innerHTML = view === "portfolio"
       ? portfolioView(data.overview)
-      : view === "activity" ? activityView(data.activity) : briefingView(data.briefing);
+      : view === "activity" ? activityView(data.activity)
+      : view === "forecast" ? forecastView(data.forecast, $("#forecast-evidence")?.open)
+      : briefingView(data.briefing);
     document.querySelectorAll(".milestone-track progress").forEach((bar) => {
       bar.style.flexGrow = bar.value;
+    });
+    document.querySelectorAll(".forecast-bar").forEach((bar) => {
+      bar.style.height = bar.dataset.height + "%";
     });
     document.querySelectorAll(".attempt-segment").forEach((segment) => {
       segment.style.left = segment.dataset.offset + "%";
@@ -672,6 +751,7 @@ async function load(force = false) {
     history: historyLimit,
   });
   if (view === "activity") params.set("hours", activityHours);
+  if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (view === "portfolio" && expanded && taskIssue) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue);
@@ -723,6 +803,7 @@ function drawer(open) {
   if (open) $("#search").focus();
 }
 function filter() {
+  forecastHypothetical = false;
   selected = "";
   page = 0;
   load();
@@ -769,7 +850,10 @@ document.addEventListener("click", async (e) => {
   if (!button) return;
   const d = button.dataset;
   if (d.view) {
-    if (d.view !== view) page = 0;
+    if (d.view !== view) {
+      page = 0;
+      forecastHypothetical = false;
+    }
     view = d.view;
     saveRoute();
     window.scrollTo(0, 0);
@@ -824,6 +908,18 @@ document.addEventListener("click", async (e) => {
     $("#scoped-tasks").innerHTML = milestoneTaskTree(data.overview.taskScope);
     document.querySelector('[data-milestone-group="' + id + '"]')?.focus({ preventScroll: true });
   }
+  if (button.id === "forecast-scenario") {
+    forecastHypothetical = !forecastHypothetical;
+    load();
+  }
+  if (d.openForecastIssue) {
+    view = "work";
+    $("#search").value = "";
+    page = 0;
+    setSelection(d.openForecastIssue);
+    window.scrollTo(0, 0);
+    load();
+  }
   if (d.key) {
     if (button.hasAttribute("data-cross-project")) {
       $("#search").value = "";
@@ -831,7 +927,11 @@ document.addEventListener("click", async (e) => {
       $("#project").value = projectName;
       page = 0;
     }
-    view = "work";
+    if (view === "forecast" && button.closest("#list")) {
+      forecastHypothetical = false;
+    } else {
+      view = "work";
+    }
     setSelection(d.key);
     drawer(false);
     window.scrollTo(0, 0);
@@ -839,6 +939,7 @@ document.addEventListener("click", async (e) => {
   }
   if (d.page) {
     page += Number(d.page);
+    forecastHypothetical = false;
     selected = "";
     $("#list").scrollTop = 0;
     load();

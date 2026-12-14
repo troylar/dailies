@@ -8,7 +8,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, display, web, web_activity, web_overview
+from dailies import dashboard, display, web, web_activity, web_forecast, web_overview
+from dailies.demo import forecast_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -183,6 +184,20 @@ def exercise():
             for offset in (0, 2, 7, 100, 300, 1200, 3000, 99999):
                 window, start, count = display.board_window(rows, t, offset, 30)
                 assert window == full[start : start + 30] and count == len(full)
+            forecast_demo(store)
+            history = web_forecast.ForecastHistory()
+            query = "view=forecast&project=Launch+checks&key=REL-17&hypothetical=1"
+            forecast_latencies = []
+            for _ in range(21):
+                with patch("dailies.storage.time.time", return_value=time.time()):
+                    started = time.perf_counter()
+                    status, tag, payload = web.view(path, query, None, False, forecasts=history)
+                    forecast_latencies.append(1000 * (time.perf_counter() - started))
+                    assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
+                    assert len(payload["forecast"]["samples"]) == web_forecast.SAMPLE_SIZE
+                    assert web.view(path, query, tag, False, forecasts=history) == (304, tag, None)
+            cold, warm = forecast_latencies[0], statistics.quantiles(forecast_latencies[1:], n=20)[18]
+            print(f"view=forecast: cold {cold:.1f} ms, update p95 {warm:.1f} ms")
             print("Events", store.db.execute("SELECT count(*) FROM events").fetchone()[0])
 
 

@@ -54,6 +54,16 @@ The chart uses the existing workflow timers. **Reported step time** adds the plo
 
 Use `dailies begin`, `dailies pulse`, and `dailies end`, or wrap a command with `dailies time`. The chart displays up to eight recent issues per page, four lanes per issue, and the latest twelve attempts per lane. The issue timeline has the remaining history. The agent activity view is the first piece of the 0.5 design in this development build.
 
+## Estimate remaining effort
+
+Open **Forecast** and select an issue from the work list. In the demo, select **Launch checks**, open **REL-17**, then choose **Suppose the hold clears**. The scenario reads the same local records and makes no changes to the issue.
+
+[![A forecast based on ten completed sample runs, conditional on the test environment recovering](images/web-forecast.png)](images/web-forecast.png)
+
+The view checks up to 60 recent issue summaries in the same project. A sample must use the same declared lane and step sequence, the same recorded policy digest, and the same outstanding task and test counts at the checkpoint. Each completed issue supplies at most one sample. Pauses and time without a recorded step do not add to active effort. Recorded retries contribute to effort. Incomplete or stopped histories are excluded.
+
+The estimate uses ten qualifying samples. P50 is the fifth shortest remaining duration, and P80 is the eighth. Open **Estimate evidence** to see the sample issues. If work is paused, stale, running in parallel, or lacks comparable history, the view explains why it cannot show a range. The delivery section stays separate from active workflow effort. The existing per-issue CLI estimates keep their original method.
+
 ## Change appearance
 
 Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Workflow forecast": ("Read remaining effort", "web.md#estimate-remaining-effort"),
         "Agent activity": ("Read workflow timings", "web.md#follow-agent-activity"),
         "Web view": ("Launch the web view", "web.md"),
         "Portfolio and briefing": ("Explore your projects", "web.md#explore-the-demo"),

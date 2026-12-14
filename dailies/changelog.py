@@ -15,7 +15,12 @@ RELEASES = [
         version="0.4.0.dev0",
         status="Preview",
         title="A live view of your work",
-        issues={"Web view": 28, "Portfolio and briefing": 30, "Agent activity": 32},
+        issues={
+            "Web view": 28,
+            "Portfolio and briefing": 30,
+            "Agent activity": 32,
+            "Workflow forecast": 34,
+        },
         changes=[
             (
                 "Web view",
@@ -30,6 +35,11 @@ RELEASES = [
             (
                 "Agent activity",
                 "Compare reported workflow timings across issues and inspect individual attempts.",
+                "dailies web --demo",
+            ),
+            (
+                "Workflow forecast",
+                "See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.",
                 "dailies web --demo",
             ),
         ],

@@ -32,6 +32,14 @@ Compare reported workflow timings across issues and inspect individual attempts.
 
 [Read workflow timings](docs/web.md#follow-agent-activity) · [#32](https://github.com/troylar/dailies/issues/32)
 
+### Workflow forecast
+
+See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.
+
+`dailies web --demo`
+
+[Read remaining effort](docs/web.md#estimate-remaining-effort) · [#34](https://github.com/troylar/dailies/issues/34)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

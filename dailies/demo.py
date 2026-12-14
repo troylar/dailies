@@ -252,3 +252,27 @@ def activity_demo(store):
             outcome=outcome,
             detail=detail,
         )
+
+
+def forecast_demo(store):
+    """Build a named comparison cohort from fictional but real local events."""
+    now = store.clock()
+    project = "Launch checks"
+    lane, step = "release-validation", "smoke-test"
+    for i, minutes in enumerate((13, 16, 18, 20, 24, 26, 29, 36, 42, 48), start=1):
+        key = f"REL-H{i:02}"
+        start = now - i * 86400
+        end = start + minutes * 60
+        store.write(key, "plan", "Riley", title=f"Verify release candidate {i}", project=project, now=start)
+        store.write(key, "add", "Riley", name="Run smoke checks", test=True, now=start)
+        store.write(key, "flow", "Riley", lane=lane, names=[step], now=start)
+        store.write(key, "begin", "Codex", user="Riley", lane=lane, name=step, tasks=[1], now=start)
+        store.write(key, "end", "Codex", user="Riley", lane=lane, name=step, outcome="ok", now=end)
+        store.write(key, "result", "Codex", user="Riley", id=1, outcome="pass", now=end)
+    key = "REL-17"
+    start = now - 25 * 60
+    store.write(key, "plan", "Riley", title="Verify the launch candidate", project=project, now=start)
+    store.write(key, "add", "Riley", name="Run smoke checks", test=True, now=start)
+    store.write(key, "flow", "Riley", lane=lane, names=[step], now=start)
+    store.write(key, "stages", "Riley", names=["Review", "Deployment"], now=start)
+    store.write(key, "wait", "Riley", id=1, detail="The test environment is down", now=start)

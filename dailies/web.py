@@ -11,8 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from . import changelog, reports, web_activity, web_overview
-from .demo import activity_demo, milestone_demo
+from . import changelog, reports, web_activity, web_forecast, web_overview
+from .demo import activity_demo, forecast_demo, milestone_demo
 from .demo import demo as seed_demo
 from .storage import Store
 from .tracker import require
@@ -55,10 +55,10 @@ def portfolio(store, params, now):
     }
 
 
-def view(path, query, etag, sample, daily=None, milestones=None, activity=None):
+def view(path, query, etag, sample, daily=None, milestones=None, activity=None, forecasts=None):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
-    require(mode in ("work", "portfolio", "briefing", "activity"), "Unknown view.")
+    require(mode in ("work", "portfolio", "briefing", "activity", "forecast"), "Unknown view.")
     if not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
     store = Store(path, read_only=True)
@@ -116,21 +116,27 @@ def view(path, query, etag, sample, daily=None, milestones=None, activity=None):
                 data["briefing"] = (daily or web_overview.DailyCache()).read(
                     store, rows, now, source, sequence
                 )
-        if mode == "work" and data["rows"]:
+        if mode in ("work", "forecast") and data["rows"]:
             key = params.get("key") or data["rows"][0]["key"]
             feature = store.read(key)
             if not feature.key:
                 feature = store.read(data["rows"][0]["key"])
-            detail = reports.snapshot(feature, "show", now, store.history(feature))
-            detail["stages"] = feature.delivery.report(now)
-            detail["events"] = changelog.history(feature, int(params.get("history", 30)))["entries"]
-            # Restrict the response to fields the view uses. In particular don't send raw events.
-            for name in ("recent", "sessions", "signals", "running", "profile_digest"):
-                detail.pop(name)
-            for flow in detail["flows"]:
-                flow.pop("attempts")
-                flow.pop("current")
-            data["issue"] = detail
+            if mode == "forecast":
+                cache = forecasts or web_forecast.ForecastHistory()
+                data["forecast"] = web_forecast.forecast(
+                    store, feature, now, params.get("hypothetical") == "1", cache, source
+                )
+            else:
+                detail = reports.snapshot(feature, "show", now, store.history(feature))
+                detail["stages"] = feature.delivery.report(now)
+                detail["events"] = changelog.history(feature, int(params.get("history", 30)))["entries"]
+                # Restrict the response to fields the view uses. In particular don't send raw events.
+                for name in ("recent", "sessions", "signals", "running", "profile_digest"):
+                    detail.pop(name)
+                for flow in detail["flows"]:
+                    flow.pop("attempts")
+                    flow.pop("current")
+                data["issue"] = detail
         return 200, tag, data
 
 
@@ -163,6 +169,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.daily,
                     self.server.milestones,
                     self.server.activity,
+                    self.server.forecasts,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -195,6 +202,7 @@ def server(path, port, sample):
     http.daily = web_overview.DailyCache()
     http.milestones = web_overview.MilestoneCache()
     http.activity = web_activity.ActivityCache()
+    http.forecasts = web_forecast.ForecastHistory()
     return http
 
 
@@ -208,6 +216,7 @@ def serve(path, *, demo, port, no_open):
                 milestone_demo(sample)
                 seed_demo(sample)
                 activity_demo(sample)
+                forecast_demo(sample)
         with server(path, port, demo) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
