@@ -223,8 +223,8 @@ README_PROGRESS = {"progress": 914, "compact": 442}
 
 
 def capture_readme(page):
-    def open_view(name, fragment, width, scheme):
-        page.set_viewport_size({"width": width, "height": 1420})
+    def open_view(name, fragment, width, scheme, height=1420):
+        page.set_viewport_size({"width": width, "height": height})
         page.emulate_media(color_scheme=scheme)
         page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
 
@@ -234,6 +234,12 @@ def capture_readme(page):
             open_view(name, "issue=GH-52", width, scheme)
             page.locator(".now").wait_for()
             page.locator(".progress").screenshot(path=IMAGES / f"{name}.png", animations="disabled")
+
+    for scheme in ("light", "dark"):
+        open_view("readme-dashboard", "issue=GH-52", 1280, scheme, height=880)
+        page.locator(".now").wait_for()
+        page.locator("#build-version").filter(has_text=changelog.RELEASES[0]["version"]).wait_for()
+        page.screenshot(path=IMAGES / f"readme-dashboard-{scheme}.png", animations="disabled")
 
     for name, (_, fragment, scheme, selector, margin, height) in README_PANELS.items():
         open_view(name, fragment, 520, scheme)
@@ -429,6 +435,8 @@ def main():
     for size, width in README_PROGRESS.items():
         for scheme in ("light", "dark"):
             pages[f"readme-{size}-{scheme}"] = json.dumps([pages["web"], width, scheme])
+    for scheme in ("light", "dark"):
+        pages[f"readme-dashboard-{scheme}"] = json.dumps([pages["web"], 1280, 880, scheme])
     for name, (source, *settings) in README_PANELS.items():
         pages[f"readme-{name}"] = json.dumps([pages[source], settings])
     fingerprint = {}
