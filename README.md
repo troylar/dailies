@@ -60,7 +60,7 @@ dailies add APP-42 "Verify the invitation link"
 dailies web
 ```
 
-Open **APP-42** in the sidebar. The browser follows live updates to your local tracker. Use `dailies web --edit` to attach links, run task timers and make wait requests in the browser. Click **What’s new** to search the release history, or check the footer for the running version and its update date.
+Select **Issues**, then open **APP-42** in the sidebar. On a phone, use the menu button to open the issue list. The browser follows live updates to your local tracker. Use `dailies web --edit` to attach links, run task timers and make wait requests in the browser. Click **What’s new** to search the release history, or check the footer for the running version and its update date.
 
 [Terminal commands](docs/commands.md) · [Team review rules](docs/teams.md) · [Hooks and events](docs/hooks.md) · [HTML and Markdown reports](docs/reports.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
 
