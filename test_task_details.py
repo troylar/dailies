@@ -66,6 +66,9 @@ class Details(unittest.TestCase):
         self.cmd("done", "A", "1")
         view = self.view()["issue"]
         self.assertEqual(view["links"][-1]["label"], "CI")
+        terminal = self.cmd("show", "A")
+        self.assertIn("CI · https://example.org/build", terminal)
+        self.assertIn("https://github.com/org/repo/pull/23", terminal)
         self.assertEqual(view["events"][1]["origin"], "Pipeline")
         task = view["tasks"][0]
         self.assertIsNone(task["started"])
