@@ -18,7 +18,7 @@ from dailies import cli, hooks, policy
 from dailies.storage import Store
 from dailies.tracker import Error
 
-CONFIG = str(Path(__file__).with_name("examples") / "teams.yaml")
+CONFIG = str(Path(__file__).resolve().parents[1] / "examples" / "teams.yaml")
 
 
 class CommandTests(unittest.TestCase):

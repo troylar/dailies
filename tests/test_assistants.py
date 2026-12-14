@@ -65,7 +65,9 @@ class AssistantTests(unittest.TestCase):
         self.assertIn("ready", self.init("--check"))
         self.assertEqual(before, [p.stat().st_ino for p in paths])
         for p in paths:
-            self.assertEqual(p.read_bytes(), Path(__file__).with_name("SKILL.md").read_bytes())
+            self.assertEqual(
+                p.read_bytes(), (Path(__file__).resolve().parents[1] / "SKILL.md").read_bytes()
+            )
         self.assertFalse(self.db.exists())
         for args in [("nope",), ("--all", "codex"), ("--path", str(self.db))]:
             with self.assertRaises(Error):

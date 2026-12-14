@@ -13,7 +13,7 @@ from unittest.mock import patch
 from dailies import cli, policy, preflight, preflight_import, rollouts, web
 from dailies.storage import Store
 from dailies.tracker import Error
-from test_repository_evidence import NOW, iso
+from tests.test_repository_evidence import NOW, iso
 
 RULES = {
     "changed_lines": {"mode": "required", "minimum": 95},
