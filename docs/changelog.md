@@ -2,7 +2,19 @@
 
 Open **What’s new** in the dashboard or run `dailies changelog --latest` for this build. Search offline with `dailies changelog --search wait`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before upgrading** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+
+## 0.5.1.dev0 · Preview
+
+**Keep blocker labels readable** · 2026-12-14
+
+### Attention layout
+
+The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.
+
+`dailies web`
+
+[Read requests and blockers](web.md#waiting-on-you) · [#73](https://github.com/troylar/dailies/issues/73)
 
 ## 0.5.0 · Released
 
