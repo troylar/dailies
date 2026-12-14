@@ -276,3 +276,58 @@ def forecast_demo(store):
     store.write(key, "flow", "Riley", lane=lane, names=[step], now=start)
     store.write(key, "stages", "Riley", names=["Review", "Deployment"], now=start)
     store.write(key, "wait", "Riley", id=1, detail="The test environment is down", now=start)
+
+
+def repository_demo(store):
+    """Attach fictional revision-specific receipts to the demo issue."""
+    from datetime import datetime, timezone
+
+    from .repository_evidence import TOPIC, validate
+
+    now = store.clock()
+    for repo, provider, number, commit, target, ago in (
+        ("github.com/demo/api", "github", 91, "a" * 40, "b" * 40, 120),
+        ("bitbucket.org/demo/web", "bitbucket-cloud", 83, "c" * 40, "d" * 40, 90),
+    ):
+        observed = now - ago
+        receipt = {
+            "version": 1,
+            "provider": provider,
+            "repository": repo,
+            "number": number,
+            "observed_at": datetime.fromtimestamp(observed, timezone.utc).isoformat(),
+            "availability": "available",
+            "head": {"repository": repo, "branch": "reject-stale-drafts", "commit": commit},
+            "target": {"repository": repo, "branch": "release/2.1", "commit": target},
+            "comparison": {"head": commit, "target": target, "ahead": 3, "behind": 2},
+            "review": {"head": "e" * 40, "state": "approved"},
+            "checks": [{"name": "unit tests", "head": commit, "state": "failed"}],
+        }
+        store.write(
+            "GH-52",
+            "record",
+            "demo",
+            user="Riley",
+            topic=TOPIC,
+            payload=validate(receipt, observed),
+            now=observed,
+        )
+        if provider == "bitbucket-cloud":
+            offline = {
+                key: val
+                for key, val in receipt.items()
+                if key in ("version", "provider", "repository", "number", "observed_at", "availability")
+            }
+            offline.update(
+                availability="offline",
+                observed_at=datetime.fromtimestamp(now - 60, timezone.utc).isoformat(),
+            )
+            store.write(
+                "GH-52",
+                "record",
+                "demo",
+                user="Riley",
+                topic=TOPIC,
+                payload=validate(offline, now - 60),
+                now=now - 60,
+            )

@@ -40,6 +40,14 @@ See remaining active workflow effort from ten comparable runs, with the evidence
 
 [Read remaining effort](web.md#estimate-remaining-effort) · [#34](https://github.com/troylar/dailies/issues/34)
 
+### Repository evidence
+
+Import revision-specific pull request, review, and check observations from a local file.
+
+`dailies web --demo`
+
+[Import repository observations](repository-status.md) · [#36](https://github.com/troylar/dailies/issues/36)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

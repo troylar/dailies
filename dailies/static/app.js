@@ -95,6 +95,7 @@ function saveRoute() {
   state.set("view", view);
   if (projectName) state.set("project", projectName);
   if (selected && (view === "work" || view === "forecast")) state.set("issue", selected);
+  if (view === "work" && tab !== "Tasks") state.set("tab", tab);
   if (expanded && view === "portfolio") {
     state.set("milestone", expanded);
     if (taskIssue) state.set("taskIssue", taskIssue);
@@ -102,7 +103,7 @@ function saveRoute() {
   history.replaceState(null, "", state.size ? "#" + state : location.pathname);
 }
 let page = 0,
-  tab = "Tasks",
+  tab = ["Delivery", "Pull requests", "Repositories"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
   historyLimit = 8,
   data,
   cachedTag,
@@ -346,10 +347,56 @@ function timeline(issue) {
   return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
     ${issue.events.length === historyLimit && historyLimit < 1000 ? '<button id="more">Show earlier activity</button>' : ""}</div>`;
 }
+
+const repositoryLabels = {
+  available: "Observed", stale: "Stale", offline: "Offline", partial: "Partial response",
+  conflict: "Conflicting reports", github: "GitHub", "bitbucket-cloud": "Bitbucket Cloud",
+  "bitbucket-data-center": "Bitbucket Data Center",
+};
+
+function repositoryReceipt(receipt, state) {
+  if (!receipt) return '<p class="quiet">No available observation has been imported for this change.</p>';
+  const checks = receipt.checks.length ? receipt.checks.map((check) => `
+    <div class="repository-fact"><span>${esc(check.name)}</span>
+      <strong>${check.matches ? esc(check.state) : "Previous revision"}</strong></div>`).join("")
+    : '<div class="repository-fact"><span>Checks</span><strong>Unknown</strong></div>';
+  const branch = (ref) => `<span>${esc(ref.repository)} · ${esc(ref.branch)}</span><code title="${esc(ref.commit)}">${esc(ref.commit.slice(0, 12))}</code>`;
+  return `<div class="repository-branches">
+    <div><small>Source branch</small>${branch(receipt.head)}</div>
+    <div><small>Actual target</small>${branch(receipt.target)}</div>
+    </div>
+    ${state === "available" ? "" : `<p class="quiet">Last available report · ${esc(new Date(receipt.observed_at).toLocaleString())}</p>`}
+    <div class="repository-fact"><span>Branch difference</span><strong>${receipt.comparison_matches
+      ? `${receipt.comparison.ahead} ahead · ${receipt.comparison.behind} behind`
+      : "Unknown"}</strong></div>
+    <div class="repository-fact"><span>Review</span><strong>${receipt.review
+      ? receipt.review_matches ? esc(receipt.review.state.replaceAll("_", " ")) : "Previous revision"
+      : "Unknown"}</strong></div>
+    ${checks}`;
+}
+
+function repositoryView(evidence) {
+  if (!evidence?.count) return '<p class="quiet">No repository observations for this issue.</p><p>Import a dated report with <code>dailies repo FEATURE --from FILE</code>.</p>';
+  return `<div class="repository-ledger">${evidence.observations.map((item) => `
+    <section class="repository-observation">
+      <div class="repository-heading"><div>
+        <small>${repositoryLabels[item.provider]} · Imported observation</small>
+        <h2>${esc(item.repository)} #${item.number}</h2>
+      </div><span class="status ${item.state === "available" ? "neutral" : "warning"}">${repositoryLabels[item.state]}</span></div>
+      <p class="quiet">Reported ${esc(new Date(item.observed_at).toLocaleString())}</p>
+      ${repositoryReceipt(item.last_seen, item.state)}
+    </section>`).join("")}
+    ${evidence.count > evidence.observations.length ? `<p class="quiet">Showing ${evidence.observations.length} of ${evidence.count} linked changes. See the full list with <code>dailies repo FEATURE</code>.</p>` : ""}
+    <p class="quiet">Imported evidence is separate from Dailies review gates and delivery confirmations.</p>
+  </div>`;
+}
+
+
 function showPanel() {
   const issue = data.issue;
   $("#panel").innerHTML =
-    tab === "Tasks" ? tasksView(issue) : tab === "Delivery" ? activity(issue) : pulls(issue);
+    tab === "Tasks" ? tasksView(issue) : tab === "Delivery" ? activity(issue)
+    : tab === "Repositories" ? repositoryView(issue.repositories) : pulls(issue);
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
@@ -704,6 +751,7 @@ function render() {
     ["Tasks", issue.total],
     ["Delivery", issue.stages.length],
     ["Pull requests", issue.prs.length],
+    ["Repositories", issue.repositories?.count || 0],
   ];
   $("#detail").innerHTML = `
     <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}"><i class="dot"></i>${esc(issue.status)}</span></div>
@@ -947,6 +995,7 @@ document.addEventListener("click", async (e) => {
   if (button.id === "jump") $(".timeline").scrollIntoView({ block: "start" });
   if (d.tab) {
     tab = d.tab;
+    saveRoute();
     showPanel();
   }
   if (d.group) {

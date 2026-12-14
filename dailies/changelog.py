@@ -20,6 +20,7 @@ RELEASES = [
             "Portfolio and briefing": 30,
             "Agent activity": 32,
             "Workflow forecast": 34,
+            "Repository evidence": 36,
         },
         changes=[
             (
@@ -40,6 +41,11 @@ RELEASES = [
             (
                 "Workflow forecast",
                 "See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.",
+                "dailies web --demo",
+            ),
+            (
+                "Repository evidence",
+                "Import revision-specific pull request, review, and check observations from a local file.",
                 "dailies web --demo",
             ),
         ],

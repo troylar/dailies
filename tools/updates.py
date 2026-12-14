@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Repository evidence": ("Import repository observations", "repository-status.md"),
         "Workflow forecast": ("Read remaining effort", "web.md#estimate-remaining-effort"),
         "Agent activity": ("Read workflow timings", "web.md#follow-agent-activity"),
         "Web view": ("Launch the web view", "web.md"),

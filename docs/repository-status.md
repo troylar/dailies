@@ -1,18 +1,29 @@
-# Repository status proposal
+# Repository status
 
-[Issue #8](https://github.com/troylar/dailies/issues/8) tracks this design. Today, `dailies pr` records a reported change locally and `dailies prs` displays it. The example below illustrates a possible future view.
+Dailies can import a pull request observation from a local YAML or JSON file. Use the **Repositories** tab on an issue to inspect the reported source branch, actual target, branch comparison, review, and checks. The file contract accepts evidence from GitHub, Bitbucket Cloud, and Bitbucket Data Center. [Connector design and follow-up](https://github.com/troylar/dailies/issues/8)
 
-## Does this branch need attention?
+[![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
 
-| Repository and PR | Target | Review | Checks | Branch | Observed |
-| --- | --- | --- | --- | --- | --- |
-| portal/web #83 | release/2 | Approved | 8 passed | 2 ahead, 4 behind | 2 min ago |
-| portal/api #91 | main | Draft | Running | Unknown | 1 min ago |
-| portal/mail #12 | master | Changes requested | Previous head | Stale | Yesterday |
+## Import an observation
 
-Four commits behind means four changes on the target are absent from the feature branch. Recommend an update only if the repository requires a current branch or a conflict needs attention. Let the developer choose merge or rebase.
+Use the [example file](https://github.com/troylar/dailies/blob/codex/36-repository-evidence/examples/repository-observation.yaml) as a template. Set the provider, repository, pull request number, and the time your tool observed the information. Use full commit hashes in the source and target records. The source can come from a fork.
 
-## Start with a read-only refresh
+```sh
+dailies repo APP-42 --from repository-observation.yaml
+dailies repo APP-42 --json
+dailies web
+```
+
+- **Providers** use `github`, `bitbucket-cloud`, or `bitbucket-data-center`. Repository identifiers are `host/owner/repository`. The pull request repository matches the target repository.
+- **Available observations** include `head` and `target`, each with a repository, branch, and commit. The optional comparison includes both full hashes and nonnegative ahead and behind counts. Omit unknown fields.
+- **Review and checks** identify their own head revision. Review states are `approved`, `changes_requested`, `pending`, and `unknown`. Check states are `passed`, `failed`, `pending`, and `skipped`. Check names are unique within a report.
+- **Offline and partial observations** contain only `version`, `provider`, `repository`, `number`, `observed_at`, and `availability`. Use the same identity to preserve the last available report. The observer's timestamp determines which report is latest.
+- **Times** include a timezone. The view marks an available report stale after 30 minutes. Different reports for one PR at the same observation time are flagged as conflicting.
+- **Scope** is one local issue per import. Repeat for each linked change. The browser displays up to twelve linked changes on the issue, and the CLI can list all of them.
+
+An ahead or behind count describes the recorded commits. A comparison from other revisions stays unknown. Review or check evidence on a previous head stays labeled as such. Imports leave local PR status, review gates, Git branches, merges, and deployment records unchanged.
+
+## Planned provider refresh
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
 2. Support separate adapters for GitHub, Bitbucket Cloud and Bitbucket Data Center. Page through open PRs and fetch details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.

@@ -64,6 +64,10 @@ The view checks up to 60 recent issue summaries in the same project. A sample mu
 
 The estimate uses ten qualifying samples. P50 is the fifth shortest remaining duration, and P80 is the eighth. Open **Estimate evidence** to see the sample issues. If work is paused, stale, running in parallel, or lacks comparable history, the view explains why it cannot show a range. The delivery section stays separate from active workflow effort. The existing per-issue CLI estimates keep their original method.
 
+## Inspect repository evidence
+
+Open **Repositories** on a selected issue to compare reported source and target revisions, review evidence, and checks. In the demo, **GH-52** has two reported changes. One source is offline, so its last available observation is labeled with its timestamp. [Import an observation](repository-status.md)
+
 ## Change appearance
 
 Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.

@@ -26,7 +26,7 @@ GROUPS = {
     "Plan and update": "plan link add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
-    "Review and deliver": "config defaults stages stage delivery pr prs review gate",
+    "Review and deliver": "config defaults stages stage delivery pr prs repo review gate",
     "Manage local data": "policy backup restore",
     "Report and integrate": "publish events hook record",
 }
@@ -269,6 +269,8 @@ Start here
         a.add_argument("--active", action="store_true", help="only currently running work")
 
     filters(cmd("list", "Show all features", False))
+    a = cmd("repo", "Read or import revision-specific repository evidence")
+    a.add_argument("--from", dest="source", metavar="FILE", type=clean)
     a = cmd("record", "Append a namespaced plugin observation")
     a.add_argument("topic", type=clean)
     a.add_argument("payload", type=payload, metavar="JSON")
@@ -468,6 +470,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         else:
             milestone_view.snapshot(result, as_json)
         return 0
+    if action == "repo":
+        from .repository_evidence import command
+
+        return command(store, key, actor, opts["user"], opts["source"], as_json)
     if action == "publish":
         from .publishing import publish
 

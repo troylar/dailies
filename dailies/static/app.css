@@ -1369,3 +1369,40 @@ header .views button[aria-current="page"] {
 @media (max-width: 480px) {
   .forecast-bar span { font-size: 9px; overflow-wrap: anywhere; }
 }
+
+.repository-observation {
+  margin: 12px 0;
+  padding: 14px;
+  background: var(--ledger);
+  border: 1px solid var(--ledger-border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.repository-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.repository-heading h2 { font-size: 22px; line-height: 1.2; margin-top: 4px; }
+.repository-heading small { color: var(--muted); }
+.repository-branches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+.repository-branches div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--selection-bg);
+  padding: 8px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.repository-branches div small { color: var(--muted); }
+.repository-branches div span { font-size: 13px; }
+.repository-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 7px 0;
+  font-size: 13px;
+}
+.repository-fact strong { text-align: right; }
+@media (max-width: 760px) {
+  .tabs { flex-wrap: wrap; height: auto; }
+  .tabs button { min-height: 38px; }
+}

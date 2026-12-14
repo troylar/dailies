@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 50 commands with `dailies` or `python -m dailies`.
+Use these 51 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -406,6 +406,14 @@ List tracked pull requests.
 
 ```text
 dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] [keys ...]
+```
+
+### repo
+
+Read or import revision-specific repository evidence.
+
+```text
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] FEATURE
 ```
 
 ### review

@@ -23,7 +23,7 @@ from dailies import (
     web,
     welcome,
 )
-from dailies.demo import activity_demo, demo, forecast_demo, milestone_demo
+from dailies.demo import activity_demo, demo, forecast_demo, milestone_demo, repository_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -182,6 +182,7 @@ def browser_sample():
             demo(store)
             activity_demo(store)
             forecast_demo(store)
+            repository_demo(store)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
@@ -239,6 +240,7 @@ def capture(pages, sample):
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
+            ("web-repositories", "issue=GH-52&tab=Repositories", ".repository-observation", "dark"),
             (
                 "web-milestones",
                 "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
@@ -284,6 +286,7 @@ def main():
     assets = {route: sample[route] for route in web.ASSETS}
     for name in ("web", "web-milestones", "web-briefing", "web-activity"):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
     pages["web-forecast"] = json.dumps(
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
         sort_keys=True,
