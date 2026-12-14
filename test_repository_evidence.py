@@ -101,6 +101,9 @@ class RepositoryEvidenceTest(unittest.TestCase):
         self.add(dict(original, review={"head": HEAD, "state": "pending"}))
         self.assertEqual(repo.evidence(self.store.read("A"), NOW)["observations"][0]["state"], "conflict")
 
+        self.add(unavailable(original, "offline", NOW))
+        self.assertIsNone(repo.evidence(self.store.read("A"), NOW)["observations"][0]["last_seen"])
+
     def test_missing_comparison_review_and_checks_stay_unknown(self):
         snapshot = report()
         for field in ("comparison", "review", "checks"):

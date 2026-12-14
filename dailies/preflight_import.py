@@ -99,7 +99,10 @@ def measure(report, worktree, source, baseline, scope):
         require(isinstance(files, dict), "Expected a map of coverage files.")
         uncovered = []
         covered = missed = 0
-        if ranges.keys() <= files.keys():
+        if (
+            not re.search(r"^Binary files .* differ$", patch, re.MULTILINE)
+            and ranges.keys() <= files.keys()
+        ):
             for path, changed in ranges.items():
                 for field in ("executed_lines", "missing_lines"):
                     lines = files[path][field]
@@ -147,6 +150,20 @@ def junit(path):
             elapsed = Decimal(case.get("time", "0"))
             require(elapsed.is_finite() and 0 <= elapsed <= 10**6, "Invalid JUnit case duration.")
             duration += elapsed
+        for suite in root.iter():
+            if suite.tag not in ("testsuites", "testsuite"):
+                continue
+            cases = list(suite.iter("testcase"))
+            declared = {"tests": len(cases)}
+            for tag, name in (("failure", "failures"), ("error", "errors"), ("skipped", "skipped")):
+                declared[name] = sum(case.find(tag) is not None for case in cases)
+            require(
+                all(
+                    name not in suite.attrib or suite.get(name) == str(value)
+                    for name, value in declared.items()
+                ),
+                "JUnit suite counts disagree with its test cases.",
+            )
         return dict(result, duration_ms=int(duration * 1000))
     except (OSError, UnicodeError, ET.ParseError, InvalidOperation) as exc:
         raise Error("Cannot read the JUnit XML report.") from exc

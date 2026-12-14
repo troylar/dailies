@@ -58,7 +58,7 @@ const escapeText = (value) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 const esc = escapeText;
-const pct = (row) => (row.total ? Math.round((100 * row.done) / row.total) : null);
+const pct = (row) => (row.total ? Math.floor((100 * row.done) / row.total) : null);
 const stamp = (t) => new Date(t * 1000);
 const time = (t) => stamp(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const date = (t) => stamp(t).toLocaleDateString([], { month: "short", day: "numeric" });

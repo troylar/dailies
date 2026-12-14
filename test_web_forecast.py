@@ -101,6 +101,20 @@ class ForecastTests(unittest.TestCase):
         self.assertTrue(self.result("A")["delivery"]["finished"])
         self.assertEqual(self.result("A")["reason"], "complete")
 
+    def test_reordered_completion_and_running_extra_lane(self):
+        self.put("X", "plan", title="History")
+        names = ["a", "b", "c"]
+        self.put("X", "flow", lane="ci", names=names)
+        for name in ("a", "c", "b"):
+            self.put("X", "begin", lane="ci", name=name)
+            self.now += 10
+            self.put("X", "end", lane="ci", name=name, outcome="ok")
+        self.assertIsNone(
+            web_forecast.comparable_sample(self.store.read("X"), "ci", names, "a", (0, 0), None)
+        )
+        self.put("X", "begin", lane="unplanned", name="extra")
+        self.assertEqual(self.result("X")["reason"], "unplanned")
+
     def test_comparable_requires_complete_ordered_timing_and_matching_policy(self):
         self.put("B", "plan", title="History", project="Portal")
         self.put("B", "flow", lane="ci", names=["one", "two"])

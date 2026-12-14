@@ -1,7 +1,7 @@
 """Conditional workflow effort estimates from recorded, comparable runs."""
 
 import json
-from itertools import islice
+from itertools import groupby, islice
 from threading import Lock
 
 from . import reports
@@ -37,6 +37,9 @@ def comparable_sample(feature, lane, names, checkpoint, mix, profile):
     )
     before = Feature(islice(feature.events, entry))
     if remaining_mix(before) != mix or pending_steps(before.flows[lane]) != names[index:]:
+        return None
+    sequence = [name for name, _ in groupby(flow.attempts, key=lambda step: step["name"])]
+    if sequence != names:
         return None
     started = feature.events[entry]["at"]
     if any(item["at"] < started or item["outcome"] == "stopped" for item in attempts):
@@ -118,7 +121,10 @@ def forecast(store, feature, now, hypothetical, history, source):
         return dict(result, reason="parallel")
     if not pending:
         return dict(
-            result, reason="complete" if any(f.names for f in feature.flows.values()) else "unplanned"
+            result,
+            reason="complete"
+            if not active_lanes and any(f.names for f in feature.flows.values())
+            else "unplanned",
         )
 
     lane, flow = pending[0]

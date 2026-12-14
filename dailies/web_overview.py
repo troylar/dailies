@@ -89,8 +89,7 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
             for task in leaves:
                 key = task["feature"]
                 if key not in members:
-                    members[key] = {"key": key, "done": 0, "total": 0}
-                members[key]["next"] = None
+                    members[key] = {"key": key, "done": 0, "total": 0, "next": None}
                 members[key]["total"] += 1
                 members[key]["done"] += task["status"] == "done"
                 rank = {"failed": 0, "waiting": 0, "stale": 1, "active": 2}.get(task["status"])

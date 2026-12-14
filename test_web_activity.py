@@ -79,6 +79,14 @@ class ActivityViewTest(unittest.TestCase):
         self.now += IDLE + 3600
         self.assertEqual(self.view()["lanes"], [])
 
+    def test_completed_issues_outside_window_do_not_displace_live_work(self):
+        self.put("A", 4500, "plan", title="Current")
+        self.put("A", 4200, "begin", lane="build", name="Check")
+        for i in range(8):
+            self.put(str(i), 7000, "plan", title="Old")
+            self.step(str(i), "build", 6500, 6000)
+        self.assertEqual(self.view()["lanes"][0]["issue"], "A")
+
     def test_older_lane_is_omitted_while_another_lane_runs(self):
         self.put("A", 10000, "plan", title="Overlap", project="Portal")
         self.put("A", 9800, "begin", lane="unobserved", name="plan")

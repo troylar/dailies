@@ -274,6 +274,12 @@ class PreflightTests(unittest.TestCase):
         imported = result["observations"][0]["report"]
         self.assertEqual(imported["coverage"]["changed_lines"]["head"], [1, 1])
         self.assertEqual(imported["tests"], dict(passed=1, failed=0, skipped=1, duration_ms=400))
+        self.save(dict(data, repository="github.com/different/repo"))
+        with self.assertRaisesRegex(Error, "matching the receipt"):
+            self.invoke(*options, "--from", str(self.source))
+        self.save(dict(data, observed_at=iso(NOW - 100)))
+        self.assertEqual(self.invoke(*options, "--from", str(self.source))[0], 1)
+        self.save(data)
         file.write_text("dirty = True\n", encoding="utf-8")
         self.assertEqual(self.invoke(*options)[0], 1)
         with self.assertRaisesRegex(Error, "clean checkout"):
@@ -345,6 +351,13 @@ class ImportTests(unittest.TestCase):
         )
         self.file.write_text(json.dumps(good), encoding="utf-8")
         self.baseline.write_text(json.dumps(dict(totals={}, files={})), encoding="utf-8")
+        with patch.object(
+            preflight_import, "git", side_effect=["base", "Binary files a/code and b/code differ"]
+        ):
+            self.assertNotIn(
+                "changed_lines",
+                preflight_import.measure(receipt(), ".", self.file, None, "Unit")["coverage"],
+            )
         for git_results in ([None], ["base", None]):
             with patch.object(preflight_import, "git", side_effect=git_results), self.assertRaises(Error):
                 preflight_import.measure(receipt(), ".", self.file, None, "Unit")
@@ -370,6 +383,7 @@ class ImportTests(unittest.TestCase):
 
     def test_junit_validation(self):
         for bad in (
+            '<testsuite tests="2" failures="1"><testcase/></testsuite>',
             "<bad/>",
             "<bad>",
             "<!DOCTYPE x><testsuites/>",

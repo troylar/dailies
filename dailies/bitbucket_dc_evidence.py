@@ -4,6 +4,7 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from http.client import HTTPException
 from urllib.error import URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -81,7 +82,7 @@ class DataCenter:
             if len(raw) > MAX_RESPONSE:
                 return None
             data = json.loads(raw)
-        except (URLError, OSError, ValueError, RecursionError):
+        except (HTTPException, URLError, OSError, ValueError, RecursionError):
             return None
         return data if isinstance(data, dict) else None
 
@@ -153,14 +154,14 @@ def build_statuses(data, branch_info):
     duplicates = set()
     for build in data["values"]:
         if not isinstance(build, dict):
-            continue
+            return []
         if build.get("projectKey", project) != project or build.get("repositorySlug", repo) != repo:
             continue
         name, state = build.get("key"), build.get("state")
         if not (
             policy.label(name) and len(name) <= 160 and isinstance(state, str) and state in BUILD_STATES
         ):
-            continue
+            return []
         if name in current:
             duplicates.add(name)
         current[name] = {"name": name, "head": branch_info["commit"], "state": BUILD_STATES[state]}

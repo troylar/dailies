@@ -89,12 +89,14 @@ def check_runs(result, head):
     by_name = {}
     duplicate = set()
     for row in rows:
-        if not isinstance(row, dict) or row.get("head") != head:
+        if not isinstance(row, dict):
+            return []
+        if row.get("head") != head:
             continue
         name = row.get("name")
         state = check_state(row.get("status"), row.get("conclusion"))
         if not (policy.label(name) and len(name) <= 160 and state):
-            continue
+            return []
         if name in by_name:
             duplicate.add(name)
         by_name[name] = {"name": name, "head": head, "state": state}

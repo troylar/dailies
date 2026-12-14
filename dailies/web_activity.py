@@ -80,7 +80,7 @@ class ActivityCache:
         ):
             row = json.loads(body)
             last = row.get("workflow_at", row["updated"])
-            if last is not None and last >= start - IDLE and matches(row, search):
+            if last is not None and last >= start - (IDLE if row["steps"] else 0) and matches(row, search):
                 candidates.append((key, revision, row))
         offset = page * ISSUES_PER_PAGE
         selected = candidates[offset : offset + ISSUES_PER_PAGE]

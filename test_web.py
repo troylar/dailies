@@ -142,6 +142,13 @@ class WebTests(unittest.TestCase):
         writer.write("PORT-1", "add", "Sam", name="Shared parent")
         for i in range(21):
             writer.write("PORT-1", "add", "Sam", name=f"Check {i + 1}", parent=1)
+        writer.write("PORT-1", "wait", "Sam", id=2, detail="Waiting for access")
+        self.assertEqual(
+            web.view(self.path, "view=portfolio&project=Portal", None, False)[2]["overview"]["plan"][
+                "groups"
+            ][0]["issues"][0]["next"]["rank"],
+            0,
+        )
         query = "view=portfolio&project=Portal&milestone=unassigned&taskIssue=PORT-1"
         scope = web.view(self.path, query, None, False)[2]["overview"]["taskScope"]
         self.assertEqual((scope["total"], scope["page"]), (21, 0))

@@ -149,8 +149,12 @@ class DataCenterEvidenceTest(unittest.TestCase):
             {"key": "wrong", "state": "FAILED", "projectKey": "OTHER"},
         ]
         self.assertEqual(
-            dc.build_statuses(page(builds), head), [{"name": "cancel", "head": HEAD, "state": "stopped"}]
+            dc.build_statuses(page(builds[:3] + builds[5:]), head),
+            [{"name": "cancel", "head": HEAD, "state": "stopped"}],
         )
+
+        self.assertEqual(dc.build_statuses(page(builds), head), [])
+        self.assertEqual(dc.build_statuses(page([None]), head), [])
 
     def test_configured_origin_and_read_only_transport(self):
         self.assertEqual(dc.instance_url(BASE_URL + "/"), (BASE_URL, SITE))
@@ -192,6 +196,8 @@ class DataCenterEvidenceTest(unittest.TestCase):
                 response.read.return_value = raw
                 self.assertIsNone(client.get(path))
             self.assertIsNone(opener.open.call_args.args[0].get_header("Authorization"))
+            response.read.side_effect = dc.HTTPException()
+            self.assertIsNone(client.get(path))
             opener.open.side_effect = URLError("Unavailable")
             self.assertIsNone(client.get(path))
 

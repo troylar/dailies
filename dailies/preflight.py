@@ -329,13 +329,14 @@ def command(
         require(feature.profile.get("preflight"), "This issue has no Preflight rules.")
         report = read_receipt(source, store.clock())
         require(report["policy"] == policy_stamp(feature.profile), "This receipt uses a different policy.")
+        if worktree:
+            require(
+                report["repository"] == repository and matches_checkout(worktree, report),
+                "Import requires a clean checkout matching the receipt.",
+            )
         if coverage_json:
             from .preflight_import import measure
 
-            require(
-                report["repository"] == repository and matches_checkout(worktree, report),
-                "Coverage import requires a clean checkout matching the receipt.",
-            )
             require(
                 "coverage" not in report and "uncovered" not in report,
                 "Supply coverage via the receipt or coverage.py, not both.",
@@ -348,6 +349,7 @@ def command(
 
             require("tests" not in report, "Supply unit tests via the receipt or JUnit XML, not both.")
             report = validate_receipt(dict(report, tests=junit(junit_xml)), store.clock())
+        submitted = report
         store.write(key, "record", actor, user=user, topic=TOPIC, payload=report)
         feature = store.read(key)
     result = evidence(feature, store.clock())
@@ -360,7 +362,9 @@ def command(
                 worktree, report
             )
         matched = [item for item in observations if item["matches_worktree"]]
-        result["ready_to_push"] = len(matched) == 1 and matched[0]["ready"]
+        result["ready_to_push"] = (
+            len(matched) == 1 and matched[0]["ready"] and (not source or matched[0]["report"] == submitted)
+        )
         exit_code = 0 if result["ready_to_push"] else 1
     if as_json:
         print(json.dumps(result))

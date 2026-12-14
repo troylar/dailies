@@ -185,6 +185,8 @@ def evidence(feature, now, limit=None):
             prior = last_seen.get(identity)
             if prior is None or when > prior[0]:
                 last_seen[identity] = (when, snapshot)
+            elif when == prior[0] and snapshot != prior[1]:
+                last_seen[identity] = (when, None)
 
     ordered = sorted(current.values(), key=lambda item: (-item[0], reference(item[1])))
     output = []

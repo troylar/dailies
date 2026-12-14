@@ -117,6 +117,9 @@ class GitHubEvidenceTests(unittest.TestCase):
         ]
         self.assertEqual(github.check_runs({"total_count": len(rows), "checks": rows}, HEAD), [])
 
+        for bad in rows[2:]:
+            self.assertEqual(github.check_runs({"total_count": 2, "checks": [rows[0], bad]}, HEAD), [])
+
     def test_github_cli_only_reads_and_drops_diagnostics(self):
         response = subprocess.CompletedProcess([], 0, b'{"number":7}', b"")
         with patch("dailies.github_evidence.subprocess.run", return_value=response) as run:
