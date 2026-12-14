@@ -380,14 +380,14 @@ function repositoryView(evidence) {
   return `<div class="repository-ledger">${evidence.observations.map((item) => `
     <section class="repository-observation">
       <div class="repository-heading"><div>
-        <small>${repositoryLabels[item.provider]} · Imported observation</small>
+        <small>${repositoryLabels[item.provider]} · Repository observation</small>
         <h2>${esc(item.repository)} #${item.number}</h2>
       </div><span class="status ${item.state === "available" ? "neutral" : "warning"}">${repositoryLabels[item.state]}</span></div>
       <p class="quiet">Reported ${esc(new Date(item.observed_at).toLocaleString())}</p>
       ${repositoryReceipt(item.last_seen, item.state)}
     </section>`).join("")}
     ${evidence.count > evidence.observations.length ? `<p class="quiet">Showing ${evidence.observations.length} of ${evidence.count} linked changes. See the full list with <code>dailies repo FEATURE</code>.</p>` : ""}
-    <p class="quiet">Imported evidence is separate from Dailies review gates and delivery confirmations.</p>
+    <p class="quiet">Repository evidence is separate from Dailies review gates and delivery confirmations.</p>
   </div>`;
 }
 

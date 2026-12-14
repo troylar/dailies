@@ -270,7 +270,9 @@ Start here
 
     filters(cmd("list", "Show all features", False))
     a = cmd("repo", "Read or import revision-specific repository evidence")
-    a.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    source = a.add_mutually_exclusive_group()
+    source.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    source.add_argument("--github", metavar="OWNER/REPOSITORY#NUMBER", type=clean)
     a = cmd("record", "Append a namespaced plugin observation")
     a.add_argument("topic", type=clean)
     a.add_argument("payload", type=payload, metavar="JSON")
@@ -473,7 +475,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "repo":
         from .repository_evidence import command
 
-        return command(store, key, actor, opts["user"], opts["source"], as_json)
+        return command(store, key, actor, opts["user"], opts["source"], as_json, github=opts["github"])
     if action == "publish":
         from .publishing import publish
 

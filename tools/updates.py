@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "GitHub refresh": (
+            "Refresh a GitHub change",
+            "repository-status.md#refresh-one-github-pull-request",
+        ),
         "Repository evidence": ("Import repository observations", "repository-status.md"),
         "Workflow forecast": ("Read remaining effort", "web.md#estimate-remaining-effort"),
         "Agent activity": ("Read workflow timings", "web.md#follow-agent-activity"),

@@ -4,8 +4,8 @@
     "image": "cda1c121efc3f002f635c9f96135b712cd705c356b78171274a92a7f2109c47a"
   },
   "release": {
-    "source": "6a5f88911edf8f98d1ec6ac18b8d6684c20d9236b1d89c76d7f6f48c8e65866f",
-    "image": "d5d4391f051425f924a1522309dc54c30b91a7dbe2f7d9a856922375cdabd817"
+    "source": "9e780ac4c73a92111a6db1fe2366fb53a78bf977fc1c1a51008ab3d3a9686f65",
+    "image": "ea7abe56e810b97298d3081e818e49ac9545e91c8b872dc0d3b2497297e7223e"
   },
   "changes": {
     "source": "50d11359f4913b272ff0316bf5aacf4c57f0e9124e71ab95068e7374ae234ee3",
@@ -60,31 +60,31 @@
     "image": "428c637e99c351bcf847141024262404614e4d63b8fb7ad18fb4316a6c690ce6"
   },
   "web": {
-    "source": "d0176c96c5be5ed9e2a7f3e5f75cde3fd18200305bf68766fead1ff576a8283c",
+    "source": "84e3e07337154943d24d12fa3fcee5082e76ec484c29e577a0f2ee11276206d1",
     "image": "376347042d8dd78d0901af6f13cea536376bc185e506c53f1c8261f0ee36dc28"
   },
   "web-milestones": {
-    "source": "501a00248d6ba8afc57926cddb9e39221269dffbaabe79a995a12497d29037e0",
+    "source": "797b0798b99d5ba4ea7dc27f784e533abf2d798be9ada931efb7227975d3624c",
     "image": "1a551fad04e944bdbee276cf17cce75de0f2e127465862a1d3493367316b6c03"
   },
   "web-briefing": {
-    "source": "1b588b6da411a1d7c972b5b1c76987ced83660b668cfd9e4ac1a3cb2fdd5dff8",
-    "image": "42521fd42b4b43fa6c624a47115ceb8684c4a27ff5053e23963a2965e111aac1"
+    "source": "1aa0a06356dec53bf70a5b56a78ad13f1aa17197602e577884e2d97c60bd6226",
+    "image": "2578e6d94f2c1c06fbfd4e5dadc3b353b6d904228f2b29a503a193d51704967e"
   },
   "web-activity": {
-    "source": "ac82957271bf43a4adccead1e35ffcc6ae54e003e17804ecdfd8ca7d4f394b42",
+    "source": "7f97b82a6782a13b78e033d53d11dddf28e4ae172b9c096f29ed07b9bcdffbe4",
     "image": "a9d3581deaa7f1df9e60b12f33f50566e911edd211b3cd437065b847b2c1f89a"
   },
   "web-repositories": {
-    "source": "bbbe2be800cc0a1e0bcd75b4d0759d870896bfe54a761c675f36f5e483ff6f31",
-    "image": "ec491d048da41088b3c148b2475e580a191f9bf77b31a650ce95d8b217cea3ea"
+    "source": "9d6700b3c35d966a9c501dac80599178a566e701652b92bd3ea0264dae374dbc",
+    "image": "bc54539361c9461de6f172a4374ab86f8b5ea206726a4077b4feac82e99b6f1e"
   },
   "web-forecast": {
-    "source": "397677c9467650286e245fe64ba8f267362d240a41ab7f0d1705f491ff6257f7",
-    "image": "1aba6e21b34fa9c96868df71ea54b36f9a31c1b49e4ef12b507941f9f2b206fd"
+    "source": "3d9d41ae1df73485f173bc754dbac3fb153a99cb1355fca52e2c91c0a0ecb1ed",
+    "image": "6ef688d2641a54711ee062b0b94d6753dd3934c34124cb0953ba7c3e60fd1b20"
   },
   "web-dark": {
-    "source": "707669c88eb91b13f4d734f555d83116ba59aef3a6f4a1c49d89d029d13e343e",
+    "source": "5e3bbea84275cac7950bbe44a8ff6cb22739852d4aa9ea4ea787337215f01423",
     "image": "fda345aef4b4bbb9c464ade338a0b317a4d1effda923b2379ba83ca488432c05"
   }
 }

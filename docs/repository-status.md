@@ -4,6 +4,18 @@ Dailies can import a pull request observation from a local YAML or JSON file. Us
 
 [![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
 
+## Refresh one GitHub pull request
+
+On a machine with an authenticated GitHub CLI, run an explicit refresh. Dailies stores the result locally under the issue you choose.
+
+```sh
+dailies repo APP-42 --github 'example/portal#14'
+```
+
+The refresh reads the pull request's head and base, compares those recorded commits, and reads check runs on the head SHA. Results from a missing or incomplete response stay unknown. A report without usable branch data records a partial observation and preserves the last available report. Reviews and other provider evidence can still be supplied through the import format. [GitHub commit comparison](https://docs.github.com/en/rest/commits/commits#compare-two-commits) · [GitHub check runs](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference)
+
+The GitHub CLI supplies authentication. The refresh sends only explicit read requests to GitHub.com. The browser reads local evidence. [GitHub CLI API command](https://cli.github.com/manual/gh_api)
+
 ## Import an observation
 
 Use the [example file](https://github.com/troylar/dailies/blob/codex/36-repository-evidence/examples/repository-observation.yaml) as a template. Set the provider, repository, pull request number, and the time your tool observed the information. Use full commit hashes in the source and target records. The source can come from a fork.
@@ -26,7 +38,7 @@ An ahead or behind count describes the recorded commits. A comparison from other
 ## Planned provider refresh
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
-2. Support separate adapters for GitHub, Bitbucket Cloud and Bitbucket Data Center. Page through open PRs and fetch details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
+2. Extend the explicit GitHub refresh and add Bitbucket Cloud and Bitbucket Data Center adapters. Page through open PRs and fetch details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
 3. Compare the exact PR head to its actual base, including fork targets. Without a PR use the remote’s advertised default or an explicit override. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
 4. Scope approvals and checks to the observed head. Distinguish missing, pending, failed and stale evidence. Keep remote observations separate from team gates and manual decisions. Use explicit links when a feature spans several repositories.
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.

@@ -48,6 +48,14 @@ Import revision-specific pull request, review, and check observations from a loc
 
 [Import repository observations](docs/repository-status.md) · [#36](https://github.com/troylar/dailies/issues/36)
 
+### GitHub refresh
+
+Read one GitHub pull request and record its source, target and check runs locally.
+
+`dailies repo APP-42 --github 'example/portal#14'`
+
+[Refresh a GitHub change](docs/repository-status.md#refresh-one-github-pull-request) · [#38](https://github.com/troylar/dailies/issues/38)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

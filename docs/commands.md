@@ -413,7 +413,7 @@ dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] 
 Read or import revision-specific repository evidence.
 
 ```text
-dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] FEATURE
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE | --github OWNER/REPOSITORY#NUMBER] FEATURE
 ```
 
 ### review

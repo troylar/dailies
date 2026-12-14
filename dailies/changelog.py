@@ -21,6 +21,7 @@ RELEASES = [
             "Agent activity": 32,
             "Workflow forecast": 34,
             "Repository evidence": 36,
+            "GitHub refresh": 38,
         },
         changes=[
             (
@@ -47,6 +48,11 @@ RELEASES = [
                 "Repository evidence",
                 "Import revision-specific pull request, review, and check observations from a local file.",
                 "dailies web --demo",
+            ),
+            (
+                "GitHub refresh",
+                "Read one GitHub pull request and record its source, target and check runs locally.",
+                "dailies repo APP-42 --github 'example/portal#14'",
             ),
         ],
     ),

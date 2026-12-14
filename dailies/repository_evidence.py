@@ -211,11 +211,17 @@ def evidence(feature, now, limit=None):
     return {"observations": output, "count": len(ordered)}
 
 
-def command(store, key, actor, user, path, as_json):
+def command(store, key, actor, user, path, as_json, *, github=None):
     feature = store.read(key)
     require(feature.key, f"Unknown feature {key}. Run dailies list.")
     if path:
         import_file(store, key, actor, user, path)
+    if github:
+        from .github_evidence import refresh
+
+        record = refresh(github, store.clock())
+        store.write(key, "record", actor, user=user, topic=TOPIC, payload=record)
+    if path or github:
         feature = store.read(key)
     result = evidence(feature, store.clock())
     if as_json:
