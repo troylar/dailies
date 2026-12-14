@@ -1,4 +1,4 @@
-# Dailies
+# ![Dailies — How close are we to done?](docs/images/dailies-banner.svg)
 
 **See what’s running, what’s waiting on you, and what’s left to ship.** Dailies is a local web dashboard for developers and coding agents. Follow issues across projects, from the first task through review and delivery.
 
