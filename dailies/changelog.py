@@ -29,6 +29,7 @@ RELEASES = [
             "Demo tour": 5,
             "Assistant skill": 4,
         },
+        fixes={"Assistant skill": [17]},
         changes=[
             (
                 "Demo tour",
@@ -37,7 +38,7 @@ RELEASES = [
             ),
             (
                 "Assistant skill",
-                "Guide an assistant through nested work, local checks, repository observations and handoffs.",
+                "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
                 "dailies init --all --dry-run",
             ),
             (

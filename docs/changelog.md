@@ -18,11 +18,11 @@ Explore a sample team from planning to delivery. The demo keeps examples visible
 
 ### Assistant skill
 
-Guide an assistant through nested work, local checks, repository observations and handoffs.
+Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.
 
 `dailies init --all --dry-run`
 
-[Verify your assistant setup](assistants.md) · [#4](https://github.com/troylar/dailies/issues/4)
+[Verify your assistant setup](assistants.md) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17)
 
 ### Web view
 

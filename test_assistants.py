@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -228,8 +229,25 @@ class AssistantTests(unittest.TestCase):
             self.assertIn(" · end" if handles else " · stop", result.stderr)
         child = Mock()
         child.wait.side_effect = [KeyboardInterrupt, 0]
-        self.assertEqual(assistants.wait_for_assistant(child), 0)
+        with patch.object(signal, "getsignal", return_value=signal.SIG_IGN):
+            self.assertEqual(assistants.wait_for_assistant(child), 0)
         self.assertEqual(child.wait.call_count, 2)
+
+    def test_interrupt_as_waitpid_returns_keeps_exit_status(self):
+        waitpid = os.waitpid
+
+        def interrupt_after_reap(pid, flags):
+            result = waitpid(pid, flags)
+            if result[0] == pid:
+                signal.raise_signal(signal.SIGINT)
+            return result
+
+        old = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, old)
+        with subprocess.Popen([sys.executable, "-c", "raise SystemExit(7)"]) as child:
+            with patch.object(os, "waitpid", interrupt_after_reap):
+                self.assertEqual(assistants.wait_for_assistant(child), 7)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
     def test_history_disambiguates_duplicate_names(self):
         self.cmd("plan", "W", "Title")
