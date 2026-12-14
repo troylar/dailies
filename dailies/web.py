@@ -256,6 +256,18 @@ def server(path, port, sample, shared=None, *, sample_time=None):
     return http
 
 
+def populate_demo(store):
+    """Load the same sample issues for the live viewer and offline captures."""
+    milestone_demo(store)
+    seed_demo(store)
+    activity_demo(store)
+    forecast_demo(store)
+    repository_demo(store)
+    preflight_demo(store)
+    hierarchy_demo(store)
+    review_demo(store)
+
+
 def serve(path, *, demo, port, no_open, team_folder=None):
     require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
     with TemporaryDirectory() as folder:
@@ -264,14 +276,7 @@ def serve(path, *, demo, port, no_open, team_folder=None):
             started = time.time()
             sample = Store(path, clock=lambda: started)
             with closing(sample.db):
-                milestone_demo(sample)
-                seed_demo(sample)
-                activity_demo(sample)
-                forecast_demo(sample)
-                repository_demo(sample)
-                preflight_demo(sample)
-                hierarchy_demo(sample)
-                review_demo(sample)
+                populate_demo(sample)
             team_folder = folder
             team_demo(folder, started)
         shared = team.Folder(team_folder) if team_folder else None

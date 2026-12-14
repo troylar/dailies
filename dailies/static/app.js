@@ -1123,7 +1123,8 @@ async function load(force = false) {
   const headers = { "X-Dailies": "1" };
   if (!force && query === lastQuery && cachedTag) headers["If-None-Match"] = cachedTag;
   try {
-    const response = await fetch("/api/work?" + query, { headers, signal: controller.signal });
+    const transport = window.dailiesSnapshot || fetch;
+    const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
     if (response.status !== 304) {
       const next = await response.json();
       if (!response.ok) throw new Error(next.error);
@@ -1146,7 +1147,7 @@ async function load(force = false) {
       }
     }
     $("#error").hidden = true;
-    $("#connection").textContent = data?.demo ? "Demo" : "Live";
+    $("#connection").textContent = window.dailiesSnapshot ? "Offline demo" : data?.demo ? "Demo" : "Live";
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -1391,9 +1392,11 @@ document.addEventListener("click", async (e) => {
 });
 window.addEventListener("hashchange", () => location.reload());
 load();
-setInterval(() => {
-  if (!document.hidden && !request) load();
-}, 2000);
+if (!window.dailiesSnapshot) {
+  setInterval(() => {
+    if (!document.hidden && !request) load();
+  }, 2000);
+}
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) load();
 });

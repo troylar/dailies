@@ -31,11 +31,11 @@ RELEASES = [
             "Python support": 50,
             "Visual handbook": 51,
         },
-        fixes={"Assistant skill": [17]},
+        fixes={"Assistant skill": [17], "Demo tour": [53]},
         changes=[
             (
                 "Demo tour",
-                "Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.",
+                "Follow a Portal pilot and a Dispatch release from planning to delivery. Export a standalone HTML demo that opens offline.",
                 "dailies web --demo",
             ),
             (

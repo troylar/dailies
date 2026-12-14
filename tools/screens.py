@@ -24,13 +24,8 @@ from dailies import (
     welcome,
 )
 from dailies.demo import (
-    activity_demo,
     demo,
-    forecast_demo,
-    hierarchy_demo,
     milestone_demo,
-    preflight_demo,
-    repository_demo,
     team_demo,
 )
 from dailies.milestones import Project
@@ -187,14 +182,7 @@ def browser_sample():
         path = Path(tmp) / "sample.db"
         store = Store(path, clock=lambda: NOW)
         with closing(store.db):
-            milestone_demo(store)
-            demo(store)
-            activity_demo(store)
-            forecast_demo(store)
-            repository_demo(store)
-            preflight_demo(store)
-            hierarchy_demo(store)
-            web.review_demo(store)
+            web.populate_demo(store)
         team_demo(tmp, NOW)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {

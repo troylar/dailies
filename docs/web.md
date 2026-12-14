@@ -19,9 +19,19 @@ Start on **Team** with two sample contributors. The demo keeps time fixed at lau
 | 9–12 · Verify | Switch between failing, passing and missing [Preflight](preflight.md) reports. Compare a recorded PR with [repository evidence](repository-status.md). See why a 90% review is still pending. |
 | 13–15 · Deliver | Find a release waiting for QA, preview a standup and explore [reports](reports.md), [events and hooks](hooks.md). |
 
-**Try the review decision.** On **Scored review gates**, UI-92 has one completed task. The required accessibility check still needs a human. An AI suggestion cannot supply that decision. See [how to define a team checklist](teams.md#verify-a-specific-revision).
+**Try the review decision.** On **Scored review gates**, UI-92 has a completed task plan. The required accessibility check still needs a human. An AI suggestion cannot supply that decision. See [how to define a team checklist](teams.md#verify-a-specific-revision).
 
 [![The completed UI-92 task still has a pending human check](images/web-review.png)](images/web-review.png)
+
+### Open the demo without a web server
+
+To make a copy for another machine, build the standalone demo from the repository root with Dailies installed.
+
+```sh
+python -m tools.demo_html Dailies-Demo.html
+```
+
+Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, all six views and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
 
 ### Explore freely
 

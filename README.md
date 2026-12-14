@@ -28,7 +28,9 @@ dailies info
 dailies web --demo
 ```
 
-Choose **Next** to follow a feature from tasks to delivery, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+Choose **Next** to follow the Portal pilot and Dispatch release, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+
+[Build a standalone HTML demo](docs/web.md#open-the-demo-without-a-web-server) to share one offline file.
 
 [![Dailies guided tour opening on the sample team](docs/images/web-tour.png)](docs/web.md#explore-the-demo)
 

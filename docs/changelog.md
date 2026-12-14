@@ -10,11 +10,11 @@ Read the release notes offline with `dailies changelog`. Add `--json` for the sa
 
 ### Demo tour
 
-Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.
+Follow a Portal pilot and a Dispatch release from planning to delivery. Export a standalone HTML demo that opens offline.
 
 `dailies web --demo`
 
-[Walk through the sample team](web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5)
+[Walk through the sample team](web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5) · [#53](https://github.com/troylar/dailies/issues/53)
 
 ### Assistant skill
 

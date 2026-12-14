@@ -5,7 +5,7 @@ const chapters = [
   {
     id: "team", label: "Team dashboard", view: "team",
     title: "How much is left?",
-    story: "Riley and Sam published five items each. Three overlap. The full team has seven items and eight tasks left.",
+    story: "Riley is preparing keyboard navigation for the Portal pilot. Sam is retesting expired links and waiting for the QA environment. They both published the session-expiry issue. The team view counts the shared work once.",
     try: "Expand Verify session expiry. The two reports count once. Filter by person below.",
     cli: "dailies share --project Portal --as Riley --folder DIR\ndailies web --team-folder DIR",
     detail: "Each person keeps a separate local tracker. Only selected projects are published. Use a dedicated synced folder. A stale report is marked after 24 hours."
@@ -29,8 +29,8 @@ const chapters = [
   {
     id: "hierarchy", label: "Feature hierarchy", issue: "PORTAL-200", project: "Platform", tab: "Hierarchy",
     title: "Which issues belong together?",
-    story: "Self-service access spans projects. Its total includes tasks on the feature and each issue below it.",
-    try: "Follow Authentication and recovery into Security. A child has one direct parent.",
+    story: "Twenty-eight pilot accounts need self-service recovery. Support raised the problem after customers got stuck on expired links. Platform owns recovery, while Security needs audit evidence before the pilot can expand.",
+    try: "Expand Authentication and recovery. Open SEC-18 to see which checks passed and what Security is still investigating.",
     cli: "dailies hierarchy PORTAL-200 --json\ndailies hierarchy SEC-18 --under AUTH-SLICE",
     detail: "Use a Jira or GitHub issue URL or a shared dailies:slug for the same work across trackers. Use children when the work is distinct."
   },
@@ -69,8 +69,8 @@ const chapters = [
   {
     id: "preflight", label: "Coverage and Preflight", issue: "API-142", project: "Platform", tab: "Preflight",
     title: "Is this ready to push?",
-    story: "API-142 has two failed tests and covers 46 of 50 changed lines. That misses the 95% standard even though repository coverage improved.",
-    try: "Check the uncovered lines. Select Passing for WEB-87 or Missing for DATA-33.",
+    story: "Support reported expired links looping back to sign-in. API-142 returns a fresh link, but one path still accepts the old token during a parallel reset. The branch has two failed tests and covers 46 of 50 changed lines against a 95% minimum.",
+    try: "Inspect the uncovered lines. WEB-87 has a passing keyboard-navigation receipt. DATA-33 is waiting on the synthetic tenant fixture needed to produce its first receipt.",
     cli: "dailies preflight API-142 --json\ndailies preflight API-142 --from receipt.yaml\ndailies preflight API-142 --worktree . --repository github.com/example/portal --json",
     detail: "Import measured JUnit and coverage reports against the tested head and target. Replace receipt.yaml with your evidence file and use your checkout path to check its revisions. Confirm hosted CI separately."
   },
@@ -93,7 +93,7 @@ const chapters = [
   {
     id: "review", label: "Scored review gates", issue: "UI-92", project: "Portal", tab: "Delivery",
     title: "Why is 90% still blocked?",
-    story: "The code is complete. Tests earned 60 points and code review earned 30. Accessibility still requires a human decision.",
+    story: "Support can now search for a pilot case by keyboard. The automated tests and code review earned 90 points. A reviewer still needs to try the focus behavior with assistive technology and record the final 10-point accessibility decision.",
     try: "Find the missing 10 points. The AI recommendation is advisory.",
     cli: "dailies gate UI-92 --json\ndailies delivery UI-92 --json\ndailies policy --help",
     detail: "YAML profiles define weights, required sources and stages. Signed team policies support preview, rollout and rollback. A local decision records evidence. Your repository controls merging."
@@ -101,7 +101,7 @@ const chapters = [
   {
     id: "release", label: "Release and blockers", issue: "OPS-08", project: "Dispatch", tab: "Delivery",
     title: "What is holding up release?",
-    story: "Packaging succeeded, but QA is waiting for the test environment. The release has not been confirmed.",
+    story: "Sam verified the Dispatch packages, including the rollback build. A staging database refresh blocks the rehearsal. Support is holding the pilot window until QA can check the recovered environment.",
     try: "Check the wait reason and compare it with the latest activity in the timeline.",
     cli: "dailies delivery OPS-08 --json\ndailies attention OPS-08",
     detail: "You can resume a wait, confirm a stage with evidence or reopen a stage. Reopening a stage resets the later ones while preserving the timeline."
