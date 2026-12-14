@@ -1734,6 +1734,9 @@ header .views button[aria-current="page"] {
 .update-outcome.success { color: var(--tone-live); background: var(--tint-live); }
 .update-title { display: block; margin: 3px 0; font-weight: 650; }
 a.update-title { color: var(--green); width: fit-content; }
+.update-references { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.update-references > span { min-width: 0; color: var(--muted); font-size: 12px; }
+.update-references code { color: var(--ink); overflow-wrap: anywhere; }
 .update-meta { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .update-evidence, .update-excerpt {
   color: var(--reading-ink);

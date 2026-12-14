@@ -308,6 +308,10 @@ function updateRow(event, key) {
     ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}
     ${instant(event.at)}</div>
     ${title}
+    ${event.head || event.tasks?.length ? `<div class="update-references">
+      ${event.head ? `<span>Commit <code>${esc(event.head)}</code></span>` : ""}
+      ${event.tasks?.length ? `<span>${event.tasks.length === 1 ? "Task" : "Tasks"} ${event.tasks.map(id => "#" + esc(id)).join(", ")}</span>` : ""}
+      </div>` : ""}
     ${updateEvidence(event.detail ?? event.text, key)}
     ${meta.length ? `<small class="update-meta">${meta.join(" · ")}</small>` : ""}`;
 }
@@ -520,7 +524,7 @@ function waitHistory(task) {
     ${current ? `<span>${esc(currentLabel)} · ${stopwatch(latest.seconds,true)} this wait</span>` : ""}
     <span>${stopwatch(total,current)} total waiting</span></div>
     <details class="wait-history" data-wait="${task.id}">
-      <summary>Wait history <span>${waits.length} ${waits.length===1 ? "wait" : "waits"}</span></summary>
+      <summary data-wait-toggle="${task.id}">Wait history <span>${waits.length} ${waits.length===1 ? "wait" : "waits"}</span></summary>
       <ol>${rows}</ol></details>`;
 }
 function taskRow(t, scoped, indent) {
@@ -855,6 +859,8 @@ function milestoneDetail(groups, scope) {
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
+      const scopeKey = scope?.issue === issue.key && scope.milestone === expanded
+        ? JSON.stringify([projectName, scope.milestone, scope.issue, scope.page]) : "";
       return `<div class="milestone-issue">
         <button class="workspace-line milestone-issue-toggle" data-scope-issue="${esc(issue.key)}"
           aria-label="${open ? "Hide" : "Show"} milestone tasks for ${esc(issue.key)}" aria-expanded="${open}"
@@ -867,7 +873,7 @@ function milestoneDetail(groups, scope) {
         </button>
         <button class="text-action open-milestone-issue" data-cross-project data-issue-project="${esc(projectName)}"
           data-key="${esc(issue.key)}" aria-label="Open issue ${esc(issue.key)}">Open issue</button>
-        ${open ? `<div id="scoped-tasks">${milestoneTaskTree(scope)}</div>` : ""}
+        ${open ? `<div id="scoped-tasks" data-task-scope="${esc(scopeKey)}">${milestoneTaskTree(scope)}</div>` : ""}
       </div>`;
     }).join("")}</div>
     ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
@@ -1414,6 +1420,11 @@ function render() {
   }
   showPanel();
 }
+function taskViewKey() {
+  const issue = $("#detail").dataset.issue;
+  return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
+}
+
 async function load(force = false) {
   request?.abort();
 
@@ -1458,19 +1469,21 @@ async function load(force = false) {
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const focusAttribute = ["data-evidence-toggle", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
+      const focusAttribute = [...disclosureFocus, "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
       const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
-      const oldKey = $("#detail").dataset.issue;
+      const oldScope = taskViewKey();
       render();
-      if (oldKey && oldKey === next.issue?.key) {
+      const sameScope = oldScope && oldScope === taskViewKey();
+      if (sameScope) {
         for (const n of document.querySelectorAll("[data-wait]")) n.open = expandedWaits.has(n.dataset.wait);
         for (const n of document.querySelectorAll("[data-evidence]")) n.open = expandedEvidence.has(n.dataset.evidence);
       }
-      if (focusAttribute) {
+      if (focusAttribute && (sameScope || !disclosureFocus.includes(focusAttribute))) {
         [...document.querySelectorAll("[" + focusAttribute + "]")]
           .find((b) => b.getAttribute(focusAttribute) === restore)
           ?.focus({ preventScroll: true });

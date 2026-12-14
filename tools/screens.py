@@ -273,6 +273,8 @@ def capture(pages, sample):
             reduced_motion="reduce",
         )
 
+        portfolio_wait_fixture = False
+
         def respond(route):
             from urllib.parse import parse_qs, urlsplit
 
@@ -294,7 +296,28 @@ def capture(pages, sample):
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
-            route.fulfill(content_type="application/json", body=sample[key])
+            body = sample[key]
+            if mode == "portfolio" and portfolio_wait_fixture:
+                payload = json.loads(body)
+                scope = payload["overview"]["taskScope"]
+                scope["issue"] = query.get("taskIssue", [scope["issue"]])[0]
+                started = payload["now"] - 60
+                scope["tasks"][0].update(
+                    status="waiting",
+                    waits=[
+                        dict(
+                            start=started,
+                            end=None,
+                            actor="Riley",
+                            origin="CLI",
+                            seconds=60,
+                            on="Sam",
+                            reason="Confirm the revised test results. " * 12,
+                        )
+                    ],
+                )
+                body = json.dumps(payload)
+            route.fulfill(content_type="application/json", body=body)
 
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
@@ -421,11 +444,17 @@ def capture(pages, sample):
                 ];
                 const test = document.createElement("section");
                 test.id = "update-layout-fixture";
-                test.innerHTML = updateRow(event, "test-update") + waitHistory({id:19, waits});
+                const pr = {label:"Pull request", title:"example/project#19", outcome:"open",
+                    detail:"Recheck the keyboard order.", head:"1234567890abcdef", tasks:[19,20], at:data.now};
+                test.innerHTML = updateRow(event, "test-update") + updateRow(pr, "test-pr")
+                    + waitHistory({id:19, waits});
                 document.querySelector("main").append(test);
             }""")
             fixture = browser_page.locator("#update-layout-fixture")
             assert fixture.get_by_text("Failed", exact=True).is_visible()
+            assert fixture.get_by_text("1234567890abcdef", exact=True).is_visible()
+            assert fixture.get_by_text("Tasks #19, #20", exact=True).is_visible()
+            assert fixture.get_by_text("Recheck the keyboard order.", exact=True).is_visible()
             update = fixture.locator('[data-evidence="test-update"]')
             assert not update.locator("p").is_visible()
             update.locator("summary").click()
@@ -437,6 +466,27 @@ def capture(pages, sample):
             assert "Current wait" in fixture.inner_text() and "Still waiting" in fixture.inner_text()
             assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             fixture.evaluate("(el) => el.remove()")
+        portfolio_wait_fixture = True
+        browser_page.goto(
+            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+        )
+        history = browser_page.locator("#scoped-tasks .wait-history").first
+        history.locator(":scope > summary").click()
+        update = history.locator(".update-more")
+        disclosure = update.locator("summary")
+        disclosure.click()
+        node = update.element_handle()
+        browser_page.locator("#refresh").evaluate("(button) => button.click()")
+        browser_page.wait_for_function("(old) => !old.isConnected", arg=node)
+        assert update.locator("p").is_visible()
+        assert disclosure.evaluate("(el) => el === document.activeElement")
+
+        browser_page.locator('[data-scope-issue="QA-12"]').click()
+        browser_page.locator('[data-scope-issue="QA-12"][aria-expanded="true"]').wait_for()
+        assert history.get_attribute("open") is None
+        assert update.get_attribute("open") is None
+        portfolio_wait_fixture = False
+
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )

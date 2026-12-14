@@ -20,7 +20,7 @@ RELEASES = [
         changes=[
             (
                 "Issue updates",
-                "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence on demand and click recorded pull request links.",
+                "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.",
                 "dailies web",
             ),
             (
@@ -313,6 +313,11 @@ def release_lines(size, releases=RELEASES):
     return welcome.frame(lines, size)
 
 
+def wait_note(event):
+    label = "previous wait ended after" if event["kind"] == "wait" else "waited"
+    return f"{label} {event['wait_seconds']:.1f}s"
+
+
 def entry(f, e):
     kind = e["kind"]
     labels = {
@@ -338,7 +343,7 @@ def entry(f, e):
         if e.get("on"):
             kind = "Waiting on " + e["on"]
         if "wait_seconds" in e:
-            text += f" · waited {e['wait_seconds']:.1f}s"
+            text += " · " + wait_note(e)
     elif e.get("native") or e.get("native_gap"):
         kind, text = "Tool", e["detail"]
     elif kind == "session":
@@ -366,7 +371,7 @@ def web_entry(feature, event, position):
     if task_id:
         detail = event.get("detail", "")
         if "wait_seconds" in event:
-            detail = " · ".join(filter(None, (detail, f"Waited {event['wait_seconds']:.1f}s")))
+            detail = " · ".join(filter(None, (detail, wait_note(event).capitalize())))
         item.update(
             title=f"#{task_id} {feature.tasks[task_id].name}",
             detail=detail,
@@ -377,13 +382,16 @@ def web_entry(feature, event, position):
             title=event["name"],
             detail=event.get("detail", ""),
             context=event["lane"],
+            tasks=event.get("tasks", []),
             outcome=event.get("outcome"),
         )
     elif event["kind"] == "pr":
         item.update(
             title=event["ref"],
             url=web_url(event["ref"]),
-            detail=event.get("title", ""),
+            detail="\n\n".join(filter(None, (event.get("title"), event.get("detail")))),
+            head=event.get("head"),
+            tasks=event.get("tasks", []),
             outcome=event["status"],
         )
     return item

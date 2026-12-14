@@ -174,9 +174,25 @@ class Details(unittest.TestCase):
         self.cmd("session", "A", "start", "second", "--agent", "Codex", "--from", "first")
         self.cmd("start", "A", "1", "--agent", "Codex")
         self.cmd("pause", "A", "1", "--agent", "Codex")
-        self.cmd("begin", "A", "tests", "--agent", "Codex")
+        self.cmd("begin", "A", "tests", "--agent", "Codex", "--task", "1")
         self.cmd("end", "A", "tests", "ok", "--agent", "Codex")
-        self.cmd("pr", "A", "org/repo#12", "open", "--agent", "Codex")
+        head = "a" * 40
+        self.cmd(
+            "pr",
+            "A",
+            "org/repo#12",
+            "open",
+            "--agent",
+            "Codex",
+            "--task",
+            "1",
+            "--head",
+            head,
+            "--title",
+            "Update navigation",
+            "--note",
+            "Check keyboard order.",
+        )
         now = self.view()["issue"]["at"]
         with patch("dailies.web.time.time", return_value=now + 3 * 86400):
             pickup = self.view()["issue"]["pickup"]
@@ -191,6 +207,24 @@ class Details(unittest.TestCase):
             timeline = self.view()["issue"]["events"]
             self.assertEqual(timeline[0]["position"], change["position"])
             self.assertEqual(timeline[0]["url"], change["url"])
+            for event in (timeline[0], change):
+                self.assertEqual(event["head"], head)
+                self.assertEqual(event["tasks"], [1])
+                self.assertEqual(event["detail"], "Update navigation\n\nCheck keyboard order.")
+                self.assertIn("Check keyboard order.", event["text"])
+            started = next(event for event in timeline if event["kind"] == "begin")
+            self.assertEqual(started["tasks"], [1])
+
+    def test_reassignment_explains_previous_wait(self):
+        store = Store(self.path)
+        with closing(store.db):
+            now = store.clock()
+            store.write("A", "wait", "Troy", user="Troy", id=1, detail="Review", now=now)
+            store.write("A", "wait", "Troy", user="Troy", id=1, detail="Approve", on="Riley", now=now + 30)
+        update = self.view()["issue"]["events"][0]
+        self.assertEqual(update["label"], "Waiting on Riley")
+        self.assertEqual(update["detail"], "Approve · Previous wait ended after 30.0s")
+        self.assertIn("previous wait ended after 30.0s", update["text"])
 
     def test_editor(self):
         http = self.enterContext(web.server(self.path, 0, False))

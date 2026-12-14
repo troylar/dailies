@@ -267,7 +267,7 @@ def pickup(feature, sessions):
         if group and group not in latest:
             latest[group] = changelog.web_entry(feature, event, position)
             if group == "review":
-                latest[group].update(label="Pull request", text=f"{event['ref']} · {event['status']}")
+                latest[group]["label"] = "Pull request"
             if len(latest) == 4:
                 break
     return dict(sessions=sessions, highlights=list(latest.values()))

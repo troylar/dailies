@@ -130,7 +130,7 @@ Here `me` means the reporting human. To request a teammate’s input on this sto
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
 Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 

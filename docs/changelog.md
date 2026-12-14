@@ -10,7 +10,7 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 ### Issue updates
 
-Scan event types, outcomes and sources in the handoff and timeline. Open long evidence on demand and click recorded pull request links.
+Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.
 
 `dailies web`
 
