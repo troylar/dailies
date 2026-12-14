@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 260" width="1040" height="260" role="img" aria-labelledby="title desc">
+  <title id="title">Dailies. How close are we to done?</title>
+  <desc id="desc">Several colorful paths cross milestones and join beneath a rising sun.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1040" height="260" rx="16"/></clipPath>
+    <radialGradient id="sky" cx="86%" cy="52%" r="58%">
+      <stop stop-color="#285e67"/><stop offset=".55" stop-color="#123245"/><stop offset="1" stop-color="#0c1e30"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff4bc"/><stop offset=".67" stop-color="#ffad73"/><stop offset="1" stop-color="#ec7360"/>
+    </linearGradient>
+    <linearGradient id="fade"><stop stop-color="#0c1e30"/><stop offset="1" stop-color="#0c1e30" stop-opacity="0"/></linearGradient>
+    <pattern id="stars" width="17" height="17" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r=".85" fill="#9adbd3" opacity=".28"/>
+    </pattern>
+    <path id="spark" d="M0 -9Q.7 -.8 8 0Q.7 .8 0 9Q-.7 .8 -8 0Q-.7 -.8 0 -9" fill="#fff7c8"/>
+    <path id="route" d="M385 240H544Q565 240 581 224L607 198Q623 182 644 182H740Q762 182 779 165L812 132Q829 115 850 115H1060"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1040" height="260" fill="url(#sky)"/>
+    <path fill="url(#stars)" d="M435 0H1040V260H435Z"/>
+    <g stroke="#99e6cf" stroke-opacity=".21" fill="none">
+      <circle cx="893" cy="112" r="93"/><circle cx="893" cy="112" r="111"/><circle cx="893" cy="112" r="131"/><circle cx="893" cy="112" r="155"/>
+    </g>
+    <circle cx="893" cy="112" r="75" fill="url(#sun)"/>
+    <path d="M817 91h152m-155 7h158m-159 8h160" stroke="#19394b" opacity=".45" stroke-width="2"/>
+    <path d="M455 260V194L615 144L704 159L808 113H1040V260Z" fill="#0c1e30"/>
+    <g fill="none" stroke-width="4">
+      <path d="M462 72H560Q580 72 598 90L639 131Q655 147 676 147H727Q745 147 761 163L781 183Q796 198 817 198H909Q932 198 950 180L961 169Q976 154 999 154H1060" stroke="#baadff"/>
+      <path d="M482 125H538Q558 125 574 141L654 221Q670 237 692 237H771Q795 237 811 221L877 155Q892 140 915 140H1060" stroke="#ff9c76"/>
+      <use href="#route" stroke="#0c1e30" stroke-width="13"/>
+      <use href="#route" stroke="#72edc0" stroke-width="5"/>
+      <use href="#route" transform="translate(0 46)" stroke="#78bff7" stroke-dasharray="3 7" stroke-width="2"/>
+      <path d="M618 282L651 249Q669 231 691 231H711Q732 231 747 216L810 153Q825 138 846 138H854Q873 138 888 123L896 115" stroke="#72edc0" opacity=".4" stroke-width="2"/>
+    </g>
+    <rect x="380" width="192" height="260" fill="url(#fade)"/>
+    <g fill="#0c1e30" stroke-width="4">
+      <circle cx="560" cy="72" r="7" stroke="#baadff"/>
+      <circle cx="704" cy="147" r="7" stroke="#baadff"/>
+      <circle cx="603" cy="170" r="7" stroke="#ff9c76"/>
+      <circle cx="733" cy="237" r="7" stroke="#ff9c76"/>
+      <circle cx="665" cy="182" r="8" stroke="#72edc0"/>
+      <circle cx="788" cy="156" r="8" stroke="#72edc0"/>
+      <circle cx="941" cy="140" r="7" stroke="#ff9c76"/>
+    </g>
+    <circle cx="893" cy="115" r="30" fill="#0c1e30"/>
+    <circle cx="893" cy="115" r="23" fill="#72edc0"/>
+    <path d="m882 115 7 7 15-16" stroke="#0c1e30" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <use href="#spark" x="694" y="54"/><use href="#spark" x="633" y="91"/><use href="#spark" x="992" y="62"/>
+    <path transform="translate(43 66) scale(2.8)" d="M3 26 13 6h6L9 26zM12 26 22 6h5L17 26zM20 26l8-16q9 16-8 16" fill="#72edc0"/>
+    <text x="147" y="139" fill="#fffaf0" font-family="Georgia, 'Times New Roman', serif" font-size="102" letter-spacing="-5">Dailies</text>
+    <text x="54" y="199" font-family="Helvetica, Arial, sans-serif" font-size="33" fill="#ecf7f5" letter-spacing="-.8">How close are we to <tspan font-weight="700" fill="#72edc0">done?</tspan></text>
+  </g>
+</svg>

@@ -204,6 +204,49 @@ def browser_sample():
     return {**assets, **{name: json.dumps(body, sort_keys=True) for name, body in responses.items()}}
 
 
+# Use the same fixed-clock responses as the full dashboard. Capture panels at
+# double resolution so the numbers remain legible in the README's two columns.
+README_PANELS = {
+    "attempts": ("web-activity", "view=activity", "dark", "#agent-history", 25, 314),
+    "checks": (
+        "web-preflight",
+        "issue=API-142&project=Platform&tab=Preflight",
+        "light",
+        ".preflight-verdict",
+        12,
+        314,
+    ),
+    "team": ("web-team", "view=team", "light", ".team-board .overview-heading", 17, 350),
+    "today": ("web-briefing", "view=briefing&project=Portal", "dark", ".overview-heading", 14, 370),
+}
+README_PROGRESS = {"progress": 914, "compact": 442}
+
+
+def capture_readme(page):
+    def open_view(name, fragment, width, scheme):
+        page.set_viewport_size({"width": width, "height": 1420})
+        page.emulate_media(color_scheme=scheme)
+        page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
+
+    for size, width in README_PROGRESS.items():
+        for scheme in ("light", "dark"):
+            name = f"readme-{size}-{scheme}"
+            open_view(name, "issue=GH-52", width, scheme)
+            page.locator(".now").wait_for()
+            page.locator(".progress").screenshot(path=IMAGES / f"{name}.png", animations="disabled")
+
+    for name, (_, fragment, scheme, selector, margin, height) in README_PANELS.items():
+        open_view(name, fragment, 520, scheme)
+        if name == "attempts":
+            page.locator("[data-activity-lane]").filter(has_text="API-24").click()
+        panel = page.locator(selector).first
+        panel.wait_for()
+        top = round(panel.bounding_box()["y"] - margin)
+        page.screenshot(
+            path=IMAGES / f"readme-{name}.png", clip={"x": 0, "y": top, "width": 520, "height": height}
+        )
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -302,6 +345,11 @@ def capture(pages, sample):
         browser_page.locator(".now").first.wait_for()
         assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser_page.screenshot(path=IMAGES / "web-mobile.png")
+        readme = browser.new_page(
+            device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
+        )
+        readme.route("**/*", respond)
+        capture_readme(readme)
         browser.close()
 
 
@@ -336,6 +384,11 @@ def main():
     pages["web-mobile"] = json.dumps(
         {"scheme": "dark", "viewport": [390, 844], "issue": pages["web"]}, sort_keys=True
     )
+    for size, width in README_PROGRESS.items():
+        for scheme in ("light", "dark"):
+            pages[f"readme-{size}-{scheme}"] = json.dumps([pages["web"], width, scheme])
+    for name, (source, *settings) in README_PANELS.items():
+        pages[f"readme-{name}"] = json.dumps([pages[source], settings])
     fingerprint = {}
     for name, source in pages.items():
         image = (IMAGES / f"{name}.png").read_bytes()

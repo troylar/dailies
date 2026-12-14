@@ -110,5 +110,37 @@
   "web-mobile": {
     "source": "de90053ba250bd4f77612075a68f2bb91442fedad4317aa462538ff83bf116e3",
     "image": "96c7996b8faca7916db7427993e0f3d74c8d64ee608fe962b6b819e0a97d1312"
+  },
+  "readme-progress-light": {
+    "source": "c7a167bafbf8de4aca098db9987ab0e98ce7428ecf51e60adb56e3a92b6f0362",
+    "image": "49287fb2588859715fe3abf5f29bd30ce91f21072ba42392d5ae48ab2b6beba7"
+  },
+  "readme-progress-dark": {
+    "source": "984cc842f4b3d7a7fab7297b08ce33c95b51fe54cd6b7fa13fbea690eb74eac2",
+    "image": "3ccab704797414e77c900507a84b31be40b3f1c296ecece0ff3f156b902f8920"
+  },
+  "readme-compact-light": {
+    "source": "edc8b430d9da1283358fb8d90e692e8da5e22d926b8a2a4676bebed386fce8b1",
+    "image": "e0e591b5dfdc6c25219b42ba55d61d5f6622c04d67657e612013aae2c867347f"
+  },
+  "readme-compact-dark": {
+    "source": "bf2a45f6dc0e9d53427c80baf57b108ba0de523d2b1c7f1867a3178ff58359f8",
+    "image": "4b7384b6d928d464caf02c2ed3685a8ee421162aefb4766c25f75ab1ab94cc8f"
+  },
+  "readme-attempts": {
+    "source": "6d83b92e948d61b3a631d0c0c69831121c448c7e8dc5577fd06bfa8bf2767443",
+    "image": "55b4718398a71403183d8170a7e8c70c95cfc1482bfcc5e656996ddda552f9c4"
+  },
+  "readme-checks": {
+    "source": "4ed568e3c60bfec3edb95eba2c445cb36d8e132856da2e8cc867ae984b21c007",
+    "image": "7f3f3c178f4f34653c596a2f48afed8eddde3dd02f4d010d4840f19e427fa8b3"
+  },
+  "readme-team": {
+    "source": "933fdbb27728e585ac48a1b4ee5e6ed358b544d48dc4c05825dd34ac099b50dc",
+    "image": "678426fff1b1636f70d4dce0e3e7e183135d321bcc81acf5d76234fa1348364b"
+  },
+  "readme-today": {
+    "source": "de600d86180a9f6fde788ce1596013474e5b17218213cd3efda5dfffc22ec49b",
+    "image": "3800adf6b5cea8b554090b4e3715cb72a014e3a4ea133307dfea9017ae6cfd3a"
   }
 }
