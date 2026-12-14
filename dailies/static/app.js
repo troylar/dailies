@@ -78,16 +78,26 @@ const validViews = ["portfolio", "work", "briefing"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
-let expanded = "";
+let expanded = route.get("milestone") || "";
+let taskIssue = route.get("taskIssue") || "";
+let taskPage = 0;
+const milestoneFolded = new Set();
+function resetMilestoneTasks() {
+  taskIssue = "";
+  taskPage = 0;
+  milestoneFolded.clear();
+}
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
   if (projectName) state.set("project", projectName);
   if (selected && view === "work") state.set("issue", selected);
-  if (expanded && view === "portfolio") state.set("milestone", expanded);
+  if (expanded && view === "portfolio") {
+    state.set("milestone", expanded);
+    if (taskIssue) state.set("taskIssue", taskIssue);
+  }
   history.replaceState(null, "", state.size ? "#" + state : location.pathname);
 }
-expanded = route.get("milestone") || "";
 let page = 0,
   tab = "Tasks",
   historyLimit = 8,
@@ -246,7 +256,9 @@ function statusMark(status) {
   }[status];
   return `<i class="mark ${tone(status)}" title="${esc(status)}" aria-label="${esc(status)}">${image ? icon(image) : ""}</i>`;
 }
-function tasksView(issue) {
+function tasksView(issue, scoped = false) {
+  const closed = scoped ? milestoneFolded : folded;
+  const attribute = scoped ? "data-milestone-group" : "data-group";
   const tasks = new Map(issue.tasks.map((t) => [t.id, t]));
   const queue = issue.tasks
     .filter((t) => !t.parent)
@@ -258,14 +270,14 @@ function tasksView(issue) {
     const name = esc(t.name);
     const indent = '<span class="indent"></span>'.repeat(Math.min(depth, 5));
     if (t.children.length) {
-      const open = !folded.has(t.id);
-      items.push(`<button class="group" data-group="${t.id}" aria-expanded="${open}">${indent}
-        ${icon(open ? "down" : "right")}<strong>${name}</strong><span>${t.done} / ${t.total}</span></button>`);
+      const open = !closed.has(t.id);
+      items.push(`<button class="group" ${attribute}="${t.id}" aria-expanded="${open}">${indent}
+        ${icon(open ? "down" : "right")}<strong>${name}</strong>${scoped ? "" : `<span>${t.done} / ${t.total}</span>`}</button>`);
       if (open) for (const id of [...t.children].reverse()) queue.push([tasks.get(id), depth + 1]);
     } else {
       items.push(`<div class="task ${tone(t.status)}">${indent}${statusMark(t.status)}
-        <span title="Task #${t.id}">${name}${t.detail ? "<small>" + esc(t.detail) + "</small>" : ""}</span>
-        <small>${t.status === "todo" ? "" : t.status === "done" ? duration(t.seconds) : esc(t.status)}</small></div>`);
+        <span title="Task #${t.id}">${name}${t.detail || (scoped && t.user) ? "<small>" + [t.detail, scoped ? t.user : ""].filter(Boolean).map(esc).join(" · ") + "</small>" : ""}</span>
+        <small>${scoped ? esc(t.status === "todo" ? "To do" : t.status) : t.status === "todo" ? "" : t.status === "done" ? duration(t.seconds) : esc(t.status)}</small></div>`);
     }
   }
   return items.join("") || '<p class="quiet">No tasks yet. Add one with <code>dailies add</code>.</p>';
@@ -353,19 +365,41 @@ function milestoneId(group) {
   return group.id ?? "unassigned";
 }
 
-function milestoneDetail(groups) {
+function milestoneTaskTree(scope) {
+  if (!scope || scope.milestone !== expanded || scope.issue !== taskIssue)
+    return '<p class="quiet" role="status">Loading milestone tasks…</p>';
+  if (!scope.total) return '<p class="quiet">No current milestone tasks for this issue.</p>';
+  const lastPage = Math.ceil(scope.total / scope.pageSize) - 1;
+  const paging = lastPage > 0 ? `<div class="pager">
+    <button id="scope-prev" data-scope-page="${scope.page - 1}" ${scope.page ? "" : "disabled"}>Previous</button>
+    <span>Page ${scope.page + 1} of ${lastPage + 1}</span>
+    <button id="scope-next" data-scope-page="${scope.page + 1}" ${scope.page === lastPage ? "disabled" : ""}>Next</button>
+    </div>` : "";
+  return tasksView(scope, true) + paging;
+}
+
+function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
   return `<h3>${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
-    <div class="workspace-lines">${group.issues.map((issue) => `
-      <button class="workspace-line" data-cross-project data-issue-project="${esc(projectName)}" data-key="${esc(issue.key)}">
-        <span><strong>${esc(issue.key)}</strong><small>${issue.done} of ${issue.total} milestone tasks done</small>
-          ${issue.next ? `<small class="${issue.next.rank === 0 ? "attention" : ""}">${esc(issue.next.name)}
+    <div class="workspace-lines">${group.issues.map((issue) => {
+      const open = taskIssue === issue.key;
+      return `<div class="milestone-issue">
+        <button class="workspace-line milestone-issue-toggle" data-scope-issue="${esc(issue.key)}"
+          aria-label="${open ? "Hide" : "Show"} milestone tasks for ${esc(issue.key)}" aria-expanded="${open}"
+          ${open ? 'aria-controls="scoped-tasks"' : ""}>
+          <span><strong>${esc(issue.key)}</strong><small>${issue.done} of ${issue.total} milestone tasks done</small>
+          ${!open && issue.next ? `<small class="${issue.next.rank === 0 ? "attention" : ""}">${esc(issue.next.name)}
             ${issue.next.detail ? " · " + esc(issue.next.detail) : ""}
             ${issue.next.owner ? " · " + esc(issue.next.owner) : ""}</small>` : ""}</span>
-        <span class="quiet">${icon("right")}</span>
-      </button>`).join("")}</div>
+          <span class="quiet">${icon(open ? "down" : "right")}</span>
+        </button>
+        <button class="text-action open-milestone-issue" data-cross-project data-issue-project="${esc(projectName)}"
+          data-key="${esc(issue.key)}" aria-label="Open issue ${esc(issue.key)}">Open issue</button>
+        ${open ? `<div id="scoped-tasks">${milestoneTaskTree(scope)}</div>` : ""}
+      </div>`;
+    }).join("")}</div>
     ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
     ${group.issueCount ? "" : '<p class="quiet">No current tasks in this group.</p>'}`;
 }
@@ -407,7 +441,7 @@ function portfolioView(overview) {
           </div></div>
           ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
           ${plan.groups.map(milestoneRow).join("")}</section>
-          <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups)}</section>`
+          <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>`
       : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
         <button class="project-line" data-project="${esc(project.name)}">
           <span><strong>${esc(project.name || "Unassigned")}</strong>
@@ -553,6 +587,11 @@ async function load(force = false) {
     page,
     history: historyLimit,
   });
+  if (view === "portfolio" && expanded && taskIssue) {
+    params.set("milestone", expanded);
+    params.set("taskIssue", taskIssue);
+    params.set("taskPage", taskPage);
+  }
   const query = params.toString();
   const headers = { "X-Dailies": "1" };
   if (!force && query === lastQuery && cachedTag) headers["If-None-Match"] = cachedTag;
@@ -562,10 +601,11 @@ async function load(force = false) {
       const next = await response.json();
       if (!response.ok) throw new Error(next.error);
       data = next;
+      if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project"]
+      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -610,6 +650,7 @@ $("#search").oninput = () => {
 $("#project").onchange = (e) => {
   projectName = e.target.value;
   expanded = "";
+  resetMilestoneTasks();
   saveRoute();
   filter();
 };
@@ -645,6 +686,7 @@ document.addEventListener("click", async (e) => {
   if (button.hasAttribute("data-project")) {
     projectName = d.project;
     expanded = "";
+    resetMilestoneTasks();
     $("#project").value = projectName;
     $("#search").value = "";
     saveRoute();
@@ -653,6 +695,7 @@ document.addEventListener("click", async (e) => {
   }
   if (button.hasAttribute("data-milestone")) {
     expanded = expanded === d.milestone ? "" : d.milestone;
+    resetMilestoneTasks();
     saveRoute();
     button.setAttribute("aria-expanded", String(expanded === d.milestone));
     const panel = document.getElementById("milestone-detail");
@@ -660,6 +703,26 @@ document.addEventListener("click", async (e) => {
     document.querySelectorAll("[data-milestone]").forEach((other) => {
       other.setAttribute("aria-expanded", String(other.dataset.milestone === expanded));
     });
+    load();
+  }
+  if (d.scopeIssue) {
+    const open = taskIssue === d.scopeIssue;
+    resetMilestoneTasks();
+    if (!open) taskIssue = d.scopeIssue;
+    saveRoute();
+    load();
+  }
+  if (d.scopePage !== undefined) {
+    taskPage = Number(d.scopePage);
+    milestoneFolded.clear();
+    load();
+  }
+  if (d.milestoneGroup) {
+    const id = Number(d.milestoneGroup);
+    if (milestoneFolded.has(id)) milestoneFolded.delete(id);
+    else milestoneFolded.add(id);
+    $("#scoped-tasks").innerHTML = milestoneTaskTree(data.overview.taskScope);
+    document.querySelector('[data-milestone-group="' + id + '"]')?.focus({ preventScroll: true });
   }
   if (d.key) {
     if (button.hasAttribute("data-cross-project")) {

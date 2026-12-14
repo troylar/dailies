@@ -106,6 +106,53 @@ class WebTests(unittest.TestCase):
             pilot = updated["overview"]["plan"]["groups"][2]
             self.assertTrue(pilot["scopeChanged"])
 
+    def test_milestone_tasks_keep_only_assigned_leaves_and_ancestor_path(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        writer.write("API-24", "add", "Sam", name="Excluded sibling", parent=4)
+        query = "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+        with patch("dailies.storage.time.time", return_value=now):
+            overview = web.view(self.path, query, None, True)[2]["overview"]
+            scope = overview["taskScope"]
+            self.assertEqual(scope["total"], 2)
+            self.assertEqual([task["id"] for task in scope["tasks"]], [2, 3, 4, 5])
+            self.assertEqual(scope["tasks"][1]["children"], [4])
+            self.assertEqual(scope["tasks"][2]["children"], [5])
+            self.assertEqual(scope["tasks"][3]["status"], "waiting")
+            self.assertEqual(scope["tasks"][3]["user"], "Sam")
+            self.assertNotIn(
+                "taskScope",
+                web.view(self.path, query.replace("profile", "never"), None, True)[2]["overview"],
+            )
+            empty = web.view(self.path, query.replace("profile", "pilot"), None, True)[2]["overview"]
+            self.assertEqual(empty["taskScope"]["tasks"], [])
+            writer.write("API-24", "start", "Codex", user="Sam", id=5)
+            writer.write("API-24", "result", "Codex", user="Sam", id=5, outcome="pass")
+            scope = web.view(self.path, query, None, True)[2]["overview"]["taskScope"]
+            self.assertEqual(scope["tasks"][3]["status"], "done")
+            with self.assertRaisesRegex(Error, "Invalid task page"):
+                web.view(self.path, query + "&taskPage=-1", None, True)
+
+    def test_milestone_tasks_page_contains_shared_context_and_clamps_after_removal(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        writer.write("PORT-1", "plan", "Sam", title="Account", project="Portal")
+        writer.write("PORT-1", "add", "Sam", name="Shared parent")
+        for i in range(21):
+            writer.write("PORT-1", "add", "Sam", name=f"Check {i + 1}", parent=1)
+        query = "view=portfolio&project=Portal&milestone=unassigned&taskIssue=PORT-1"
+        scope = web.view(self.path, query, None, False)[2]["overview"]["taskScope"]
+        self.assertEqual((scope["total"], scope["page"]), (21, 0))
+        self.assertEqual(len(scope["tasks"]), 21)
+        scope = web.view(self.path, query + "&taskPage=9", None, False)[2]["overview"]["taskScope"]
+        self.assertEqual(scope["page"], 1)
+        self.assertEqual([task["id"] for task in scope["tasks"]], [1, 22])
+        writer.write("PORT-1", "drop", "Sam", id=22, detail="Removed from scope")
+        scope = web.view(self.path, query + "&taskPage=1", None, False)[2]["overview"]["taskScope"]
+        self.assertEqual((scope["total"], scope["page"]), (20, 0))
+
     def test_daily_counts_reconcile_after_changes_and_rollover(self):
         now = datetime(2026, 12, 11, 15).timestamp()
         earlier = now - 86400

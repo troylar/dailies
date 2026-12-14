@@ -1212,3 +1212,30 @@ header .views button[aria-current="page"] {
 }
 .chart stop:first-child { stop-color: light-dark(#7cd1b8, #48a18a); }
 .chart stop:last-child { stop-color: light-dark(#b5e8d6, #285448); }
+
+.milestone-issue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.milestone-issue .workspace-line { border-bottom: 0; }
+.open-milestone-issue { padding: 0 8px; }
+#scoped-tasks {
+  grid-column: 1/-1;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 9px;
+  margin: 0 0 14px;
+  padding: 4px 12px;
+}
+#scoped-tasks .task:last-child { border-bottom: 0; }
+#scoped-tasks .group { margin-top: 4px; }
+#scoped-tasks .group strong { overflow-wrap: anywhere; }
+#scoped-tasks .pager { justify-content: space-between; }
+@media (max-width: 420px) {
+  .milestone-issue { column-gap: 5px; }
+  .open-milestone-issue { font-size: 13px; padding: 0 4px; }
+  #scoped-tasks { padding: 4px 8px; }
+}

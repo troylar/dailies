@@ -10,6 +10,7 @@ from . import reports
 from .milestones import Project, ProjectScope, day_scope
 
 MAX_ITEMS = 12
+MILESTONE_TASK_PAGE = 20
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
 
 
@@ -54,7 +55,7 @@ class MilestoneCache:
             return Project(store, project, scope=self.scope).current(now)
 
 
-def portfolio_data(rows, project, now, milestone_report):
+def portfolio_data(rows, project, now, milestone_report, task_scope):
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["project"]].append(row)
@@ -80,8 +81,12 @@ def portfolio_data(rows, project, now, milestone_report):
         if model["unassigned"]["total"] or not groups:
             groups.append(model["unassigned"])
         for group in groups:
+            leaves = group.pop("tasks")
+            if task_scope and (group["id"] or "unassigned") == task_scope[0]:
+                milestone, key, load_tasks = task_scope
+                result["taskScope"] = {"milestone": milestone, "issue": key, **load_tasks(leaves)}
             members = {}
-            for task in group.pop("tasks"):
+            for task in leaves:
                 key = task["feature"]
                 if key not in members:
                     members[key] = {"key": key, "done": 0, "total": 0}
@@ -102,6 +107,37 @@ def portfolio_data(rows, project, now, milestone_report):
             group["scopeChanged"] = bool(group.pop("scope_changes"))
         result["plan"] = {"approved": model["approved"], "groups": groups}
     return result
+
+
+def milestone_tasks(store, leaves, key, page):
+    """Return the requested leaf page and the ancestors that put it in context."""
+    assigned = [task for task in leaves if task["feature"] == key]
+    total = len(assigned)
+    page = min(page, max(0, (total - 1) // MILESTONE_TASK_PAGE))
+    if not total:
+        return {"total": 0, "page": 0, "pageSize": MILESTONE_TASK_PAGE, "tasks": []}
+    feature = store.read(key)
+    start = page * MILESTONE_TASK_PAGE
+    nodes = {}
+    for leaf in assigned[start : start + MILESTONE_TASK_PAGE]:
+        task = feature.tasks[leaf["task"]]
+        nodes[task.id] = {
+            "id": task.id,
+            "parent": task.parent,
+            "name": leaf["name"],
+            "status": leaf["status"],
+            "detail": leaf["detail"],
+            "user": leaf["user"],
+            "children": [],
+        }
+        while task.parent and task.parent not in nodes:
+            task = feature.tasks[task.parent]
+            nodes[task.id] = {"id": task.id, "parent": task.parent, "name": task.name, "children": []}
+    ordered = [nodes[task_id] for task_id in sorted(nodes)]
+    for node in ordered:
+        if node["parent"]:
+            nodes[node["parent"]]["children"].append(node["id"])
+    return {"total": total, "page": page, "pageSize": MILESTONE_TASK_PAGE, "tasks": ordered}
 
 
 class DailyCache:

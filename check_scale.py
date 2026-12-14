@@ -107,6 +107,7 @@ def exercise():
             view_latencies = {
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
+                "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
             }
 
@@ -120,6 +121,12 @@ def exercise():
                         assert len(payload["rows"]) <= web.PAGE_SIZE
                         assert len(json.dumps(payload).encode()) < 64 * 1024
                         assert web.view(path, query, tag, False, daily, milestones) == (304, tag, None)
+                    if "taskIssue" in query:
+                        scope = payload["overview"]["taskScope"]
+                        assert (
+                            scope["total"] == 100
+                            and len(scope["tasks"]) == web_overview.MILESTONE_TASK_PAGE
+                        )
                     if query == "view=portfolio":
                         assert sum(p["total"] for p in payload["overview"]["projects"]) == 100000
 

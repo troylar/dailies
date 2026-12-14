@@ -94,8 +94,23 @@ def view(path, query, etag, sample, daily=None, milestones=None):
             rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()
+                task_scope = None
+                milestone = params.get("milestone")
+                key = params.get("taskIssue")
+                if milestone and key:
+                    task_page = int(params.get("taskPage", 0))
+                    require(0 <= task_page < 10**7, "Invalid task page.")
+                    task_scope = (
+                        milestone,
+                        key,
+                        lambda leaves: web_overview.milestone_tasks(store, leaves, key, task_page),
+                    )
                 data["overview"] = web_overview.portfolio_data(
-                    rows, project, now, lambda: cache.read(store, project, now, source, sequence)
+                    rows,
+                    project,
+                    now,
+                    lambda: cache.read(store, project, now, source, sequence),
+                    task_scope,
                 )
             else:
                 data["briefing"] = (daily or web_overview.DailyCache()).read(

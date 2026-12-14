@@ -183,7 +183,7 @@ def browser_sample():
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
-                "web-milestones": "view=portfolio&project=Portal",
+                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
@@ -229,16 +229,21 @@ def capture(pages, sample):
             ("web", "issue=GH-52", ".now", "light"),
             (
                 "web-milestones",
-                "view=portfolio&project=Portal&milestone=profile",
-                "#milestone-detail h3",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "#scoped-tasks [data-milestone-group]",
                 "light",
             ),
             ("web-briefing", "view=briefing&project=Portal", ".brief-headline", "light"),
-            ("web-dark", "view=portfolio&project=Portal&milestone=profile", "#milestone-detail h3", "dark"),
+            (
+                "web-dark",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "#scoped-tasks [data-milestone-group]",
+                "dark",
+            ),
         ):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
-            browser_page.locator(ready).wait_for()
+            browser_page.locator(ready).first.wait_for()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
         browser.close()
 

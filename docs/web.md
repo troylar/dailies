@@ -8,7 +8,7 @@ dailies web --demo
 
 ## Explore the demo
 
-Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. Select API-24 to read the blocker and its timeline. Task completion and confirmed delivery have separate counts.
+Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. Expand **API-24** to see its milestone tasks and their parent groups in place. Only tasks assigned to this milestone appear. Choose **Open issue** for the complete task tree and timeline. Larger milestone task lists load 20 leaves at a time. Task completion and confirmed delivery have separate counts.
 
 [![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
 

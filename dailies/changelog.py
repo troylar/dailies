@@ -24,7 +24,7 @@ RELEASES = [
             ),
             (
                 "Portfolio and briefing",
-                "See projects, open approved milestones across issues and copy the day’s progress in light or dark mode.",
+                "Explore approved milestones and nested tasks across issues. Copy the day’s progress in light or dark mode.",
                 "dailies web --demo",
             ),
         ],

@@ -164,7 +164,9 @@ def milestone_demo(store):
     put(128, "WEB-14", "done", id=3)
     put(110, "API-24", "done", id=2)
     put(90, "API-24", "add", name="Verify email delivery")
-    put(42, "API-24", "wait", id=3, detail="Waiting for a test inbox")
+    put(88, "API-24", "add", name="Email integration checks", parent=3)
+    put(87, "API-24", "add", name="Confirm receipt in the test inbox", parent=4, test=True)
+    put(42, "API-24", "wait", id=5, detail="Waiting for a test inbox")
     put(6, "QA-12", "start", id=2)
     put(6, "QA-12", "begin", name="unit-tests", lane="factory", tasks=[2])
     plan = {
@@ -181,7 +183,7 @@ def milestone_demo(store):
                 "id": "profile",
                 "name": "Profile ready",
                 "goal": "A customer can update and verify their contact details.",
-                "tasks": {"WEB-14": [2, 3], "API-24": [2, 3], "QA-12": [2]},
+                "tasks": {"WEB-14": [2, 3], "API-24": [2, 5], "QA-12": [2]},
             },
             {
                 "id": "pilot",
