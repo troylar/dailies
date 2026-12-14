@@ -14,25 +14,29 @@ MAX_CHECKS = 32
 MAX_AGE = 30 * 60
 PROVIDERS = ("github", "bitbucket-cloud", "bitbucket-data-center")
 REVIEW_STATES = ("approved", "changes_requested", "pending", "unknown")
-CHECK_STATES = ("passed", "failed", "pending", "skipped")
+CHECK_STATES = ("passed", "failed", "pending", "skipped", "stopped")
+PR_STATES = ("open", "draft", "merged", "closed", "declined", "superseded")
 AVAILABILITY = ("available", "offline", "partial")
 IDENTITY = re.compile(r"[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+DC_IDENTITY = re.compile(r"[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?(?:/[A-Za-z0-9_.~-]+){2,}")
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 ROOT = {"version", "provider", "repository", "number", "observed_at", "availability"}
-DETAIL = {"head", "target", "comparison", "review", "checks"}
+DETAIL = {"head", "target", "comparison", "review", "checks", "pr_state"}
 
 
 def is_commit(value):
     return isinstance(value, str) and COMMIT.fullmatch(value)
 
 
-def is_repository(value):
-    return (
-        isinstance(value, str)
-        and len(value) <= 240
-        and IDENTITY.fullmatch(value)
-        and not any(part in (".", "..") for part in value.split("/"))
-    )
+def is_repository(value, *, data_center=False):
+    pattern = DC_IDENTITY if data_center else IDENTITY
+    if not isinstance(value, str) or len(value) > 240 or not pattern.fullmatch(value):
+        return False
+    authority, *segments = value.split("/")
+    if any(part in (".", "..") for part in [authority, *segments]):
+        return False
+    _, separator, port = authority.partition(":")
+    return not separator or int(port) <= 65535
 
 
 def reference(snapshot):
@@ -73,7 +77,11 @@ def validate(document, recorded_at):
         "Expected repository evidence version 1.",
     )
     require(document["provider"] in PROVIDERS, "Unsupported repository provider.")
-    require(is_repository(document["repository"]), "Expected repository as host/owner/repository.")
+    data_center = document["provider"] == "bitbucket-data-center"
+    require(
+        is_repository(document["repository"], data_center=data_center),
+        "Expected a repository identity with a host, project or owner, and repository.",
+    )
     require(
         type(document["number"]) is int and 0 < document["number"] < 2**31,
         "Expected a positive pull request number.",
@@ -92,7 +100,7 @@ def validate(document, recorded_at):
         require(
             isinstance(branch, dict)
             and branch.keys() == {"repository", "branch", "commit"}
-            and is_repository(branch["repository"])
+            and is_repository(branch["repository"], data_center=data_center)
             and policy.label(branch["branch"])
             and len(branch["branch"]) <= 240
             and is_commit(branch["commit"]),
@@ -102,6 +110,8 @@ def validate(document, recorded_at):
         document["target"]["repository"] == document["repository"],
         "The target must be in the pull request repository.",
     )
+    if "pr_state" in document:
+        require(document["pr_state"] in PR_STATES, "Unsupported reported pull request state.")
     if "comparison" in document:
         comparison = document["comparison"]
         require(
@@ -200,6 +210,7 @@ def evidence(feature, now, limit=None):
                 "observed_at": snapshot["observed_at"],
                 "head": snapshot["head"],
                 "target": snapshot["target"],
+                "pr_state": snapshot.get("pr_state"),
                 "comparison": comparison,
                 "comparison_matches": bool(
                     comparison and comparison["head"] == head and comparison["target"] == target
@@ -214,7 +225,7 @@ def evidence(feature, now, limit=None):
     return {"observations": output, "count": len(ordered)}
 
 
-def command(store, key, actor, user, path, as_json, *, github=None):
+def command(store, key, actor, user, path, as_json, *, github=None, bitbucket_dc=None):
     feature = store.read(key)
     require(feature.key, f"Unknown feature {key}. Run dailies list.")
     if path:
@@ -224,7 +235,12 @@ def command(store, key, actor, user, path, as_json, *, github=None):
 
         record = refresh(github, store.clock())
         store.write(key, "record", actor, user=user, topic=TOPIC, payload=record)
-    if path or github:
+    if bitbucket_dc:
+        from .bitbucket_dc_evidence import refresh
+
+        record = refresh(bitbucket_dc, store.clock())
+        store.write(key, "record", actor, user=user, topic=TOPIC, payload=record)
+    if path or github or bitbucket_dc:
         feature = store.read(key)
     result = evidence(feature, store.clock())
     if as_json:

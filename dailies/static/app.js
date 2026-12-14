@@ -366,6 +366,7 @@ function repositoryReceipt(receipt, state) {
     <div><small>Actual target</small>${branch(receipt.target)}</div>
     </div>
     ${state === "available" ? "" : `<p class="quiet">Last available report · ${esc(new Date(receipt.observed_at).toLocaleString())}</p>`}
+    <div class="repository-fact"><span>Reported PR state</span><strong>${receipt.pr_state ? esc(receipt.pr_state) : "Unknown"}</strong></div>
     <div class="repository-fact"><span>Branch difference</span><strong>${receipt.comparison_matches
       ? `${receipt.comparison.ahead} ahead · ${receipt.comparison.behind} behind`
       : "Unknown"}</strong></div>

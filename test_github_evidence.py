@@ -92,6 +92,18 @@ class GitHubEvidenceTests(unittest.TestCase):
                 self.assertNotIn("comparison", receipt)
                 self.assertEqual(receipt["checks"], [])
 
+    def test_github_pr_state_with_explicit_merge_evidence(self):
+        for fields, expected in (
+            ({"state": "open", "draft": True}, "draft"),
+            ({"state": "open", "draft": False}, "open"),
+            ({"state": "closed", "merged": True}, "merged"),
+            ({"state": "closed", "merged": False}, "closed"),
+            ({"state": "closed"}, None),
+        ):
+            replies = iter([dict(pull(), **fields), None, None])
+            receipt = github.refresh("owner/portal#7", NOW, lambda *_, replies=replies: next(replies))
+            self.assertEqual(receipt.get("pr_state"), expected)
+
     def test_check_state_and_ambiguous_names(self):
         self.assertEqual(github.check_state("completed", "skipped"), "skipped")
         self.assertIsNone(github.check_state("other", None))

@@ -22,6 +22,7 @@ RELEASES = [
             "Workflow forecast": 34,
             "Repository evidence": 36,
             "GitHub refresh": 38,
+            "Bitbucket Data Center refresh": 41,
         },
         changes=[
             (
@@ -53,6 +54,11 @@ RELEASES = [
                 "GitHub refresh",
                 "Read one GitHub pull request and record its source, target and check runs locally.",
                 "dailies repo APP-42 --github 'example/portal#14'",
+            ),
+            (
+                "Bitbucket Data Center refresh",
+                "Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.",
+                "dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'",
             ),
         ],
     ),

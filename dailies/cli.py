@@ -273,6 +273,7 @@ Start here
     source = a.add_mutually_exclusive_group()
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
     source.add_argument("--github", metavar="OWNER/REPOSITORY#NUMBER", type=clean)
+    source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
     a = cmd("record", "Append a namespaced plugin observation")
     a.add_argument("topic", type=clean)
     a.add_argument("payload", type=payload, metavar="JSON")
@@ -475,7 +476,16 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "repo":
         from .repository_evidence import command
 
-        return command(store, key, actor, opts["user"], opts["source"], as_json, github=opts["github"])
+        return command(
+            store,
+            key,
+            actor,
+            opts["user"],
+            opts["source"],
+            as_json,
+            github=opts["github"],
+            bitbucket_dc=opts["bitbucket_dc"],
+        )
     if action == "publish":
         from .publishing import publish
 

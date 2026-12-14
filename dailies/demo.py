@@ -287,7 +287,7 @@ def repository_demo(store):
     now = store.clock()
     for repo, provider, number, commit, target, ago in (
         ("github.com/demo/api", "github", 91, "a" * 40, "b" * 40, 120),
-        ("bitbucket.org/demo/web", "bitbucket-cloud", 83, "c" * 40, "d" * 40, 90),
+        ("git.example.com/bitbucket/PORTAL/web", "bitbucket-data-center", 83, "c" * 40, "d" * 40, 90),
     ):
         observed = now - ago
         receipt = {
@@ -297,6 +297,7 @@ def repository_demo(store):
             "number": number,
             "observed_at": datetime.fromtimestamp(observed, timezone.utc).isoformat(),
             "availability": "available",
+            "pr_state": "open",
             "head": {"repository": repo, "branch": "reject-stale-drafts", "commit": commit},
             "target": {"repository": repo, "branch": "release/2.1", "commit": target},
             "comparison": {"head": commit, "target": target, "ahead": 3, "behind": 2},
@@ -312,7 +313,7 @@ def repository_demo(store):
             payload=validate(receipt, observed),
             now=observed,
         )
-        if provider == "bitbucket-cloud":
+        if provider == "bitbucket-data-center":
             offline = {
                 key: val
                 for key, val in receipt.items()

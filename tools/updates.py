@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Bitbucket Data Center refresh": (
+            "Refresh a Data Center change",
+            "repository-status.md#refresh-one-bitbucket-data-center-pull-request",
+        ),
         "GitHub refresh": (
             "Refresh a GitHub change",
             "repository-status.md#refresh-one-github-pull-request",

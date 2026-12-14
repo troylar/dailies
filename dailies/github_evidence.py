@@ -11,7 +11,7 @@ from .repository_evidence import MAX_CHECKS, is_commit, is_repository, validate
 from .tracker import Error, require
 
 REFERENCE = re.compile(r"([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]{0,9})")
-PR_FIELDS = "{number, head: {repo: .head.repo.full_name, branch: .head.ref, commit: .head.sha}, target: {repo: .base.repo.full_name, branch: .base.ref, commit: .base.sha}}"
+PR_FIELDS = "{number, state, draft, merged, head: {repo: .head.repo.full_name, branch: .head.ref, commit: .head.sha}, target: {repo: .base.repo.full_name, branch: .base.ref, commit: .base.sha}}"
 COMPARE_FIELDS = "{base: .base_commit.sha, ahead: .ahead_by, behind: .behind_by}"
 CHECK_FIELDS = "{total_count, checks: [.check_runs[] | {name, head: .head_sha, status, conclusion}]}"
 FAILURES = ("failure", "timed_out", "action_required", "startup_failure", "cancelled", "stale")
@@ -125,6 +125,10 @@ def refresh(ref, now, request=None):
     if not head or not target or target["repository"] != repository:
         return validate(document, now)
     document.update(availability="available", head=head, target=target)
+    if result.get("state") == "open":
+        document["pr_state"] = "draft" if result.get("draft") is True else "open"
+    elif result.get("state") == "closed" and type(result.get("merged")) is bool:
+        document["pr_state"] = "merged" if result["merged"] else "closed"
     sha, base = head["commit"], target["commit"]
     comparison = call(f"{prefix}/compare/{base}...{sha}?per_page=1", COMPARE_FIELDS)
     if (

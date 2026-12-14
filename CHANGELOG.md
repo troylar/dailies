@@ -56,6 +56,14 @@ Read one GitHub pull request and record its source, target and check runs locall
 
 [Refresh a GitHub change](docs/repository-status.md#refresh-one-github-pull-request) · [#38](https://github.com/troylar/dailies/issues/38)
 
+### Bitbucket Data Center refresh
+
+Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.
+
+`dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'`
+
+[Refresh a Data Center change](docs/repository-status.md#refresh-one-bitbucket-data-center-pull-request) · [#41](https://github.com/troylar/dailies/issues/41)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**
