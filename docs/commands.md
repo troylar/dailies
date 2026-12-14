@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 52 commands with `dailies` or `python -m dailies`.
+Use these 53 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -182,6 +182,14 @@ Link issue keys, URLs or other references.
 
 ```text
 dailies link [-h] [--json] [--user USER] [--agent AGENT] FEATURE refs [refs ...]
+```
+
+### hierarchy
+
+Show or change the parent feature and roll up descendant issues.
+
+```text
+dailies hierarchy [-h] [--json] [--user USER] [--agent AGENT] [--under PARENT | --detach] [--limit LIMIT] [--offset OFFSET] FEATURE
 ```
 
 ### add

@@ -186,6 +186,7 @@ class Feature:
         self.key = self.title = self.project = ""
         self.paused = False
         self.refs = []
+        self.parent = None
         self.users = set()
         self.prs = {}
         self.profile = {}
@@ -253,6 +254,8 @@ class Feature:
                 self.sessions[sid]["last"] = e["at"]
         if kind in ("stages", "stage"):
             self.delivery.apply(e)
+        if kind == "parent":
+            self.parent = e["parent"]
         if kind == "policy":
             self.profile = e["profile"]
             if not self.delivery.stages:
@@ -407,7 +410,7 @@ class Feature:
         delivery = self.delivery
         if delivery.finished:
             require(
-                kind in ("link", "note", "pr", "stage", "record")
+                kind in ("link", "note", "pr", "stage", "record", "parent")
                 or (kind == "session" and data["operation"] != "start"),
                 "Delivery complete. Reopen a stage first.",
             )
@@ -463,6 +466,12 @@ class Feature:
             refs = [s for s in dict.fromkeys(data["refs"]) if s not in self.refs]
             require(refs, "Already linked.")
             emit(refs=refs)
+        if kind == "parent":
+            require(data["parent"] != self.parent, "Parent is already set to that value.")
+            emit(
+                parent=data["parent"],
+                detail="Under " + data["parent"] if data["parent"] else "Removed parent",
+            )
         if kind == "record":
             emit(topic=data["topic"], payload=data["payload"])
         if kind == "note":

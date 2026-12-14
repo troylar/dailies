@@ -103,8 +103,9 @@ function saveRoute() {
   history.replaceState(null, "", state.size ? "#" + state : location.pathname);
 }
 let page = 0,
-  tab = ["Delivery", "Pull requests", "Repositories", "Preflight"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
+  tab = ["Delivery", "Pull requests", "Repositories", "Preflight", "Hierarchy"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
   historyLimit = 8,
+  hierarchyOffset = 0,
   data,
   cachedTag,
   lastQuery,
@@ -115,7 +116,8 @@ let renderedProjects;
 let renderedList;
 function setSelection(key) {
   if (selected !== key) {
-    if (tab !== "Preflight") tab = "Tasks";
+    if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
+    hierarchyOffset = 0;
     historyLimit = 8;
     folded.clear();
     selected = key;
@@ -450,13 +452,45 @@ function preflightView(data) {
   </div>`;
 }
 
+function hierarchyItem(item, role) {
+  return `<li><button data-key="${esc(item.key)}" data-cross-project data-issue-project="${esc(item.project)}">
+    <span>${esc(item.key)} <small>${esc(item.project)}</small></span>
+    <strong>${esc(item.title)}</strong>
+    <small>${role || (item.has_children ? "Subfeature" : "Issue")} · ${item.done} of ${item.total} ${role ? "own tasks done" : "tasks done"}</small>
+  </button></li>`;
+}
+
+function hierarchyView(tree) {
+  if (!tree) return "";
+  const refs = tree.refs.map((ref) => `<li>${/^https?:\/\//i.test(ref)
+    ? `<a href="${esc(ref)}" target="_blank" rel="noopener noreferrer">${esc(ref)}</a>`
+    : `<code>${esc(ref)}</code>`}</li>`).join("");
+  return `<div class="issue-tree">
+    ${tree.parent ? `<h2>Parent feature</h2><ul>${hierarchyItem(tree.parent, "Parent feature")}</ul>` : ""}
+    ${refs ? `<details><summary>Linked tracker references</summary><ul class="tree-refs">${refs}</ul></details>` : ""}
+    <section class="tree-summary"><h2>Work in this feature</h2>
+      <strong>${tree.done} of ${tree.total} tasks complete</strong>
+      ${tree.total ? `<progress aria-label="Feature task progress" max="${tree.total}" value="${tree.done}"></progress>` : ""}
+      <p>${tree.left} remaining across this issue and ${tree.descendants} ${tree.descendants === 1 ? "linked item" : "linked items"}</p>
+    </section>
+    ${tree.child_count ? `<h2>Direct children</h2><ul>${tree.children.map((item) => hierarchyItem(item)).join("")}</ul>` :
+      '<p>No child issues. Link one with <code>dailies hierarchy CHILD --under PARENT</code>.</p>'}
+    ${tree.child_count > tree.limit ? `<div class="pager">
+      <button data-tree-page="-1" ${tree.offset ? "" : "disabled"}>Previous issues</button>
+      <span>${1 + Math.floor(tree.offset / tree.limit)} of ${Math.ceil(tree.child_count / tree.limit)}</span>
+      <button data-tree-page="1" ${tree.offset + tree.limit < tree.child_count ? "" : "disabled"}>Next issues</button>
+    </div>` : ""}
+  </div>`;
+}
+
 function showPanel() {
   const issue = data.issue;
   $("#detail").dataset.selectedTab = tab;
   $("#panel").innerHTML =
     tab === "Tasks" ? tasksView(issue) : tab === "Delivery" ? activity(issue)
     : tab === "Repositories" ? repositoryView(issue.repositories)
-    : tab === "Preflight" ? preflightView(issue.preflight) : pulls(issue);
+    : tab === "Preflight" ? preflightView(issue.preflight)
+    : tab === "Hierarchy" ? hierarchyView(issue.hierarchy) : pulls(issue);
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
@@ -813,6 +847,7 @@ function render() {
     ["Pull requests", issue.prs.length],
     ["Repositories", issue.repositories?.count || 0],
     ["Preflight", null],
+    ["Hierarchy", issue.hierarchy?.child_count || null],
   ];
   $("#detail").innerHTML = `
     <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}"><i class="dot"></i>${esc(issue.status)}</span></div>
@@ -860,6 +895,7 @@ async function load(force = false) {
     history: historyLimit,
   });
   if (view === "activity") params.set("hours", activityHours);
+  if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (view === "portfolio" && expanded && taskIssue) {
     params.set("milestone", expanded);
@@ -1054,6 +1090,10 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.id === "jump") $(".timeline").scrollIntoView({ block: "start" });
+  if (d.treePage) {
+    hierarchyOffset += Number(d.treePage) * data.issue.hierarchy.limit;
+    load();
+  }
   if (d.tab) {
     tab = d.tab;
     saveRoute();

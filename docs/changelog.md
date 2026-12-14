@@ -72,6 +72,14 @@ See the team’s required checks before pushing, including changed line coverage
 
 [Check a branch before pushing](preflight.md) · [#43](https://github.com/troylar/dailies/issues/43)
 
+### Feature hierarchy
+
+Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.
+
+`dailies hierarchy APP-42 --under FEATURE-1`
+
+[Organize linked issues](hierarchy.md) · [#45](https://github.com/troylar/dailies/issues/45)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

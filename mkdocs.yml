@@ -37,6 +37,7 @@ nav:
       - Web dashboard: web.md
       - Dashboard tour: tour.md
       - Project milestones: milestones.md
+      - Feature hierarchy: hierarchy.md
       - Progress and timing: progress.md
   - Work together:
       - Work with agents: agents.md

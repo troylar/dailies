@@ -1407,7 +1407,8 @@ header .views button[aria-current="page"] {
   .tabs button { min-height: 38px; }
 }
 
-#detail[data-selected-tab="Preflight"] > .progress { display:none; }
+#detail[data-selected-tab="Preflight"] > .progress,
+#detail[data-selected-tab="Hierarchy"] > .progress { display:none; }
 .preflight { padding: 12px 0 24px; }
 .preflight-policy { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; margin-bottom:16px; }
 .preflight-policy small, .preflight-receipt small { color:var(--muted); }
@@ -1424,3 +1425,18 @@ header .views button[aria-current="page"] {
 .preflight-stripe i { width:100%; height:13px; background:var(--progress-fill); }
 .preflight-stripe .uncovered { background:repeating-linear-gradient(125deg, var(--tone-warn) 0 1px, var(--tint-warn) 1px 3px); }
 .preflight-detail ul { padding-inline-start:24px; }
+
+.issue-tree { padding: 18px 0 28px; overflow-wrap: anywhere; }
+.issue-tree h2 { font-size: 20px; margin: 0 0 8px; }
+.issue-tree ul { list-style: none; padding: 0; margin: 0 0 16px; }
+.issue-tree li button { display: grid; gap: 2px; width: 100%; padding: 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.issue-tree li button:hover { background: var(--surface); }
+.issue-tree li button span { color: var(--green); }
+.issue-tree small { color: var(--muted); }
+.issue-tree .tree-refs { margin: 8px 0; }
+.tree-summary { background: var(--surface); padding: 16px; margin: 12px 0 20px; border-left: 3px solid var(--tone-live); }
+.tree-summary strong, .tree-summary progress { display: block; width: 100%; margin-bottom: 8px; }
+#panel .tree-summary p { margin-top: 0; }
+
+.tabs { flex-wrap: wrap; height: auto; min-height: 45px; column-gap: clamp(10px, 1.15vw, 18px); row-gap: 0; }
+.tabs button { flex: none; white-space: nowrap; height: 43px; }

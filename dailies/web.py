@@ -11,8 +11,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from . import changelog, preflight, reports, repository_evidence, web_activity, web_forecast, web_overview
-from .demo import activity_demo, forecast_demo, milestone_demo, preflight_demo, repository_demo
+from . import (
+    changelog,
+    hierarchy,
+    preflight,
+    reports,
+    repository_evidence,
+    web_activity,
+    web_forecast,
+    web_overview,
+)
+from .demo import (
+    activity_demo,
+    forecast_demo,
+    hierarchy_demo,
+    milestone_demo,
+    preflight_demo,
+    repository_demo,
+)
 from .demo import demo as seed_demo
 from .storage import Store
 from .tracker import require
@@ -131,6 +147,8 @@ def view(path, query, etag, sample, daily=None, milestones=None, activity=None, 
                 detail["stages"] = feature.delivery.report(now)
                 detail["repositories"] = repository_evidence.evidence(feature, now, limit=12)
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
+                hierarchy_offset = int(params.get("hierarchyOffset", 0))
+                detail["hierarchy"] = hierarchy.read(store, feature.key, offset=hierarchy_offset)
                 detail["events"] = changelog.history(feature, int(params.get("history", 30)))["entries"]
                 # Restrict the response to fields the view uses. In particular don't send raw events.
                 for name in ("recent", "sessions", "signals", "running", "profile_digest"):
@@ -221,6 +239,7 @@ def serve(path, *, demo, port, no_open):
                 forecast_demo(sample)
                 repository_demo(sample)
                 preflight_demo(sample)
+                hierarchy_demo(sample)
         with server(path, port, demo) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)

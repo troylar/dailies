@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Feature hierarchy": ("Organize linked issues", "hierarchy.md"),
         "Preflight": ("Check a branch before pushing", "preflight.md"),
         "Bitbucket Data Center refresh": (
             "Refresh a Data Center change",

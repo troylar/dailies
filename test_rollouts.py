@@ -291,7 +291,7 @@ class PolicyPilot(unittest.TestCase):
         with closing(sqlite3.connect(old)) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
         upgraded = self.open(copy)
-        self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 5)
+        self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 6)
         with self.assertRaisesRegex(Error, "never replaced"):
             recovery.snapshot(old, copy)
         with self.assertRaisesRegex(Error, "existing"):

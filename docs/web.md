@@ -64,6 +64,10 @@ The view checks up to 60 recent issue summaries in the same project. A sample mu
 
 The estimate uses ten qualifying samples. P50 is the fifth shortest remaining duration, and P80 is the eighth. Open **Estimate evidence** to see the sample issues. If work is paused, stale, running in parallel, or lacks comparable history, the view explains why it cannot show a range. The delivery section stays separate from active workflow effort. The existing per-issue CLI estimates keep their original method.
 
+## Trace an issue to its parent feature
+
+Filter the demo to **Platform** and open **PORTAL-200**, then choose **Hierarchy**. Open **Authentication and recovery** to follow its child issues, including **SEC-18** from the Security project. The total includes tasks on the selected feature and every descendant. [Organize linked issues](hierarchy.md)
+
 ## Check a branch before pushing
 
 In the demo, select **Platform**, open **API-142**, then select **Preflight**. The team requires 95% coverage on changed executable lines and a passing unit suite. Open **Inspect reported uncovered lines** to see where coverage is missing. Switch to **WEB-87** to see a passing report or **DATA-33** to see what the dashboard looks like before anyone submits evidence.

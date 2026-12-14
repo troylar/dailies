@@ -390,3 +390,28 @@ def preflight_demo(store):
             "checks": {"code_style": "pass", "commit_references": "pass"},
         }
         store.write(key, "record", "demo", user="Riley", topic=TOPIC, payload=receipt)
+
+
+def hierarchy_demo(store):
+    """Show a feature spanning linked tracker issues across projects."""
+    for key, project, title, refs in (
+        ("PORTAL-200", "Platform", "Self-service access", ["https://jira.example.org/browse/PORTAL-200"]),
+        ("AUTH-SLICE", "Platform", "Authentication and recovery", []),
+        (
+            "SEC-18",
+            "Security",
+            "Validate audit evidence",
+            ["https://github.com/example/security/issues/18"],
+        ),
+    ):
+        store.write(key, "plan", "demo", user="Riley", project=project, title=title, refs=refs)
+    for child, parent in (
+        ("AUTH-SLICE", "PORTAL-200"),
+        ("WEB-87", "PORTAL-200"),
+        ("API-142", "AUTH-SLICE"),
+        ("DATA-33", "AUTH-SLICE"),
+        ("SEC-18", "AUTH-SLICE"),
+    ):
+        store.write(child, "parent", "demo", user="Riley", parent=parent)
+    store.write("SEC-18", "add", "demo", user="Riley", name="Validate audit log")
+    store.write("SEC-18", "done", "demo", user="Riley", id=1, detail="Verified sample audit entries")

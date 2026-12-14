@@ -7,11 +7,11 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import rollouts
+from . import hierarchy, rollouts
 from .reports import overview
 from .tracker import Error, Feature, historical, require
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class Store:
@@ -86,7 +86,11 @@ class Store:
                         project TEXT NOT NULL, rollout INTEGER NOT NULL, revision TEXT NOT NULL,
                         digest TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(project, rollout))"""
                 )
-                self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if previous < 6:
+                self.db.execute(
+                    f"CREATE INDEX IF NOT EXISTS by_parent ON summaries({hierarchy.PARENT}, feature)"
+                )
+            self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def rebuild_summaries(self):
         """Recreate the derived index from events under the caller's writer lock."""
@@ -205,6 +209,8 @@ class Store:
                         "Feature policy out of sync. Reconcile the project before confirming delivery.",
                     )
                     require(not binding["hold"], binding["hold"])
+            if action == "parent":
+                hierarchy.validate_parent(self.db, key, data["parent"])
             was_finished = feature.delivery.finished
             changes = feature.change(action, t, actor, **data)
             if action == "plan" and defaults:

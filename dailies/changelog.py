@@ -24,6 +24,7 @@ RELEASES = [
             "GitHub refresh": 38,
             "Bitbucket Data Center refresh": 41,
             "Preflight": 43,
+            "Feature hierarchy": 45,
         },
         changes=[
             (
@@ -65,6 +66,11 @@ RELEASES = [
                 "Preflight",
                 "See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.",
                 "dailies preflight APP-42 --json",
+            ),
+            (
+                "Feature hierarchy",
+                "Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.",
+                "dailies hierarchy APP-42 --under FEATURE-1",
             ),
         ],
     ),

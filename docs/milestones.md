@@ -112,4 +112,4 @@ A handwritten starter plan like the example can omit both `source` and `base` be
 
 ## Upgrading an existing installation
 
-Schema 4 added milestone plan history. The development checkout upgrades the database to schema 5 on first ordinary open and preserves feature events and plans. Older clients refuse a newer schema, so update the tools using the same file together. [Back up the database](recovery.md#before-an-upgrade) before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.
+Schema 4 added milestone plan history. The development checkout upgrades the database to schema 6 on first ordinary open and preserves feature events and plans. Older clients refuse a newer schema, so update the tools using the same file together. [Back up the database](recovery.md#before-an-upgrade) before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.

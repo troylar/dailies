@@ -23,7 +23,7 @@ from .tracker import PR_STATES, Error, require
 GROUPS = {
     "Get started": "init run changelog",
     "Find work": "demo info watch web list attention show users milestones",
-    "Plan and update": "plan link add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -209,6 +209,12 @@ Start here
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
+    a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
+    placement = a.add_mutually_exclusive_group()
+    placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")
+    placement.add_argument("--detach", action="store_true")
+    a.add_argument("--limit", type=int, default=24)
+    a.add_argument("--offset", type=int, default=0)
     a = cmd("add", "Add a task or group. Returns its local ID.")
     a.add_argument("name", type=clean)
     group = a.add_mutually_exclusive_group()
@@ -481,6 +487,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         else:
             milestone_view.snapshot(result, as_json)
         return 0
+    if action == "hierarchy":
+        from .hierarchy import command
+
+        return command(store, key, actor, opts.pop("user"), as_json, **opts)
     if action == "preflight":
         from .preflight import command
 
