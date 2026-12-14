@@ -154,5 +154,13 @@
   "web-changelog": {
     "source": "9aa91c73cfaa787e034be6aaef894e4125dd6cb93480c5b4bfc95be80dd04c57",
     "image": "18e3043afd26ce7272a428166c891ab0fbde8c7ea81d343c9d0dd8c63779218c"
+  },
+  "readme-dashboard-light": {
+    "source": "4559136c6e2175d3349d24a9d11412a14630fe008ed5230b6dbd0a5ae1bd8038",
+    "image": "94d607f5c9e84f2edf7002da825c4d75ba4f818222fba241ebe718c057322226"
+  },
+  "readme-dashboard-dark": {
+    "source": "d26b00fdc14ca528cd1efe9df71f25cff0ffd041d0a0a52936f526cf4ab87ccc",
+    "image": "2b74d4d62a75920a8023755b3b14829791785202c9d203e8ffdf2f6afa4ea6b4"
   }
 }
