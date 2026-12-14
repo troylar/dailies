@@ -49,9 +49,21 @@ test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
 
 ## Approve and verify
 
-Open the **Release** run. Check the commit, annotated tag, CI results and artifact SHA256SUMS. Review the package contents and changelog. Approve the `pypi` environment only when ready. The job checks the tag object again, verifies both checksums, publishes with attestations and compares PyPI’s public digests with the tested files.
+Open the **Release** run. Check the commit, annotated tag, CI results and artifact SHA256SUMS. Review the package contents and changelog. Approve the `pypi` environment only when ready. The job checks the tag object again, verifies both checksums, and publishes with attestations. A separate **Verify public PyPI files** job polls the public index and compares both reported digests with the CI manifest. It retries temporary errors and partial listings for a bounded period. An unexpected file or hash mismatch fails immediately.
 
 If CI fails, inspect the failed job before approving anything. If publishing fails, check which files are already on PyPI. Retry a transient failure only after verifying nothing was uploaded. For a partial upload, compare digests with the approved bundle and resolve the missing file separately. If a published package is incorrect, prepare a new patch release. Never move a published tag or reuse a published filename.
+
+## Retry public verification
+
+If **Publish** passed and **Verify public PyPI files** timed out, the package upload is complete. Re-run only **Verify public PyPI files** in GitHub Actions while the verified bundle is retained. GitHub reuses the successful CI and Publish job outputs. [Re-run a specific job](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs#re-running-a-specific-job-in-a-workflow).
+
+If you saved the CI manifest, verify from a checkout of this guide without requesting an upload.
+
+```sh
+python -m tools.verify_publication 0.4.0 /path/to/SHA256SUMS
+```
+
+Use your actual release version and its approved manifest. Keep the manifest with the release record so you can verify after GitHub's artifact retention expires. An unexpected filename or digest requires investigation before taking any further release action.
 
 ## Historical baseline
 
