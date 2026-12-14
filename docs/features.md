@@ -1,8 +1,8 @@
 # Dailies features and release status
 
-Find what you can use in the published CLI, what the 0.4 preview adds, and which workflows still need an integration or future feature.
+Find which Dailies release added each capability, how the dashboard gets its updates, and what is still planned.
 
-## Published in 0.3
+## Core tracking and the 0.3 release
 
 | Capability | What you can do |
 | --- | --- |
@@ -15,9 +15,9 @@ Find what you can use in the published CLI, what the 0.4 preview adds, and which
 | [Reports](reports.md) and [hooks](hooks.md) | Publish templated HTML or Markdown. Use the versioned JSON event stream or opt-in hooks to connect scripts. |
 | [Assistant setup](assistants.md) | Install a shared skill and launch Claude Code, OpenCode, Codex, Kiro or GitHub Copilot with tracking context. Any tool that can call the CLI can report work. |
 
-## In the 0.4 development preview
+## Added in 0.4
 
-Install the preview from a wheel or checkout. It requires Python 3.11 or later and uses database schema 6. [Preview installation](start.md#install-from-a-checkout-or-wheel).
+Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installation and upgrade options](start.md#install-dailies).
 
 | Capability | What you can do |
 | --- | --- |

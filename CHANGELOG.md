@@ -2,9 +2,9 @@
 
 Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.4.0.dev0 · Preview
+## 0.4.0 · Released
 
 **A live view of your work**
 
@@ -38,7 +38,7 @@ Use Python 3.11 or later. If your virtual environment uses an older Python, crea
 
 `python3 --version`
 
-[Install Dailies](docs/start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50)
+[Install Dailies](docs/start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50) · [#55](https://github.com/troylar/dailies/issues/55)
 
 ### Web view
 

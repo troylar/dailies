@@ -2,7 +2,7 @@
 
 See how much work is left, what your agents are doing now, and which checks still stand between a change and delivery.
 
-[Install the preview](start.md#install-from-a-checkout-or-wheel){ .md-button .md-button--primary } [Follow a working day](working-day.md){ .md-button }
+[Install Dailies](start.md#install-from-a-checkout-or-wheel){ .md-button .md-button--primary } [Follow a working day](working-day.md){ .md-button }
 
 [![Dailies shows a searchable issue list beside GH-52, where six of ten tasks are complete and unit tests are running](images/web.png)](images/web.png)
 
@@ -32,10 +32,10 @@ The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the 
 
 **Four tasks remain.** Inspect the open work or switch views to see timing, pull requests and delivery. [Tour the terminal](tour.md).
 
-## Pick the right build
+## Upgrade an existing tracker
 
-The **0.4 development preview** includes the browser, Preflight, repository refresh and the team view. Install it from a checkout or preview wheel on Python 3.11 or later. The **published 0.3 CLI** has the terminal tracker, assistant setup and signed team policies. [Compare releases and feature limits](features.md).
+Dailies 0.4 includes the browser, Preflight, repository refresh and team view. Use Python 3.11 or later. [Compare releases and feature limits](features.md).
 
-If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with the preview.
+If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with 0.4.
 
 [What’s new](changelog.md) · [Command reference](commands.md) · [Troubleshooting](help.md)

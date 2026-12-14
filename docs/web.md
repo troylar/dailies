@@ -1,6 +1,6 @@
 # Follow work in a browser
 
-**0.4 development preview** · [Install the preview from a wheel or checkout](start.md#install-from-a-checkout-or-wheel). No account, agent or real project is required for this tour.
+[Install Dailies 0.4 or later](start.md#install-dailies). No account, agent or real project is required for this tour.
 
 ```sh
 dailies web --demo

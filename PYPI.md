@@ -10,10 +10,10 @@ Dailies supports Python 3.11 or newer on macOS and Linux. Install the CLI in an 
 
 ```sh
 uv tool install dailies-tracker
-dailies demo
+dailies web --demo
 ```
 
-You can also use `pipx install dailies-tracker` or install with `python -m pip install dailies-tracker` in a virtual environment. The installed command is `dailies`. The demo uses sample data in memory. Press **q** to leave it.
+You can also use `pipx install dailies-tracker` or install with `python -m pip install dailies-tracker` in a virtual environment. The installed command is `dailies`. The web demo uses an isolated sample workspace with 15 interactive chapters. Press **Ctrl+C** in the terminal to stop it. For the terminal dashboard run `dailies demo` and press **q** to quit.
 
 ## Track your first feature
 
@@ -30,8 +30,8 @@ Dailies tracks nested work, project milestones, timed workflow steps, PR review 
 
 ## Team updates and local data
 
-Use `dailies --version` to identify your installation. Dailies 0.3.0 adds signed project policies and the `backup` and `restore` commands.
+Dailies 0.4 adds the live browser dashboard, team snapshots, nested features, revision-specific Preflight and read-only GitHub and Bitbucket Data Center PR refresh. Run `dailies --version` to identify your installation.
 
-Run `dailies info` to locate the database without upgrading it. When upgrading from 0.2.0, stop older writers, run `dailies backup before.db` with 0.3.0 and an unused destination, and update every client that opens the file. The first ordinary open in 0.3.0 upgrades the database to schema 5. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
+Run `dailies info` to locate the database without upgrading it. Before upgrading to 0.4, stop older writers and [back up your tracker](https://github.com/troylar/dailies/blob/main/docs/recovery.md#before-an-upgrade). Update every client that opens the file. The first ordinary open in 0.4 upgrades the database to schema 6. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
 
 [Source and handbook](https://github.com/troylar/dailies) · [MIT license](https://github.com/troylar/dailies/blob/main/LICENSE)
