@@ -79,7 +79,10 @@ def validate(document, recorded_at):
         "Expected a positive pull request number.",
     )
     observed = observation_time(document["observed_at"])
-    require(observed.timestamp() <= recorded_at, "Repository observation time is in the future.")
+    require(
+        observed <= datetime.fromtimestamp(recorded_at, timezone.utc),
+        "Repository observation time is in the future.",
+    )
     result = dict(document, observed_at=observed.isoformat())
     if availability != "available":
         return result

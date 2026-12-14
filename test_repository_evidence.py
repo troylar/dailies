@@ -111,6 +111,14 @@ class RepositoryEvidenceTest(unittest.TestCase):
         self.assertIsNone(receipt["review"])
         self.assertEqual(receipt["checks"], [])
 
+    def test_observation_and_local_clock_use_the_same_precision(self):
+        recorded = NOW + 0.0000007
+        observed = iso(recorded)
+        self.assertGreater(datetime.fromisoformat(observed).timestamp(), recorded)
+        self.assertEqual(repo.validate(report(recorded), recorded)["observed_at"], observed)
+        with self.assertRaisesRegex(Error, "future"):
+            repo.validate(report(recorded + 0.000002), recorded)
+
     def test_validation_and_strict_input_formats(self):
         good = report()
         self.assertEqual(repo.validate(good, NOW)["observed_at"], iso(NOW))
