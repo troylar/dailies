@@ -10,33 +10,31 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
 
-Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
+Python 3.11+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
 
 ## Quick start
 
-Dailies 0.3.0 adds guided assistant setup, session tracking, a changelog, signed policies, rollback, backup and restore. The Python distribution is `dailies-tracker`. The command is `dailies`.
-
-Install the published CLI with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. In an activated virtual environment, use `python -m pip install dailies-tracker`. Run `dailies demo` to explore in memory.
+For the **0.4 development preview**, start with the sample team. Explore the tour without creating an account, connecting an assistant or sharing data. [Install from a wheel](docs/start.md#install-from-a-checkout-or-wheel) or use this checkout.
 
 ### Install from this checkout
-
-Run these commands from the repository root.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
-dailies --version
 dailies info
-dailies policy --help
-dailies demo
+dailies web --demo
 ```
 
-**Existing database?** Stop older writers and [back up the database](docs/recovery.md#before-an-upgrade) with Dailies 0.3.0 before running an ordinary command such as `list`. Dailies 0.3.0 upgrades the local file to schema 5. Older clients cannot reopen the upgraded file. The demo, version and info commands leave your usual database alone.
+Choose **Next** to follow a feature from tasks to delivery, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+
+[![Dailies guided tour opening on the sample team](docs/images/web-tour.png)](docs/web.md#explore-the-demo)
+
+The preview reports **0.4.0.dev0** and supports schema **6**. The published **0.3.0** CLI uses schema **5**. For the terminal release use `uv tool install dailies-tracker`. If you already have a database, [back it up before opening it with the preview](docs/recovery.md#before-an-upgrade).
 
 ### Track your first change
 
-Press **q** to leave the demo. Its examples disappear on exit. Pick a new feature key and try these commands in your own database.
+Pick a new feature key and try these commands in your own database.
 
 ```sh
 dailies plan APP-42 "Invite a user" --project Portal
@@ -70,6 +68,12 @@ The dashboard checks for SQLite changes every half second. A wide terminal shows
 
 See [team settings, review rules, publishing and hooks](GUIDE.md). Example profiles live in [teams.yaml](examples/teams.yaml). Try `dailies demo --attention` or `dailies publish GH-52 --demo -o sample.html`.
 
+## See the whole team
+
+In the **0.4 development preview**, run `dailies web --demo` and choose **Team**. See which issues roll up to a shared feature, how many tasks remain and whose reports disagree. Each person keeps their own local database. [Share selected projects through a synced folder](docs/team-dashboard.md).
+
+[![Team progress with two contributors, a nested feature and a blocker](docs/images/web-team.png)](docs/team-dashboard.md)
+
 ## Manage changes to team standards
 
 A maintainer can sign team rules and distribute the finished file through a shared folder. Each developer previews the local impact, then applies the rollout. One project can require a common baseline while personal work stays independent.
@@ -90,6 +94,12 @@ Try `dailies milestones watch --demo` for a project with three milestones, a run
 
 ## Open a dashboard
 
+The **0.4 development preview** includes a live browser view. [Install this checkout](#install-from-this-checkout), then run `dailies web --demo` for sample projects or `dailies web` for your local database. [See launch options and shortcuts](docs/web.md).
+
+[![Dailies browser showing work across projects and the selected issue’s task progress and timeline](docs/images/web.png)](docs/web.md)
+
+### Terminal views
+
 ```sh
 dailies watch
 dailies watch GH-52 APP-312
@@ -102,7 +112,7 @@ Combine filters to narrow the display. Keep different selections open in separat
 
 ## Identify people and agents
 
-A person and a coding tool can report separately. Dailies defaults to your local login name. Set the person once in each shell, then give each concurrent tool a distinct name. Override either on one write with `--user` or `--agent`. Local labels provide attribution only. Anyone with access to the same writable database can supply them. Dailies has no login, permissions or remote team sync. Existing events keep their original actor and have no inferred user.
+A person and a coding tool can report separately. Dailies defaults to your local login name. Set the person once in each shell, then give each concurrent tool a distinct name. Override either on one write with `--user` or `--agent`. Local labels provide attribution only. Anyone with access to the same writable database can supply them. Dailies has no built-in accounts or permissions. Team snapshots use the access controls of your chosen folder. Existing events keep their original actor and have no inferred user.
 
 ```sh
 export DAILIES_USER=Riley

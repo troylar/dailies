@@ -18,7 +18,7 @@ See [Release Dailies](docs/releases.md) for the required checks, version policy,
 
 ## Run the project
 
-Use Python 3.9 or later on macOS or Linux. Run the following commands from the repository root.
+Use Python 3.11 or later on macOS or Linux. Run the following commands from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -34,7 +34,7 @@ The demo uses memory and the tests use disposable data. When experimenting with 
 
 ## Check coverage
 
-Use Python 3.13 for the coverage job. The application and ordinary unit tests still support Python 3.9. The optional test dependency stays out of the runtime install.
+Use Python 3.13 for the coverage job. The optional test dependency stays out of the runtime install.
 
 ```sh
 python -m pip install '.[test]'

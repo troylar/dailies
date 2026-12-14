@@ -4,9 +4,11 @@ import getpass
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,6 +148,19 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
 
 def wait_for_assistant(child):
     """The terminal sends Ctrl+C to both processes. Let the child decide whether to exit."""
+    # A KeyboardInterrupt between waitpid reaping the child and Popen saving
+    # its status can make a second wait report success. The child has already
+    # started, so changing the parent's handler here leaves its handler intact.
+    if (
+        threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    ):
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            return child.wait()
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
     while True:
         try:
             return child.wait()

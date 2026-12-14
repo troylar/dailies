@@ -2,7 +2,115 @@
 
 Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+
+## 0.4.0.dev0 · Preview
+
+**A live view of your work**
+
+### Demo tour
+
+Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.
+
+`dailies web --demo`
+
+[Walk through the sample team](docs/web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5)
+
+### Assistant skill
+
+Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.
+
+`dailies init --all --dry-run`
+
+[Verify your assistant setup](docs/assistants.md) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17)
+
+### Python support
+
+Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.
+
+`python3 --version`
+
+[Install Dailies](docs/start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50)
+
+### Web view
+
+Search projects and follow an issue’s progress, tasks and timeline in your browser.
+
+`dailies web --demo`
+
+[Launch the web view](docs/web.md) · [#28](https://github.com/troylar/dailies/issues/28)
+
+### Portfolio and briefing
+
+Explore approved milestones and nested tasks across issues. Copy the day’s progress in light or dark mode.
+
+`dailies web --demo`
+
+[Explore your projects](docs/web.md#explore-the-demo) · [#30](https://github.com/troylar/dailies/issues/30)
+
+### Agent activity
+
+Compare reported workflow timings across issues and inspect individual attempts.
+
+`dailies web --demo`
+
+[Read workflow timings](docs/web.md#follow-agent-activity) · [#32](https://github.com/troylar/dailies/issues/32)
+
+### Workflow forecast
+
+See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.
+
+`dailies web --demo`
+
+[Read remaining effort](docs/web.md#estimate-remaining-effort) · [#34](https://github.com/troylar/dailies/issues/34)
+
+### Repository evidence
+
+Import revision-specific pull request, review, and check observations from a local file.
+
+`dailies web --demo`
+
+[Import repository observations](docs/repository-status.md) · [#36](https://github.com/troylar/dailies/issues/36)
+
+### GitHub refresh
+
+Read one GitHub pull request and record its source, target and check runs locally.
+
+`dailies repo APP-42 --github 'example/portal#14'`
+
+[Refresh a GitHub change](docs/repository-status.md#refresh-one-github-pull-request) · [#38](https://github.com/troylar/dailies/issues/38)
+
+### Bitbucket Data Center refresh
+
+Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.
+
+`dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'`
+
+[Refresh a Data Center change](docs/repository-status.md#refresh-one-bitbucket-data-center-pull-request) · [#41](https://github.com/troylar/dailies/issues/41)
+
+### Preflight
+
+See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.
+
+`dailies preflight APP-42 --json`
+
+[Check a branch before pushing](docs/preflight.md) · [#43](https://github.com/troylar/dailies/issues/43)
+
+### Feature hierarchy
+
+Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.
+
+`dailies hierarchy APP-42 --under FEATURE-1`
+
+[Organize linked issues](docs/hierarchy.md) · [#45](https://github.com/troylar/dailies/issues/45)
+
+### Team dashboard
+
+Publish selected projects to a synced folder and follow combined feature progress, contributors and blockers.
+
+`dailies web --demo`
+
+[Share work with your team](docs/team-dashboard.md) · [#46](https://github.com/troylar/dailies/issues/46)
 
 ## 0.3.0 · Released
 

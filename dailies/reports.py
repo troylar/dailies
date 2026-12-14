@@ -82,6 +82,7 @@ def overview(f, t):
         "revision": f.profile.get("revision"),
         "profile_digest": f.profile.get("digest"),
         "refs": f.refs,
+        **({"parent": f.parent} if f.parent is not None else {}),
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
         "signals": signals,

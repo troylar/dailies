@@ -16,6 +16,8 @@ python -m tools.walkthroughs
 mkdocs build --strict
 ```
 
+The walkthroughs run the installed CLI from temporary directories. Local stand-ins exercise all five assistant launchers, time a real test, verify results and check session attribution. Separately [try a real assistant](assistants.md#verify-the-integration) to verify skill discovery and permissions.
+
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
 ## Refresh terminal and browser captures
@@ -27,7 +29,7 @@ python -m tools.screens --refresh
 python -m tools.screens
 ```
 
-The capture script uses the built-in demo, a fixed UTC clock, in-memory stores and the dashboard’s own ANSI output. The managed policy screen also uses the checked-in team profiles and a disposable signing key. Its fixture should agree with [step 4 of the rollback walkthrough](policies.md#4-preview-a-new-requirement). Chromium renders the terminal cells and the default HTML report. Review all fifteen images for clipping and readability. Commit the changed images and `tools/screens.json` together.
+The capture script uses the built-in demo, a fixed UTC clock, in-memory stores and the dashboard’s own ANSI output. The managed policy screen also uses the checked-in team profiles and a disposable signing key. Its fixture should agree with [step 4 of the rollback walkthrough](policies.md#4-preview-a-new-requirement). Chromium renders the terminal cells and the default HTML report. The web view uses a fixed sample response served to Chromium through a local route fixture. Review all sixteen images for clipping and readability. Commit the changed images and `tools/screens.json` together.
 
 The normal check compares both the rendered source and the image bytes with the manifest. It needs no browser. A new dashboard layout, different demo text or a changed report invalidates the matching snapshot. Visual review still matters for font rendering and layout.
 

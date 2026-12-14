@@ -2,11 +2,11 @@
 
 Use a backup to recover a database. To undo a change to the checklist, [publish a higher rollout](rollouts.md#roll-back-a-change) so work recorded since the change stays in place.
 
-Use Dailies 0.3.0 for `dailies backup` and `dailies restore`. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
+Use a client that supports your database for `dailies backup` and `dailies restore`. Use the development preview for schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
 ## Before an upgrade
 
-1. Install the [0.3.0 CLI](start.md#install-dailies) separately. Stop old writers, watch processes and hooks. Keep the old installation available until you have verified the new one.
+1. Install the [new CLI](start.md#install-dailies) in a separate environment. Stop old writers, watch processes and hooks. Keep the old installation available until you have verified the new one.
 2. Run `dailies --version` and `dailies info --json`. Confirm `database`, `schema` and `supported_schema`. Use an absolute `DAILIES_DB` if the default path is wrong.
 3. If there is an existing database, take the backup **before** running `list`, `watch`, `policy preview` or other commands that open the local store. Even a command that reads issues can trigger the schema upgrade.
 

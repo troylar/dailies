@@ -57,7 +57,7 @@
         label.textContent = 'Preview files for ' + name;
         command.textContent = 'dailies init ' + id + ' --dry-run';
         path.textContent = dir + '/skills/dailies/SKILL.md';
-        hint.textContent = 'In the second terminal, start ' + name + ' on the same issue.';
+        hint.textContent = 'In the same terminal, start ' + name + ' on the same issue.';
         launch.textContent = 'dailies run APP-42 ' + id;
       };
       tabs.append(button);

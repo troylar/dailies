@@ -12,8 +12,27 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import assistants, changelog, dashboard, milestone_view, publishing, reports, rollouts, welcome
-from dailies.demo import demo, milestone_demo
+from dailies import (
+    assistants,
+    changelog,
+    dashboard,
+    milestone_view,
+    publishing,
+    reports,
+    rollouts,
+    web,
+    welcome,
+)
+from dailies.demo import (
+    activity_demo,
+    demo,
+    forecast_demo,
+    hierarchy_demo,
+    milestone_demo,
+    preflight_demo,
+    repository_demo,
+    team_demo,
+)
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -162,7 +181,42 @@ def sources():
             yield "report", file.read_text(encoding="utf-8")
 
 
-def capture(pages):
+def browser_sample():
+    """Use the normal response and packaged assets without a running server."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sample.db"
+        store = Store(path, clock=lambda: NOW)
+        with closing(store.db):
+            milestone_demo(store)
+            demo(store)
+            activity_demo(store)
+            forecast_demo(store)
+            repository_demo(store)
+            preflight_demo(store)
+            hierarchy_demo(store)
+            web.review_demo(store)
+        team_demo(tmp, NOW)
+        with patch("dailies.storage.time.time", return_value=NOW):
+            queries = {
+                "web": "view=work&key=GH-52&history=8",
+                "web-review": "view=work&key=UI-92&project=Portal&history=8",
+                "web-preflight": "view=work&key=API-142&project=Platform",
+                "web-hierarchy": "view=work&key=PORTAL-200&project=Platform",
+                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "web-briefing": "view=briefing&project=Portal",
+                "web-activity": "view=activity&hours=1",
+                "web-forecast": "view=forecast&key=REL-17&project=Launch+checks&hypothetical=1",
+                "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
+            }
+            responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
+    assets = {
+        route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
+    }
+    return {**assets, **{name: json.dumps(body, sort_keys=True) for name, body in responses.items()}}
+
+
+def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
@@ -175,6 +229,85 @@ def capture(pages):
                 page.screenshot(path=path, full_page=True)
             else:
                 page.locator("pre").screenshot(path=path)
+        browser_page = browser.new_page(
+            viewport={"width": 1440, "height": 1080},
+            locale="en-US",
+            timezone_id="UTC",
+            reduced_motion="reduce",
+        )
+
+        def respond(route):
+            from urllib.parse import parse_qs, urlsplit
+
+            url = urlsplit(route.request.url)
+            if url.path in web.ASSETS:
+                route.fulfill(content_type=web.ASSETS[url.path][1], body=sample[url.path])
+                return
+            query = parse_qs(url.query)
+            mode = query.get("view", ["work"])[0]
+            key = {
+                "work": {
+                    "UI-92": "web-review",
+                    "API-142": "web-preflight",
+                    "PORTAL-200": "web-hierarchy",
+                }.get(query.get("key", [""])[0], "web"),
+                "portfolio": "web-milestones",
+                "team": "web-team",
+                "briefing": "web-briefing",
+                "activity": "web-activity",
+                "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
+            }[mode]
+            route.fulfill(content_type="application/json", body=sample[key])
+
+        browser_page.route("**/*", respond)
+        for name, fragment, ready, scheme in (
+            ("web", "issue=GH-52", ".now", "light"),
+            ("web-team", "view=team", ".team-total", "light"),
+            ("web-tour", "view=team&tour=team", ".tour-options", "light"),
+            ("web-review", "issue=UI-92&project=Portal&tab=Delivery&tour=review", ".review-checks", "dark"),
+            (
+                "web-preflight",
+                "issue=API-142&project=Platform&tab=Preflight",
+                ".preflight-verdict",
+                "light",
+            ),
+            ("web-hierarchy", "issue=PORTAL-200&project=Platform&tab=Hierarchy", ".tree-summary", "dark"),
+            ("web-repositories", "issue=GH-52&tab=Repositories", ".repository-observation", "dark"),
+            (
+                "web-milestones",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "#scoped-tasks [data-milestone-group]",
+                "light",
+            ),
+            ("web-briefing", "view=briefing&project=Portal", ".brief-headline", "light"),
+            ("web-activity", "view=activity", "#agent-history", "dark"),
+            (
+                "web-forecast",
+                "view=forecast&issue=REL-17&project=Launch+checks",
+                "#forecast-scenario",
+                "light",
+            ),
+            (
+                "web-dark",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "#scoped-tasks [data-milestone-group]",
+                "dark",
+            ),
+        ):
+            browser_page.emulate_media(color_scheme=scheme)
+            browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
+            browser_page.locator(ready).first.wait_for()
+            if name == "web-review":
+                assert "90%" in browser_page.locator(".review-checks").inner_text()
+            if name == "web-team":
+                assert browser_page.evaluate("pct({done:199,total:200})") == 99
+                assert browser_page.locator(".team-item").count() == 7
+            if name == "web-forecast":
+                browser_page.locator("#forecast-scenario").click()
+                browser_page.locator(".forecast-chart").wait_for()
+            if name == "web-activity":
+                browser_page.locator("[data-activity-lane]").filter(has_text="API-24").click()
+            browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
         browser.close()
 
 
@@ -183,9 +316,29 @@ def main():
     parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
     args = parser.parse_args()
     pages = dict(sources())
+    sample = browser_sample()
     if args.refresh:
         IMAGES.mkdir(exist_ok=True)
-        capture(pages)
+        capture(pages, sample)
+    assets = {route: sample[route] for route in web.ASSETS}
+    for name in (
+        "web",
+        "web-milestones",
+        "web-briefing",
+        "web-activity",
+        "web-preflight",
+        "web-hierarchy",
+        "web-team",
+        "web-review",
+    ):
+        pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-tour"] = json.dumps({"tour": "team", "board": pages["web-team"]}, sort_keys=True)
+    pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
+    pages["web-forecast"] = json.dumps(
+        {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
+        sort_keys=True,
+    )
+    pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     fingerprint = {}
     for name, source in pages.items():
         image = (IMAGES / f"{name}.png").read_bytes()

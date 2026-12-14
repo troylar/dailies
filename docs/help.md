@@ -26,7 +26,7 @@ Inspect `dailies activity KEY`. A timed command only records the step outcome. C
 
 ## The policy command is missing
 
-Run `command -v dailies`, `dailies --version` and `dailies policy --help`. A terminal may still point to the 0.2.0 installation. Activate the [environment with 0.3.0](start.md#install-dailies) in each shell.
+Run `command -v dailies`, `dailies --version` and `dailies policy --help`. Activate the [same installation](start.md#install-dailies) in both shells. For a missing web, share, hierarchy, repo or preflight command, check that the preview is on your path. Run `dailies info --json` to verify the path and supported schema.
 
 ## My managed project rejects a plan
 

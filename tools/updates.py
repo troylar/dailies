@@ -15,6 +15,25 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Python support": ("Install Dailies", "start.md#install-dailies"),
+        "Demo tour": ("Walk through the sample team", "web.md#explore-the-demo"),
+        "Assistant skill": ("Verify your assistant setup", "assistants.md"),
+        "Team dashboard": ("Share work with your team", "team-dashboard.md"),
+        "Feature hierarchy": ("Organize linked issues", "hierarchy.md"),
+        "Preflight": ("Check a branch before pushing", "preflight.md"),
+        "Bitbucket Data Center refresh": (
+            "Refresh a Data Center change",
+            "repository-status.md#refresh-one-bitbucket-data-center-pull-request",
+        ),
+        "GitHub refresh": (
+            "Refresh a GitHub change",
+            "repository-status.md#refresh-one-github-pull-request",
+        ),
+        "Repository evidence": ("Import repository observations", "repository-status.md"),
+        "Workflow forecast": ("Read remaining effort", "web.md#estimate-remaining-effort"),
+        "Agent activity": ("Read workflow timings", "web.md#follow-agent-activity"),
+        "Web view": ("Launch the web view", "web.md"),
+        "Portfolio and briefing": ("Explore your projects", "web.md#explore-the-demo"),
         "Setup": ("Connect an assistant", "assistants.md"),
         "Sessions": ("Hand off an issue", "assistants.md#switch-assistants"),
         "History": ("Read a work history", "changelog.md#what-changed-on-one-issue"),

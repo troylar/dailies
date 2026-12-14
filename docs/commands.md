@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 49 commands with `dailies` or `python -m dailies`.
+Use these 54 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.3.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -58,6 +58,14 @@ Follow progress live.
 
 ```text
 dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [--once] [keys ...]
+```
+
+### web
+
+Open the local, live, read-only dashboard.
+
+```text
+dailies web [-h] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 ```
 
 ### list
@@ -174,6 +182,14 @@ Link issue keys, URLs or other references.
 
 ```text
 dailies link [-h] [--json] [--user USER] [--agent AGENT] FEATURE refs [refs ...]
+```
+
+### hierarchy
+
+Show or change the parent feature and roll up descendant issues.
+
+```text
+dailies hierarchy [-h] [--json] [--user USER] [--agent AGENT] [--under PARENT | --detach] [--limit LIMIT] [--offset OFFSET] FEATURE
 ```
 
 ### add
@@ -400,6 +416,22 @@ List tracked pull requests.
 dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] [keys ...]
 ```
 
+### repo
+
+Read or import revision-specific repository evidence.
+
+```text
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
+```
+
+### preflight
+
+Show or import checks required before pushing.
+
+```text
+dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
+```
+
 ### review
 
 Report one checklist result for an exact PR commit.
@@ -506,6 +538,14 @@ Write a Markdown or HTML snapshot to a local file.
 
 ```text
 dailies publish [-h] --output OUTPUT [--template TEMPLATE] [--watch] [--interval SECONDS] [--demo] FEATURE
+```
+
+### share
+
+Publish selected project summaries to a team folder.
+
+```text
+dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--json]
 ```
 
 ### events

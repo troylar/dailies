@@ -3,8 +3,8 @@
 import json
 import os
 import tempfile
-import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -111,14 +111,15 @@ class TeamTest(unittest.TestCase):
                 self.assertEqual(
                     [r[0] for r in migrated.db.execute("SELECT event FROM events ORDER BY seq")], raw
                 )
-                self.assertEqual(migrated.db.execute("PRAGMA user_version").fetchone()[0], 5)
+                self.assertEqual(migrated.db.execute("PRAGMA user_version").fetchone()[0], 6)
             finally:
                 migrated.db.close()
 
     def test_views_fit(self):
+        t = datetime(2026, 12, 11, 15).timestamp()
+        self.store.clock = lambda: t
         key = demo(self.store)
         f = self.store.read(key)
-        t = time.time()
         f.title = "推送版本 • " + "长" * 150
         rows = [display.overview(f, t)]
         for plain in (True, False):
@@ -146,6 +147,8 @@ class TeamTest(unittest.TestCase):
                         self.assertEqual(len(lines), h)
                         self.assertTrue(all(dashboard.width(line) == w for line in lines), (mode, w))
                         self.assertEqual(any("\033" in line for line in lines), not plain)
+                        if mode == "today" and w >= 110:
+                            self.assertIn("Publish reviewed text", "".join(lines))
                         if mode == "show" and w >= 110:
                             for text in ["BURNDOWN", "demo/api#91", "Riley / Codex", "60%"]:
                                 self.assertIn(text, "".join(lines))

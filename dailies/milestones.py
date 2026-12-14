@@ -114,8 +114,9 @@ class FeatureScope(NamedTuple):
     identity: bytes
 
 
-def project_tasks(feature, midnight):
-    """Keep only current leaves plus a small local-day baseline for the live view."""
+def day_scope(feature, midnight):
+    """Summarize the change in open leaves from midnight or the initial plan."""
+    initial_plan = feature.events[0]["at"] >= midnight
     if feature.events[0]["at"] < midnight:
         earlier = Feature(e for e in feature.events if e["at"] < midnight)
         initial = {t.id for t in earlier.leaves()}
@@ -123,6 +124,23 @@ def project_tasks(feature, midnight):
     else:
         initial = feature.original if feature.original is not None else {t.id for t in feature.leaves()}
         done = set()
+    leaves = feature.leaves()
+    current = {task.id for task in leaves}
+    finished = {task.id for task in leaves if task.status == "done"}
+    today = Counter(
+        opening=len(initial - done),
+        added=len(current - initial),
+        removed=len((initial - done) - current),
+        reopened=len((done & current) - finished),
+        finished=len(finished - done),
+        remaining=len(current - finished),
+    )
+    return today, initial_plan, finished - done
+
+
+def project_tasks(feature, midnight):
+    """Keep current leaves plus a small local-day baseline for the live view."""
+    today, _, finished_today = day_scope(feature, midnight)
     tasks = {}
     for t in feature.leaves():
         tasks[(feature.key, t.id)] = dict(
@@ -135,18 +153,8 @@ def project_tasks(feature, midnight):
             detail=t.detail,
             since=t.since,
             test=t.test,
-            finished_today=t.status == "done" and t.id not in done,
+            finished_today=t.id in finished_today,
         )
-    current = {i for _, i in tasks}
-    finished = {i for (_, i), t in tasks.items() if t["status"] == "done"}
-    today = Counter(
-        opening=len(initial - done),
-        added=len(current - initial),
-        removed=len((initial - done) - current),
-        reopened=len((done & current) - finished),
-        finished=len(finished - done),
-        remaining=len(current - finished),
-    )
     # Include the tree, not just numeric IDs. Copies of one database can diverge
     # at the same event sequence. Hash once per changed feature.
     tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
@@ -155,34 +163,46 @@ def project_tasks(feature, midnight):
     return FeatureScope(tasks, today, children, identity)
 
 
+class ProjectScope:
+    """Reusable leaf projection without a database connection."""
+
+    def __init__(self):
+        self.features = {}
+        self.day = None
+        self.revision = 0
+
+
 class Project:
     """One consistent SQLite read per report, refreshing only changed features."""
 
-    def __init__(self, store, project):
+    def __init__(self, store, project, *, scope=None):
         self.store = store
         self.db = store.db
         self.project = project
         self.source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
-        self.cache = {}
-        self.day = None
-        self.revision = 0
+        self.scope = scope or ProjectScope()
 
     def _refresh(self, now):
         day = date.fromtimestamp(now)
-        if day != self.day:
-            self.day, self.revision, self.cache = day, 0, {}
+        if day != self.scope.day:
+            self.scope.day = day
+            self.scope.revision = 0
+            self.scope.features.clear()
         midnight = datetime.combine(day, datetime.min.time()).timestamp()
         changed = self.db.execute(
             "SELECT feature,revision FROM summaries WHERE project=? AND revision>? ORDER BY revision",
-            (self.project, self.revision),
+            (self.project, self.scope.revision),
         )
         for key, seq in changed:
-            self.cache[key] = project_tasks(self.store.read(key), midnight)
-            self.revision = seq
-        require(self.cache, f"No features in project {self.project}. Use dailies list to find a project.")
+            self.scope.features[key] = project_tasks(self.store.read(key), midnight)
+            self.scope.revision = seq
+        require(
+            self.scope.features,
+            f"No features in project {self.project}. Use dailies list to find a project.",
+        )
         leaves = {}
         daily = Counter()
-        for scope in self.cache.values():
+        for scope in self.scope.features.values():
             for ref, task in scope.tasks.items():
                 leaves[ref] = (
                     dict(task, status="stale")
@@ -192,18 +212,24 @@ class Project:
             daily.update(scope.today)
         return leaves, dict(daily)
 
+    def current(self, now):
+        """Read the approved plan inside the caller's snapshot."""
+        leaves, today = self._refresh(now)
+        active, goals = self._latest(True)
+        return self._report(goals, leaves, today, self._base(active, goals), active, now)
+
     def _base(self, active, goals):
         digest = hashlib.sha256(self.source.encode())
         # Independent copies can approve different plans at the same revision.
         digest.update(json.dumps(goals, sort_keys=True).encode())
-        for key in sorted(self.cache):
-            digest.update(self.cache[key].identity)
-        return f"v{active}/{self.revision}/{digest.hexdigest()}"
+        for key in sorted(self.scope.features):
+            digest.update(self.scope.features[key].identity)
+        return f"v{active}/{self.scope.revision}/{digest.hexdigest()}"
 
     def _retired(self, mapping, leaves):
         """Find live successors of split tasks without assigning unapproved work."""
         for key, task in sorted(mapping.keys() - leaves.keys()):
-            tree = self.cache[key].children
+            tree = self.scope.features[key].children
             pending = list(tree.get(task, ()))
             successors = []
             while pending:
@@ -256,6 +282,8 @@ class Project:
             now = self.store.clock() if now is None else now
             if operation == "history":
                 return {"project": self.project, "history": self._history()}
+            if operation == "show":
+                return self.current(now)
             leaves, today = self._refresh(now)
             active, old = self._latest(True)
             base = self._base(active, old)
@@ -282,8 +310,6 @@ class Project:
                         if any((k, i) in leaves for i in ids)
                     }
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
-            if operation == "show":
-                return self._report(old, leaves, today, base, active, now)
             latest, _ = self._latest(False)
             if operation == "draft":
                 goals = validate(document, self.project, leaves)

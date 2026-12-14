@@ -6,7 +6,7 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 ## Install and explore
 
-Dailies supports Python 3.9 or newer on macOS and Linux. Install the CLI in an isolated environment.
+Dailies supports Python 3.11 or newer on macOS and Linux. Install the CLI in an isolated environment.
 
 ```sh
 uv tool install dailies-tracker

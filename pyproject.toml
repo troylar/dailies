@@ -8,12 +8,12 @@ module-name = "dailies"
 
 [project]
 name = "dailies-tracker"
-version = "0.3.0"
+version = "0.4.0.dev0"
 description = "Local task, delivery and workflow tracking for humans and coding agents"
 readme = "PYPI.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0.2,<7", "cryptography>=43"]
 
 [project.urls]
@@ -24,14 +24,14 @@ Issues = "https://github.com/troylar/dailies/issues"
 dailies = "dailies.cli:entrypoint"
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 line-length = 108
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]
 
 [project.optional-dependencies]
-test = ["coverage>=7.18,<8; python_version >= '3.11'"]
+test = ["coverage>=7.18,<8"]
 
 [tool.coverage.run]
 branch = true

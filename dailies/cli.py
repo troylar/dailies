@@ -1,4 +1,4 @@
-"""Dailies. One local database, no services or network clients."""
+"""Dailies. One local database, optional local web view."""
 
 import argparse
 import getpass
@@ -22,13 +22,13 @@ from .tracker import PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init run changelog",
-    "Find work": "demo info watch list attention show users milestones",
-    "Plan and update": "plan link add start note wait pause resume done result drop reopen",
+    "Find work": "demo info watch web list attention show users milestones",
+    "Plan and update": "plan link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
-    "Review and deliver": "config defaults stages stage delivery pr prs review gate",
+    "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy backup restore",
-    "Report and integrate": "publish events hook record",
+    "Report and integrate": "publish share events hook record",
 }
 
 
@@ -93,6 +93,18 @@ Start here
     p.add_argument("--version", action="version", version=f"Dailies {__version__}")
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
+    browser = sub.add_parser("web", help="Open the local, live, read-only dashboard")
+    browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
+    browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
+    browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
+    browser.add_argument(
+        "--team-folder", type=clean, metavar="DIR", help="read team snapshots from this synced folder"
+    )
+    share = sub.add_parser("share", help="Publish selected project summaries to a team folder")
+    share.add_argument("--folder", type=clean, required=True)
+    share.add_argument("--project", dest="projects", type=clean, required=True, action="append")
+    share.add_argument("--as", dest="owner", type=clean, required=True, help="your team display name")
+    share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     changelog.register(sub, clean)
     policy_cli.register(sub, clean)
@@ -205,6 +217,12 @@ Start here
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
+    a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
+    placement = a.add_mutually_exclusive_group()
+    placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")
+    placement.add_argument("--detach", action="store_true")
+    a.add_argument("--limit", type=int, default=24)
+    a.add_argument("--offset", type=int, default=0)
     a = cmd("add", "Add a task or group. Returns its local ID.")
     a.add_argument("name", type=clean)
     group = a.add_mutually_exclusive_group()
@@ -265,6 +283,19 @@ Start here
         a.add_argument("--active", action="store_true", help="only currently running work")
 
     filters(cmd("list", "Show all features", False))
+    a = cmd("repo", "Read or import revision-specific repository evidence")
+    source = a.add_mutually_exclusive_group()
+    source.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    source.add_argument("--github", metavar="OWNER/REPOSITORY#NUMBER", type=clean)
+    source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
+    a = cmd("preflight", "Show or import checks required before pushing")
+    a.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    a.add_argument("--worktree", metavar="PATH", type=clean)
+    a.add_argument("--repository", metavar="HOST/OWNER/REPO", type=clean)
+    a.add_argument("--coverage-json", metavar="FILE", type=clean, help="coverage.py head report")
+    a.add_argument("--baseline-json", metavar="FILE", type=clean, help="coverage.py target report")
+    a.add_argument("--scope", type=clean, help="name of the instrumented suite")
+    a.add_argument("--junit-xml", metavar="FILE", type=clean, help="test cases from JUnit XML")
     a = cmd("record", "Append a namespaced plugin observation")
     a.add_argument("topic", type=clean)
     a.add_argument("payload", type=payload, metavar="JSON")
@@ -416,6 +447,10 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "web":
+        from .web import serve
+
+        return serve(path, **opts)
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
@@ -460,6 +495,37 @@ def execute(store, action, key, actor, opts, as_json, argv):
         else:
             milestone_view.snapshot(result, as_json)
         return 0
+    if action == "share":
+        from .team import publish
+
+        report = publish(store, **opts)
+        print(
+            json.dumps(report)
+            if as_json
+            else f"Published {report['issues']} items · revision {report['revision']} · {report['file']}"
+        )
+        return 0
+    if action == "hierarchy":
+        from .hierarchy import command
+
+        return command(store, key, actor, opts.pop("user"), as_json, **opts)
+    if action == "preflight":
+        from .preflight import command
+
+        return command(store, key, actor, opts.pop("user"), as_json, **opts)
+    if action == "repo":
+        from .repository_evidence import command
+
+        return command(
+            store,
+            key,
+            actor,
+            opts["user"],
+            opts["source"],
+            as_json,
+            github=opts["github"],
+            bitbucket_dc=opts["bitbucket_dc"],
+        )
     if action == "publish":
         from .publishing import publish
 

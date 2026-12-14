@@ -1,0 +1,76 @@
+# See the whole team's progress
+
+**0.4 development preview** · Install this checkout with `python -m pip install .` in an active virtual environment, then run `dailies web --demo` and choose **Team**.
+
+Riley and Sam each report five items. They share three, so **Everyone** shows seven. The team has eight tasks left. Expand **Verify session expiry** to see the two reports behind its four completed tasks. Select **Riley** to narrow the scope, then **Clear filters** to return to the team.
+
+[![Team dashboard showing 16 of 24 tasks complete, two contributors and one blocked issue](images/web-team.png)](images/web-team.png)
+
+## Connect your team
+
+1. Create a dedicated folder in OneDrive or another file sync service. Share it with your team and keep it available offline on each computer. Each person uses their own local path.
+2. Keep a separate local Dailies database for each contributor. Keep the SQLite files **outside** the synced folder. Restored copies of one database share a publisher identity.
+3. Agree on a unique display name per contributor and a common reference per shared issue or feature. Link related work [under a parent](hierarchy.md) in each tracker.
+4. Each contributor publishes their own selected projects. For example, Riley can run the following with a real project called Portal.
+
+```sh
+shared="$HOME/OneDrive/Dailies"
+dailies share --folder "$shared" --project Portal --as Riley
+dailies web --team-folder "$shared"
+```
+
+Sam runs the same commands on a separate computer with `--as Sam` and the local path to the same shared folder. Anyone with read access can run just the web command, even without a local tracker. The Team view includes your work once you publish it.
+
+**Publish again when you want others to see changes.** Repeat `--project` for each project you want in the same update. Each publication replaces your previous selection for that folder. The open dashboard checks for changes every few seconds. Your sync service determines when other computers receive them.
+
+## Try two contributors on one machine
+
+This example uses two fresh practice databases and a temporary folder. Both people use different local issue keys for the same work.
+
+<!-- walkthrough -->
+```sh
+practice=$(mktemp -d)
+shared="$practice/team"
+mkdir "$shared"
+for name in Riley Sam
+do
+  (
+    export DAILIES_DB="$practice/$name.db"
+    dailies plan ACCESS "Self-service access" --project Portal --ref dailies:access
+    dailies plan "$name-5" "Session expiry" --project Portal --ref 'example/portal#5'
+    dailies hierarchy "$name-5" --under ACCESS
+    dailies add "$name-5" "Verify session expiry"
+    dailies share --as "$name" --project Portal --folder "$shared"
+  )
+done
+```
+
+Run `dailies web --team-folder "$shared"` in that shell. Expect two contributors, one feature and one issue with one remaining task. Leave the browser open. Press **Ctrl+C** in the terminal to stop the web view when finished.
+
+## How counting works
+
+| What the two trackers report | What you see |
+| --- | --- |
+| The same GitHub issue URL or `owner/repo#5`, or the same full Jira URL such as `https://jira.example.org/browse/WEB-5` | One issue with each contributor's report. A bare key like `WEB-5` stays local to its tracker. |
+| A common `dailies:access` reference | One shared feature or issue. An explicit key takes precedence over tracker references. Use a distinct key for each work item. |
+| Several possible matches | A separate row marked **Review**. Agree on a single explicit reference before combining the reports. |
+| The same task counts | The board counts that issue once. It compares totals, without combining individual task lists. Give distinct work its own child issues. |
+| Different task counts | **Progress differs**. The disputed issue contributes no tasks to the totals until reports agree. Expand it to compare both versions. |
+| Different statuses, conflicting parents or a circular hierarchy | **Review**. Conflicting or circular links are left out of the tree. Check each local hierarchy and republish. |
+
+Feature totals include their own tasks and their descendants. Read the top summary for the overall total. Adding the visible rows together would count descendants twice. Tasks outside any feature stay visible. Contributor, project and search filters keep matching issues and show their parents for context. Expand a shared issue to see all its contributors, even when filtering by person.
+
+## What leaves your computer
+
+The folder contains readable JSON summaries with the publisher name, tracker ID, revision, timestamps for issue changes and publication, latest local PR and review check times when present, issue keys, titles, projects, status, recognized references, parent links within scope, progress, blocker counts and up to three current task names per issue. A fresh publication can still contain old PR evidence. Check those timestamps before relying on the update. The export omits notes, full timelines, repository path fields and raw test reports. Check titles and task names before publishing.
+
+A checksum detects damaged files. Display names are self-reported. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
+
+## If a report looks wrong
+
+- **Stale** means the last publication is over 24 hours old. Check the displayed publication time, ask the contributor to publish again and allow time for sync.
+- **Missing, delayed or incomplete** means Dailies may be showing an earlier valid copy. Check local file availability and the publisher's clock. The running viewer can retain a verified copy in memory. A fresh viewer can only read files present on disk.
+- **Conflicting snapshots** means different copies claim the same publisher and revision. Choose the original tracker, reconcile changes there and publish a newer revision. A valid earlier revision may be shown while the conflict is unresolved.
+- A snapshot is limited to 16 MiB. For a larger selection, split projects across dedicated folders. Each dashboard reads one folder.
+
+For printable updates, see [reports](reports.md). For shared development standards, see [team rules](teams.md).

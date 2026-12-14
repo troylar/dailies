@@ -3,7 +3,7 @@
 import os
 import re
 import unicodedata
-from itertools import zip_longest
+from itertools import pairwise, zip_longest
 
 from .display import attention_items, clock, duration, event_detail, identity, percent, pulls, remaining
 from .tracker import pr_key
@@ -135,7 +135,7 @@ def chart(changes, now, w, h):
         path.append((x, y, total > previous))
         previous = total
     path.append((n - 1, path[-1][1], False))
-    for (x, y, _), (xx, yy, _) in zip(path, path[1:]):
+    for (x, y, _), (xx, yy, _) in pairwise(path):
         for i in range(x + 1, xx):
             grid[y][i] = "─"
         if yy != y:

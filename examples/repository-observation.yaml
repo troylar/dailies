@@ -1,0 +1,27 @@
+# Fictional example. Use your provider's observed revisions and an accurate time.
+version: 1
+provider: github
+repository: github.com/example/portal
+number: 14
+observed_at: "2026-12-11T15:00:00+00:00"
+availability: available
+head:
+  repository: github.com/contributor/portal
+  branch: fix/email
+  commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+target:
+  repository: github.com/example/portal
+  branch: release/2.1
+  commit: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+comparison:
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  target: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  ahead: 2
+  behind: 3
+review:
+  head: ffffffffffffffffffffffffffffffffffffffff
+  state: approved
+checks:
+  - name: unit-tests
+    head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    state: failed

@@ -19,7 +19,9 @@ def heading(title, caption, size):
         return [row(ink("DAILIES", "mint", True), ink(title, "ink", True), size), ink(caption, "muted")]
     return [
         row(ink(line, tone, True), ink(text, "ink" if i == 1 else "muted", i == 1), size)
-        for i, (line, tone, text) in enumerate(zip(WORDMARK, ("mint", "mint", "sky"), ("", title, caption)))
+        for i, (line, tone, text) in enumerate(
+            zip(WORDMARK, ("mint", "mint", "sky"), ("", title, caption), strict=True)
+        )
     ]
 
 

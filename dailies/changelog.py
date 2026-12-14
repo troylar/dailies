@@ -12,6 +12,94 @@ from .tracker import require
 
 RELEASES = [
     dict(
+        version="0.4.0.dev0",
+        status="Preview",
+        title="A live view of your work",
+        issues={
+            "Web view": 28,
+            "Portfolio and briefing": 30,
+            "Agent activity": 32,
+            "Workflow forecast": 34,
+            "Repository evidence": 36,
+            "GitHub refresh": 38,
+            "Bitbucket Data Center refresh": 41,
+            "Preflight": 43,
+            "Feature hierarchy": 45,
+            "Team dashboard": 46,
+            "Demo tour": 5,
+            "Assistant skill": 4,
+            "Python support": 50,
+        },
+        fixes={"Assistant skill": [17]},
+        changes=[
+            (
+                "Demo tour",
+                "Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.",
+                "dailies web --demo",
+            ),
+            (
+                "Assistant skill",
+                "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
+                "dailies init --all --dry-run",
+            ),
+            (
+                "Python support",
+                "Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.",
+                "python3 --version",
+            ),
+            (
+                "Web view",
+                "Search projects and follow an issue’s progress, tasks and timeline in your browser.",
+                "dailies web --demo",
+            ),
+            (
+                "Portfolio and briefing",
+                "Explore approved milestones and nested tasks across issues. Copy the day’s progress in light or dark mode.",
+                "dailies web --demo",
+            ),
+            (
+                "Agent activity",
+                "Compare reported workflow timings across issues and inspect individual attempts.",
+                "dailies web --demo",
+            ),
+            (
+                "Workflow forecast",
+                "See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.",
+                "dailies web --demo",
+            ),
+            (
+                "Repository evidence",
+                "Import revision-specific pull request, review, and check observations from a local file.",
+                "dailies web --demo",
+            ),
+            (
+                "GitHub refresh",
+                "Read one GitHub pull request and record its source, target and check runs locally.",
+                "dailies repo APP-42 --github 'example/portal#14'",
+            ),
+            (
+                "Bitbucket Data Center refresh",
+                "Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.",
+                "dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'",
+            ),
+            (
+                "Preflight",
+                "See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.",
+                "dailies preflight APP-42 --json",
+            ),
+            (
+                "Feature hierarchy",
+                "Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.",
+                "dailies hierarchy APP-42 --under FEATURE-1",
+            ),
+            (
+                "Team dashboard",
+                "Publish selected projects to a synced folder and follow combined feature progress, contributors and blockers.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.3.0",
         status="Released",
         title="One issue, five coding assistants",

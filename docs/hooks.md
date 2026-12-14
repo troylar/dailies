@@ -2,6 +2,14 @@
 
 Use the JSON Lines feed to connect another program to Dailies without depending on its SQLite tables.
 
+## Choose an integration
+
+- Use `dailies show KEY --json`, `dailies activity KEY --json` or `dailies hierarchy KEY --json` for a local query in the preview. Pin the CLI version and check `dailies info --json` first.
+- Use explicit CLI commands for changes. Check the exit status, preserve stderr and verify the result before retrying a write.
+- Use the versioned event feed below for local automation. A hook inherits your environment. Only run a trusted program with the data it needs.
+
+The web dashboard uses a private, read-only loopback endpoint. Dailies currently has no supported public HTTP or MCP API. Keep the tracker local. For team use, [publish selected projects](team-dashboard.md). A skill guides the assistant's behavior. It cannot enforce access controls on a process with shell access.
+
 ## Inspect a real event
 
 Run these commands from the repository root using a fresh exercise database.

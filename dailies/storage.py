@@ -7,16 +7,23 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import rollouts
+from . import hierarchy, rollouts
 from .reports import overview
 from .tracker import Error, Feature, historical, require
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class Store:
-    def __init__(self, path, *, clock=None):
+    def __init__(self, path, *, clock=None, read_only=False):
         self.clock = clock or time.time
+        if read_only:
+            uri = Path(path).expanduser().resolve().as_uri() + "?mode=ro"
+            self.db = sqlite3.connect(uri, uri=True, timeout=2)
+            if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                self.db.close()
+                raise Error("Database version differs. Run dailies info and check the upgrade guide.")
+            return
         if path != ":memory:":
             path = Path(path).expanduser()
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -79,7 +86,11 @@ class Store:
                         project TEXT NOT NULL, rollout INTEGER NOT NULL, revision TEXT NOT NULL,
                         digest TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(project, rollout))"""
                 )
-                self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if previous < 6:
+                self.db.execute(
+                    f"CREATE INDEX IF NOT EXISTS by_parent ON summaries({hierarchy.PARENT}, feature)"
+                )
+            self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def rebuild_summaries(self):
         """Recreate the derived index from events under the caller's writer lock."""
@@ -115,6 +126,13 @@ class Store:
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
+        recent = []
+        for flow in f.flows.values():
+            if flow.attempts:
+                recent.append(flow.attempts[-1]["end"])
+            if flow.current:
+                recent.append(flow.current["last"])
+        body["workflow_at"] = max(recent, default=None)
         self.db.execute(
             "INSERT OR REPLACE INTO summaries VALUES (?,?,?,?,?)",
             (f.key, f.project, seq, json.dumps(body), json.dumps(durations)),
@@ -191,6 +209,8 @@ class Store:
                         "Feature policy out of sync. Reconcile the project before confirming delivery.",
                     )
                     require(not binding["hold"], binding["hold"])
+            if action == "parent":
+                hierarchy.validate_parent(self.db, key, data["parent"])
             was_finished = feature.delivery.finished
             changes = feature.change(action, t, actor, **data)
             if action == "plan" and defaults:

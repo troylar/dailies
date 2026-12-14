@@ -1,0 +1,294 @@
+"""Exercise the installed dashboard protocol with a real CLI writer and temporary SQLite data."""
+
+import io
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing, redirect_stdout
+from datetime import datetime
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, web
+from dailies.milestones import Project
+from dailies.storage import Store
+from dailies.tracker import Error
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "work #1.db"
+
+    def test_demo_keeps_advice_separate_from_required_review(self):
+        writer = Store(self.path)
+        with closing(writer.db):
+            web.review_demo(writer)
+        result = web.view(self.path, "key=UI-92", None, True)[2]["issue"]
+        self.assertEqual(result["done"], result["total"])
+        self.assertFalse(result["gate"]["passed"])
+        review = result["gate"]["prs"][0]
+        self.assertEqual(review["score"], 90)
+        self.assertIn("accessibility", review["advice"])
+        self.assertEqual(review["checks"][-1]["status"], "pending")
+
+    def test_demo_keeps_attempts_visible_while_real_work_ages(self):
+        started = 1797253200
+        writer = Store(self.path, clock=lambda: started)
+        with closing(writer.db):
+            web.milestone_demo(writer)
+            web.seed_demo(writer)
+            web.activity_demo(writer)
+
+        def attempts(demo):
+            view = web.view(self.path, "view=activity&hours=1", None, demo, sample_time=started)
+            return [
+                a
+                for lane in view[2]["activity"]["lanes"]
+                if lane["issue"] == "API-24"
+                for a in lane["attempts"]
+            ]
+
+        with patch("dailies.web.time.time", return_value=started + 7200):
+            self.assertEqual([a["attempt"] for a in attempts(True)], [1, 2])
+            self.assertEqual(attempts(False), [])
+            issue = web.view(self.path, "key=GH-52", None, True, sample_time=started)[2]["issue"]
+            self.assertEqual(issue["status"], "active")
+            self.assertEqual(issue["at"], started)
+
+    def test_read_only_and_results(self):
+        self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
+        self.assertFalse(self.path.exists())
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("PRAGMA user_version=4")
+        with self.assertRaisesRegex(Error, "dailies info"):
+            web.view(self.path, "", None, False)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.path = self.path.with_name("work.db")
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        web.seed_demo(writer)
+        reader = Store(self.path, read_only=True)
+        self.addCleanup(reader.db.close)
+        with self.assertRaises(sqlite3.OperationalError):
+            reader.db.execute("DELETE FROM events")
+        data = web.view(self.path, "key=GH-52&history=6", None, True)[2]
+        self.assertEqual(data["count"], 9)
+        issue = data["issue"]
+        self.assertEqual((issue["done"], issue["total"]), (6, 10))
+        self.assertEqual(len(issue["events"]), 6)
+        self.assertEqual(issue["stages"][2]["status"], "current")
+        self.assertEqual(issue["flows"][0]["steps"][2]["status"], "running")
+        self.assertNotIn("recent", issue)
+        for query in ("q=app-312", "q=RILEY&project=Dailies", "project=Dailies&key=unknown"):
+            result = web.view(self.path, query, None, False)[2]
+            self.assertEqual([row["key"] for row in result["rows"]], ["GH-52"])
+            self.assertEqual(result["issue"]["key"], "GH-52")
+        with patch.object(web, "PAGE_SIZE", 2):
+            page = web.view(self.path, "page=1&project=Portal", None, False)[2]
+            self.assertEqual((page["count"], len(page["rows"])), (3, 1))
+        self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
+
+    def test_portfolio_uses_approved_milestones_and_current_scope(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        projects = web.view(self.path, "view=portfolio", None, True)[2]["overview"]["projects"]
+        self.assertEqual([(p["name"], p["done"], p["total"]) for p in projects], [("Portal", 6, 10)])
+        query = "view=portfolio&project=Portal"
+        cache = web.web_overview.MilestoneCache()
+        with patch("dailies.storage.time.time", return_value=now):
+            status, tag, data = web.view(self.path, query, None, True, milestones=cache)
+            self.assertEqual(status, 200)
+            rows = data["overview"]["plan"]["groups"]
+            profile = rows[1]
+            self.assertEqual((profile["done"], profile["blocked"], profile["total"]), (3, 1, 5))
+            self.assertEqual({i["key"] for i in profile["issues"]}, {"API-24", "QA-12", "WEB-14"})
+            self.assertIn("test inbox", data["overview"]["focus"][0]["text"])
+            plan = Project(writer, "Portal")
+            draft = plan.run("export")
+            draft["milestones"][1]["name"] = "Contact details"
+            plan.run("draft", document=draft)
+            self.assertEqual(web.view(self.path, query, tag, True, milestones=cache)[0], 304)
+            seq = writer.latest_sequence()
+            plan.run("apply", draft="v2")
+            self.assertEqual(seq, writer.latest_sequence())
+            status, _, data = web.view(self.path, query, tag, True, milestones=cache)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["overview"]["plan"]["groups"][1]["name"], "Contact details")
+            with patch.object(
+                Store, "read", side_effect=AssertionError("Replayed unchanged issue history")
+            ):
+                fresh = web.view(self.path, query, None, True, milestones=cache)[2]
+            self.assertEqual(fresh["overview"]["plan"]["groups"][1]["name"], "Contact details")
+            read = Store.read
+            replays = []
+
+            def record_read(store, key):
+                replays.append(key)
+                return read(store, key)
+
+            writer.write("WEB-14", "drop", "Riley", id=4, detail="Moved out of scope")
+            with patch.object(Store, "read", record_read):
+                updated = web.view(self.path, query, None, True, milestones=cache)[2]
+            self.assertEqual(replays, ["WEB-14"])
+            pilot = updated["overview"]["plan"]["groups"][2]
+            self.assertTrue(pilot["scopeChanged"])
+
+    def test_milestone_tasks_keep_only_assigned_leaves_and_ancestor_path(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        writer.write("API-24", "add", "Sam", name="Excluded sibling", parent=4)
+        query = "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+        with patch("dailies.storage.time.time", return_value=now):
+            overview = web.view(self.path, query, None, True)[2]["overview"]
+            scope = overview["taskScope"]
+            self.assertEqual(scope["total"], 2)
+            self.assertEqual([task["id"] for task in scope["tasks"]], [2, 3, 4, 5])
+            self.assertEqual(scope["tasks"][1]["children"], [4])
+            self.assertEqual(scope["tasks"][2]["children"], [5])
+            self.assertEqual(scope["tasks"][3]["status"], "waiting")
+            self.assertEqual(scope["tasks"][3]["user"], "Sam")
+            self.assertNotIn(
+                "taskScope",
+                web.view(self.path, query.replace("profile", "never"), None, True)[2]["overview"],
+            )
+            empty = web.view(self.path, query.replace("profile", "pilot"), None, True)[2]["overview"]
+            self.assertEqual(empty["taskScope"]["tasks"], [])
+            writer.write("API-24", "start", "Codex", user="Sam", id=5)
+            writer.write("API-24", "result", "Codex", user="Sam", id=5, outcome="pass")
+            scope = web.view(self.path, query, None, True)[2]["overview"]["taskScope"]
+            self.assertEqual(scope["tasks"][3]["status"], "done")
+            with self.assertRaisesRegex(Error, "Invalid task page"):
+                web.view(self.path, query + "&taskPage=-1", None, True)
+
+    def test_milestone_tasks_page_contains_shared_context_and_clamps_after_removal(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        writer.write("PORT-1", "plan", "Sam", title="Account", project="Portal")
+        writer.write("PORT-1", "add", "Sam", name="Shared parent")
+        for i in range(21):
+            writer.write("PORT-1", "add", "Sam", name=f"Check {i + 1}", parent=1)
+        writer.write("PORT-1", "wait", "Sam", id=2, detail="Waiting for access")
+        self.assertEqual(
+            web.view(self.path, "view=portfolio&project=Portal", None, False)[2]["overview"]["plan"][
+                "groups"
+            ][0]["issues"][0]["next"]["rank"],
+            0,
+        )
+        query = "view=portfolio&project=Portal&milestone=unassigned&taskIssue=PORT-1"
+        scope = web.view(self.path, query, None, False)[2]["overview"]["taskScope"]
+        self.assertEqual((scope["total"], scope["page"]), (21, 0))
+        self.assertEqual(len(scope["tasks"]), 21)
+        scope = web.view(self.path, query + "&taskPage=9", None, False)[2]["overview"]["taskScope"]
+        self.assertEqual(scope["page"], 1)
+        self.assertEqual([task["id"] for task in scope["tasks"]], [1, 22])
+        writer.write("PORT-1", "drop", "Sam", id=22, detail="Removed from scope")
+        scope = web.view(self.path, query + "&taskPage=1", None, False)[2]["overview"]["taskScope"]
+        self.assertEqual((scope["total"], scope["page"]), (20, 0))
+
+    def test_daily_counts_reconcile_after_changes_and_rollover(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        earlier = now - 86400
+        writer = Store(self.path, clock=lambda: now)
+        self.addCleanup(writer.db.close)
+        writer.write("A", "plan", "Sam", title="Contact form", project="Portal", now=earlier)
+        for name in ("Old success", "Today’s success", "Obsolete"):
+            writer.write("A", "add", "Sam", name=name, now=earlier)
+        writer.write("A", "done", "Sam", id=1, now=earlier)
+        writer.write("B", "plan", "Sam", title="Package", project="Dispatch", now=earlier)
+        writer.write("B", "add", "Sam", name="Publish", now=earlier)
+        cache = web.web_overview.DailyCache()
+        with patch("dailies.storage.time.time", return_value=now) as clock:
+
+            def briefing(project=""):
+                return web.view(self.path, "view=briefing&project=" + project, None, False, cache)[2][
+                    "briefing"
+                ]
+
+            self.assertEqual(briefing()["counts"]["opening"], 3)
+            writer.write("A", "add", "Sam", name="New test")
+            writer.write("A", "done", "Sam", id=2)
+            writer.write("A", "drop", "Sam", id=3, detail="Deferred")
+            writer.write("A", "reopen", "Sam", id=1)
+            counts = briefing("Portal")["counts"]
+            self.assertEqual(
+                counts, dict(opening=2, added=1, removed=1, reopened=1, finished=1, remaining=2)
+            )
+            self.assertEqual(briefing()["counts"]["remaining"], 3)
+            self.assertEqual(briefing()["changes"][0]["key"], "A")
+            clock.return_value += 86400
+            self.assertEqual(briefing()["counts"]["opening"], 3)
+            self.assertEqual(briefing()["changes"], [])
+            clock.return_value -= 86400
+            writer.write("B", "suspend", "Sam")
+            unplanned = web.view(self.path, "view=portfolio&project=Dispatch", None, False)[2]["overview"]
+            self.assertIsNone(unplanned["plan"]["approved"])
+            self.assertEqual(unplanned["plan"]["groups"][0]["name"], "Unassigned")
+            self.assertEqual(unplanned["focus"][0]["kind"], "paused")
+            self.assertEqual(briefing()["focus"][0]["key"], "B")
+
+    def test_loopback_refresh_and_routes(self):
+        with web.server(self.path, 0, False) as http:
+            self.assertEqual(http.server_address[0], "127.0.0.1")
+            thread = threading.Thread(target=http.serve_forever, daemon=True)
+            thread.start()
+            try:
+
+                def get(route, **headers):
+                    with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
+                        client.request("GET", route, headers=headers)
+                        response = client.getresponse()
+                        return response.status, response.getheader("ETag"), response.read()
+
+                for route in web.ASSETS:
+                    status, _, content = get(route)
+                    self.assertEqual(status, 200)
+                    self.assertTrue(content)
+                self.assertEqual(get("/", Host="foreign.example")[0], 403)
+                self.assertEqual(get("/", Origin="https://foreign.example")[0], 403)
+                self.assertEqual(get("/api/work")[0], 404)
+                self.assertEqual(get("/../pyproject.toml")[0], 404)
+                headers = {"X-Dailies": "1"}
+                self.assertEqual(get("/api/work", **headers)[0], 200)
+                writer = Store(self.path)
+                self.addCleanup(writer.db.close)
+                writer.write("ABC-1", "plan", "Riley", title="Web", project="Demo")
+                with patch("dailies.storage.time.time", return_value=writer.clock()):
+                    status, tag, raw = get("/api/work", **headers)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(raw)["issue"]["total"], 0)
+                    headers["If-None-Match"] = tag
+                    self.assertEqual(get("/api/work", **headers), (304, tag, b""))
+                    writer.write("ABC-1", "add", "Riley", name="Check dashboard")
+                    status, revised, raw = get("/api/work", **headers)
+                    self.assertNotEqual(tag, revised)
+                    self.assertEqual(json.loads(raw)["issue"]["total"], 1)
+                    self.assertEqual(get("/api/work?page=-1", **headers)[0], 503)
+            finally:
+                http.shutdown()
+                thread.join()
+
+    def test_launch(self):
+        with (
+            patch.object(web.ThreadingHTTPServer, "serve_forever"),
+            patch.object(web.webbrowser, "open") as launch,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(cli.main(["web", "--demo"]), 0)
+            self.assertIn("http://127.0.0.1:", output.getvalue())
+            self.assertIn("#view=team&tour=team", output.getvalue())
+            launch.assert_called_once()
+            self.assertEqual(cli.main(["web", "--no-open", "--port", "0"]), 0)
+            launch.assert_called_once()
+        with self.assertRaises(Error):
+            web.server(self.path, 65536, False)

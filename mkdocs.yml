@@ -32,14 +32,18 @@ nav:
   - Overview: index.md
   - What’s new: changelog.md
   - Get started:
-      - Connect an assistant: assistants.md
       - Your first feature: start.md
+      - Connect an assistant: assistants.md
+      - Web dashboard: web.md
       - Dashboard tour: tour.md
       - Project milestones: milestones.md
+      - Feature hierarchy: hierarchy.md
       - Progress and timing: progress.md
   - Work together:
       - Work with agents: agents.md
+      - Team dashboard: team-dashboard.md
       - Team rules and review: teams.md
+      - Preflight before pushing: preflight.md
       - Publish a report: reports.md
       - Build a hook: hooks.md
   - Team policies and data:

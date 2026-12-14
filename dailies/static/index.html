@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Dailies · All work</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/tour.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <button id="menu" aria-label="Browse all work" data-icon="menu"></button>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <path
+            d="M3 26 13 6h6L9 26zM12 26 22 6h5L17 26zM20 26l8-16q9 16-8 16"
+            fill="currentColor"
+          /></svg
+        >Dailies
+      </div>
+      <span class="workspace" id="workspace">Local workspace</span>
+      <button id="tour-toggle" hidden aria-controls="tour">Take tour</button>
+      <nav class="views" aria-label="Workspace views">
+        <button data-view="portfolio">Portfolio</button>
+        <button data-view="work">Issues</button>
+        <button data-view="briefing">Briefing</button>
+        <button data-view="activity">Agents</button>
+        <button data-view="forecast">Forecast</button>
+        <button data-view="team">Team</button>
+      </nav>
+      <span class="connection" id="connection" role="status">Connecting</span>
+      <button id="refresh" aria-label="Refresh now" title="Refresh now" data-icon="refresh"></button>
+      <button
+        id="help"
+        aria-label="Help and appearance"
+        title="Help and appearance"
+        data-icon="help"
+      ></button>
+    </header>
+    <section id="tour" hidden aria-label="Demo tour"></section>
+    <aside id="sidebar" aria-label="Work browser">
+      <div class="filters">
+        <div class="rail-title">
+          <h2>All work <span id="count"></span></h2>
+          <button id="dismiss" aria-label="Close work browser" data-icon="close"></button>
+        </div>
+        <label class="search"
+          ><i data-icon="search"></i
+          ><input type="search" id="search" placeholder="Find work…" aria-label="Search work" /><kbd
+            >/</kbd
+          ></label
+        >
+        <label class="project"
+          ><i data-icon="folder"></i
+          ><select id="project" aria-label="Filter by project">
+            <option value="">All projects</option></select
+          ><i data-icon="down"></i
+        ></label>
+      </div>
+      <nav id="list" aria-label="Issues"></nav>
+    </aside>
+    <button id="shade" aria-label="Dismiss work browser"></button>
+    <main>
+      <div id="error" role="alert" hidden></div>
+      <div id="detail"><p>Loading work…</p></div>
+    </main>
+    <dialog>
+      <div class="rail-title">
+        <h2>Using Dailies</h2>
+        <button id="close" aria-label="Close help" data-icon="close"></button>
+      </div>
+      <p>
+        This view follows the local tracker. Update tasks, test runs and reviews from your terminal or
+        coding assistant.
+      </p>
+      <p id="mode"></p>
+      <label class="appearance" for="appearance">
+        Appearance
+        <select id="appearance">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
+      <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
+      <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>
+    </dialog>
+  </body>
+</html>
