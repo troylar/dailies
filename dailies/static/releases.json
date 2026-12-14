@@ -5,9 +5,15 @@
     "status": "Preview",
     "title": "Keep blocker labels readable",
     "issues": {
-      "Attention layout": 73
+      "Attention layout": 73,
+      "Issue updates": 75
     },
     "changes": [
+      [
+        "Issue updates",
+        "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence on demand and click recorded pull request links.",
+        "dailies web"
+      ],
       [
         "Attention layout",
         "The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.",

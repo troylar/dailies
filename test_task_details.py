@@ -182,7 +182,15 @@ class Details(unittest.TestCase):
             pickup = self.view()["issue"]["pickup"]
             self.assertEqual([s["status"] for s in pickup["sessions"]], ["stale"])
             self.assertEqual([e["kind"] for e in pickup["highlights"]], ["pr", "end", "pause", "note"])
-            self.assertIn("Check the new branch", pickup["highlights"][-1]["text"])
+            change, step, task, note = pickup["highlights"]
+            self.assertEqual((change["title"], change["outcome"]), ("org/repo#12", "open"))
+            self.assertEqual(change["url"], "https://github.com/org/repo/pull/12")
+            self.assertEqual((step["title"], step["context"], step["outcome"]), ("tests", "default", "ok"))
+            self.assertEqual(task["title"], "#1 Screen")
+            self.assertIn("Check the new branch", note["text"])
+            timeline = self.view()["issue"]["events"]
+            self.assertEqual(timeline[0]["position"], change["position"])
+            self.assertEqual(timeline[0]["url"], change["url"])
 
     def test_editor(self):
         http = self.enterContext(web.server(self.path, 0, False))

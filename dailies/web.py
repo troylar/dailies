@@ -236,7 +236,9 @@ def view(
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
                 hierarchy_offset = int(params.get("hierarchyOffset", 0))
                 detail["hierarchy"] = hierarchy.read(store, feature.key, offset=hierarchy_offset)
-                detail["events"] = changelog.history(feature, int(params.get("history", 30)))["entries"]
+                detail["events"] = changelog.history(
+                    feature, int(params.get("history", 30)), dashboard=True
+                )["entries"]
                 # Restrict the response to fields the view uses. In particular don't send raw events.
                 for name in ("recent", "sessions", "signals", "running", "profile_digest"):
                     detail.pop(name)
@@ -250,7 +252,8 @@ def view(
 def pickup(feature, sessions):
     """Keep a durable note visible even after a burst of hook traffic."""
     latest = {}
-    for event in reversed(feature.events):
+    for position in reversed(range(len(feature.events))):
+        event = feature.events[position]
         group = {
             "note": "note",
             "done": "work",
@@ -262,7 +265,7 @@ def pickup(feature, sessions):
             "pr": "review",
         }.get(event["kind"])
         if group and group not in latest:
-            latest[group] = changelog.entry(feature, event)
+            latest[group] = changelog.web_entry(feature, event, position)
             if group == "review":
                 latest[group].update(label="Pull request", text=f"{event['ref']} · {event['status']}")
             if len(latest) == 4:

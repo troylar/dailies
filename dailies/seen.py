@@ -131,7 +131,7 @@ def summarize(feature, offset, at):
             group = "Tool events"
         counts[group] += 1
         if group not in examples:
-            item = changelog.entry(feature, e)
+            item = changelog.web_entry(feature, e, index)
             if kind == "pr":
                 item.update(label="Pull request", text=f"{e['ref']} · {e['status']}")
             if group == "Repository updates":

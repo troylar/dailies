@@ -410,6 +410,33 @@ def capture(pages, sample):
                 notice.remove();
                 return fits;
             }"""), f"Attention callout at {width}px"
+        for width in (390, 1440):
+            browser_page.set_viewport_size({"width": width, "height": 844})
+            browser_page.evaluate("""() => {
+                const notes = "Two checks remain open. ".repeat(12) + "\\n<em>original evidence</em>";
+                const event = {label:"Test", title:"#19 Intake", outcome:"fail", detail:notes, at:data.now};
+                const waits = [
+                    {start:data.now-460, end:data.now-60, seconds:400, actor:"Riley", reason:"Review pending"},
+                    {start:data.now-60, end:null, seconds:60, actor:"Riley", on:"Sam", reason:notes}
+                ];
+                const test = document.createElement("section");
+                test.id = "update-layout-fixture";
+                test.innerHTML = updateRow(event, "test-update") + waitHistory({id:19, waits});
+                document.querySelector("main").append(test);
+            }""")
+            fixture = browser_page.locator("#update-layout-fixture")
+            assert fixture.get_by_text("Failed", exact=True).is_visible()
+            update = fixture.locator('[data-evidence="test-update"]')
+            assert not update.locator("p").is_visible()
+            update.locator("summary").click()
+            assert update.locator("p").inner_text().endswith("<em>original evidence</em>")
+            assert not update.locator("em").count()
+            fixture.locator(".wait-history > summary").click()
+            assert "2 waits" in fixture.inner_text()
+            assert "Began" in fixture.inner_text() and "Ended" in fixture.inner_text()
+            assert "Current wait" in fixture.inner_text() and "Still waiting" in fixture.inner_text()
+            assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            fixture.evaluate("(el) => el.remove()")
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
