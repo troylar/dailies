@@ -2,7 +2,7 @@
 
 Choose a coding assistant. Give it one small task. Watch the task appear in Dailies while you work.
 
-[Install the preview](start.md#install-from-a-checkout-or-wheel) for the complete workflow. The 0.3.0 release supports basic assistant sessions. Use the same installation for setup and reporting. Each assistant needs access to the project skill and the local `dailies` command.
+[Install Dailies 0.4 or later](start.md#install-dailies) for the complete workflow. Use the same installation for setup and reporting. Each assistant needs access to the project skill and the local `dailies` command.
 
 **What happens automatically?** Dailies installs a shared instruction file and records the start and exit of a launched session. The assistant must choose the skill, run the commands and report evidence. Installation checks cannot prove that a model followed the instructions.
 

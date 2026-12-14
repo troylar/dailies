@@ -1,6 +1,6 @@
 # Follow work in a browser
 
-**0.4 development preview** · [Install the preview from a wheel or checkout](start.md#install-from-a-checkout-or-wheel). No account, agent or real project is required for this tour.
+[Install Dailies 0.4 or later](start.md#install-dailies). No account, agent or real project is required for this tour.
 
 ```sh
 dailies web --demo
@@ -8,7 +8,7 @@ dailies web --demo
 
 ## Explore the demo
 
-Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. The examples are text. The tour never launches an assistant, contacts a code host, or shares your work. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
+Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
 
 [![Guided demo with contributor filters and a shared issue](images/web-tour.png)](images/web-tour.png)
 
@@ -19,9 +19,19 @@ Start on **Team** with two sample contributors. The demo keeps time fixed at lau
 | 9–12 · Verify | Switch between failing, passing and missing [Preflight](preflight.md) reports. Compare a recorded PR with [repository evidence](repository-status.md). See why a 90% review is still pending. |
 | 13–15 · Deliver | Find a release waiting for QA, preview a standup and explore [reports](reports.md), [events and hooks](hooks.md). |
 
-**Try the review decision.** On **Scored review gates**, UI-92 has one completed task. The required accessibility check still needs a human. An AI suggestion cannot supply that decision. See [how to define a team checklist](teams.md#verify-a-specific-revision).
+**Try the review decision.** On **Scored review gates**, UI-92 has a completed task plan. The required accessibility check still needs a human. An AI suggestion cannot supply that decision. See [how to define a team checklist](teams.md#verify-a-specific-revision).
 
 [![The completed UI-92 task still has a pending human check](images/web-review.png)](images/web-review.png)
+
+### Open the demo without a web server
+
+To make a copy for another machine, build the standalone demo from the repository root with Dailies installed.
+
+```sh
+python -m tools.demo_html Dailies-Demo.html
+```
+
+Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, all six views and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
 
 ### Explore freely
 
@@ -49,6 +59,8 @@ On the **Issues** view, select **Publish a client update**. Six of ten tasks are
 - Expand a task group to see its children. **Delivery** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
 - Read the latest events alongside the tasks. **Show earlier activity** expands the timeline up to 1,000 events. For the entire history, use `dailies timeline FEATURE`.
 - On a narrow screen, open the menu for the issue list or tap **Timeline** next to the task tabs.
+
+[![Dailies on a phone in dark mode shows the selected issue, task progress and the timeline control](images/web-mobile.png){ .phone-capture }](images/web-mobile.png)
 
 ## Open your projects
 

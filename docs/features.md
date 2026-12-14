@@ -1,78 +1,49 @@
-# Dailies features
+# Dailies features and release status
 
-Dailies is a local Python tracker for developers and AI coding agents. It turns updates from the people and tools doing the work into a progress report anyone can read.
+Find which Dailies release added each capability, how the dashboard gets its updates, and what is still planned.
 
-[Dailies 0.3.0](changelog.md) adds [guided assistant setup](assistants.md), session launching and changelogs. The development preview adds explicit [repository refresh](repository-status.md) and the [guided web demo](web.md#explore-the-demo).
-
-## Available today
-
-### One feature across tools
-
-Link multiple Jira issues to one feature. Organize multiple projects with nested tasks and tests.
-
-### Project milestones
-
-[Group tasks from multiple features](milestones.md) into a reviewed YAML plan. Track completion, recent changes and blockers while preserving the original task histories.
-
-### Live terminal dashboard
-
-Filter by project, issue, person or active work. See remaining tasks, a burndown chart and a queue of reviews, blockers and stale work.
-
-### Daily progress and scope
-
-Compare the morning plan with what actually changed. See tasks added, removed, reopened and finished, with timestamped notes.
-
-### People and coding agents
-
-Any tool that can call the CLI can create and update plans. Track sessions, handoffs and optional token and cost totals. Pause one issue and resume another.
-
-### Step-by-step timing
-
-Time planning, tests, builds and retries independently of the task list. Separate active work from waiting and pauses, even when activities overlap.
-
-### Estimates from actual work
-
-See a range for remaining tasks or workflow steps once enough timings exist. The tracker flags when blockers or limited history make an estimate unreliable.
-
-### Pull requests and quality gates
-
-Track PRs across repositories. Record review evidence against a specific revision. Weighted scores show progress, and required checks still have to pass.
-
-### Shared team workflows
-
-Choose an optional YAML profile when creating a plan. Editing its file only changes future plans. AI review feedback stays advisory.
-
-### Reports people can open
-
-Publish a tailored HTML or Markdown brief to a local or synced folder. Refresh it on demand, when the feature changes or at regular intervals.
-
-### Extensions in any language
-
-Read a versioned JSON event stream, record custom observations and use opt-in hooks to send updates to scripts or other tools.
-
-## Managed projects in 0.3.0
+## Core tracking and the 0.3 release
 
 | Capability | What you can do |
 | --- | --- |
-| [Managed projects](rollouts.md) | Pin one signing key and optional organization baseline per project. Review the local impact of a signed update. |
-| [Policy rollback](policies.md) | Return to approved rules under a higher rollout number while keeping earlier evidence in history. |
-| [Decision records](hooks.md#follow-managed-reviews) | Trace a gate confirmation to the rule digest, commit and locally reported checks. |
-| [Recovery](recovery.md) | Back up SQLite data, restore to an unused path and reestablish the current policy. |
+| [Local plans](start.md#track-a-real-change) | Track multiple projects and issues. Group nested tasks, link tracker references and record independently verifiable test results. |
+| [Milestones](milestones.md) | Approve a YAML plan for outcomes that span issues. Track progress without moving the original tasks or their history. |
+| [Terminal dashboards](tour.md) | Filter issues, inspect blockers and pending reviews, and see a timestamped timeline, daily scope changes and task burndown. |
+| [Activity and handoffs](agents.md) | Time planning, tests, builds and retries. Pause and resume work, record handoffs and attribute updates to people or agents. |
+| [Review and delivery rules](teams.md) | Choose a shared YAML profile, record evidence against a PR revision and apply weighted checks. AI feedback is advisory. |
+| [Signed policy updates](rollouts.md) | Preview and apply a rollout per project. Roll back under a higher rollout number with the decision history intact. |
+| [Reports](reports.md) and [hooks](hooks.md) | Publish templated HTML or Markdown. Use the versioned JSON event stream or opt-in hooks to connect scripts. |
+| [Assistant setup](assistants.md) | Install a shared skill and launch Claude Code, OpenCode, Codex, Kiro or GitHub Copilot with tracking context. Any tool that can call the CLI can report work. |
 
-Developers apply signed files individually. Dailies does not identify absent devices, combine team databases or provide centralized merge enforcement.
+## Added in 0.4
 
-## In the 0.4 preview
+Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installation and upgrade options](start.md#install-dailies).
 
-Run `dailies web --demo` to explore a sample team. The [web guide](web.md) walks through all six views, including daily briefings, active agents and workflow forecasts.
+| Capability | What you can do |
+| --- | --- |
+| [Guided web dashboard](web.md) | Follow work and its timeline side by side. Browse projects, milestones and daily briefings. Use light or dark mode. |
+| [Feature hierarchy](hierarchy.md) | Roll up issues and nested features. Use a local feature or link it to an external tracker issue. |
+| [Activity and forecasts](web.md#estimate-remaining-effort) | Compare agent attempts and timings. See an active-work estimate when ten comparable completed runs support it. |
+| [Preflight](preflight.md) | Import local evidence and check changed-line coverage, whole-repository coverage and team standards for the reported revision. |
+| [Repository evidence](repository-status.md) | Refresh one linked GitHub or Bitbucket Data Center PR on demand. Inspect the actual target, the recorded revision comparison and available checks. Import observations from other sources, including Bitbucket Cloud. |
+| [Team dashboard](team-dashboard.md) | Combine published summaries from separate local trackers through a synced folder such as OneDrive. Inspect source, freshness and disagreements. |
 
-- [Team dashboard](team-dashboard.md) combines selected project summaries through a synced folder.
-- [Feature hierarchy](hierarchy.md) rolls related work up through projects and nested features.
-- [Preflight](preflight.md) checks test results, changed lines, repository coverage and team standards.
-- [Repository evidence](repository-status.md) supports explicit GitHub and Bitbucket Data Center refreshes and file import for Bitbucket Cloud.
-- [Review and delivery](teams.md) shows the score and the checks still missing on each tracked pull request.
+## Where updates come from
 
-## Planned capabilities
+| Update | Source |
+| --- | --- |
+| Plans, tasks, notes and test results | A developer, coding agent or script calls the CLI. The skill guides assistants through the commands. [Verify your assistant](assistants.md#verify-the-integration). |
+| Test duration | `dailies time` runs the test command and records elapsed time and exit status. |
+| Preflight and coverage | Import evidence from your test tools. A changed revision or policy can require a fresh receipt. |
+| PR checks | Run a read-only refresh for the linked PR or import an observation from a file. Human review evidence is recorded separately. |
+| Team updates | Each contributor publishes selected projects. The sync service delivers the snapshots and the Team view reads them. |
 
-Automatic updates from issue trackers, Git and build systems. Release rules per service. Saved browser views. A public API. Forecasts that account for dependencies and parallel work.
+The launcher tests use local stand-ins. Verify skill discovery and permissions with the actual assistants your team uses. Estimates cover active work. Add review, integration and deployment evidence when discussing a ship date.
 
-[Try the demo](start.md) · [Set up a team profile](teams.md)
+## Still planned
+
+- Repository-wide PR discovery and polling, live Bitbucket Cloud refresh, and background updates from issue trackers and build systems.
+- Historical quality trends, saved dashboard views and forecasts that account for dependencies and parallel work.
+- A supported public API and MCP integration. The local CLI, event stream and hooks are available today.
+
+[Try the guided demo](web.md#explore-the-demo) · [Follow a working day](working-day.md) · [View release notes](changelog.md)

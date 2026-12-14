@@ -16,6 +16,10 @@ CHECKS = {
     "changelog": """dailies changelog GH-52 --demo --limit 6 --json | python -c 'import json,sys; data=json.load(sys.stdin); assert data["done"]==6 and len(data["entries"])==6'""",
     "milestones": """dailies milestones show Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["totals"]["percent"]==33 and d["milestones"][0]["blocked"]==1 and d["approved"]=="v1"'""",
     "start": 'test -s "$workdir/update.html"\ndailies show APP-42 --json | python -c \'import json,sys; d=json.load(sys.stdin); assert d["done"]==d["total"]==2\'',
+    "working-day": """test -s "$day/handoff.html"
+dailies show APP-42 --json |
+python -c 'import json,sys; feature=json.load(sys.stdin); assert feature["done"]==feature["total"]==2'
+dailies timeline APP-42 | grep -q 'Request review after pushing'""",
     "agents": "dailies attention UI-7 | grep -q 'Need sample draft'",
     "team-dashboard": 'test "$(find "$shared" -name "dailies-*.json" | wc -l)" -eq 2',
     "teams": "dailies gate WEB-8",

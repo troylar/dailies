@@ -2,19 +2,28 @@
 
 **What’s done? What’s left? What’s blocked?**
 
-Dailies is a local Python tracker for developers and coding agents. Group related issues into a feature, break it into nested tasks and watch the work change as people and tools report progress.
+Dailies is a local tracker for developers and coding agents. Follow related issues from nested plans and timed tests through PR review and delivery. See what changed today and what’s still waiting.
 
-[![Dailies terminal with a task tree, remaining work, burndown chart and pull requests](docs/images/show.png)](docs/tour.md)
+[![Dailies dashboard with an issue list, task progress and a timeline beside the selected issue](docs/images/web.png)](docs/web.md)
+
+**Shown above** · The browser tracks four tasks left on GH-52 while unit tests are running. [Follow a working day](docs/working-day.md) to record the same kind of progress on your own work.
 
 **[What’s new](CHANGELOG.md)** · [Connect an assistant](docs/assistants.md) · **[Visual handbook](docs/index.md)** · [First feature](docs/start.md) · [All nine views](docs/tour.md) · [Command reference](docs/commands.md) · [Troubleshooting](docs/help.md)
 
-This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
+Use the demo to compare task progress, timed activity and confirmed delivery.
 
 Python 3.11+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
 
 ## Quick start
 
-For the **0.4 development preview**, start with the sample team. Explore the tour without creating an account, connecting an assistant or sharing data. [Install from a wheel](docs/start.md#install-from-a-checkout-or-wheel) or use this checkout.
+Start with the sample team. The guided tour works without an account, assistant or real project. [See all installation options](docs/start.md#install-dailies).
+
+### Install from PyPI
+
+```sh
+uv tool install dailies-tracker
+dailies web --demo
+```
 
 ### Install from this checkout
 
@@ -26,11 +35,13 @@ dailies info
 dailies web --demo
 ```
 
-Choose **Next** to follow a feature from tasks to delivery, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+Choose **Next** to follow the Portal pilot and Dispatch release, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+
+[Build a standalone HTML demo](docs/web.md#open-the-demo-without-a-web-server) to share one offline file.
 
 [![Dailies guided tour opening on the sample team](docs/images/web-tour.png)](docs/web.md#explore-the-demo)
 
-The preview reports **0.4.0.dev0** and supports schema **6**. The published **0.3.0** CLI uses schema **5**. For the terminal release use `uv tool install dailies-tracker`. If you already have a database, [back it up before opening it with the preview](docs/recovery.md#before-an-upgrade).
+Version **0.4.0** supports database schema **6**. If you use 0.3.0 or earlier, [back up the database before upgrading](docs/recovery.md#before-an-upgrade).
 
 ### Track your first change
 
@@ -70,7 +81,7 @@ See [team settings, review rules, publishing and hooks](GUIDE.md). Example profi
 
 ## See the whole team
 
-In the **0.4 development preview**, run `dailies web --demo` and choose **Team**. See which issues roll up to a shared feature, how many tasks remain and whose reports disagree. Each person keeps their own local database. [Share selected projects through a synced folder](docs/team-dashboard.md).
+Run `dailies web --demo` and choose **Team**. See which issues roll up to a shared feature, how many tasks remain and whose reports disagree. Each person keeps their own local database. [Share selected projects through a synced folder](docs/team-dashboard.md).
 
 [![Team progress with two contributors, a nested feature and a blocker](docs/images/web-team.png)](docs/team-dashboard.md)
 
@@ -94,7 +105,7 @@ Try `dailies milestones watch --demo` for a project with three milestones, a run
 
 ## Open a dashboard
 
-The **0.4 development preview** includes a live browser view. [Install this checkout](#install-from-this-checkout), then run `dailies web --demo` for sample projects or `dailies web` for your local database. [See launch options and shortcuts](docs/web.md).
+After installing Dailies, run `dailies web --demo` for sample projects or `dailies web` for your local database. [See launch options and shortcuts](docs/web.md).
 
 [![Dailies browser showing work across projects and the selected issue’s task progress and timeline](docs/images/web.png)](docs/web.md)
 

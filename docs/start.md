@@ -2,7 +2,7 @@
 
 Go from a fresh installation to a working task list, a timed test and a status report in one terminal session.
 
-For the full guided demo, install the preview below. To track work in a real project, [connect an assistant](assistants.md) or follow the terminal exercise on this page.
+For the guided demo, install Dailies and open the web view. To track work in a real project, [connect an assistant](assistants.md) or follow the terminal exercise on this page.
 
 ## Install Dailies
 
@@ -12,31 +12,31 @@ Run `python3 --version` before installing. If it reports a version below 3.11, i
 
 ### Install from a checkout or wheel
 
-For the complete tour, open a terminal in the preview checkout or unpack the pilot kit and open its folder. Create an isolated environment.
+If you have a source checkout or a local release wheel, open a terminal in its folder. Create an isolated environment.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Pilot kit** · Run this in the directory containing the wheel.
+**Local wheel** · Run this in the directory containing the wheel.
 
 ```sh
-python -m pip install ./dailies_tracker-0.4.0.dev0-py3-none-any.whl
+python -m pip install ./dailies_tracker-0.4.0-py3-none-any.whl
 ```
 
-**Source checkout** · If you have the preview source instead, run `python -m pip install .` at its root. Use the same installation in every terminal.
+**Source checkout** · If you have the source checkout, run `python -m pip install .` at its root. Use the same installation in every terminal.
 
 ```sh
 dailies info --json
 dailies web --demo
 ```
 
-Expect version **0.4.0.dev0**, supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
+Expect version **0.4.0**, supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
 
 ### Install the published CLI
 
-For the terminal experience you can use `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. The **0.3.0** release uses schema **5**. It lacks the preview web tour, team sharing, hierarchy, repository refresh and Preflight. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
+Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Launch the guided tour with `dailies web --demo` or open the terminal demo with `dailies demo`. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
 
@@ -113,4 +113,4 @@ Open the printed HTML path. You have **2 of 2** tasks complete and no delivery s
 
 Resume regular work with `dailies list`. Use `dailies attention` to find unfinished reviews or blockers. The practice history remains in the temporary directory until your system cleans it up. Close the exercise shell to restore your normal environment.
 
-[Understand the numbers](progress.md) · [Customize the HTML report](reports.md)
+[Follow a working day](working-day.md) · [Understand the numbers](progress.md) · [Customize the HTML report](reports.md)

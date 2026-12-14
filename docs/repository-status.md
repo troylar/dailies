@@ -30,7 +30,7 @@ The GitHub CLI supplies authentication. The refresh sends only explicit read req
 
 ## Import an observation
 
-Use the [example file](https://github.com/troylar/dailies/blob/codex/36-repository-evidence/examples/repository-observation.yaml) as a template. Set the provider, repository, pull request number, and the time your tool observed the information. Use full commit hashes in the source and target records. The source can come from a fork.
+Use the [example file](https://github.com/troylar/dailies/blob/main/examples/repository-observation.yaml) as a template. Set the provider, repository, pull request number, and the time your tool observed the information. Use full commit hashes in the source and target records. The source can come from a fork.
 
 ```sh
 dailies repo APP-42 --from repository-observation.yaml

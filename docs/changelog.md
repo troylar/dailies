@@ -2,19 +2,19 @@
 
 Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before upgrading** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.4.0.dev0 · Preview
+## 0.4.0 · Released
 
 **A live view of your work**
 
 ### Demo tour
 
-Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.
+Follow a Portal pilot and a Dispatch release from planning to delivery. Export a standalone HTML demo that opens offline.
 
 `dailies web --demo`
 
-[Walk through the sample team](web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5)
+[Walk through the sample team](web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5) · [#53](https://github.com/troylar/dailies/issues/53)
 
 ### Assistant skill
 
@@ -24,13 +24,21 @@ Guide an assistant through nested work, local checks, repository observations an
 
 [Verify your assistant setup](assistants.md) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17)
 
+### Visual handbook
+
+Follow a working day from a fresh plan through timed tests, review evidence and handoff. Compare the preview and published features.
+
+`dailies web --demo`
+
+[Follow a working day](working-day.md) · [#51](https://github.com/troylar/dailies/issues/51)
+
 ### Python support
 
 Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.
 
 `python3 --version`
 
-[Install Dailies](start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50)
+[Install Dailies](start.md#install-dailies) · [#50](https://github.com/troylar/dailies/issues/50) · [#55](https://github.com/troylar/dailies/issues/55)
 
 ### Web view
 

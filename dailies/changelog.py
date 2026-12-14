@@ -12,8 +12,8 @@ from .tracker import require
 
 RELEASES = [
     dict(
-        version="0.4.0.dev0",
-        status="Preview",
+        version="0.4.0",
+        status="Released",
         title="A live view of your work",
         issues={
             "Web view": 28,
@@ -29,18 +29,24 @@ RELEASES = [
             "Demo tour": 5,
             "Assistant skill": 4,
             "Python support": 50,
+            "Visual handbook": 51,
         },
-        fixes={"Assistant skill": [17]},
+        fixes={"Assistant skill": [17], "Demo tour": [53], "Python support": [55]},
         changes=[
             (
                 "Demo tour",
-                "Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.",
+                "Follow a Portal pilot and a Dispatch release from planning to delivery. Export a standalone HTML demo that opens offline.",
                 "dailies web --demo",
             ),
             (
                 "Assistant skill",
                 "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
                 "dailies init --all --dry-run",
+            ),
+            (
+                "Visual handbook",
+                "Follow a working day from a fresh plan through timed tests, review evidence and handoff. Compare the preview and published features.",
+                "dailies web --demo",
             ),
             (
                 "Python support",
