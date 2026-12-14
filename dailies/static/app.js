@@ -74,7 +74,7 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
-const validViews = ["portfolio", "work", "briefing", "activity", "forecast"];
+const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
@@ -93,7 +93,10 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
-  if (projectName) state.set("project", projectName);
+  if (view === "team") {
+    if (teamProject) state.set("project",teamProject);
+    if (teamPerson) state.set("person",teamPerson);
+  } else if (projectName) state.set("project", projectName);
   if (selected && (view === "work" || view === "forecast")) state.set("issue", selected);
   if (view === "work" && tab !== "Tasks") state.set("tab", tab);
   if (expanded && view === "portfolio") {
@@ -791,6 +794,104 @@ function forecastView(model, evidenceOpen) {
 }
 
 
+let teamPerson = route.get("person") || "";
+let teamProject = view === "team" ? projectName : "";
+let teamSearch = "";
+if (view === "team") projectName = "";
+const openReports = new Set();
+
+function teamSidebar(board) {
+  $("#count").textContent = board.count;
+  $("#project").innerHTML = '<option value="">All projects</option>' +
+    board.projects.map((name) => `<option>${esc(name)}</option>`).join("");
+  $("#project").value = teamProject;
+  const sources = board.sources.map((source) => `<button class="issue" data-person="${esc(source.owner)}"
+    aria-current="${teamPerson === source.owner}">
+    <span class="issue-info"><strong>${esc(source.owner)}</strong>
+      <span class="mini">${source.count} items</span></span>
+    <small class="${source.stale ? "attention" : ""}">${source.stale ? "Stale · " : ""}Published ${esc(date(source.published))} · ${esc(time(source.published))}</small>
+  </button>`).join("");
+  $("#list").innerHTML = `<section><h3>Contributors</h3>
+    <button class="issue" data-person="" aria-current="${!teamPerson}"><strong>Everyone</strong></button>
+    ${sources}</section>`;
+  renderedList = renderedProjects = null;
+}
+
+function teamReport(record) {
+  return `<div class="team-report"><div><strong>${esc(record.owner)}</strong>
+    <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${record.total} own tasks</span>
+    <span>${esc(record.status)}${record.blockers ? " · " + record.blockers + " blockers" : ""}
+      ${record.working.map((activity) => " · " + esc(activity)).join("")}</span>
+    <small>Updated ${esc(date(record.updated))} ${esc(time(record.updated))} · Published ${esc(date(record.published))} ${esc(time(record.published))} · Revision ${record.revision}</small>
+    ${record.pr_updated != null ? `<small>Last PR update ${esc(date(record.pr_updated))} ${esc(time(record.pr_updated))}</small>` : ""}
+    ${record.review_updated != null ? `<small>Last review check ${esc(date(record.review_updated))} ${esc(time(record.review_updated))}</small>` : ""}
+    <small>Source ${esc(record.source)}</small></div>
+    <div>${record.refs.map((ref) => ref.startsWith("https://")
+      ? `<a rel="noopener noreferrer" target="_blank" href="${esc(ref)}">${esc(ref)}</a>`
+      : `<code>${esc(ref)}</code>`).join("")}</div></div>`;
+}
+
+function teamItem(item) {
+  const records = item.records;
+  const names = [...new Set(records.map((r) => r.owner))].join(", ");
+  const current = [...new Set(records.flatMap((r) => r.working))].join(" · ");
+  const status = item.problems.length ? "Review" : records.some((r) => r.stale) ? "Stale"
+    : item.blocked ? "Blocked" : item.childCount ? "Feature" : records[0].status;
+  const progress = item.total
+    ? `<strong>${item.done} / ${item.total}</strong><progress aria-label="Completed tasks" max="${item.total}" value="${item.done}"></progress>`
+    : item.disputed ? "Disputed" : "Unplanned";
+  const parent = item.parentTitle ? `<small>${esc(item.parentTitle)} › ${esc(records[0].key)}</small>`
+    : `<small>${esc(records[0].project)} / ${esc(records[0].key)}</small>`;
+  return `<details class="team-item level-${Math.min(4,item.depth)}" data-report="${esc(item.id)}" ${openReports.has(item.id) ? "open" : ""}>
+    <summary>
+      <div class="team-name">${parent}<strong>${esc(item.title)}</strong>
+        ${item.context ? "<small>Parent context</small>" : ""}
+        ${current ? `<small>${esc(current)}</small>` : ""}
+        ${item.problems.length ? `<small class="attention">${item.problems.join(" · ")}</small>` : ""}
+      </div>
+      <span class="team-people">${esc(names)}</span>
+      <span class="status ${item.problems.length ? "warning" : tone(status.toLowerCase())}">${esc(status)}</span>
+      <span class="team-bar">${progress}${item.disputed && item.total ? "<small>Partial</small>" : ""}</span>
+    </summary>
+    ${records.map(teamReport).join("")}
+  </details>`;
+}
+
+function teamWorkspace(board) {
+  teamSidebar(board);
+  const totals = board.totals;
+  const filters = [teamProject, teamPerson, teamSearch].filter(Boolean);
+  const warnings = board.warnings.map((msg) => `<p class="attention">${esc(msg)}</p>`).join("");
+  const incomplete = totals.disputed
+    ? `<p class="attention">Totals exclude ${totals.disputed} disputed progress ${totals.disputed === 1 ? "report" : "reports"}. Expand the rows marked Review.</p>` : "";
+  const empty = data.configured ? "No published work matches this view." :
+    "Open a shared folder with dailies web --team-folder DIR.";
+  $("#detail").innerHTML = `<section class="team-board">
+    <div class="overview-heading"><h1>Team progress</h1>
+    <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
+    </div>
+    ${warnings}${incomplete}
+    ${board.items.length ? `<section class="team-total">
+      <div><strong>${totals.done} of ${totals.total} tasks complete</strong>
+        <span>${totals.total - totals.done} remaining</span></div>
+      ${totals.total ? `<progress aria-label="Team task progress" max="${totals.total}" value="${totals.done}"></progress>` : ""}
+    </section>
+    <div class="team-head"><span>Features and issues</span><span>Contributors</span><span>Status</span><span>Tasks</span></div>
+    ${board.items.map(teamItem).join("")}` : `<p>${empty}</p>`}
+    ${board.more || board.page ? `<div class="pager"><button data-page="-1" ${board.page ? "" : "disabled"}>Previous</button>
+       <span>Page ${board.page + 1}</span><button data-page="1" ${board.more ? "" : "disabled"}>Next</button></div>` : ""}
+  </section>`;
+  document.querySelectorAll("[data-report]").forEach((el) => {
+    el.ontoggle = () => {
+      if (!el.isConnected) return;
+      if (el.open) openReports.add(el.dataset.report);
+      else openReports.delete(el.dataset.report);
+    };
+  });
+}
+
+
 function render() {
   const issue = data.issue;
   $("#workspace").classList.toggle("demo", data.demo);
@@ -802,6 +903,12 @@ function render() {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
+  if (view === "team") {
+    page = data.team.page;
+    teamWorkspace(data.team);
+    return;
+  }
   if (issue) {
     const isNew = $("#detail").dataset.issue !== issue.key;
     setSelection(issue.key);
@@ -894,6 +1001,11 @@ async function load(force = false) {
     page,
     history: historyLimit,
   });
+  if (view === "team") {
+    params.set("project",teamProject);
+    params.set("person",teamPerson);
+    params.set("q",teamSearch);
+  }
   if (view === "activity") params.set("hours", activityHours);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
@@ -948,6 +1060,7 @@ function drawer(open) {
   if (open) $("#search").focus();
 }
 function filter() {
+  if (view === "team") teamSearch = $("#search").value;
   forecastHypothetical = false;
   selected = "";
   page = 0;
@@ -959,7 +1072,8 @@ $("#search").oninput = () => {
   timer = setTimeout(filter, 150);
 };
 $("#project").onchange = (e) => {
-  projectName = e.target.value;
+  if (view === "team") teamProject = e.target.value;
+  else projectName = e.target.value;
   expanded = "";
   resetMilestoneTasks();
   saveRoute();
@@ -994,7 +1108,21 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if (button.hasAttribute("data-person") || button.id === "clear-team") {
+    teamPerson = d.person || "";
+    if (button.id === "clear-team") {
+      $("#search").value = "";
+      teamProject = "";
+    }
+    drawer(false);
+    saveRoute();
+    filter();
+  }
   if (d.view) {
+    if (d.view !== view && (view === "team" || d.view === "team")) {
+      $("#search").value = d.view === "team" ? teamSearch : "";
+      drawer(false);
+    }
     if (d.view !== view) {
       page = 0;
       forecastHypothetical = false;

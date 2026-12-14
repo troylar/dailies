@@ -80,6 +80,14 @@ Group issues and subfeatures across projects. Roll up completed and remaining ta
 
 [Organize linked issues](hierarchy.md) · [#45](https://github.com/troylar/dailies/issues/45)
 
+### Team dashboard
+
+Publish selected projects to a synced folder and follow combined feature progress, contributors and blockers.
+
+`dailies web --demo`
+
+[Share work with your team](team-dashboard.md) · [#46](https://github.com/troylar/dailies/issues/46)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

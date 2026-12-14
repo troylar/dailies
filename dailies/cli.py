@@ -28,7 +28,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy backup restore",
-    "Report and integrate": "publish events hook record",
+    "Report and integrate": "publish share events hook record",
 }
 
 
@@ -97,6 +97,14 @@ Start here
     browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
     browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
     browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
+    browser.add_argument(
+        "--team-folder", type=clean, metavar="DIR", help="read team snapshots from this synced folder"
+    )
+    share = sub.add_parser("share", help="Publish selected project summaries to a team folder")
+    share.add_argument("--folder", type=clean, required=True)
+    share.add_argument("--project", dest="projects", type=clean, required=True, action="append")
+    share.add_argument("--as", dest="owner", type=clean, required=True, help="your team display name")
+    share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     changelog.register(sub, clean)
     policy_cli.register(sub, clean)
@@ -486,6 +494,16 @@ def execute(store, action, key, actor, opts, as_json, argv):
             print(yaml.safe_dump(result, allow_unicode=True, sort_keys=False), end="")
         else:
             milestone_view.snapshot(result, as_json)
+        return 0
+    if action == "share":
+        from .team import publish
+
+        report = publish(store, **opts)
+        print(
+            json.dumps(report)
+            if as_json
+            else f"Published {report['issues']} items · revision {report['revision']} · {report['file']}"
+        )
         return 0
     if action == "hierarchy":
         from .hierarchy import command

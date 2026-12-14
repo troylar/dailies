@@ -31,6 +31,7 @@ from dailies.demo import (
     milestone_demo,
     preflight_demo,
     repository_demo,
+    team_demo,
 )
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -193,6 +194,7 @@ def browser_sample():
             repository_demo(store)
             preflight_demo(store)
             hierarchy_demo(store)
+        team_demo(tmp, NOW)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
@@ -205,6 +207,7 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
     assets = {
         route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
     }
@@ -246,6 +249,7 @@ def capture(pages, sample):
                     "PORTAL-200": "web-hierarchy",
                 }.get(query.get("key", [""])[0], "web"),
                 "portfolio": "web-milestones",
+                "team": "web-team",
                 "briefing": "web-briefing",
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
@@ -255,6 +259,7 @@ def capture(pages, sample):
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
+            ("web-team", "view=team", ".team-total", "light"),
             (
                 "web-preflight",
                 "issue=API-142&project=Platform&tab=Preflight",
@@ -287,6 +292,9 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name == "web-team":
+                assert browser_page.evaluate("pct({done:199,total:200})") == 99
+                assert browser_page.locator(".team-item").count() == 7
             if name == "web-forecast":
                 browser_page.locator("#forecast-scenario").click()
                 browser_page.locator(".forecast-chart").wait_for()
@@ -306,7 +314,15 @@ def main():
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
     assets = {route: sample[route] for route in web.ASSETS}
-    for name in ("web", "web-milestones", "web-briefing", "web-activity", "web-preflight", "web-hierarchy"):
+    for name in (
+        "web",
+        "web-milestones",
+        "web-briefing",
+        "web-activity",
+        "web-preflight",
+        "web-hierarchy",
+        "web-team",
+    ):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
     pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
     pages["web-forecast"] = json.dumps(

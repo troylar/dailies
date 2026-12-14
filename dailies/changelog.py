@@ -25,6 +25,7 @@ RELEASES = [
             "Bitbucket Data Center refresh": 41,
             "Preflight": 43,
             "Feature hierarchy": 45,
+            "Team dashboard": 46,
         },
         changes=[
             (
@@ -71,6 +72,11 @@ RELEASES = [
                 "Feature hierarchy",
                 "Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.",
                 "dailies hierarchy APP-42 --under FEATURE-1",
+            ),
+            (
+                "Team dashboard",
+                "Publish selected projects to a synced folder and follow combined feature progress, contributors and blockers.",
+                "dailies web --demo",
             ),
         ],
     ),

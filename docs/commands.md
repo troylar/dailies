@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 53 commands with `dailies` or `python -m dailies`.
+Use these 54 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -65,7 +65,7 @@ dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [-
 Open the local, live, read-only dashboard.
 
 ```text
-dailies web [-h] [--demo] [--port PORT] [--no-open]
+dailies web [-h] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 ```
 
 ### list
@@ -538,6 +538,14 @@ Write a Markdown or HTML snapshot to a local file.
 
 ```text
 dailies publish [-h] --output OUTPUT [--template TEMPLATE] [--watch] [--interval SECONDS] [--demo] FEATURE
+```
+
+### share
+
+Publish selected project summaries to a team folder.
+
+```text
+dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--json]
 ```
 
 ### events

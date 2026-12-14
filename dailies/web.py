@@ -17,6 +17,8 @@ from . import (
     preflight,
     reports,
     repository_evidence,
+    team,
+    team_view,
     web_activity,
     web_forecast,
     web_overview,
@@ -28,6 +30,7 @@ from .demo import (
     milestone_demo,
     preflight_demo,
     repository_demo,
+    team_demo,
 )
 from .demo import demo as seed_demo
 from .storage import Store
@@ -71,9 +74,20 @@ def portfolio(store, params, now):
     }
 
 
-def view(path, query, etag, sample, daily=None, milestones=None, activity=None, forecasts=None):
+def view(
+    path, query, etag, sample, daily=None, milestones=None, activity=None, forecasts=None, shared=None
+):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
+    if mode == "team":
+        now = time.time()
+        snapshots, warnings = shared.read(now) if shared else ([], [])
+        revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
+        tag = '"' + sha256(repr((query, revisions, warnings, int(now // 30))).encode()).hexdigest() + '"'
+        if tag == etag:
+            return 304, tag, None
+        board = team_view.dashboard(snapshots, warnings, now, params)
+        return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
     require(mode in ("work", "portfolio", "briefing", "activity", "forecast"), "Unknown view.")
     if not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
@@ -190,6 +204,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.milestones,
                     self.server.activity,
                     self.server.forecasts,
+                    self.server.shared,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -214,11 +229,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def server(path, port, sample):
+def server(path, port, sample, shared=None):
     require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.sample = sample
+    http.shared = shared
     http.daily = web_overview.DailyCache()
     http.milestones = web_overview.MilestoneCache()
     http.activity = web_activity.ActivityCache()
@@ -226,7 +242,8 @@ def server(path, port, sample):
     return http
 
 
-def serve(path, *, demo, port, no_open):
+def serve(path, *, demo, port, no_open, team_folder=None):
+    require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
     with TemporaryDirectory() as folder:
         if demo:
             path = Path(folder) / "demo.db"
@@ -240,8 +257,13 @@ def serve(path, *, demo, port, no_open):
                 repository_demo(sample)
                 preflight_demo(sample)
                 hierarchy_demo(sample)
-        with server(path, port, demo) as http:
+            team_folder = folder
+            team_demo(folder, started)
+        shared = team.Folder(team_folder) if team_folder else None
+        with server(path, port, demo, shared) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
+            if shared and not demo:
+                url += "#view=team"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
             if not no_open:
                 webbrowser.open(url)

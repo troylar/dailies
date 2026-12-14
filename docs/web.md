@@ -16,6 +16,10 @@ Open **Briefing** for all projects or use the project selector to narrow it. The
 
 [![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
 
+## View a team
+
+Open **Team** in the demo to see two contributors working on the same feature. Select a person in the sidebar to focus on their published work. Expand **Verify session expiry** to inspect two reports that count once in the feature total. [Connect your team through a synced folder](team-dashboard.md)
+
 ## Follow an issue
 
 [![Dailies web view showing a project list, the progress of GH-52, remaining tasks and timestamped work](images/web.png)](images/web.png)

@@ -35,6 +35,10 @@ When launched by `dailies run`, read `DAILIES_FEATURE`, `DAILIES_PROJECT`, `DAIL
 3. Import a Preflight receipt with `dailies preflight KEY --from FILE --json`. Use the actual repository, branch, tested head, target revision, observation time and the effective policy stamp. Use tool output for counts and report named checks when you have evidence for each one. For coverage.py JSON and JUnit XML, see `dailies preflight --help`.
 4. Run `dailies preflight KEY --worktree . --repository HOST/OWNER/REPO --json` before reporting push readiness. Rerun affected checks if the worktree, commit, target or policy changed. Report hosted checks and approvals when the actual results arrive.
 
+## Sharing a team update
+
+When the user asks to publish a team snapshot, use the assigned tracker, publisher name, shared directory and explicit project selection. Run `dailies share --as NAME --folder DIR --project PROJECT`, repeating the project flag for each selected project. Report the returned revision. Use the canonical Jira or GitHub issue URL as a reference. For a shared Dailies feature, use the team’s agreed `dailies:slug` reference. Confirm ambiguous matches with the developer.
+
 ## Project milestones
 
 When asked to organize work across issues, use project milestones. Inspect `dailies milestones show PROJECT --json` and export the approved YAML with `dailies milestones export PROJECT`. Preserve its source, base and existing milestone IDs. If scope_changes is nonempty, review each retired task and its successors before reporting completion. Propose measurable outcomes with success conditions. Map each feature key and leaf ID once, leave uncertain work unassigned, and preserve task history. Save the complete plan as YAML and run `dailies milestones draft PROJECT --from plan.yaml --json`.

@@ -70,6 +70,12 @@ The dashboard checks for SQLite changes every half second. A wide terminal shows
 
 See [team settings, review rules, publishing and hooks](GUIDE.md). Example profiles live in [teams.yaml](examples/teams.yaml). Try `dailies demo --attention` or `dailies publish GH-52 --demo -o sample.html`.
 
+## See the whole team
+
+In the **0.4 development preview**, run `dailies web --demo` and choose **Team**. See which issues roll up to a shared feature, how many tasks remain and whose reports disagree. Each person keeps their own local database. [Share selected projects through a synced folder](docs/team-dashboard.md).
+
+[![Team progress with two contributors, a nested feature and a blocker](docs/images/web-team.png)](docs/team-dashboard.md)
+
 ## Manage changes to team standards
 
 A maintainer can sign team rules and distribute the finished file through a shared folder. Each developer previews the local impact, then applies the rollout. One project can require a common baseline while personal work stays independent.
@@ -108,7 +114,7 @@ Combine filters to narrow the display. Keep different selections open in separat
 
 ## Identify people and agents
 
-A person and a coding tool can report separately. Dailies defaults to your local login name. Set the person once in each shell, then give each concurrent tool a distinct name. Override either on one write with `--user` or `--agent`. Local labels provide attribution only. Anyone with access to the same writable database can supply them. Dailies has no login, permissions or remote team sync. Existing events keep their original actor and have no inferred user.
+A person and a coding tool can report separately. Dailies defaults to your local login name. Set the person once in each shell, then give each concurrent tool a distinct name. Override either on one write with `--user` or `--agent`. Local labels provide attribution only. Anyone with access to the same writable database can supply them. Dailies has no built-in accounts or permissions. Team snapshots use the access controls of your chosen folder. Existing events keep their original actor and have no inferred user.
 
 ```sh
 export DAILIES_USER=Riley

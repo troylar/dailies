@@ -15,6 +15,7 @@ CHECKS = {
     "milestones": """dailies milestones show Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["totals"]["percent"]==33 and d["milestones"][0]["blocked"]==1 and d["approved"]=="v1"'""",
     "start": 'test -s "$workdir/update.html"\ndailies show APP-42 --json | python -c \'import json,sys; d=json.load(sys.stdin); assert d["done"]==d["total"]==2\'',
     "agents": "dailies attention UI-7 | grep -q 'Need sample draft'",
+    "team-dashboard": 'test "$(find "$shared" -name "dailies-*.json" | wc -l)" -eq 2',
     "teams": "dailies gate WEB-8",
     "recovery": """DAILIES_DB="$workdir/restored.db" dailies timeline DEMO-6 --json |
 python -c 'import json,sys; events=json.load(sys.stdin)["events"]; assert [e["detail"] for e in events if e["kind"]=="note"]==["Recorded before the backup"]'

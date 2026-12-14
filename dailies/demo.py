@@ -415,3 +415,81 @@ def hierarchy_demo(store):
         store.write(child, "parent", "demo", user="Riley", parent=parent)
     store.write("SEC-18", "add", "demo", user="Riley", name="Validate audit log")
     store.write("SEC-18", "done", "demo", user="Riley", id=1, detail="Verified sample audit entries")
+
+
+def team_demo(folder, now):
+    """Produce two independent example shares using the normal publication path."""
+    from contextlib import closing
+
+    from .storage import Store
+    from .team import publish
+
+    for number, owner in enumerate(("Riley", "Sam")):
+        published = now - (480 if number else 180)
+        store = Store(":memory:", clock=lambda stamp=published: stamp)
+        with closing(store.db):
+            source = f"00000000-0000-0000-0000-{number:012}"
+            store.db.execute("UPDATE metadata SET value=? WHERE key='source'", (source,))
+            store.db.commit()
+
+            def work(
+                key,
+                title,
+                parent=None,
+                ref=None,
+                total=0,
+                done=0,
+                current=None,
+                blocked=False,
+                *,
+                store=store,
+                owner=owner,
+            ):
+                store.write(key, "plan", owner, title=title, project="Portal", refs=[ref] if ref else [])
+                if parent:
+                    store.write(key, "parent", owner, parent=parent)
+                for task in range(1, total + 1):
+                    store.write(
+                        key, "add", owner, name=current if task == done + 1 and current else f"Check {task}"
+                    )
+                    if task <= done:
+                        store.write(key, "done", owner, id=task)
+                if current:
+                    if blocked:
+                        store.write(key, "wait", owner, id=done + 1, detail="Private environment note")
+                    else:
+                        store.write(key, "start", owner, id=done + 1, user=owner)
+
+            work("ACCESS", "Self-service access", ref="dailies:access")
+            work("AUTH", "Sign-in and recovery", "ACCESS", "https://jira.example.org/browse/PORTAL-200")
+            work(
+                "SEC-18" if number else "VERIFY",
+                "Verify session expiry",
+                "AUTH",
+                "https://github.com/example/auth/issues/18",
+                5,
+                4,
+            )
+            if number:
+                work(
+                    "API-32", "Reset an expired link", "AUTH", total=6, done=3, current="Run recovery tests"
+                )
+                work(
+                    "OPS-8",
+                    "Refresh the test environment",
+                    total=3,
+                    done=1,
+                    current="Start QA",
+                    blocked=True,
+                )
+            else:
+                work(
+                    "WEB-87",
+                    "Keyboard navigation",
+                    "ACCESS",
+                    total=8,
+                    done=6,
+                    current="Check the focus order",
+                )
+                work("DOC-14", "Update the support guide", total=2, done=2)
+            publish(store, folder, ["Portal"], owner)

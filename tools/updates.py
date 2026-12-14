@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Team dashboard": ("Share work with your team", "team-dashboard.md"),
         "Feature hierarchy": ("Organize linked issues", "hierarchy.md"),
         "Preflight": ("Check a branch before pushing", "preflight.md"),
         "Bitbucket Data Center refresh": (
