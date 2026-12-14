@@ -127,3 +127,8 @@ button.lookup{cursor:pointer;display:flex;align-items:center;gap:.55rem;font-siz
   .md-typeset .first-run code{font-size:.7rem}
   .md-typeset .change{padding-left:.95rem}
 }
+
+.md-typeset img.phone-capture {
+  width: min(100%, 19rem);
+  border: 1px solid #839d9a;
+}

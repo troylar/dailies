@@ -113,4 +113,4 @@ Open the printed HTML path. You have **2 of 2** tasks complete and no delivery s
 
 Resume regular work with `dailies list`. Use `dailies attention` to find unfinished reviews or blockers. The practice history remains in the temporary directory until your system cleans it up. Close the exercise shell to restore your normal environment.
 
-[Understand the numbers](progress.md) · [Customize the HTML report](reports.md)
+[Follow a working day](working-day.md) · [Understand the numbers](progress.md) · [Customize the HTML report](reports.md)

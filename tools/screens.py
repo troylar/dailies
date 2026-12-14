@@ -308,6 +308,12 @@ def capture(pages, sample):
             if name == "web-activity":
                 browser_page.locator("[data-activity-lane]").filter(has_text="API-24").click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
+        browser_page.set_viewport_size({"width": 390, "height": 844})
+        browser_page.emulate_media(color_scheme="dark")
+        browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")
+        browser_page.locator(".now").first.wait_for()
+        assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser_page.screenshot(path=IMAGES / "web-mobile.png")
         browser.close()
 
 
@@ -339,6 +345,9 @@ def main():
         sort_keys=True,
     )
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
+    pages["web-mobile"] = json.dumps(
+        {"scheme": "dark", "viewport": [390, 844], "issue": pages["web"]}, sort_keys=True
+    )
     fingerprint = {}
     for name, source in pages.items():
         image = (IMAGES / f"{name}.png").read_bytes()

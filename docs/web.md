@@ -8,7 +8,7 @@ dailies web --demo
 
 ## Explore the demo
 
-Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. The examples are text. The tour never launches an assistant, contacts a code host, or shares your work. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
+Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
 
 [![Guided demo with contributor filters and a shared issue](images/web-tour.png)](images/web-tour.png)
 
@@ -49,6 +49,8 @@ On the **Issues** view, select **Publish a client update**. Six of ten tasks are
 - Expand a task group to see its children. **Delivery** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
 - Read the latest events alongside the tasks. **Show earlier activity** expands the timeline up to 1,000 events. For the entire history, use `dailies timeline FEATURE`.
 - On a narrow screen, open the menu for the issue list or tap **Timeline** next to the task tabs.
+
+[![Dailies on a phone in dark mode shows the selected issue, task progress and the timeline control](images/web-mobile.png){ .phone-capture }](images/web-mobile.png)
 
 ## Open your projects
 

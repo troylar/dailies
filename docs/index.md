@@ -1,43 +1,41 @@
 # What’s left to ship?
 
-Dailies shows you what changed, what’s running and what still needs approval. Follow one client update from the task list to delivery in the built-in demo.
+See how much work is left, what your agents are doing now, and which checks still stand between a change and delivery.
 
-[![Dailies Tasks view showing six of ten tasks done, four left and unit tests running](images/show.png)](images/show.png)
+[Install the preview](start.md#install-from-a-checkout-or-wheel){ .md-button .md-button--primary } [Follow a working day](working-day.md){ .md-button }
 
-**Read the screen.** Riley has one task in progress. Three more are waiting under “Verify with client.” Unit tests are running, and two of six delivery stages are confirmed.
+[![Dailies shows a searchable issue list beside GH-52, where six of ten tasks are complete and unit tests are running](images/web.png)](images/web.png)
 
-**[Try the guided web demo](web.md#explore-the-demo)** · [Team dashboard](team-dashboard.md) · [What’s new](changelog.md) · [Connect an assistant](assistants.md) · [Install and try the demo](start.md) · [Tour all nine views](tour.md) · [Open the command reference](commands.md)
+**Read the work.** GH-52 has four tasks left and a draft pull request. The timeline shows when the plan changed and when tests started. Open **Delivery** to see the stages still waiting.
 
-## Choose your workflow
+```sh
+dailies web --demo
+```
 
-**Tracking your own work?** Start with a [timed test and two tasks](start.md#track-a-real-change). Use the [milestone view](milestones.md) when a goal spans issues.
+The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the Team view. You can try it without a project, account or assistant.
 
-**Working with a team?** [Combine selected project updates](team-dashboard.md) through a shared folder. Share an [optional YAML profile](teams.md) or try the [signed policy walkthrough](policies.md). The walkthrough shows how a 90% review score can still leave release blocked.
+## Choose what you need to do
 
-**Upgrading an existing database?** Read [backup and recovery](recovery.md) before opening it with the preview.
-
-## Give a useful progress update
-
-> We finished six tasks and added one after we started. Four remain. Unit tests are running, and the API change is still a draft. We’ll have a better idea of the release date once the tests and review are complete.
-
-The estimate on this screen covers the remaining **tasks**. A reviewer’s availability, a deployment window or a new requirement can change the release date.
-
-## Find your starting point
-
-| If you need to… | Start here |
+| I need to… | Open |
 | --- | --- |
-| Create a plan, run a test and see the result | [Your first feature](start.md#track-a-real-change) |
-| Plan and track outcomes across issues | [Project milestones](milestones.md) |
-| Understand a percentage or explain a changing estimate | [Progress and timing](progress.md) |
-| Check a branch before opening a PR | [Preflight](preflight.md) |
-| Refresh GitHub or Bitbucket evidence | [Repository status](repository-status.md) |
-| Connect related work across projects | [Feature hierarchy](hierarchy.md) |
-| Switch between assignments or hand one to an agent | [Work with agents](agents.md) |
-| Apply a shared checklist to pull requests | [Team rules and review](teams.md) |
-| Roll out new rules across separate developer machines | [Manage a team policy](rollouts.md) |
-| Recover lost work from a local snapshot | [Restore to a new path](recovery.md#recover-a-real-database) |
-| Send an update to someone without the CLI | [Publish a report](reports.md) |
-| Feed events into an existing tool | [Build a hook](hooks.md) |
-| Resolve a stuck step or find a missing feature | [Troubleshooting](help.md) |
+| Track my first change | [Create two tasks and run a timed test](start.md#track-a-real-change) |
+| Give my coding assistant a workflow | [Connect an assistant and verify its first update](assistants.md#verify-the-integration) |
+| See how much work is left across issues | [Plan milestones](milestones.md) · [Roll up nested features](hierarchy.md) |
+| Decide if a change is ready to push | [Read Preflight](preflight.md) · [Check the PR revision](repository-status.md) |
+| See progress across the team | [Combine summaries through a shared folder](team-dashboard.md) |
+| Share an update with someone outside my tracker | [Publish a Markdown or HTML report](reports.md) |
+| Change the team’s standards safely | [Manage a signed policy](rollouts.md) · [Practice a rollback](policies.md) |
 
-[Current features and future plans](features.md) · [Keep this guide current](maintainers.md)
+## Explore the terminal
+
+[![Terminal dashboard showing the task tree and burndown for GH-52](images/show.png)](images/show.png)
+
+**Four tasks remain.** Inspect the open work or switch views to see timing, pull requests and delivery. [Tour the terminal](tour.md).
+
+## Pick the right build
+
+The **0.4 development preview** includes the browser, Preflight, repository refresh and the team view. Install it from a checkout or preview wheel on Python 3.11 or later. The **published 0.3 CLI** has the terminal tracker, assistant setup and signed team policies. [Compare releases and feature limits](features.md).
+
+If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with the preview.
+
+[What’s new](changelog.md) · [Command reference](commands.md) · [Troubleshooting](help.md)

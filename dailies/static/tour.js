@@ -55,7 +55,7 @@ const chapters = [
     title: "Where did the time go?",
     story: "Compare elapsed, active and paused time. The factory workflow is running unit tests while four tasks remain.",
     try: "Look below the delivery stages for the individual steps and their durations.",
-    cli: "dailies activity GH-52 --json\ndailies sessions GH-52 --json",
+    cli: "dailies time GH-52 unit-tests -- python -m unittest\ndailies activity GH-52 --json\ndailies sessions GH-52 --json",
     detail: "Use begin and end for manual steps, or time for an actual command. Record the test result separately. Pause one task when switching focus. Pausing the whole issue affects everyone working on it."
   },
   {
@@ -71,8 +71,8 @@ const chapters = [
     title: "Is this ready to push?",
     story: "API-142 has two failed tests and covers 46 of 50 changed lines. That misses the 95% standard even though repository coverage improved.",
     try: "Check the uncovered lines. Select Passing for WEB-87 or Missing for DATA-33.",
-    cli: "dailies preflight API-142 --json\ndailies preflight --help",
-    detail: "Import measured JUnit and coverage reports against the tested head and target. Recheck the current worktree. A passing local check cannot confirm hosted CI."
+    cli: "dailies preflight API-142 --json\ndailies preflight API-142 --from receipt.yaml\ndailies preflight API-142 --worktree . --repository github.com/example/portal --json",
+    detail: "Import measured JUnit and coverage reports against the tested head and target. Replace receipt.yaml with your evidence file and use your checkout path to check its revisions. Confirm hosted CI separately."
   },
   {
     id: "pulls", label: "Pull requests", issue: "GH-52", tab: "Pull requests",
@@ -87,8 +87,8 @@ const chapters = [
     title: "Is the evidence current?",
     story: "GitHub and Bitbucket Data Center observations show exact branches and revisions. One review belongs to a previous head.",
     try: "Find the older review and the last known Bitbucket result. Check the observation time before relying on either.",
-    cli: "dailies repo GH-52 --json\ndailies repo --help",
-    detail: "Use an explicit read-only refresh or import local YAML or JSON. Bitbucket Cloud uses file import. No provider is contacted by this tour."
+    cli: "dailies repo GH-52 --json\ndailies repo GH-52 --github 'example/portal#14'\ndailies repo GH-52 --bitbucket-dc 'PROJ/portal#14'",
+    detail: "The refresh commands use example repositories. For a real PR, supply its identity and configure read access. Use file import for Bitbucket Cloud or other recorded observations. The tour uses sample data."
   },
   {
     id: "review", label: "Scored review gates", issue: "UI-92", project: "Portal", tab: "Delivery",
@@ -111,7 +111,7 @@ const chapters = [
     title: "What changed today?",
     story: "The briefing compares the opening plan with the latest work. Completed tasks and newly added scope are counted separately.",
     try: "Preview the standup text. Use the copy button if you want to keep this sample.",
-    cli: "dailies today API-24 --json\ndailies publish GH-52 --demo -o update.html",
+    cli: "dailies today API-24 --json\ndailies publish GH-52 --demo -o update.html\ndailies publish GH-52 --demo -o update.md",
     detail: "You can use a template to publish an issue as HTML or Markdown. Choose an output folder and audience explicitly. The demo report command creates a sample file when run in your own terminal."
   },
   {

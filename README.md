@@ -2,13 +2,15 @@
 
 **What’s done? What’s left? What’s blocked?**
 
-Dailies is a local Python tracker for developers and coding agents. Group related issues into a feature, break it into nested tasks and watch the work change as people and tools report progress.
+Dailies is a local tracker for developers and coding agents. Follow related issues from nested plans and timed tests through PR review and delivery. See what changed today and what’s still waiting.
 
-[![Dailies terminal with a task tree, remaining work, burndown chart and pull requests](docs/images/show.png)](docs/tour.md)
+[![Dailies dashboard with an issue list, task progress and a timeline beside the selected issue](docs/images/web.png)](docs/web.md)
+
+**Shown above** · The 0.4 preview tracks four tasks left on GH-52 while unit tests are running. [Follow a working day](docs/working-day.md) to record the same kind of progress on your own work.
 
 **[What’s new](CHANGELOG.md)** · [Connect an assistant](docs/assistants.md) · **[Visual handbook](docs/index.md)** · [First feature](docs/start.md) · [All nine views](docs/tour.md) · [Command reference](docs/commands.md) · [Troubleshooting](docs/help.md)
 
-This example comes from the in-memory demo. Task progress, workflow activity and delivery stages are tracked separately. A passing test alone never closes a task or confirms a release.
+Use the demo to compare task progress, timed activity and confirmed delivery.
 
 Python 3.11+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads shared team profiles. No account or server is required.
 

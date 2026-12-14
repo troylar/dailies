@@ -33,6 +33,7 @@ nav:
   - What’s new: changelog.md
   - Get started:
       - Your first feature: start.md
+      - Follow a working day: working-day.md
       - Connect an assistant: assistants.md
       - Web dashboard: web.md
       - Dashboard tour: tour.md
@@ -54,6 +55,6 @@ nav:
       - Commands: commands.md
       - Troubleshooting: help.md
       - Features: features.md
-      - Repository status proposal: repository-status.md
+      - Repository status: repository-status.md
       - Maintain the guide: maintainers.md
       - Release Dailies: releases.md

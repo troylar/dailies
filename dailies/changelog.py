@@ -29,6 +29,7 @@ RELEASES = [
             "Demo tour": 5,
             "Assistant skill": 4,
             "Python support": 50,
+            "Visual handbook": 51,
         },
         fixes={"Assistant skill": [17]},
         changes=[
@@ -41,6 +42,11 @@ RELEASES = [
                 "Assistant skill",
                 "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
                 "dailies init --all --dry-run",
+            ),
+            (
+                "Visual handbook",
+                "Follow a working day from a fresh plan through timed tests, review evidence and handoff. Compare the preview and published features.",
+                "dailies web --demo",
             ),
             (
                 "Python support",

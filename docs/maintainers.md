@@ -29,7 +29,7 @@ python -m tools.screens --refresh
 python -m tools.screens
 ```
 
-The capture script uses the built-in demo, a fixed UTC clock, in-memory stores and the dashboard’s own ANSI output. The managed policy screen also uses the checked-in team profiles and a disposable signing key. Its fixture should agree with [step 4 of the rollback walkthrough](policies.md#4-preview-a-new-requirement). Chromium renders the terminal cells and the default HTML report. The web view uses a fixed sample response served to Chromium through a local route fixture. Review all sixteen images for clipping and readability. Commit the changed images and `tools/screens.json` together.
+The capture script uses the built-in demo, a fixed UTC clock, in-memory stores and the dashboard’s own ANSI output. The managed policy screen also uses the checked-in team profiles and a disposable signing key. Its fixture should agree with [step 4 of the rollback walkthrough](policies.md#4-preview-a-new-requirement). Chromium renders the terminal cells and the default HTML report. The web captures use the packaged frontend and deterministic responses from the web view, served to Chromium through a local route fixture. Review the generated terminal, report, desktop and mobile captures for clipping and readability. The command prints the number of screens checked. Commit the changed images and `tools/screens.json` together.
 
 The normal check compares both the rendered source and the image bytes with the manifest. It needs no browser. A new dashboard layout, different demo text or a changed report invalidates the matching snapshot. Visual review still matters for font rendering and layout.
 

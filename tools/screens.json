@@ -4,8 +4,8 @@
     "image": "cda1c121efc3f002f635c9f96135b712cd705c356b78171274a92a7f2109c47a"
   },
   "release": {
-    "source": "33534621d05c8289bf73a0d2f4f7b64b0215f8fecb7ed4bfbccfa82a0ba854c1",
-    "image": "6843aefab59c526bf57a878436c38d7d088097c49c2810d89ae2af533066ef75"
+    "source": "ba0318e53aa05fe8998e175a9be2e755420760bab893047e157d98be025898de",
+    "image": "bd63913d08923c57e043af8b73585783285bbedf13350ec7f3850e7a0134d557"
   },
   "changes": {
     "source": "50d11359f4913b272ff0316bf5aacf4c57f0e9124e71ab95068e7374ae234ee3",
@@ -60,51 +60,55 @@
     "image": "428c637e99c351bcf847141024262404614e4d63b8fb7ad18fb4316a6c690ce6"
   },
   "web": {
-    "source": "f6c4e38ad8c614bd92d4f7d73a5fc5d8be29e7cba9cbe837d7fa6e5a0d3558d7",
+    "source": "14dbed4940ffd59a3b78abdfbcb17f67867e0246ee2d77d0e5ca76e0bab76ab8",
     "image": "21d619d5b1c14f32bae5df0a2bf6d2bd3bf301a83e5057509450311f9a77be98"
   },
   "web-milestones": {
-    "source": "0b805e9e71c18610c1b69d174d7d09a6fc22ce72306b4d66a4aac05dd77afae6",
+    "source": "623f6925dd53b5ef743d7bbced4dc1aaf14769ed47c426480509ac2972232576",
     "image": "7307c040a3660db05e99e76df3899b53dce2438cea6823e722b08933ad571e0e"
   },
   "web-briefing": {
-    "source": "9be211b171d7f35af419591673a5e54d5672aec63e71ffc98fabdec284bb6fb0",
-    "image": "0a927e3b64312c53ddf2cafe2cba874e245a9be7750b63f53070887cfafff0db"
+    "source": "c97748546a08ffb92ef442a8fbbeb17eef99172a5034b834e839616892f06f6e",
+    "image": "9a3b2ff72d20cfcbb121f4ca77bc50902ea1c835958d222cad89c23ce1436a81"
   },
   "web-activity": {
-    "source": "a452f856b20c011fe1e05db179eea9c3ae518fd2d72b18a7c6b831bf03b84f4c",
+    "source": "e097b46543c88e8c7d09abb6f1ab6ee9e8a109d30b67b08cd8e080a939ab729e",
     "image": "ebd84b2eb898d034ef3a6b71ea0396f3d8b8ea62ba3a39e71764899c8a66936e"
   },
   "web-preflight": {
-    "source": "b98dad74a8d08cef4f541f21b8246672fc8b2e04a233a928750d289748600abe",
+    "source": "0b4c966d8701e0b77dc1ed6ddb57fb59620cdc1f1d06d26c5a202063f637a9a3",
     "image": "b1832f2d8c8f205520300fc55456e9af2dc691ab77a322368d409a4ce7c50e4c"
   },
   "web-hierarchy": {
-    "source": "048704512374c68f5aef09bf9b7dd1cd4f81318ec5a9778f335c775c3aec6eed",
+    "source": "0c09fd72451121fd7cc62e7bb7a7a248e93dbac97c3734f4472a46e7d4627748",
     "image": "b91f2ded05815e470a4ede37dfe70ad5dd017c9f2af833d109c963b3aa068133"
   },
   "web-team": {
-    "source": "1a96916e7250d2e038889df89bfa0cf3fc2f56c0ad08b31ed542c36259f5c185",
+    "source": "0d20bc725199507dc98138907d42c0f24ed4b52091b75a35186c537f91aa5059",
     "image": "4d819464b0779ace8202be06abb8486655bcf18df37e6e7d5741509f2523edd2"
   },
   "web-review": {
-    "source": "d1d605b175a863a592a0f9322456106ba090498f16fddd8823636f1b2a86e324",
+    "source": "eba6c9c7a67a502c98967ab0fba5eaed7eeb78863919b97c51cc9ea04db7be88",
     "image": "bfa85af162b33c2140130818659b7655e1e60a62221434e59ae92c19b64069c9"
   },
   "web-tour": {
-    "source": "24177cf848215b53f8b1811a82711f100f624d73e57c9cfff26d8282404ca658",
+    "source": "411e3d6c72c6ed467b5bc2f0ae5b309db239ac1f34c9c7bc2edd74ec5d0c6a87",
     "image": "e2491002cda17c028277cb60182d89e34df1af0dcd9c51714af838990d777562"
   },
   "web-repositories": {
-    "source": "89dfd9c635178d00044a710558e7f122a71fd477ac8f4508601945a0ba13ace5",
+    "source": "cf096d8f21b78f1b832a78f164be0a55eb46cf64e1ed9333e83b33a3c13536df",
     "image": "2dd49bf4239bfe7a9351966447a11018f0467eacae905fa9b5ebe0240fb1a19e"
   },
   "web-forecast": {
-    "source": "c6ee7e4bfab5419aa7e0436859a2995ab5bb31131c9cf915c5a4f20631934baa",
+    "source": "d10125e9cf9c395e8914b294f05aa2ce75b858b9af97e91da04b587ee580f27a",
     "image": "e18c0bad55fabdc56c26dca7f0c9fdb4685dd28f12903959505e23671f02f428"
   },
   "web-dark": {
-    "source": "d163269decd69fdbc010fc90d7208844c0fe85f46ea3aba195ac21791db83115",
+    "source": "9b28e2c91cd086997238d670af91500edf2363fb13b9fe6d741d87c460285d17",
     "image": "7083b7d0765ea323fe0343f6af732a1d25f08b289e402e76851c10b79338190b"
+  },
+  "web-mobile": {
+    "source": "0d0e1716cec068815eade4319fe25acd9ec15c6944c9d2b2e0ab6eecfb6d1886",
+    "image": "96c7996b8faca7916db7427993e0f3d74c8d64ee608fe962b6b819e0a97d1312"
   }
 }

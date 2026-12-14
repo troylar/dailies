@@ -24,6 +24,14 @@ Guide an assistant through nested work, local checks, repository observations an
 
 [Verify your assistant setup](assistants.md) · [#4](https://github.com/troylar/dailies/issues/4) · [#17](https://github.com/troylar/dailies/issues/17)
 
+### Visual handbook
+
+Follow a working day from a fresh plan through timed tests, review evidence and handoff. Compare the preview and published features.
+
+`dailies web --demo`
+
+[Follow a working day](working-day.md) · [#51](https://github.com/troylar/dailies/issues/51)
+
 ### Python support
 
 Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.
