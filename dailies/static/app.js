@@ -1002,7 +1002,7 @@ function render() {
   $("#workspace").classList.toggle("demo", data.demo);
   $("#workspace").textContent = data.demo ? "Demo workspace" : "Local workspace";
   $("#mode").textContent = data.demo
-    ? "This demo uses sample projects. Run dailies web to see your own work."
+    ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
   document.querySelectorAll("[data-view]").forEach((button) => {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
@@ -1146,7 +1146,7 @@ async function load(force = false) {
       }
     }
     $("#error").hidden = true;
-    $("#connection").textContent = "Live";
+    $("#connection").textContent = data?.demo ? "Demo" : "Live";
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;

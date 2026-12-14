@@ -8,7 +8,7 @@ dailies web --demo
 
 ## Explore the demo
 
-Start on **Team** with two sample contributors. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. The examples are text. The tour never launches an assistant, contacts a code host, or shares your work. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
+Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. The examples are text. The tour never launches an assistant, contacts a code host, or shares your work. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
 
 [![Guided demo with contributor filters and a shared issue](images/web-tour.png)](images/web-tour.png)
 

@@ -77,12 +77,23 @@ def portfolio(store, params, now):
 
 
 def view(
-    path, query, etag, sample, daily=None, milestones=None, activity=None, forecasts=None, shared=None
+    path,
+    query,
+    etag,
+    sample,
+    daily=None,
+    milestones=None,
+    activity=None,
+    forecasts=None,
+    shared=None,
+    *,
+    sample_time=None,
 ):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
+    # Demo chapters refer to specific attempts in a fixed time window.
+    now = sample_time if sample and sample_time is not None else time.time()
     if mode == "team":
-        now = time.time()
         snapshots, warnings = shared.read(now) if shared else ([], [])
         revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
         tag = '"' + sha256(repr((query, revisions, warnings, int(now // 30))).encode()).hexdigest() + '"'
@@ -96,7 +107,6 @@ def view(
     store = Store(path, read_only=True)
     with closing(store.db):
         store.db.execute("BEGIN")
-        now = store.clock()
         source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         sequence = store.latest_sequence()
         project = params.get("project", "")
@@ -207,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.activity,
                     self.server.forecasts,
                     self.server.shared,
+                    sample_time=self.server.sample_time,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -231,11 +242,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def server(path, port, sample, shared=None):
+def server(path, port, sample, shared=None, *, sample_time=None):
     require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.sample = sample
+    http.sample_time = sample_time
     http.shared = shared
     http.daily = web_overview.DailyCache()
     http.milestones = web_overview.MilestoneCache()
@@ -263,7 +275,7 @@ def serve(path, *, demo, port, no_open, team_folder=None):
             team_folder = folder
             team_demo(folder, started)
         shared = team.Folder(team_folder) if team_folder else None
-        with server(path, port, demo, shared) as http:
+        with server(path, port, demo, shared, sample_time=started if demo else None) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
             if demo:
                 url += "#view=team&tour=team"

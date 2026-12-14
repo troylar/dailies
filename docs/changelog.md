@@ -10,7 +10,7 @@ Read the release notes offline with `dailies changelog`. Add `--json` for the sa
 
 ### Demo tour
 
-Explore the team dashboard, follow an issue through review and see what holds up delivery.
+Explore a sample team from planning to delivery. The demo keeps examples visible even when you return hours later.
 
 `dailies web --demo`
 

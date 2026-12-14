@@ -36,6 +36,30 @@ class WebTests(unittest.TestCase):
         self.assertIn("accessibility", review["advice"])
         self.assertEqual(review["checks"][-1]["status"], "pending")
 
+    def test_demo_keeps_attempts_visible_while_real_work_ages(self):
+        started = 1797253200
+        writer = Store(self.path, clock=lambda: started)
+        with closing(writer.db):
+            web.milestone_demo(writer)
+            web.seed_demo(writer)
+            web.activity_demo(writer)
+
+        def attempts(demo):
+            view = web.view(self.path, "view=activity&hours=1", None, demo, sample_time=started)
+            return [
+                a
+                for lane in view[2]["activity"]["lanes"]
+                if lane["issue"] == "API-24"
+                for a in lane["attempts"]
+            ]
+
+        with patch("dailies.web.time.time", return_value=started + 7200):
+            self.assertEqual([a["attempt"] for a in attempts(True)], [1, 2])
+            self.assertEqual(attempts(False), [])
+            issue = web.view(self.path, "key=GH-52", None, True, sample_time=started)[2]["issue"]
+            self.assertEqual(issue["status"], "active")
+            self.assertEqual(issue["at"], started)
+
     def test_read_only_and_results(self):
         self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
         self.assertFalse(self.path.exists())
