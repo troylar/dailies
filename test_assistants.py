@@ -164,6 +164,15 @@ class AssistantTests(unittest.TestCase):
     def test_notes(self):
         self.assertIn("What’s new", self.cmd("changelog", tty=True))
         self.assertIn("releases", json.loads(self.cmd("changelog", "--json")))
+        latest = json.loads(self.cmd("changelog", "--latest", "--json"))["releases"]
+        self.assertEqual(len(latest), 1)
+        self.assertIn(latest[0]["date"], self.cmd("changelog", "--latest"))
+        match = self.cmd("changelog", "--search", "#60")
+        self.assertIn("Waiting on you", match)
+        self.assertIn("1 entry", match)
+        self.assertIn("No matching changes", self.cmd("changelog", "--search", "zz-missing"))
+        with self.assertRaisesRegex(Error, "product"):
+            self.cmd("changelog", "W", "--latest")
         self.assertIn("STEP STARTED", self.cmd("changelog", "--demo"))
         self.assertFalse(self.db.exists())
         with self.assertRaisesRegex(Error, "Unknown"):

@@ -4,7 +4,17 @@ Choose a coding assistant. Give it one small task. Watch the task appear in Dail
 
 [Install Dailies 0.4 or later](start.md#install-dailies) for the complete workflow. Use the same installation for setup and reporting. Each assistant needs access to the project skill and the local `dailies` command.
 
-**What happens automatically?** Dailies installs a shared instruction file and records the start and exit of a launched session. The assistant must choose the skill, run the commands and report evidence. Installation checks cannot prove that a model followed the instructions.
+**What happens automatically?** Dailies installs a shared instruction file and records the start and exit of a launched session. With [native hooks](#native-hooks), 0.5 also times individual tools. The assistant still needs to choose the skill, run the commands and report evidence. Installation checks cannot prove that a model followed the instructions.
+
+## What needs to be connected?
+
+| Layer | What it does | Check it |
+| --- | --- | --- |
+| Skill | Gives the assistant reporting instructions | `dailies init --all --check` in the project |
+| Launcher | Binds one local process to one existing issue and store | `dailies sessions APP-42 --json` |
+| Native callbacks (0.5) | Report observed tool durations from a launched client | `dailies integrate --user --check` for home files, then `dailies activity APP-42 --json` for evidence |
+
+Check the skill and hooks separately. A ready hook can coexist with a missing or outdated skill. A passing file check does not establish that a client loaded the file. Claude Code setup does not configure Claude Desktop Projects.
 
 ## Choose an assistant
 
@@ -16,7 +26,7 @@ No login or database access is needed to install a skill. A detected executable 
 
 ## See the first task
 
-For a fresh start, activate your environment in a practice checkout. Run this block once. It uses a temporary local database. Keep this terminal open.
+Open **a separate terminal outside any assistant session**. Activate your environment in a practice checkout. Run this block once. It points only this shell and its children at a disposable database. Keep this terminal open exclusively for the exercise.
 
 ```sh
 export DAILIES_DB="$(mktemp -d)/practice.db"
@@ -60,7 +70,7 @@ Run `dailies init codex --check --json` in the project, substituting the name of
 
 Check `dailies activity APP-42` for duration and `dailies show APP-42` for one completed test and the original open task. Verify each assistant you intend to use in a fresh practice tracker. Use synthetic work for this check. A model can ignore instructions or lack permission to run a tool.
 
-When finished with both exercises, stop the background viewer in its original shell with `kill "$viewer"`.
+When finished with both exercises, stop the background viewer in its original shell with `kill "$viewer"`. **Close the practice terminal.** In your normal terminal run `dailies info --json` and verify the database path and schema before tracking real work.
 
 **Other workflows** · Ask for a [milestone draft](milestones.md#ask-an-agent-to-organize-your-work), [nested issues](hierarchy.md), [Preflight report](preflight.md) or [repository observation](repository-status.md). Explicitly specify the audience and selected projects for [team sharing](team-dashboard.md). Keep signing keys and production credentials outside the practice setup.
 
@@ -70,7 +80,7 @@ When finished with both exercises, stop the background viewer in its original sh
 | --- | --- | --- | --- |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `claude` | `claude` | `.claude` |
 | [OpenCode](https://opencode.ai/docs/skills/) | `opencode` | `opencode` | `.agents` |
-| [Codex](https://learn.chatgpt.com/docs/build-skills) | `codex` | `codex` | `.agents` |
+| [Codex](https://developers.openai.com/codex/skills/) | `codex` | `codex` | `.agents` |
 | [Kiro](https://kiro.dev/docs/skills/) | `kiro` | `kiro-cli chat` | `.kiro` |
 | [GitHub Copilot](https://docs.github.com/en/copilot/concepts/customizations/agent-skills) | `copilot` or `ghcp` | `copilot` | `.agents` |
 
@@ -87,7 +97,91 @@ dailies init --all --check --json
 
 Use `--path DIR` for another checkout. Without explicit selections, noninteractive setup only previews. A check exits 1 for missing or conflicting skills. It checks file contents independently of CLI availability. Existing matching files stay in place. A differing file or symlink blocks installation. Compare your version before moving it aside and rerunning. Remove only the skill files you added to undo setup.
 
+### Use the skill across projects
+
+Run `dailies init --path "$HOME" --all --dry-run` to preview personal skill files, then omit `--dry-run` to install. Check with `dailies init --path "$HOME" --all --check`. The same relative paths in the table now start at your home directory. Check the active project too. A project copy or another skill with the same name can change what the client loads. Confirm discovery in the client after restarting it.
+
+After an upgrade, compare any conflict with a fresh copy from `dailies init --path DIR --all` in an empty directory. Preserve intentional edits. Back up an older generated copy before moving it aside and rerunning setup. Hook files use a separate command and scope.
+
+## Native hooks
+
+Imagine you switch from a test run in Kiro to a review in Copilot. When you come back, you can see when the first command failed, when the retry ran and how long it took. The issue stays open until someone checks the evidence.
+
+Run `dailies --version` first. Use 0.5.0 or later for native hooks. Run these commands in a trusted checkout using a POSIX shell. Inspect the files before enabling them.
+
+<!-- walkthrough -->
+```sh
+dailies integrate kiro ghcp
+dailies integrate kiro --print
+dailies integrate ghcp --print
+dailies integrate kiro ghcp --install
+dailies integrate kiro ghcp --check
+```
+
+Omit names to preview all five. Add `--path DIR` for another project or `--user` for home directory defaults. Pick one scope per client to avoid duplicate hooks. A symlink or a conflicting file anywhere in the selection halts installation. Use `--print` to inspect a single provider. A check verifies files on disk. Confirm loading separately in each client.
+
+### Keep your existing Claude and Codex hooks
+
+If the preview reports **mergeable**, the shared settings contain valid JSON. In 0.5.0 and later you can keep your other settings, append the missing Dailies entries and create any missing files for the other selected clients in one command.
+
+```sh
+dailies integrate --user
+dailies integrate --user --install --merge
+dailies integrate --user --check
+```
+
+Before replacing a shared file, Dailies saves a private, byte-for-byte backup alongside it and prints the path. The replacement preserves existing hook order and settings, and reformats the JSON. Each replacement is atomic. If a write fails partway through, inspect `--check` and rerun the same command to complete setup. Repeating setup skips existing registrations. The merge applies only to the Claude and Codex user files. For a conflict, review `--print` and reconcile only those entries manually. Keep the backup private. Restore it directly only if no newer edits need preserving.
+
+| Local client | Project file | Under your home directory | Events |
+| --- | --- | --- | --- |
+| [Kiro CLI v3](https://kiro.dev/docs/cli/v3/hooks-migration/) | `.kiro/hooks/dailies.json` | Same relative path | PreToolUse and PostToolUse |
+| [Copilot CLI](https://docs.github.com/en/copilot/reference/hooks-reference) · `ghcp` or `copilot` | `.github/hooks/dailies.json` | `.copilot/hooks/dailies.json` | preToolUse, postToolUse and postToolUseFailure |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `.claude/settings.json` | Same relative path | PreToolUse, PostToolUse and PostToolUseFailure |
+| [Codex](https://developers.openai.com/codex/hooks/) | `.codex/hooks.json` | Same relative path | PreToolUse and PostToolUse |
+| [OpenCode](https://opencode.ai/docs/build/plugins/server/) | `.opencode/plugins/dailies/index.ts` | `.config/opencode/plugins/dailies/index.ts` | Server plugin with V2 tool hooks and a V1 object entry point |
+
+Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. An independently opened editor, remote agent or already running server usually lacks the launch environment. This integration targets local CLIs. Never copy session variables into permanent settings.
+
+### Follow a run
+
+Use the existing APP-42 example or substitute an issue from `dailies list`. Confirm the shared store with `dailies info`. Open **Agent activity** in `dailies web` and launch one assistant in the same environment.
+
+```sh
+dailies run APP-42 kiro
+# After the first assistant exits, try the other client.
+dailies run APP-42 ghcp
+dailies activity APP-42
+dailies changelog APP-42
+```
+
+Ask the assistant to run an authorized test directly, for example `python -m pytest`. Look for **Tests** in the tool lane. A failed invocation followed by a retry produces two attempts. **Finished** means Dailies received a closing callback. Only explicit failure signals mark a tool failed. Read the test output and use `dailies result` for the verdict. Commands starting with `dailies`, including `dailies time`, are skipped. Declared workflow steps remain the source for workflow totals and forecasts.
+
+- **What is measured?** Time between callbacks, including any waits in between. Direct test and build commands get a label. Other recognized tools appear as Shell, Edit or Delegate. Complex scripts can appear as Shell. File reads are ignored. No observation changes tasks, review gates or delivery.
+- **What is stored?** A local `dailies.tool` record with the Dailies session, identity, category, timing, outcome and opaque correlation values. The receiver processes JSON in memory and discards raw inputs, output, prompts and provider IDs. Existing event exports can include these records. Only use trusted local clients. Session matching prevents accidental attribution and does not isolate other programs running as your OS user.
+- **Missing or overlapping calls?** Duplicate IDs are ignored. Without IDs, only one call per tool group and provider session can be paired reliably. An overlapping start ends the ambiguous timing as unknown. Further calls in that group stay unpaired until all outstanding callbacks arrive or you start a new session. Lost or reordered callbacks may leave gaps. Stale calls lose their timer after 90 minutes. A pause or session close stops incomplete attempts with unknown duration. If an old completion arrives after a pause without an ID, Dailies drains the outstanding callbacks before timing that group again. Use distinct `--agent` labels for concurrent launches.
+- **No entries?** Check the active session, project, CLI version, file discovery, trust and PATH. The launcher must pass its environment to the hook. A mismatched store, paused issue, busy database or payload over 1 MiB can drop an observation. The receiver makes no permission decision, creates no database and performs no migration. Check exact records with `dailies timeline APP-42 --json`.
+- **Remove hooks** by deleting only the dedicated files you created or just the Dailies entries in shared settings. Restart the client. Existing activity remains in the local history.
+
 ## Switch assistants
+
+### Different features in the same repository
+
+In Dailies 0.5, verify the same path and supported schema with `dailies info --json` in each terminal. Run each command in its own terminal using two existing issues. Keep separate worktrees when both assistants edit overlapping files.
+
+```sh
+dailies run APP-42 claude
+dailies run APP-57 codex
+```
+
+Each process receives its own issue, user, agent, session ID and `DAILIES_ORIGIN`. An update from a launched CLI must match its active session. The CLI and native hook paths are labeled separately. A repository, working directory or current branch cannot identify the issue reliably. Do not set session variables globally.
+
+Compare the two issue timelines. The user identifies the developer, the agent identifies the tool, the session identifies the launch and the origin describes how an update arrived. For an authorized unwrapped update use `dailies --origin "Build monitor" note APP-42 "Preview built"`. A label alone cannot prove identity. [Check timing accuracy and token overhead](agents.md#how-much-can-i-trust-the-data).
+
+### Coming back after a break
+
+Start with `dailies attention --mine --json` in Dailies 0.5 for requests assigned to you. In the dashboard, **Waiting on you** filters those issues. **Since you last looked** uses your own reading history. Read **Pick up here** and the issue timeline, or run `dailies changelog APP-42`, `dailies sessions APP-42` and `dailies show APP-42`. Check the current branch, PR head and latest test evidence. Preserve open requests. A quiet session may have lost contact. Verify whether it is still running before taking over. Leave a precise note with `dailies note APP-42 "Copy reviewed. Verify the expired-link path next."` before switching tools.
+
+### Transfer the same issue
 
 ```sh
 dailies run APP-42 claude --handoff "Verify the invitation link"

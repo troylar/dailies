@@ -2,13 +2,13 @@
 
 Use a backup to recover a database. To undo a change to the checklist, [publish a higher rollout](rollouts.md#roll-back-a-change) so work recorded since the change stays in place.
 
-Use a client that supports your database for `dailies backup` and `dailies restore`. Use Dailies 0.4 for schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
+Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 and 0.5 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
 ## Before an upgrade
 
 1. Install the [new CLI](start.md#install-dailies) in a separate environment. Stop old writers, watch processes and hooks. Keep the old installation available until you have verified the new one.
 2. Run `dailies --version` and `dailies info --json`. Confirm `database`, `schema` and `supported_schema`. Use an absolute `DAILIES_DB` if the default path is wrong.
-3. If there is an existing database, take the backup **before** running `list`, `watch`, `policy preview` or other commands that open the local store. Even a command that reads issues can trigger the schema upgrade.
+3. If there is an existing database, take the backup **before** running `list`, `watch`, `policy preview` or other commands that open the local store. Older CLIs can upgrade a store on a read. From 0.5.0, `list`, `show`, `attention`, `timeline` and `activity` open existing stores read-only and refuse a schema mismatch. A missing store stays missing. Continue using `info` first across versions.
 
 ```sh
 dailies info
@@ -20,6 +20,15 @@ dailies backup "$backup" --json
 Choose a private, local directory that already exists when you run the backup command. The command opens the source read-only, snapshots it through SQLite and checks the copy's integrity before writing the finished file. Existing destinations and names with SQLite sidecar files are rejected. The snapshot contains the entire local history, including notes, evidence and hook cursors. Treat it as private data.
 
 **No database yet?** Skip the backup. Use `dailies demo` to explore in memory. A first real plan creates local storage.
+
+## Upgrade from 0.3
+
+The published 0.3.0 package uses schema 5. Dailies 0.5.0 includes the changes from the 0.4 Git tag. You can upgrade directly.
+
+1. Stop older clients and hooks. Use a separate environment for 0.5.0. Confirm the database path and make the [backup above](#before-an-upgrade) with the new CLI.
+2. Rehearse on a disposable copy with `DAILIES_DB="$workdir/restored.db" dailies restore "$backup"` after setting `workdir=$(mktemp -d)`. Inspect it with `DAILIES_DB="$workdir/restored.db" dailies list`.
+3. In the original shell verify `dailies info --json` still points to your real database and shows supported schema 6. If the existing schema is 5, run `dailies watch --once` once with 0.5.0. This opens the database for writing and migrates it. Status reads and the web dashboard refuse mismatched schemas.
+4. Run `dailies info --json` again. Confirm schema 6, check a familiar issue and reconnect only updated clients. Keep the original backup private. To return to 0.3, restore the pre-upgrade backup to a fresh path using the old client. Later writes stay in the newer database.
 
 ## Rehearse on a new path
 

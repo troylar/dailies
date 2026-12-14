@@ -8,18 +8,22 @@ from collections import defaultdict
 from pathlib import Path
 
 from . import hierarchy, rollouts
+from .observations import Observations
 from .reports import overview
-from .tracker import Error, Feature, historical, require
+from .tracker import IDLE, Error, Feature, historical, require
 
 SCHEMA_VERSION = 6
 
 
 class Store:
-    def __init__(self, path, *, clock=None, read_only=False):
+    def __init__(self, path, *, clock=None, read_only=False, existing=False):
         self.clock = clock or time.time
-        if read_only:
-            uri = Path(path).expanduser().resolve().as_uri() + "?mode=ro"
-            self.db = sqlite3.connect(uri, uri=True, timeout=2)
+        self.origin = "Python"
+        self.binding = None
+        if read_only or existing:
+            mode = "ro" if read_only else "rw"
+            uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
+            self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else 0.25)
             if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 self.db.close()
                 raise Error("Database version differs. Run dailies info and check the upgrade guide.")
@@ -126,12 +130,29 @@ class Store:
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
+        # Heartbeats keep timers fresh without lighting up the unread indicator.
+        last = f.events[-1]
+        if last["kind"] == "pulse" or last.get("action") == "pulse":
+            body["change_seq"] = self.db.execute(
+                """SELECT seq FROM events WHERE feature=? AND json_extract(event, '$.kind') != 'pulse'
+                   AND json_extract(event, '$.action') IS NOT 'pulse' ORDER BY seq DESC LIMIT 1""",
+                (f.key,),
+            ).fetchone()[0]
         recent = []
         for flow in f.flows.values():
             if flow.attempts:
                 recent.append(flow.attempts[-1]["end"])
             if flow.current:
                 recent.append(flow.current["last"])
+        if any(e.get("native") for e in f.events):
+            observed = Observations(f.events)
+            body["observing"] = bool(observed.pending)
+            if observed.pending:
+                body["tool_expires"] = max(tool["at"] for tool in observed.pending.values()) + IDLE
+            recent.extend(a["end"] or a["at"] for a in observed.attempts)
+        for task in f.tasks.values():
+            if task.waits:
+                recent.append(task.waits[-1]["end"] if task.status != "waiting" else f.events[-1]["at"])
         body["workflow_at"] = max(recent, default=None)
         self.db.execute(
             "INSERT OR REPLACE INTO summaries VALUES (?,?,?,?,?)",
@@ -176,6 +197,15 @@ class Store:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             feature = self.read(key)
+            feature.origin = self.origin
+            if self.binding:
+                bound_key, sid = self.binding
+                require(
+                    key == bound_key and sid == feature.live_sessions.get((data.get("user"), actor)),
+                    "Update does not match this active assistant session.",
+                )
+            if (expected := data.pop("expected_events", None)) is not None:
+                require(expected == len(feature.events), "Issue changed. Refresh and try again.")
             t = self.clock() if now is None else now
             if feature.events:
                 require(t >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")
@@ -211,6 +241,27 @@ class Store:
                     require(not binding["hold"], binding["hold"])
             if action == "parent":
                 hierarchy.validate_parent(self.db, key, data["parent"])
+            if action == "observe":
+                user = data["user"]
+                require(
+                    feature.live_sessions.get((user, actor)) == data["session"]
+                    and feature.project == data["project"]
+                    and (
+                        not feature.paused
+                        or data["item"]["outcome"] != "running"
+                        or data["item"]["anonymous"]
+                    ),
+                    "No matching active session.",
+                )
+                item = data["item"]
+                detail = Observations(feature.events).detail(item, t, paused=feature.paused)
+                if not detail:
+                    return []
+                changes = feature.change("record", t, actor, user, topic="dailies.tool", payload=item)
+                flag = "native_gap" if item["outcome"] == "unpaired" else "native"
+                changes[0].update({flag: True, "detail": detail})
+                self.append(feature, changes)
+                return changes
             was_finished = feature.delivery.finished
             changes = feature.change(action, t, actor, **data)
             if action == "plan" and defaults:
@@ -269,6 +320,7 @@ class Store:
                     "user": event.get("user") or None,
                     "agent": event["actor"],
                     "session": event.get("session"),
+                    "origin": event.get("origin"),
                     "data": event,
                 }
             )

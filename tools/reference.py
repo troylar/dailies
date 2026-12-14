@@ -1,6 +1,7 @@
 """Generate the command reference directly from Dailies' argument parser."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -104,6 +105,13 @@ if __name__ == "__main__":
                 raise SystemExit("Update the changelog with python -m tools.reference")
         else:
             path.write_text(expected, encoding="utf-8")
+    archive = Path("dailies/static/releases.json")
+    notes = json.dumps(RELEASES, ensure_ascii=False, indent=2) + "\n"
+    if "--check" in sys.argv:
+        if archive.read_text(encoding="utf-8") != notes:
+            raise SystemExit("Update web release notes with python -m tools.reference")
+    else:
+        archive.write_text(notes, encoding="utf-8")
     skill = Path("dailies/SKILL.md")
     source = Path("SKILL.md").read_bytes()
     if "--check" in sys.argv:

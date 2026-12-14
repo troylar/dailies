@@ -45,7 +45,8 @@
       el => el.textContent.trim() === 'dailies run APP-42 codex');
     const hint = launch.closest('.highlight').previousElementSibling;
     // Read provider names and paths from the guide's own directory table.
-    article.querySelectorAll('tbody tr').forEach(row => {
+    const directory = article.querySelector('#project-files').nextElementSibling;
+    directory.querySelectorAll('tbody tr').forEach(row => {
       const name = row.cells[0].textContent.trim();
       const id = row.cells[1].querySelector('code').textContent;
       const dir = row.cells[3].textContent.trim();

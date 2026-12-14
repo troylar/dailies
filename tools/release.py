@@ -28,7 +28,7 @@ def validate_version(project, runtime, releases, tag=None):
         raise ValueError("Changelog status disagrees with the version")
     prior = tuple(map(int, version.split(".")[:3]))
     for entry in releases[1:]:
-        if entry["status"] != "Released" or not re.fullmatch(STABLE, entry["version"]):
+        if entry["status"] not in ("Released", "Tagged") or not re.fullmatch(STABLE, entry["version"]):
             raise ValueError("Historical releases must be stable")
         current = tuple(map(int, entry["version"].split(".")))
         if current >= prior:

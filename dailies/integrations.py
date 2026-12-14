@@ -1,0 +1,201 @@
+"""Install local hooks. Only explicitly merge supported, shared user settings."""
+
+import json
+import os
+import stat
+import tempfile
+import uuid
+from pathlib import Path
+
+from .assistants import PROVIDERS, inspect_skill, provider_id
+from .rollouts import private_file
+from .tracker import require
+
+PROJECT = {
+    "claude": ".claude/settings.json",
+    "codex": ".codex/hooks.json",
+    "opencode": ".opencode/plugins/dailies/index.ts",
+    "kiro": ".kiro/hooks/dailies.json",
+    "copilot": ".github/hooks/dailies.json",
+}
+USER = {
+    **PROJECT,
+    "opencode": ".config/opencode/plugins/dailies/index.ts",
+    "copilot": ".copilot/hooks/dailies.json",
+}
+
+
+def register(sub, clean):
+    cmd = sub.add_parser("integrate", help="Preview native assistant hooks. Select --install to write")
+    cmd.add_argument(
+        "providers",
+        nargs="*",
+        type=provider_id,
+        metavar="ASSISTANT",
+        help="claude codex opencode kiro copilot (or ghcp), default all",
+    )
+    scope = cmd.add_mutually_exclusive_group()
+    scope.add_argument("--path", type=clean, default=".", help="existing project root")
+    scope.add_argument("--user", action="store_true", help="use default paths under your home directory")
+    cmd.add_argument(
+        "--merge",
+        action="store_true",
+        help="with --user --install, back up and extend Claude and Codex settings",
+    )
+    mode = cmd.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true", help="create missing files only")
+    mode.add_argument("--print", dest="snippet", action="store_true", help="print one provider file")
+    mode.add_argument("--check", action="store_true", help="require matching files")
+    hook = sub.add_parser("observe", help="Receive one native hook on stdin inside dailies run")
+    hook.add_argument("provider", type=provider_id, choices=PROVIDERS)
+    hook.add_argument("phase", choices=["before", "after", "failure"])
+
+
+def config(provider):
+    if provider == "opencode":
+        return Path(__file__).with_name("opencode.ts").read_text(encoding="utf-8")
+    phases = {"PreToolUse": "before", "PostToolUse": "after"}
+    if provider in ("claude", "copilot"):
+        phases["PostToolUseFailure"] = "failure"
+    hooks = {}
+    actions = []
+    for trigger, phase in phases.items():
+        command = f'if [ -n "${{DAILIES_SESSION:-}}" ]; then dailies observe {provider} {phase} || :; fi'
+        if provider == "copilot":
+            hooks[trigger[0].lower() + trigger[1:]] = [dict(type="command", bash=command, timeoutSec=3)]
+        elif provider == "kiro":
+            actions.append(
+                dict(
+                    name=f"Dailies {phase}",
+                    trigger=trigger,
+                    enabled=True,
+                    action=dict(type="command", command=command),
+                    timeout=3,
+                )
+            )
+        else:
+            matcher = "Bash|Edit|Write|Agent|Task" if provider == "claude" else "Bash|apply_patch"
+            hooks[trigger] = [
+                dict(matcher=matcher, hooks=[dict(type="command", command=command, timeout=3)])
+            ]
+    data = dict(hooks=hooks)
+    if provider == "kiro":
+        data = dict(version="v1", hooks=actions)
+    if provider == "copilot":
+        data["version"] = 1
+    return json.dumps(data, indent=2) + "\n"
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "Duplicate JSON key.")
+    return obj
+
+
+def combined(original, template):
+    """Append exact registrations. Reject partial matches with different commands or matchers."""
+    try:
+        data = json.loads(original.decode("utf-8"), object_pairs_hook=unique_object)
+        if not isinstance(data, dict) or data.get("disableAllHooks"):
+            return None
+        hooks = data.setdefault("hooks", {})
+        if not isinstance(hooks, dict):
+            return None
+        expected = json.loads(template)["hooks"]
+        changed = False
+        for event, groups in hooks.items():
+            if not isinstance(groups, list):
+                return None
+            found = False
+            for group in groups:
+                if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                    return None
+                if group in expected.get(event, []):
+                    if found:
+                        return None
+                    found = True
+                elif "dailies observe" in json.dumps(group):
+                    return None
+        for event, (group,) in expected.items():
+            groups = hooks.setdefault(event, [])
+            if group not in groups:
+                groups.append(group)
+                changed = True
+        return (
+            (json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode()
+            if changed
+            else original
+        )
+    except (ValueError, RecursionError):
+        return None
+
+
+def merge_user_file(dest, original, replacement):
+    """Preserve a private original and publish only a complete replacement."""
+    backup = dest.with_name(f"{dest.name}.dailies-{uuid.uuid4().hex}.bak")
+    private_file(backup, lambda tmp: tmp.write_bytes(original))
+    print(f"  Backup · {backup}")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        tmp = Path(folder) / "settings"
+        tmp.touch(mode=0o600)
+        tmp.write_bytes(replacement)
+        require(
+            not dest.is_symlink() and dest.read_bytes() == original,
+            "Settings changed during setup. Review your files and retry.",
+        )
+        tmp.chmod(stat.S_IMODE(dest.stat().st_mode) & 0o777)
+        os.replace(tmp, dest)
+
+
+def setup(providers, path, user, install, check, snippet, merge=False):
+    require(not merge or (user and install), "Use --merge with --user --install.")
+    names = list(dict.fromkeys(providers or PROVIDERS))
+    require(all(name in PROVIDERS for name in names), "Unknown assistant. See dailies integrate --help.")
+    if snippet:
+        require(len(names) == 1, "Choose one assistant to print.")
+        print(config(names[0]), end="")
+        return 0
+    root = Path.home() if user else Path(path).expanduser().resolve()
+    require(root.is_dir() and str(root).isprintable(), "Choose an existing directory.")
+    paths = USER if user else PROJECT
+    files = {Path(paths[name]): config(name).encode() for name in names}
+    states = {p: inspect_skill(root, p, body) for p, body in files.items()}
+    updates = {}
+    for name in names:
+        relative = Path(paths[name])
+        dest = root / relative
+        if name in ("claude", "codex") and states[relative] == "conflict" and dest.is_file():
+            original = dest.read_bytes()
+            replacement = combined(original, files[relative])
+            if replacement == original:
+                states[relative] = "ready"
+            elif replacement is not None and user and dest.stat().st_nlink == 1:
+                states[relative] = "mergeable"
+                updates[relative] = (original, replacement)
+    conflict = any(state in ("conflict", "symlink") for state in states.values())
+    blocked = conflict or (bool(updates) and not merge)
+    print(f"Dailies · native hooks · {root}")
+    for name in names:
+        relative = Path(paths[name])
+        state = states[relative]
+        if install and not blocked and state == "mergeable":
+            merge_user_file(root / relative, *updates[relative])
+            state = "merged"
+        if install and not blocked and state == "missing":
+            dest = root / relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            private_file(dest, lambda tmp, body=files[relative]: tmp.write_bytes(body))
+            state = "installed"
+        print(f"  {PROVIDERS[name].name:<16} {state:<10} {relative}")
+    if conflict:
+        print("No files written. Review one snippet with dailies integrate ASSISTANT --print.")
+    elif updates and not merge:
+        print(
+            "No files written. To back up and extend existing hooks, run "
+            + " ".join(["dailies", "integrate", *providers, "--user", "--install", "--merge"])
+        )
+    elif not (install or check):
+        print("Preview only. Add --install to create missing files.")
+    return int(
+        conflict or (blocked and install) or (check and (bool(updates) or "missing" in states.values()))
+    )

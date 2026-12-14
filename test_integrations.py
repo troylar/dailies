@@ -1,0 +1,416 @@
+"""Hook contract tests with isolated launch context. No network or real assistant profiles."""
+
+import io
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, dashboard, integrations, observations, reports, web, web_activity
+from dailies.storage import Store
+from dailies.tracker import IDLE, Error
+
+
+class NativeHooks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name).resolve()
+        self.db = self.path / "shared.db"
+        self.now = 100000
+        self.store = Store(self.db, clock=lambda: self.now)
+        self.addCleanup(self.store.db.close)
+        self.store.write("UI-126", "plan", "Sam", title="Build", project="Portal")
+        self.cache = web_activity.ActivityCache()
+        env = patch.dict(
+            os.environ,
+            DAILIES_DB=str(self.db),
+            DAILIES_USER="Sam",
+            DAILIES_FEATURE="UI-126",
+            DAILIES_PROJECT="Portal",
+            DAILIES_AGENT="first",
+            DAILIES_SESSION="kiro-1",
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def cmd(self, *args, code=0):
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(args) or 0, code)
+        return out.getvalue()
+
+    def test_config(self):
+        def generate(*args, **kwargs):
+            return self.cmd("integrate", "--path", str(self.path), *args, **kwargs)
+
+        self.assertIn("Preview", generate())
+        self.assertIn("missing", generate("--check", code=1))
+        self.assertIn("execute.before", generate("opencode", "--print"))
+        self.assertIn(
+            "copilot failure",
+            json.loads(generate("ghcp", "--print"))["hooks"]["postToolUseFailure"][0]["bash"],
+        )
+        with self.assertRaises(Error):
+            generate("other")
+        with self.assertRaises(Error):
+            generate("--print")
+        with patch.object(Path, "home", return_value=self.path):
+            self.assertIn(".copilot/hooks", self.cmd("integrate", "ghcp", "--user"))
+        claude = self.path / integrations.PROJECT["claude"]
+        claude.parent.mkdir()
+        claude.write_text("{}")
+        self.assertIn("No files", generate("--install", code=1))
+        self.assertFalse((self.path / ".kiro").exists())
+        self.assertEqual(claude.read_text(), "{}")
+        claude.unlink()
+        self.assertEqual(generate("--install").count("installed"), 5)
+        self.assertEqual(generate("--check").count("ready"), 5)
+        self.assertEqual(generate("--install").count("ready"), 5)
+        kiro = self.path / integrations.PROJECT["kiro"]
+        config = json.loads(kiro.read_text())
+        self.assertEqual(config["version"], "v1")
+        self.assertEqual([h["trigger"] for h in config["hooks"]], ["PreToolUse", "PostToolUse"])
+        kiro.unlink()
+        kiro.symlink_to(claude)
+        self.assertIn("symlink", generate("kiro", "--install", code=1))
+
+    def test_user_merge(self):
+        with patch.object(Path, "home", return_value=self.path):
+
+            def setup(*args, code=0):
+                return self.cmd("integrate", "--user", *args, code=code)
+
+            with self.assertRaises(Error):
+                setup("--merge")
+            dest = self.path / integrations.USER["claude"]
+            dest.parent.mkdir()
+            original = dict(
+                model="custom",
+                hooks={
+                    "PreToolUse": [dict(hooks=[dict(type="command", command="custom")])],
+                    "Stop": [dict(hooks=[])],
+                },
+            )
+            raw = json.dumps(original).encode()
+            dest.write_bytes(raw)
+            dest.chmod(0o600)
+            other = self.path / integrations.USER["codex"]
+            other.parent.mkdir()
+            other.write_text("{}")
+            self.assertEqual(setup().count("mergeable"), 2)
+            self.assertIn("--merge", setup("--install", code=1))
+            self.assertIn("--merge", setup("--check", code=1))
+            self.assertEqual(dest.read_bytes(), raw)
+            self.assertFalse((self.path / ".kiro").exists())
+            result = setup("--install", "--merge")
+            self.assertEqual(result.count("merged"), 2)
+            self.assertEqual(result.count("installed"), 3)
+            merged = json.loads(dest.read_bytes())
+            for event, groups in json.loads(integrations.config("claude"))["hooks"].items():
+                self.assertEqual(merged["hooks"][event], original["hooks"].get(event, []) + groups)
+            self.assertEqual(merged["model"], "custom")
+            self.assertEqual(merged["hooks"]["Stop"], original["hooks"]["Stop"])
+            self.assertEqual(setup("--check").count("ready"), 5)
+            self.assertEqual(setup("--install", "--merge").count("ready"), 5)
+            (backup,) = dest.parent.glob("*.bak")
+            self.assertEqual(backup.read_bytes(), raw)
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+            dest.write_text("{}")
+            with self.assertRaises(Error), redirect_stdout(io.StringIO()):
+                integrations.merge_user_file(dest, raw, b"wrong")
+            self.assertEqual(dest.read_text(), "{}")
+
+    def test_user_merge_refuses_conflicts(self):
+        with patch.object(Path, "home", return_value=self.path):
+            dest = self.path / integrations.USER["codex"]
+            dest.parent.mkdir()
+            hooks = json.loads(integrations.config("codex"))["hooks"]
+            hooks["PreToolUse"] *= 2
+            for value in [
+                "[]",
+                "{",
+                '{"hooks":null}',
+                '{"hooks":{},"hooks":{}}',
+                '{"disableAllHooks":true}',
+                '{"hooks":{"PreToolUse":{}}}',
+                '{"hooks":{"PreToolUse":[{}]}}',
+                json.dumps(dict(hooks=hooks)),
+                integrations.config("codex").replace("before", "old"),
+            ]:
+                dest.write_text(value)
+                self.assertIn("No files", self.cmd("integrate", "--user", "--install", "--merge", code=1))
+                self.assertEqual(dest.read_text(), value)
+                self.assertFalse((self.path / ".claude").exists())
+
+    def test_overlapping_calls_drain_before_retry(self):
+        self.session()
+        for phase, command in [
+            ("before", "pytest"),
+            ("before", "go build"),
+            ("after", "go build"),
+            ("before", "ls"),
+            ("failure", "pytest"),
+            ("after", "ls"),
+            ("before", "pytest"),
+            ("after", "pytest"),
+        ]:
+            self.now += 1
+            self.send(phase, dict(tool_name="bash", tool_input=dict(command=command)))
+        rows = self.view()["lanes"][0]["attempts"]
+        self.assertEqual(
+            [(a["name"], a["outcome"]) for a in rows], [("Tests", "stopped"), ("Tests", "finished")]
+        )
+        self.assertEqual(self.view()["toolElapsed"], 1)
+        self.assertIn("timing unavailable", self.cmd("changelog", "UI-126"))
+
+    def test_live_observation_survives_history_limit(self):
+        self.session()
+        test = dict(tool_name="bash", tool_input={"command": "pytest"}, tool_use_id="test")
+        self.send("before", test)
+        for i in range(12):
+            build = dict(tool_name="bash", tool_input={"command": "go build"}, tool_use_id=str(i))
+            self.now += 1
+            self.send("before", build)
+            self.now += 1
+            self.send("after", build)
+        self.now += 73
+        data = self.view()
+        self.assertEqual(data["toolElapsed"], 97)
+        self.assertEqual(data["lanes"][0]["attempts"][-1]["outcome"], "running")
+        self.assertEqual(data["attemptCount"], 12)
+        snap = reports.snapshot(self.store.read("UI-126"), "activity", self.now, {})
+        cache = {}
+        self.store.refresh(cache)
+        lines, *_ = dashboard.screen(
+            reports.choose(cache, False, self.now), "UI-126", snap, "activity", self.now, 114, 30
+        )
+        text = " ".join(lines)
+        self.assertIn("Tests  running", text)
+        self.assertNotIn("dailies begin", text)
+        self.send("after", test)
+        self.assertEqual(self.view()["toolElapsed"], 97)
+
+    def test_active_workflow_survives_lane_limit(self):
+        for i in range(4):
+            self.session("kiro-" + str(i), str(i))
+            for phase in ("before", "after"):
+                self.send(phase, dict(tool_name="fs_write"))
+                self.now += 1
+        self.store.write("UI-126", "begin", "Sam", user="Sam", lane="manual", name="review")
+        self.now += 25
+        data = self.view()
+        self.assertEqual(data["lanes"][0]["lane"], "manual")
+        self.assertEqual(data["effort"], 25)
+        self.assertEqual(data["toolElapsed"], 4)
+
+    def session(self, sid="kiro-1", actor="first", operation="start"):
+        self.store.write("UI-126", "session", actor, user="Sam", session=sid, operation=operation)
+        os.environ.update(DAILIES_SESSION=sid, DAILIES_AGENT=actor)
+
+    def send(self, phase, body, provider=None, skip=False):
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        with (
+            patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw))),
+            redirect_stderr(io.StringIO()) as err,
+            patch("dailies.storage.time.time", return_value=self.now),
+        ):
+            self.assertEqual(
+                self.cmd("observe", provider or os.environ["DAILIES_SESSION"].split("-")[0], phase), ""
+            )
+            self.assertEqual(bool(err.getvalue()), skip, err.getvalue())
+
+    def view(self):
+        with patch("dailies.storage.time.time", return_value=self.now):
+            return web.view(self.db, "view=activity&hours=4", None, False, activity=self.cache)[2][
+                "activity"
+            ]
+
+    def test_finish_without_a_start_is_ignored(self):
+        self.session()
+        before = self.store.latest_sequence()
+        self.send("after", dict(tool_name="Bash", tool_use_id="lost", tool_input={"command": "pytest"}))
+        self.assertEqual(self.store.latest_sequence(), before)
+
+    def test_status_does_not_initialize_or_migrate(self):
+        path = self.path / "missing.db"
+        with patch.dict(os.environ, DAILIES_DB=str(path)):
+            self.assertEqual(json.loads(self.cmd("list", "--json")), [])
+            self.assertEqual(self.cmd("events"), "")
+            with self.assertRaisesRegex(Error, "Create a plan"):
+                self.cmd("events", "--follow")
+            self.assertFalse(path.exists())
+            path.touch()
+            with self.assertRaisesRegex(ValueError, "Database version differs"):
+                self.cmd("show", "UI-126", "--json")
+            self.assertEqual(path.stat().st_size, 0)
+
+    def test_bound_demo_is_isolated(self):
+        self.session()
+        seq = self.store.latest_sequence()
+        self.assertIn("GH-52", self.cmd("changelog", "GH-52", "--demo"))
+        self.assertIn("Portal", self.cmd("milestones", "show", "Portal", "--demo"))
+        self.assertTrue(self.cmd("demo", "--once"))
+        self.assertEqual(self.store.latest_sequence(), seq)
+
+    def test_anonymous_start_during_pause(self):
+        self.session()
+        test = dict(tool_name="execute_bash", tool_input={"command": "pytest"}, timestamp="a")
+        build = dict(tool_name="execute_bash", tool_input={"command": "go build"})
+        self.store.write("UI-126", "suspend", "Sam")
+        self.send("before", test)
+        self.send("before", test)  # Duplicate notification.
+        self.store.write("UI-126", "resume", "Sam")
+        self.send("before", build)
+        self.now += 1
+        self.send("failure", test)
+        self.now += 18
+        self.send("after", build)
+        self.send("before", build)
+        self.now += 5
+        self.send("after", build)
+        rows = json.loads(self.cmd("activity", "UI-126", "--json"))["observations"]
+        self.assertEqual(
+            [(r["name"], r["outcome"], r["seconds"]) for r in rows], [("Build", "finished", 5)]
+        )
+
+    def test_late_completion_across_pause(self):
+        self.session()
+        start = dict(tool_name="execute_bash", tool_input={"command": "pytest"})
+        build = dict(tool_name="execute_bash", tool_input={"command": "go build"})
+        for during_pause in (False, True):
+            self.send("before", start)
+            self.store.write("UI-126", "suspend", "Sam")
+            if during_pause:
+                self.send("after", start)
+            self.store.write("UI-126", "resume", "Sam")
+            self.send("before", build)
+            self.now += 1
+            if not during_pause:
+                self.send("after", start)
+            self.now += 2
+            self.send("after", build)
+        rows = json.loads(self.cmd("activity", "UI-126", "--json"))["observations"]
+        self.assertEqual([r["outcome"] for r in rows], ["stopped", "stopped", "finished"])
+        self.assertEqual((rows[-1]["name"], rows[-1]["seconds"]), ("Build", 3))
+
+    def test_lifecycle(self):
+        for provider, tool in [
+            ("codex", "Bash"),
+            ("claude", "Bash"),
+            ("opencode", "bash"),
+            ("kiro", "execute_bash"),
+            ("copilot", "bash"),
+        ]:
+            sid = provider + "-launch"
+            self.session(sid)
+            body = dict(
+                tool_name=tool,
+                tool_use_id="secret-ID",
+                session_id="secret-session",
+                tool_input=dict(command="uv run pytest secret-path"),
+                prompt="secret-prompt",
+                tool_response=dict(exit_code=1, stdout="secret-log"),
+            )
+            if provider == "copilot":
+                body = dict(
+                    toolName=tool,
+                    toolArgs=json.dumps({"command": "pytest secret"}),
+                    timestamp=111,
+                    sessionId="secret-session",
+                    toolResult=dict(resultType="failure"),
+                )
+            self.send("before", body)
+            self.send("before", body)
+            self.now += 3
+            self.assertEqual(self.view()["lanes"][0]["attempts"][-1]["outcome"], "running")
+            for offset, active in ((0, True), (IDLE + 1, False)):
+                data = web.view(self.db, "", None, True, sample_time=self.now + offset)[2]
+                self.assertEqual(data["rows"][0]["running"], active)
+            self.send("failure" if provider == "claude" else "after", body)
+            self.send("after", body)
+            self.now += 1
+            retry = dict(body, tool_response="secret", tool_use_id="retry-secret", timestamp=333)
+            if provider == "copilot":
+                retry = dict(body, toolResult=dict(resultType="success"), timestamp=333)
+            self.send("before", retry)
+            self.now += 6
+            self.send("after", retry)
+            self.session(sid, operation="end")
+            data = self.view()
+            self.assertEqual(data["toolElapsed"], 9 * (data["attemptCount"] // 2))
+            self.assertEqual(data["effort"], 0)
+            self.assertEqual(data["activeElapsed"], 0)
+            attempts = data["lanes"][0]["attempts"][-2:]
+            self.assertEqual(
+                [(a["outcome"], a["seconds"], a["name"]) for a in attempts],
+                [("failed", 3, "Tests"), ("finished", 6, "Tests")],
+            )
+        self.assertEqual(data["attemptCount"], 10)
+        self.assertNotIn("secret", self.cmd("timeline", "UI-126", "--json"))
+        self.assertIn("Tests · finished", self.cmd("changelog", "UI-126"))
+        self.assertIn("ASSISTANT TOOLS", self.cmd("activity", "UI-126"))
+        report = json.loads(self.cmd("activity", "UI-126", "--json"))
+        self.assertEqual(len(report["observations"]), 10)
+        self.assertEqual(report["flows"], [])
+        self.assertEqual(self.store.read("UI-126").counts(), (0, 0))
+
+    def test_parallel_missing_and_overlapping(self):
+        self.session()
+        a = dict(tool_name="execute_bash", tool_input={"command": "make build"})
+        self.send("before", a)
+        self.session("kiro-2", "other")
+        self.send("before", a)
+        self.session("kiro-2", "other", "end")
+        self.now += 1
+        self.assertEqual(
+            [lane["attempts"][0]["outcome"] for lane in self.view()["lanes"]], ["running", "stopped"]
+        )
+        os.environ.update(DAILIES_SESSION="kiro-1", DAILIES_AGENT="first")
+        self.send("after", a)
+        self.send("before", a)
+        self.send("before", a)
+        self.send("after", a)
+        self.send("before", dict(tool_name="fs_write"))
+        self.now += IDLE + 1
+        self.assertEqual(self.view()["lanes"][0]["attempts"][-1]["outcome"], "stale")
+        self.store.write("UI-126", "suspend", "Sam")
+        self.send("before", dict(a, tool_use_id="unique"), skip=True)
+        self.assertIn("unknown", self.cmd("activity", "UI-126"))
+        self.now += 15000
+        self.store.write("UI-126", "resume", "Sam")
+        self.send("before", dict(tool_name="task"))
+        self.assertEqual(self.view()["attemptCount"], 1)
+
+    def test_drops(self):
+        body = dict(tool_name="bash", tool_input=dict(command="ls"))
+        self.send("before", body, provider="codex")
+        self.send("before", body, skip=True)
+        self.session()
+        self.send("before", dict(tool_name="read"))
+        self.send(
+            "before", dict(tool_name="bash", tool_input=dict(command="dailies time UI-126 unit -- pytest"))
+        )
+        seq = self.store.latest_sequence()
+        for raw in [b"!", b"[]", b" " * (observations.LIMIT + 1)]:
+            self.send("before", raw, skip=True)
+        missing = self.path / "new.db"
+        old = self.path / "old.db"
+        sqlite3.connect(old).close()
+        for changes in [dict(DAILIES_DB=str(p)) for p in ("relative.db", old, missing)] + [
+            dict(DAILIES_USER="Lee"),
+            dict(DAILIES_PROJECT="Other"),
+            dict(DAILIES_FEATURE="FOO"),
+        ]:
+            with patch.dict(os.environ, changes):
+                self.send("before", body, skip=True)
+        self.assertFalse(missing.exists())
+        self.assertEqual(old.stat().st_size, 0)
+        self.assertEqual(self.store.latest_sequence(), seq)
+        self.session(operation="end")
+        self.send("before", body, skip=True)

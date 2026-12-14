@@ -32,6 +32,10 @@ ruff format --check .
 
 The demo uses memory and the tests use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
 
+## Exercise assistant integrations
+
+With the installed CLI and Node.js 22 or later on PATH, run `python -m tools.assistant_walkthrough`. Five local stand-ins exercise the launcher and generated callbacks, including both OpenCode plugin interfaces. This offline check uses temporary profiles and needs no model account. Verify actual client discovery separately.
+
 ## Check coverage
 
 Use Python 3.13 for the coverage job. The optional test dependency stays out of the runtime install.

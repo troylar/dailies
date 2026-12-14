@@ -1,12 +1,104 @@
 # What’s new in Dailies
 
-Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.
+Open **What’s new** in the dashboard or run `dailies changelog --latest` for this build. Search offline with `dailies changelog --search wait`. Add `--json` for the same notes in a script. Neither command opens a database.
 
 **Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.4.0 · Released
+## 0.5.0 · Released
 
-**A live view of your work**
+**Pick up where your agents left off** · 2026-12-14
+
+### Changelog
+
+Open What’s new to search releases by feature or issue. In the terminal, use --latest for this build.
+
+`dailies changelog --latest`
+
+[Browse releases](docs/web.md#whats-new) · [#6](https://github.com/troylar/dailies/issues/6)
+
+### Updates
+
+The live dashboard checks PyPI daily. Check on demand from the terminal and choose when to install a newer stable version.
+
+`dailies update`
+
+[Check for updates](docs/start.md#check-for-updates) · [#66](https://github.com/troylar/dailies/issues/66)
+
+### Assistant guide
+
+Use shorter status queries, follow an assigned wait through a handoff and check which timings you can trust.
+
+`dailies init --all --check`
+
+[Understand the evidence](docs/agents.md#how-much-can-i-trust-the-data) · [#65](https://github.com/troylar/dailies/issues/65)
+
+### Project picker
+
+Filter and sort work with theme-aware menus. Keep the selected request when it moves to another page.
+
+`dailies web`
+
+[Filter your work](docs/web.md#find-recent-work) · [#64](https://github.com/troylar/dailies/issues/64)
+
+### Catch up
+
+See what changed since your last visit, even across assistant switches. Mark updates seen without changing the issue.
+
+`dailies web`
+
+[See what changed](docs/web.md#since-you-last-looked) · [#63](https://github.com/troylar/dailies/issues/63)
+
+### Issue order
+
+Spot running work and the latest updates across projects. Switch to Oldest first to revisit quiet work or group issues by project.
+
+`dailies web`
+
+[Find recent work](docs/web.md#find-recent-work) · [#62](https://github.com/troylar/dailies/issues/62)
+
+### Task details
+
+Open linked PRs and branches beside each task. See recorded starts, finishes and active time. Enable local edits to attach links and control your timers. Active claims show who can pause them.
+
+`dailies web --edit`
+
+[Attach evidence](docs/web.md#task-details) · [#59](https://github.com/troylar/dailies/issues/59)
+
+### Waiting on you
+
+See who needs your input and for how long. Keep each wait separate from active work. Repeating the same request preserves its timer.
+
+`dailies attention --mine`
+
+[Track requests](docs/web.md#waiting-on-you) · [#60](https://github.com/troylar/dailies/issues/60)
+
+### Sources
+
+Use Pick up here to copy a handoff and see quiet sessions. Trace each update to its assistant, CLI, import or web session.
+
+`dailies timeline APP-42`
+
+[Trace an update](docs/web.md#update-sources) · [#61](https://github.com/troylar/dailies/issues/61)
+
+### Native hooks
+
+Follow local tools, retries and timings in Claude Code, Codex, OpenCode, Kiro and GitHub Copilot. Back up and merge existing user hooks with --merge. Ambiguous callbacks across pauses leave timing unknown. Status checks can inspect a missing store without creating it. Test results still require evidence.
+
+`dailies integrate`
+
+[Connect local tools](docs/assistants.md#native-hooks) · [#58](https://github.com/troylar/dailies/issues/58)
+
+### Upgrade from 0.3
+
+Stop older clients and back up schema 5 before migrating. Open waits stay visible and activity totals include intervals beyond the chart limit. Create a plan before following events.
+
+`dailies info --json`
+
+[Upgrade safely](docs/recovery.md#upgrade-from-03) · [#67](https://github.com/troylar/dailies/issues/67)
+
+## 0.4.0 · Tagged
+
+**A live view of your work** · 2026-12-14
 
 ### Demo tour
 
@@ -122,7 +214,7 @@ Publish selected projects to a synced folder and follow combined feature progres
 
 ## 0.3.0 · Released
 
-**One issue, five coding assistants**
+**One issue, five coding assistants** · 2026-12-13
 
 ### Setup
 
@@ -166,7 +258,7 @@ Back up before upgrading to schema 5. Restore rebuilds summaries and requires fr
 
 ## 0.2.0 · Released
 
-**Follow a milestone across issues**
+**Follow a milestone across issues** · 2026-12-13
 
 ### Milestones
 
@@ -202,7 +294,8 @@ Try the in-memory example. Riley started unit tests after the implementation sta
 
 <!-- walkthrough -->
 ```sh
-dailies changelog
+dailies changelog --latest
+dailies changelog --search wait
 dailies changelog GH-52 --demo --limit 6
 ```
 

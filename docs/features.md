@@ -2,6 +2,18 @@
 
 Find which Dailies release added each capability, how the dashboard gets its updates, and what is still planned.
 
+## Added in 0.5
+
+The 0.5.0 PyPI package includes the features from the 0.4 Git tag. [Upgrade directly from 0.3](recovery.md#upgrade-from-03).
+
+| Capability | What you can do |
+| --- | --- |
+| [Catch up](web.md#since-you-last-looked) | Order issues by activity, spot running work and review changes since your last visit. |
+| [Task details](web.md#task-details) | Trace branches and PRs to tasks. Inspect active time and start and finish dates. Opt into local edits. |
+| [Waiting on you](web.md#waiting-on-you) | Identify who needs a decision and follow wait time separately from effort. |
+| [Assistant hooks](assistants.md#native-hooks) | Observe tool calls and retries, check the source and hand off between assistants. |
+| [Release history](web.md#whats-new) | Search packaged changes, see the version date, check PyPI and choose when to upgrade. |
+
 ## Core tracking and the 0.3 release
 
 | Capability | What you can do |

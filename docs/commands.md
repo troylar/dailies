@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 54 commands with `dailies` or `python -m dailies`.
+Use these 57 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.4.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -18,6 +18,14 @@ Install Dailies skills in a project. Run without arguments for guided setup.
 dailies init [-h] [--all] [--path PATH] [--dry-run | --check] [--json] [ASSISTANT ...]
 ```
 
+### integrate
+
+Preview native assistant hooks. Select --install to write.
+
+```text
+dailies integrate [-h] [--path PATH | --user] [--merge] [--install | --print | --check] [ASSISTANT ...]
+```
+
 ### run
 
 Launch a local coding assistant for a feature. Append -- and CLI arguments.
@@ -31,7 +39,15 @@ dailies run [-h] [--user USER] [--agent AGENT] [--from SESSION] [--handoff NOTE]
 Read release notes or recent changes on one feature.
 
 ```text
-dailies changelog [-h] [--demo] [--limit LIMIT] [--json] [FEATURE]
+dailies changelog [-h] [--demo] [--limit LIMIT] [--latest] [--search SEARCH] [--json] [FEATURE]
+```
+
+### update
+
+Check PyPI for a newer stable release or install an exact update.
+
+```text
+dailies update [-h] [--apply VERSION | --json]
 ```
 
 ## Find work
@@ -62,10 +78,10 @@ dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [-
 
 ### web
 
-Open the local, live, read-only dashboard.
+Open the local, live dashboard (read-only by default).
 
 ```text
-dailies web [-h] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
+dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 ```
 
 ### list
@@ -81,7 +97,7 @@ dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active]
 List items needing attention.
 
 ```text
-dailies attention [-h] [--json] [--project PROJECT] [--user USER] [--active] [keys ...]
+dailies attention [-h] [--json] [--mine] [--project PROJECT] [--user USER] [--active] [keys ...]
 ```
 
 ### show
@@ -173,7 +189,7 @@ dailies milestones history [-h] [--json] PROJECT
 Create a feature with optional issue links.
 
 ```text
-dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] FEATURE title
+dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] FEATURE title
 ```
 
 ### link
@@ -181,7 +197,7 @@ dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--config CONFIG] [--te
 Link issue keys, URLs or other references.
 
 ```text
-dailies link [-h] [--json] [--user USER] [--agent AGENT] FEATURE refs [refs ...]
+dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE refs [refs ...]
 ```
 
 ### hierarchy
@@ -189,7 +205,7 @@ dailies link [-h] [--json] [--user USER] [--agent AGENT] FEATURE refs [refs ...]
 Show or change the parent feature and roll up descendant issues.
 
 ```text
-dailies hierarchy [-h] [--json] [--user USER] [--agent AGENT] [--under PARENT | --detach] [--limit LIMIT] [--offset OFFSET] FEATURE
+dailies hierarchy [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--under PARENT | --detach] [--limit LIMIT] [--offset OFFSET] FEATURE
 ```
 
 ### add
@@ -197,7 +213,7 @@ dailies hierarchy [-h] [--json] [--user USER] [--agent AGENT] [--under PARENT | 
 Add a task or group. Returns its local ID.
 
 ```text
-dailies add [-h] [--json] [--user USER] [--agent AGENT] [--parent PARENT | --group NAME] [--test] FEATURE name
+dailies add [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--parent PARENT | --group NAME] [--test] FEATURE name
 ```
 
 Use `--group` to nest tasks in a feature. `--milestone` remains an alias for `--group`. Use `milestones` to plan project outcomes.
@@ -207,7 +223,7 @@ Use `--group` to nest tasks in a feature. `--milestone` remains an alias for `--
 Claim or resume a task.
 
 ```text
-dailies start [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK
+dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK
 ```
 
 ### note
@@ -215,7 +231,7 @@ dailies start [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK
 Add a timeline comment.
 
 ```text
-dailies note [-h] [--json] [--user USER] [--agent AGENT] [--task ID] FEATURE detail
+dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] FEATURE detail
 ```
 
 ### wait
@@ -223,7 +239,7 @@ dailies note [-h] [--json] [--user USER] [--agent AGENT] [--task ID] FEATURE det
 Record a blocker.
 
 ```text
-dailies wait [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK detail
+dailies wait [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--on ON] FEATURE TASK detail
 ```
 
 ### pause
@@ -231,7 +247,7 @@ dailies wait [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK detail
 Pause a feature or release one task.
 
 ```text
-dailies pause [-h] [--json] [--user USER] [--agent AGENT] FEATURE [TASK] [detail]
+dailies pause [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE [TASK] [detail]
 ```
 
 ### resume
@@ -239,7 +255,7 @@ dailies pause [-h] [--json] [--user USER] [--agent AGENT] FEATURE [TASK] [detail
 Resume a paused feature and its timers.
 
 ```text
-dailies resume [-h] [--json] [--user USER] [--agent AGENT] FEATURE
+dailies resume [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE
 ```
 
 ### done
@@ -247,7 +263,7 @@ dailies resume [-h] [--json] [--user USER] [--agent AGENT] FEATURE
 Complete a task.
 
 ```text
-dailies done [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK [detail]
+dailies done [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK [detail]
 ```
 
 ### result
@@ -255,7 +271,7 @@ dailies done [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK [detail]
 Record a test result.
 
 ```text
-dailies result [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK {pass,fail} [detail]
+dailies result [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK {pass,fail} [detail]
 ```
 
 ### drop
@@ -263,7 +279,7 @@ dailies result [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK {pass,fa
 Remove a task from scope with its history intact.
 
 ```text
-dailies drop [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK detail
+dailies drop [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK detail
 ```
 
 ### reopen
@@ -271,7 +287,7 @@ dailies drop [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK detail
 Restore a closed task.
 
 ```text
-dailies reopen [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK [detail]
+dailies reopen [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK [detail]
 ```
 
 ## Time a workflow
@@ -281,7 +297,7 @@ dailies reopen [-h] [--json] [--user USER] [--agent AGENT] FEATURE TASK [detail]
 Declare the ordered steps of a workflow. Tasks are tracked separately.
 
 ```text
-dailies flow [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE names [names ...]
+dailies flow [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--lane LANE] FEATURE names [names ...]
 ```
 
 ### begin
@@ -289,7 +305,7 @@ dailies flow [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE n
 Start a named step timer.
 
 ```text
-dailies begin [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] [--task TASKS] FEATURE STEP
+dailies begin [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--lane LANE] [--task TASKS] FEATURE STEP
 ```
 
 ### pulse
@@ -297,7 +313,7 @@ dailies begin [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] [--task 
 Confirm a long-running step is active.
 
 ```text
-dailies pulse [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE STEP
+dailies pulse [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--lane LANE] FEATURE STEP
 ```
 
 ### end
@@ -305,7 +321,7 @@ dailies pulse [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE 
 End a timer and record the outcome.
 
 ```text
-dailies end [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE STEP {ok,failed,stopped} [detail]
+dailies end [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--lane LANE] FEATURE STEP {ok,failed,stopped} [detail]
 ```
 
 ### time
@@ -313,7 +329,7 @@ dailies end [-h] [--json] [--user USER] [--agent AGENT] [--lane LANE] FEATURE ST
 Time a command. Append -- followed by its arguments.
 
 ```text
-dailies time [-h] [--user USER] [--agent AGENT] [--lane LANE] [--task TASKS] FEATURE STEP
+dailies time [-h] [--user USER] [--agent AGENT] [--origin ORIGIN] [--lane LANE] [--task TASKS] FEATURE STEP
 ```
 
 ### activity
@@ -347,7 +363,7 @@ dailies timeline [-h] [--json] [--user USER] FEATURE
 Track one session per user and agent on a feature.
 
 ```text
-dailies session [-h] [--json] [--user USER] [--agent AGENT] [--model MODEL] [--skill SKILL] [--version VERSION] [--repo REPO] [--branch BRANCH] [--worktree WORKTREE] [--from SOURCE] [--note DETAIL] [--tokens TOKENS] [--cost-usd COST_USD] FEATURE {start,end,pulse,stop,handoff} ID
+dailies session [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--model MODEL] [--skill SKILL] [--version VERSION] [--repo REPO] [--branch BRANCH] [--worktree WORKTREE] [--from SOURCE] [--note DETAIL] [--tokens TOKENS] [--cost-usd COST_USD] FEATURE {start,end,pulse,stop,handoff} ID
 ```
 
 ### sessions
@@ -381,7 +397,7 @@ dailies defaults [-h] [--json] [--clear] project [STAGE ...]
 Set an ordered delivery plan, or adopt the project default.
 
 ```text
-dailies stages [-h] [--json] [--user USER] [--agent AGENT] [--project-default] FEATURE [STAGE ...]
+dailies stages [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--project-default] FEATURE [STAGE ...]
 ```
 
 ### stage
@@ -389,7 +405,7 @@ dailies stages [-h] [--json] [--user USER] [--agent AGENT] [--project-default] F
 Confirm the next delivery stage or record a wait.
 
 ```text
-dailies stage [-h] [--json] [--user USER] [--agent AGENT] [--wait REASON | --resume | --reopen] [--note DETAIL] FEATURE STAGE
+dailies stage [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--wait REASON | --resume | --reopen] [--note DETAIL] FEATURE STAGE
 ```
 
 ### delivery
@@ -405,7 +421,7 @@ dailies delivery [-h] [--json] FEATURE
 Record a pull request or update its last reported state.
 
 ```text
-dailies pr [-h] [--json] [--user USER] [--agent AGENT] [--head HEAD] [--title TITLE] [--author AUTHOR] [--note DETAIL] [--task TASKS] FEATURE ref [{draft,open,review,changes,approved,merged,closed}]
+dailies pr [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--head HEAD] [--title TITLE] [--author AUTHOR] [--note DETAIL] [--task TASKS] FEATURE ref [{draft,open,review,changes,approved,merged,closed}]
 ```
 
 ### prs
@@ -421,7 +437,7 @@ dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] 
 Read or import revision-specific repository evidence.
 
 ```text
-dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
 ```
 
 ### preflight
@@ -429,7 +445,7 @@ dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE | --github
 Show or import checks required before pushing.
 
 ```text
-dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
+dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
 ```
 
 ### review
@@ -437,7 +453,7 @@ dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] [--w
 Report one checklist result for an exact PR commit.
 
 ```text
-dailies review [-h] [--json] [--user USER] [--agent AGENT] --source {human,ci,ai} --evidence DETAIL --head HEAD FEATURE ref check {pass,fail}
+dailies review [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --source {human,ci,ai} --evidence DETAIL --head HEAD FEATURE ref check {pass,fail}
 ```
 
 ### gate
@@ -569,5 +585,13 @@ dailies hook [-h] [--timeout TIMEOUT] [--follow] [--limit LIMIT] [--kind KIND] [
 Append a namespaced plugin observation.
 
 ```text
-dailies record [-h] [--json] [--user USER] [--agent AGENT] FEATURE topic JSON
+dailies record [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE topic JSON
+```
+
+### observe
+
+Receive one native hook on stdin inside dailies run.
+
+```text
+dailies observe [-h] {claude,opencode,codex,kiro,copilot} {before,after,failure}
 ```

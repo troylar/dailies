@@ -66,7 +66,7 @@ dailies today APP-42
 dailies publish APP-42 -o "$day/handoff.html"
 ```
 
-Your practice issue has **2 of 2 tasks complete**. Its next action is to request review on the real change. Open the printed path to see the report. In the preview, **Briefing** summarizes daily changes and blockers across projects. [Publish selected projects](team-dashboard.md) through a synced folder when your team needs a combined view.
+Your practice issue has **2 of 2 tasks complete**. Its next action is to request review on the real change. Open the printed path to see the report. **Briefing** summarizes daily changes and blockers across projects. [Publish selected projects](team-dashboard.md) through a synced folder when your team needs a combined view.
 
 [![Daily briefing compares the opening scope with completions and outstanding work](images/web-briefing.png)](images/web-briefing.png)
 

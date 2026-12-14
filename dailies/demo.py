@@ -328,7 +328,7 @@ def milestone_demo(store):
     put(90, "API-24", "add", name="Verify email delivery")
     put(88, "API-24", "add", name="Email integration checks", parent=3)
     put(87, "API-24", "add", name="Confirm receipt in the test inbox", parent=4, test=True)
-    put(42, "API-24", "wait", id=5, detail="Waiting for a test inbox")
+    put(42, "API-24", "wait", id=5, on="Riley", detail="Waiting for a test inbox")
     put(6, "QA-12", "start", id=2)
     put(6, "QA-12", "begin", name="unit-tests", lane="factory", tasks=[2])
     plan = {

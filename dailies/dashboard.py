@@ -592,6 +592,15 @@ def other(d, mode, w):
             yield event(e, w, True)
     elif mode == "activity":
         yield label("Activity   /   time per step")
+        if tools := d.get("observations"):
+            yield label("Assistant tools   /   elapsed time")
+            for tool in sorted(reversed(tools), key=lambda a: a["outcome"] != "running"):
+                elapsed = "unknown" if tool["seconds"] is None else duration(tool["seconds"])
+                yield row(
+                    ink(tool["name"] + "  " + tool["outcome"], "sky"),
+                    ink(elapsed + "  " + identity(tool), "muted"),
+                    w,
+                )
         for f in d["flows"]:
             yield ""
             yield from workflow(f, w)
@@ -638,7 +647,7 @@ def other(d, mode, w):
                     ink(duration(a["seconds"]) + "  " + identity(a), "sky"),
                     w,
                 )
-        if not d["flows"]:
+        if not d["flows"] and not tools:
             yield ink("Use dailies begin " + d["key"] + " planning to start timing.", "muted")
     elif mode == "today":
         yield row(label("Today  /  " + d["date"]), badge(d["status"]), w)

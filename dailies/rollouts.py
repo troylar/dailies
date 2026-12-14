@@ -198,6 +198,7 @@ def transition(feature, state, now):
     check(now >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")
     event = dict(
         kind="policy",
+        origin="Policy rollout",
         at=now,
         actor="dailies",
         user="",

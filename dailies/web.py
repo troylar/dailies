@@ -1,6 +1,8 @@
-"""Read-only, loopback-only web view of the local tracker."""
+"""Loopback dashboard. Local edits require explicit opt-in."""
 
+import getpass
 import json
+import os
 import sqlite3
 import time
 import webbrowser
@@ -17,6 +19,7 @@ from . import (
     preflight,
     reports,
     repository_evidence,
+    seen,
     team,
     team_view,
     web_activity,
@@ -35,18 +38,23 @@ from .demo import (
 )
 from .demo import demo as seed_demo
 from .storage import Store
-from .tracker import require
+from .tracker import Error, require, web_url
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
+    "/releases.json": ("releases.json", "application/json"),
 }
 PAGE_SIZE = 60
 
 
-def portfolio(store, params, now):
+def local_user():
+    return os.environ.get("DAILIES_USER") or getpass.getuser()
+
+
+def portfolio(store, params, now, viewer, root):
     """Page through summaries. Only replay events for the selected issue."""
     project = params.get("project", "")
     search = params.get("q", "").casefold().strip()
@@ -56,6 +64,12 @@ def portfolio(store, params, now):
         row[0] for row in store.db.execute("SELECT DISTINCT project FROM summaries ORDER BY project")
     ]
     where, values = (" WHERE project=?", [project]) if project else ("", [])
+    store.db.create_function("matches_user", 1, lambda name: name.casefold() == viewer.casefold())
+    waiting = "EXISTS (SELECT 1 FROM json_each(body, '$.requests') WHERE matches_user(json_extract(value, '$.on')))"
+    count = store.db.execute("SELECT count(*) FROM summaries WHERE " + waiting).fetchone()[0]
+    mine = params.get("mine") == "1" and params.get("view", "work") == "work"
+    if mine:
+        where += (" AND " if where else " WHERE ") + waiting
     if search:
         store.db.create_function(
             "matches",
@@ -64,15 +78,46 @@ def portfolio(store, params, now):
         )
         where += (" AND " if where else " WHERE ") + "matches(body)"
     total = store.db.execute("SELECT count(*) FROM summaries" + where, values).fetchone()[0]
-    query = "SELECT feature,body FROM summaries" + where + " ORDER BY revision DESC LIMIT ? OFFSET ?"
+    # A resolved request can remove the last row on the page during live refresh.
+    page = min(page, max(0, total - 1) // PAGE_SIZE)
+    # A delayed import may have a newer sequence but an older event timestamp.
+    # Order the entire filtered set before taking a page, with a deterministic tie break.
+    ordering = {
+        "recent": "json_extract(body, '$.updated') DESC, revision DESC",
+        "oldest": "json_extract(body, '$.updated') ASC, revision ASC",
+        "project": "project COLLATE NOCASE, project, json_extract(body, '$.updated') DESC, revision DESC",
+    }
+    sort = params.get("sort", "recent")
+    require(sort in ordering, "Unknown issue order.")
+    query = f"SELECT feature,revision,body FROM summaries{where} ORDER BY {ordering[sort]} LIMIT ? OFFSET ?"
     records = store.db.execute(query, [*values, PAGE_SIZE, page * PAGE_SIZE])
-    rows = reports.choose({key: json.loads(body) for key, body in records}, False, now)
+    summaries = {key: dict(json.loads(body), sequence=seq) for key, seq, body in records}
+    rows = reports.choose(summaries, False, now, preserve_order=True)
+    selected = params.get("key")
+    if mine and selected and selected not in summaries:
+        # A change in order can move a matching issue off the current page.
+        if not store.db.execute(
+            f"SELECT 1 FROM summaries{where} AND feature=?", [*values, selected]
+        ).fetchone():
+            selected = None
     fields = ("key", "title", "project", "status", "done", "total", "updated")
     return {
+        "viewer": viewer,
+        "waitingCount": count,
+        "selected": selected,
         "projects": projects,
         "count": total,
         "pageSize": PAGE_SIZE,
-        "rows": [{name: row[name] for name in fields} for row in rows],
+        "page": page,
+        "rows": [
+            dict(
+                {name: row[name] for name in fields},
+                unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
+                running=bool(row["working"]) or row.get("tool_expires", 0) >= now,
+                mine=any(w["on"].casefold() == viewer.casefold() for w in row.get("requests", [])),
+            )
+            for row in rows
+        ],
     }
 
 
@@ -116,12 +161,24 @@ def view(
                 "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
                 (project,),
             ).fetchone()[0]
-        revision = (source, sequence, plan_revision, int(now // 30), query)
+        viewer = "Riley" if sample else local_user()
+        root = None if sample else seen.folder(path, source, viewer)
+        revision = (
+            source,
+            sequence,
+            plan_revision,
+            int(now // 30),
+            query,
+            viewer,
+            seen.version(root) if root else None,
+        )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
-        data = portfolio(store, params, now)
+        data = portfolio(store, params, now, viewer, root)
+        selected = data.pop("selected")
         data["demo"] = sample
+        data["now"] = now
         if mode == "activity":
             hours = int(params.get("hours", 1))
             require(hours in web_activity.WINDOWS, "Choose a supported activity window.")
@@ -145,7 +202,7 @@ def view(
                     task_scope = (
                         milestone,
                         key,
-                        lambda leaves: web_overview.milestone_tasks(store, leaves, key, task_page),
+                        lambda leaves: web_overview.milestone_tasks(store, leaves, key, task_page, now),
                     )
                 data["overview"] = web_overview.portfolio_data(
                     rows,
@@ -159,7 +216,7 @@ def view(
                     store, rows, now, source, sequence
                 )
         if mode in ("work", "forecast") and data["rows"]:
-            key = params.get("key") or data["rows"][0]["key"]
+            key = selected or data["rows"][0]["key"]
             feature = store.read(key)
             if not feature.key:
                 feature = store.read(data["rows"][0]["key"])
@@ -170,6 +227,10 @@ def view(
                 )
             else:
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
+                detail["revision"] = len(feature.events)
+                detail["catchup"] = seen.details(store.db, root, feature, now)
+                detail["pickup"] = pickup(feature, detail["sessions"])
+                detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
                 detail["stages"] = feature.delivery.report(now)
                 detail["repositories"] = repository_evidence.evidence(feature, now, limit=12)
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
@@ -186,7 +247,91 @@ def view(
         return 200, tag, data
 
 
+def pickup(feature, sessions):
+    """Keep a durable note visible even after a burst of hook traffic."""
+    latest = {}
+    for event in reversed(feature.events):
+        group = {
+            "note": "note",
+            "done": "work",
+            "result": "work",
+            "pause": "work",
+            "start": "work",
+            "wait": "work",
+            "end": "step",
+            "pr": "review",
+        }.get(event["kind"])
+        if group and group not in latest:
+            latest[group] = changelog.entry(feature, event)
+            if group == "review":
+                latest[group].update(label="Pull request", text=f"{event['ref']} · {event['status']}")
+            if len(latest) == 4:
+                break
+    return dict(sessions=sessions, highlights=list(latest.values()))
+
+
+def edit_task(path, payload):
+    """Only accept the four task operations exposed by the local form."""
+    require(isinstance(payload, dict), "Expected a JSON object.")
+
+    def field(key, limit=200):
+        value = payload.get(key, "")
+        require(isinstance(value, str) and value.isprintable() and len(value) <= limit, "Invalid field.")
+        return value.strip()
+
+    key, action = field("key"), field("action")
+    task, revision = payload.get("task"), payload.get("revision")
+    require(key and type(revision) is int and action in ("link", "wait", "start", "pause"), "Invalid edit.")
+    require((action == "link" and task is None) or (type(task) is int and task > 0), "Choose a task.")
+    data = dict(id=task, expected_events=revision)
+    if action == "link":
+        data.update(refs=[field("url", 4096)], category=field("category") or "link", label=field("label"))
+    if action == "wait":
+        data.update(on=field("on"), detail=field("reason", 1000))
+        require(data["detail"], "Explain what is needed.")
+    store = Store(path, existing=True)
+    store.origin = "Web"
+    with closing(store.db):
+        user = local_user()
+        store.write(key, action, user, user=user, **data)
+
+
 class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        bookmark = self.path == "/api/seen" and not self.server.sample
+        if not bookmark and (not self.server.edit or self.path != "/api/task"):
+            self.send_error(404)
+            return
+        if (
+            self.headers.get("Host") != host
+            or self.headers.get("Origin") != "http://" + host
+            or self.headers.get("X-Dailies") != "1"
+            or self.headers.get_content_type() != "application/json"
+        ):
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            require(0 < length <= 32768, "Invalid edit size.")
+            payload = json.loads(self.rfile.read(length))
+            if bookmark:
+                seen.acknowledge(self.server.database, local_user(), payload)
+            else:
+                edit_task(self.server.database, payload)
+        except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:
+            self.send_response(409)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {"error": str(exc) if isinstance(exc, Error) else "Could not save the change."}
+                ).encode()
+            )
+            return
+        self.send_response(204)
+        self.end_headers()
+
     def log_message(self, *args):
         # Keep search terms and issue identifiers out of the terminal.
         pass
@@ -204,6 +349,15 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
+        elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
+            from . import updates
+
+            mime = "application/json"
+            automatic = route.query == "auto=1"
+            if automatic and (self.server.sample or os.environ.get("DAILIES_UPDATE_CHECK") == "0"):
+                body = b'{"status":"disabled"}'
+            else:
+                body = json.dumps(updates.check(automatic)).encode()
         elif route.path == "/api/work" and self.headers.get("X-Dailies") == "1":
             mime = "application/json"
             try:
@@ -221,6 +375,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
+            if result is not None and self.server.edit:
+                result["editable"] = True
             body = b"" if result is None else json.dumps(result).encode()
         else:
             self.send_error(404)
@@ -242,10 +398,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def server(path, port, sample, shared=None, *, sample_time=None):
+def server(path, port, sample, shared=None, *, sample_time=None, edit=False):
     require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
     http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
+    http.edit = edit and not sample
     http.sample = sample
     http.sample_time = sample_time
     http.shared = shared
@@ -258,6 +415,7 @@ def server(path, port, sample, shared=None, *, sample_time=None):
 
 def populate_demo(store):
     """Load the same sample issues for the live viewer and offline captures."""
+    store.origin = "Demo"
     milestone_demo(store)
     seed_demo(store)
     activity_demo(store)
@@ -268,7 +426,8 @@ def populate_demo(store):
     review_demo(store)
 
 
-def serve(path, *, demo, port, no_open, team_folder=None):
+def serve(path, *, demo, port, no_open, team_folder=None, edit=False):
+    require(not (demo and edit), "The demo is read-only.")
     require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
     with TemporaryDirectory() as folder:
         if demo:
@@ -280,7 +439,7 @@ def serve(path, *, demo, port, no_open, team_folder=None):
             team_folder = folder
             team_demo(folder, started)
         shared = team.Folder(team_folder) if team_folder else None
-        with server(path, port, demo, shared, sample_time=started if demo else None) as http:
+        with server(path, port, demo, shared, sample_time=started if demo else None, edit=edit) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
             if demo:
                 url += "#view=team&tour=team"

@@ -1,4 +1,5 @@
 site_name: Dailies
+copyright: Copyright © 2026 Calvinware, LLC
 site_description: A visual guide to tracking software work from plan to release.
 use_directory_urls: false
 theme:

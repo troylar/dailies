@@ -12,8 +12,85 @@ from .tracker import require
 
 RELEASES = [
     dict(
-        version="0.4.0",
+        version="0.5.0",
+        date="2026-12-14",
         status="Released",
+        title="Pick up where your agents left off",
+        issues={
+            "Changelog": 6,
+            "Updates": 66,
+            "Assistant guide": 65,
+            "Project picker": 64,
+            "Catch up": 63,
+            "Issue order": 62,
+            "Task details": 59,
+            "Waiting on you": 60,
+            "Sources": 61,
+            "Native hooks": 58,
+            "Upgrade from 0.3": 67,
+        },
+        changes=[
+            (
+                "Changelog",
+                "Open What’s new to search releases by feature or issue. In the terminal, use --latest for this build.",
+                "dailies changelog --latest",
+            ),
+            (
+                "Updates",
+                "The live dashboard checks PyPI daily. Check on demand from the terminal and choose when to install a newer stable version.",
+                "dailies update",
+            ),
+            (
+                "Assistant guide",
+                "Use shorter status queries, follow an assigned wait through a handoff and check which timings you can trust.",
+                "dailies init --all --check",
+            ),
+            (
+                "Project picker",
+                "Filter and sort work with theme-aware menus. Keep the selected request when it moves to another page.",
+                "dailies web",
+            ),
+            (
+                "Catch up",
+                "See what changed since your last visit, even across assistant switches. Mark updates seen without changing the issue.",
+                "dailies web",
+            ),
+            (
+                "Issue order",
+                "Spot running work and the latest updates across projects. Switch to Oldest first to revisit quiet work or group issues by project.",
+                "dailies web",
+            ),
+            (
+                "Task details",
+                "Open linked PRs and branches beside each task. See recorded starts, finishes and active time. Enable local edits to attach links and control your timers. Active claims show who can pause them.",
+                "dailies web --edit",
+            ),
+            (
+                "Waiting on you",
+                "See who needs your input and for how long. Keep each wait separate from active work. Repeating the same request preserves its timer.",
+                "dailies attention --mine",
+            ),
+            (
+                "Sources",
+                "Use Pick up here to copy a handoff and see quiet sessions. Trace each update to its assistant, CLI, import or web session.",
+                "dailies timeline APP-42",
+            ),
+            (
+                "Native hooks",
+                "Follow local tools, retries and timings in Claude Code, Codex, OpenCode, Kiro and GitHub Copilot. Back up and merge existing user hooks with --merge. Ambiguous callbacks across pauses leave timing unknown. Status checks can inspect a missing store without creating it. Test results still require evidence.",
+                "dailies integrate",
+            ),
+            (
+                "Upgrade from 0.3",
+                "Stop older clients and back up schema 5 before migrating. Open waits stay visible and activity totals include intervals beyond the chart limit. Create a plan before following events.",
+                "dailies info --json",
+            ),
+        ],
+    ),
+    dict(
+        version="0.4.0",
+        date="2026-12-14",
+        status="Tagged",
         title="A live view of your work",
         issues={
             "Web view": 28,
@@ -107,6 +184,7 @@ RELEASES = [
     ),
     dict(
         version="0.3.0",
+        date="2026-12-13",
         status="Released",
         title="One issue, five coding assistants",
         issues={"Setup": 5, "Sessions": 4, "History": 6, "Team policy": 9, "Upgrade": 9},
@@ -141,6 +219,7 @@ RELEASES = [
     ),
     dict(
         version="0.2.0",
+        date="2026-12-13",
         status="Released",
         title="Follow a milestone across issues",
         issues={"Milestones": 10, "Review": 10},
@@ -165,6 +244,8 @@ def register(sub, clean):
     cmd.add_argument("key", nargs="?", type=clean, metavar="FEATURE")
     cmd.add_argument("--demo", action="store_true", help="use the sample feature in memory")
     cmd.add_argument("--limit", type=int, default=12, help="recent issue events to show")
+    cmd.add_argument("--latest", action="store_true", help="only show the current build")
+    cmd.add_argument("--search", type=clean, help="find product changes by version, text, command or issue")
     cmd.add_argument("--json", action="store_true")
 
 
@@ -172,25 +253,44 @@ def issue_numbers(release, label):
     return [release["issues"][label], *release.get("fixes", {}).get(label, [])]
 
 
-def release_lines(size):
+def product_releases(latest=False, search=None):
+    releases = RELEASES[:1] if latest else RELEASES
+    if not search:
+        return releases
+    matches = []
+    for release in releases:
+        changes = []
+        for label, detail, command in release["changes"]:
+            fields = [release[k] for k in ("version", "title", "status", "date")]
+            fields.extend([label, detail, command, *(f"#{i}" for i in issue_numbers(release, label))])
+            if search.casefold() in " ".join(fields).casefold():
+                changes.append((label, detail, command))
+        if changes:
+            matches.append(dict(release, changes=changes))
+    return matches
+
+
+def release_lines(size, releases=RELEASES):
     lines = welcome.heading("What’s new", "Release notes", size)
-    for release in RELEASES:
+    if not releases:
+        lines.extend(welcome.wrapped("No matching changes. Try another word or issue number.", size))
+    for release in releases:
+        count = len(release["changes"])
+        label_count = "1 entry" if count == 1 else f"{count} entries"
         lines += [
             "",
             row(ink(release["version"], "mint", True), ink(release["status"].upper(), "peach"), size),
+            ink(release["date"] + "  ·  " + label_count, "muted"),
             ink("─" * size, "rule"),
         ]
         lines.extend(ink(part, "ink", True) for part in welcome.wrapped(release["title"], size))
         for label, detail, command in release["changes"]:
             lines += [""]
-            parts = welcome.wrapped(detail, size - 14)
             ref = " ".join(f"#{number}" for number in issue_numbers(release, label))
-            for i, part in enumerate(parts):
-                lines.append(ink(f"{label if not i else '':<14}", "sky", True) + part)
-            lines.extend(
-                (" " * 14 if i else ink(f"{ref:<14}", "muted")) + ink(part, "mint")
-                for i, part in enumerate(welcome.wrapped(command, size - 14))
-            )
+            lines.extend(ink(part, "sky", True) for part in welcome.wrapped(f"{label}  {ref}", size))
+            lines.extend(welcome.wrapped(detail, size))
+            lines.extend(ink(part, "mint") for part in welcome.wrapped(command, size))
+    lines.extend(["", *welcome.wrapped("Copyright © 2026 Calvinware, LLC", size)])
     return welcome.frame(lines, size)
 
 
@@ -216,6 +316,12 @@ def entry(f, e):
         name = f"#{e['id']} {f.tasks[e['id']].name}" if e.get("id") else ""
         text = " · ".join(s for s in (name, e.get("outcome"), e.get("detail")) if s)
         kind = labels[kind]
+        if e.get("on"):
+            kind = "Waiting on " + e["on"]
+        if "wait_seconds" in e:
+            text += f" · waited {e['wait_seconds']:.1f}s"
+    elif e.get("native") or e.get("native_gap"):
+        kind, text = "Tool", e["detail"]
     elif kind == "session":
         kind = e["action"].title()
         text = " · ".join(s for s in (e["session"], e.get("detail")) if s)
@@ -228,6 +334,7 @@ def entry(f, e):
     elif kind == "stage" and "decision" in e:
         text += f" · local review under rollout {e['decision']['rollout']}"
     item = dict(at=e["at"], kind=raw_kind, label=kind, actor=display.identity(e), text=text)
+    item["origin"] = e.get("origin")
     if raw_kind in labels and e.get("id"):
         item["task_id"] = e["id"]
     return item
@@ -279,13 +386,13 @@ def issue_lines(data, size):
     return welcome.frame(lines, size)
 
 
-def show(as_json, feature=None, limit=12):
-    data = history(feature, limit) if feature else {"releases": RELEASES}
+def show(as_json, feature=None, limit=12, *, latest=False, search=None):
+    data = history(feature, limit) if feature else {"releases": product_releases(latest, search)}
     if as_json:
         print(json.dumps(data, ensure_ascii=False))
         return
     size = max(48, welcome.columns()) if not sys.stdout.isatty() else welcome.columns()
-    lines = issue_lines(data, size) if feature else release_lines(size)
+    lines = issue_lines(data, size) if feature else release_lines(size, data["releases"])
     if not sys.stdout.isatty():
         lines = [ESC.sub("", line).rstrip() for line in lines]
     welcome.print_lines(lines)

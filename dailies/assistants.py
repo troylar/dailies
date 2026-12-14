@@ -78,7 +78,7 @@ def inspect_skill(root, relative, content):
             return "symlink"
         if not path.exists():
             return "missing"
-        if part != "SKILL.md" and not path.is_dir():
+        if path != root / relative and not path.is_dir():
             return "conflict"
     if path.is_file() and path.read_bytes() == content:
         return "ready"
@@ -185,9 +185,11 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=s
         DAILIES_USER=user,
         DAILIES_AGENT=actor,
         DAILIES_SESSION=session,
+        DAILIES_ORIGIN=provider.name + " · CLI",
     )
     child_env = dict(os.environ, **context)
     identity = dict(session=session, user=user)
+    store.origin = provider.name + " · launcher"
     store.write(key, "session", actor, operation="start", source=source, **identity)
     print(f"Dailies · {key} · {actor} · {session}", file=sys.stderr)
     code = 1

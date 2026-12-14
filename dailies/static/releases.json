@@ -1,0 +1,261 @@
+[
+  {
+    "version": "0.5.0",
+    "date": "2026-12-14",
+    "status": "Released",
+    "title": "Pick up where your agents left off",
+    "issues": {
+      "Changelog": 6,
+      "Updates": 66,
+      "Assistant guide": 65,
+      "Project picker": 64,
+      "Catch up": 63,
+      "Issue order": 62,
+      "Task details": 59,
+      "Waiting on you": 60,
+      "Sources": 61,
+      "Native hooks": 58,
+      "Upgrade from 0.3": 67
+    },
+    "changes": [
+      [
+        "Changelog",
+        "Open What’s new to search releases by feature or issue. In the terminal, use --latest for this build.",
+        "dailies changelog --latest"
+      ],
+      [
+        "Updates",
+        "The live dashboard checks PyPI daily. Check on demand from the terminal and choose when to install a newer stable version.",
+        "dailies update"
+      ],
+      [
+        "Assistant guide",
+        "Use shorter status queries, follow an assigned wait through a handoff and check which timings you can trust.",
+        "dailies init --all --check"
+      ],
+      [
+        "Project picker",
+        "Filter and sort work with theme-aware menus. Keep the selected request when it moves to another page.",
+        "dailies web"
+      ],
+      [
+        "Catch up",
+        "See what changed since your last visit, even across assistant switches. Mark updates seen without changing the issue.",
+        "dailies web"
+      ],
+      [
+        "Issue order",
+        "Spot running work and the latest updates across projects. Switch to Oldest first to revisit quiet work or group issues by project.",
+        "dailies web"
+      ],
+      [
+        "Task details",
+        "Open linked PRs and branches beside each task. See recorded starts, finishes and active time. Enable local edits to attach links and control your timers. Active claims show who can pause them.",
+        "dailies web --edit"
+      ],
+      [
+        "Waiting on you",
+        "See who needs your input and for how long. Keep each wait separate from active work. Repeating the same request preserves its timer.",
+        "dailies attention --mine"
+      ],
+      [
+        "Sources",
+        "Use Pick up here to copy a handoff and see quiet sessions. Trace each update to its assistant, CLI, import or web session.",
+        "dailies timeline APP-42"
+      ],
+      [
+        "Native hooks",
+        "Follow local tools, retries and timings in Claude Code, Codex, OpenCode, Kiro and GitHub Copilot. Back up and merge existing user hooks with --merge. Ambiguous callbacks across pauses leave timing unknown. Status checks can inspect a missing store without creating it. Test results still require evidence.",
+        "dailies integrate"
+      ],
+      [
+        "Upgrade from 0.3",
+        "Stop older clients and back up schema 5 before migrating. Open waits stay visible and activity totals include intervals beyond the chart limit. Create a plan before following events.",
+        "dailies info --json"
+      ]
+    ]
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-12-14",
+    "status": "Tagged",
+    "title": "A live view of your work",
+    "issues": {
+      "Web view": 28,
+      "Portfolio and briefing": 30,
+      "Agent activity": 32,
+      "Workflow forecast": 34,
+      "Repository evidence": 36,
+      "GitHub refresh": 38,
+      "Bitbucket Data Center refresh": 41,
+      "Preflight": 43,
+      "Feature hierarchy": 45,
+      "Team dashboard": 46,
+      "Demo tour": 5,
+      "Assistant skill": 4,
+      "Python support": 50,
+      "Visual handbook": 51
+    },
+    "fixes": {
+      "Assistant skill": [
+        17
+      ],
+      "Demo tour": [
+        53
+      ],
+      "Python support": [
+        55
+      ]
+    },
+    "changes": [
+      [
+        "Demo tour",
+        "Follow a Portal pilot and a Dispatch release from planning to delivery. Export a standalone HTML demo that opens offline.",
+        "dailies web --demo"
+      ],
+      [
+        "Assistant skill",
+        "Guide an assistant through nested work, local checks, repository observations and handoffs. Ctrl+C preserves the assistant’s exit status.",
+        "dailies init --all --dry-run"
+      ],
+      [
+        "Visual handbook",
+        "Follow a working day from a fresh plan through timed tests, review evidence and handoff. Compare the preview and published features.",
+        "dailies web --demo"
+      ],
+      [
+        "Python support",
+        "Use Python 3.11 or later. If your virtual environment uses an older Python, create a new one before installing.",
+        "python3 --version"
+      ],
+      [
+        "Web view",
+        "Search projects and follow an issue’s progress, tasks and timeline in your browser.",
+        "dailies web --demo"
+      ],
+      [
+        "Portfolio and briefing",
+        "Explore approved milestones and nested tasks across issues. Copy the day’s progress in light or dark mode.",
+        "dailies web --demo"
+      ],
+      [
+        "Agent activity",
+        "Compare reported workflow timings across issues and inspect individual attempts.",
+        "dailies web --demo"
+      ],
+      [
+        "Workflow forecast",
+        "See remaining active workflow effort from ten comparable runs, with the evidence and reasons to withhold.",
+        "dailies web --demo"
+      ],
+      [
+        "Repository evidence",
+        "Import revision-specific pull request, review, and check observations from a local file.",
+        "dailies web --demo"
+      ],
+      [
+        "GitHub refresh",
+        "Read one GitHub pull request and record its source, target and check runs locally.",
+        "dailies repo APP-42 --github 'example/portal#14'"
+      ],
+      [
+        "Bitbucket Data Center refresh",
+        "Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.",
+        "dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'"
+      ],
+      [
+        "Preflight",
+        "See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.",
+        "dailies preflight APP-42 --json"
+      ],
+      [
+        "Feature hierarchy",
+        "Group issues and subfeatures across projects. Roll up completed and remaining tasks into a local or tracker-linked feature.",
+        "dailies hierarchy APP-42 --under FEATURE-1"
+      ],
+      [
+        "Team dashboard",
+        "Publish selected projects to a synced folder and follow combined feature progress, contributors and blockers.",
+        "dailies web --demo"
+      ]
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-12-13",
+    "status": "Released",
+    "title": "One issue, five coding assistants",
+    "issues": {
+      "Setup": 5,
+      "Sessions": 4,
+      "History": 6,
+      "Team policy": 9,
+      "Upgrade": 9
+    },
+    "fixes": {
+      "Sessions": [
+        17,
+        19
+      ],
+      "History": [
+        22
+      ],
+      "Team policy": [
+        18,
+        23
+      ],
+      "Upgrade": [
+        16
+      ]
+    },
+    "changes": [
+      [
+        "Setup",
+        "Choose Claude Code, OpenCode, Codex, Kiro or GitHub Copilot. Review the files Dailies will add before you confirm.",
+        "dailies init"
+      ],
+      [
+        "Sessions",
+        "Assistants can handle Ctrl+C and keep running. Retry the same handoff if the assistant fails to start.",
+        "dailies run APP-42 codex"
+      ],
+      [
+        "History",
+        "Task IDs distinguish checks with the same name in the terminal and JSON history.",
+        "dailies changelog GH-52 --demo"
+      ],
+      [
+        "Team policy",
+        "See the active rollout in delivery defaults. Missing workflows stay on hold when rules are reissued.",
+        "dailies policy --help"
+      ],
+      [
+        "Upgrade",
+        "Back up before upgrading to schema 5. Restore rebuilds summaries and requires fresh review evidence for managed work.",
+        "dailies backup before.db"
+      ]
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-12-13",
+    "status": "Released",
+    "title": "Follow a milestone across issues",
+    "issues": {
+      "Milestones": 10,
+      "Review": 10
+    },
+    "changes": [
+      [
+        "Milestones",
+        "Review a YAML plan and see the tasks behind each outcome. Track open work even when it has no milestone.",
+        "dailies milestones watch --demo"
+      ],
+      [
+        "Review",
+        "See unresolved change requests after delivery. Inspect your database version and path before upgrading.",
+        "dailies info"
+      ]
+    ]
+  }
+]

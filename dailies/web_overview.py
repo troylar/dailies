@@ -108,7 +108,7 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
     return result
 
 
-def milestone_tasks(store, leaves, key, page):
+def milestone_tasks(store, leaves, key, page, now):
     """Return the requested leaf page and the ancestors that put it in context."""
     assigned = [task for task in leaves if task["feature"] == key]
     total = len(assigned)
@@ -116,6 +116,7 @@ def milestone_tasks(store, leaves, key, page):
     if not total:
         return {"total": 0, "page": 0, "pageSize": MILESTONE_TASK_PAGE, "tasks": []}
     feature = store.read(key)
+    attached = reports.links(feature)
     start = page * MILESTONE_TASK_PAGE
     nodes = {}
     for leaf in assigned[start : start + MILESTONE_TASK_PAGE]:
@@ -127,11 +128,20 @@ def milestone_tasks(store, leaves, key, page):
             "status": leaf["status"],
             "detail": leaf["detail"],
             "user": leaf["user"],
+            "actor": task.actor,
             "children": [],
+            "links": list(attached[task.id].values()),
+            **reports.task_clock(task, now),
         }
         while task.parent and task.parent not in nodes:
             task = feature.tasks[task.parent]
-            nodes[task.id] = {"id": task.id, "parent": task.parent, "name": task.name, "children": []}
+            nodes[task.id] = {
+                "id": task.id,
+                "parent": task.parent,
+                "name": task.name,
+                "children": [],
+                "links": list(attached[task.id].values()),
+            }
     ordered = [nodes[task_id] for task_id in sorted(nodes)]
     for node in ordered:
         if node["parent"]:

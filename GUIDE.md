@@ -84,7 +84,7 @@ dailies hook local-review --kind review -- python3 examples/summary.py
 dailies record WEB-1 example.build '{"build":42,"status":"passed"}'
 ```
 
-The public contract is one UTF-8 JSON object per line. Schema `dailies.event.v1` has id (database UUID plus sequence), seq (ordered local integer), at (Unix seconds), feature, project, kind, user, agent, session and data (event-specific fields). User and session may be null. Ignore unknown fields. A write can produce multiple events. Each event is visible only after commit. Record custom data under a topic with `record`. Arbitrary payloads do not change task or review state.
+The public contract is one UTF-8 JSON object per line. Schema `dailies.event.v1` has id (database UUID plus sequence), seq (ordered local integer), at (Unix seconds), feature, project, kind, user, agent, session, origin and data (event-specific fields). User, session and origin may be null. Treat a missing origin as unknown. Ignore unknown fields. A write can produce multiple events. Each event is visible only after commit. Record custom data under a topic with `record`. Arbitrary payloads do not change task or review state.
 
 Read [managed policy and review event fields](docs/hooks.md#follow-managed-reviews) before building a gate consumer.
 

@@ -1,9 +1,52 @@
 """Read models shared by terminal, JSON and future service adapters."""
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 
+from .observations import Observations
 from .policy import evaluate, fresh
-from .tracker import IDLE, Feature, band, flow_eta, merged, pr_key, require, session_status, task_eta
+from .tracker import (
+    IDLE,
+    Feature,
+    band,
+    flow_eta,
+    merged,
+    pr_key,
+    require,
+    session_status,
+    task_eta,
+    web_url,
+)
+
+
+def links(f):
+    """Index once for the selected issue. Leave opaque issue keys as plain references."""
+    result = defaultdict(dict)
+    for ref in f.refs:
+        if ref.startswith(("http://", "https://")) and (url := web_url(ref)):
+            result[None][url] = dict(url=url, category="link", label="")
+    for target, items in f.links.items():
+        for item in items:
+            result[target][item["url"]] = item
+    for pr in f.prs.values():
+        if url := web_url(pr["ref"]):
+            for target in pr["tasks"]:
+                result[target].setdefault(url, dict(url=url, label=pr["ref"], category="pr"))
+    return result
+
+
+def task_clock(task, now):
+    return dict(
+        started=task.started,
+        origin=task.origin,
+        finished=task.since if task.status == "done" else None,
+        paused_at=task.paused_at,
+        seconds=merged(task.intervals(now)),
+        expires=task.since + IDLE if task.status == "active" else None,
+        waits=[
+            dict(w, seconds=(w["end"] if w["end"] is not None else now) - w["start"]) for w in task.waits
+        ],
+    )
 
 
 def overview(f, t):
@@ -82,6 +125,7 @@ def overview(f, t):
         "revision": f.profile.get("revision"),
         "profile_digest": f.profile.get("digest"),
         "refs": f.refs,
+        "requests": [a.waits[-1] for a in tasks if a.status == "waiting" and a.waits[-1]["on"]],
         **({"parent": f.parent} if f.parent is not None else {}),
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
@@ -95,6 +139,7 @@ def overview(f, t):
                 actor=s["actor"],
                 user=s["user"],
                 last=s["last"],
+                origin=s.get("origin"),
                 reason=s.get("reason"),
             )
             for s in f.sessions.values()
@@ -188,10 +233,18 @@ def snapshot(f, mode, t, hist, day=None):
         )
     data.update(flows=flows, times=f.times(t, detailed=True))
     if mode == "activity":
+        data["waits"] = sorted(
+            (w for a in f.tasks.values() for w in task_clock(a, t)["waits"]), key=lambda w: w["start"]
+        )
+        observed = Observations(f.events).rows(t)
+        if observed:
+            data["observations"] = observed
         return data
     reason, eta = task_eta(f, t)
     if data["status"] in ("paused", "blocked", "stale"):
         eta, reason = None, data["status"].title()
+    attached = links(f)
+    data["links"] = list(attached[None].values())
     tasks = {}
     for a in reversed(list(f.tasks.values())):
         kids = [tasks[i] for i in a.children]
@@ -207,7 +260,8 @@ def snapshot(f, mode, t, hist, day=None):
             "user": a.user,
             "detail": a.detail,
             "status": "group" if kids else "stale" if a.stale(t) else a.status,
-            "seconds": merged(a.intervals(t)),
+            **task_clock(a, t),
+            "links": list(attached[a.id].values()),
             "total": total,
             "done": done,
         }
@@ -250,7 +304,7 @@ def pulls(projects, t, opened=False):
     return sorted(rows, key=lambda p: (p["status"] in ("merged", "closed"), -p["updated"]))
 
 
-def choose(cache, active, t, users=None):
+def choose(cache, active, t, users=None, *, preserve_order=False):
     rows = []
     for row in cache.values():
         if users and not any(u in row["users"] for u in users):
@@ -287,10 +341,10 @@ def choose(cache, active, t, users=None):
             )
         ):
             rows.append(d)
-    return sorted(rows, key=lambda r: -r["updated"])
+    return rows if preserve_order else sorted(rows, key=lambda r: -r["updated"])
 
 
-def attention_items(rows, t):
+def attention_items(rows, t, mine=None):
     """Derive actionable observations from the current summaries, including clock-only changes."""
     items = []
     for r in rows:
@@ -308,6 +362,16 @@ def attention_items(rows, t):
                 )
             )
 
+        if mine:
+            for wait in r.get("requests", []):
+                if wait["on"].casefold() == mine.casefold():
+                    add(
+                        "waiting",
+                        f"#{wait['task']} {wait['name']} · {identity(wait)} · {wait['reason']}",
+                        wait["start"],
+                        0,
+                    )
+            continue
         delivered = r["status"] == "delivered"
         gate = r.get("gate")
         pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else set()

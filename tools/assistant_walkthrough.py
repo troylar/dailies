@@ -17,6 +17,7 @@ test "$DAILIES_USER" = Riley
 test -n "$DAILIES_SESSION"
 test -n "$DAILIES_AGENT"
 test -s "$EXPECTED_SKILL"
+$OBSERVE
 dailies show APP-42 --json
 dailies add APP-42 'Draft invitation'
 dailies start APP-42 1
@@ -30,11 +31,34 @@ dailies result APP-42 2 pass 'Whitespace verified'
 """
 
 
+def opencode_probe(folder):
+    """Run the installed plugin with local stand-ins for both OpenCode APIs."""
+    package = folder / "node_modules/@opencode/plugin"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text('{"type":"module","exports":"./index.js"}')
+    (package / "index.js").write_text("export const Plugin = { define: spec => spec }")
+    plugin = folder / ".opencode/plugins/dailies/index.ts"
+    (folder / "plugin.mjs").write_bytes(plugin.read_bytes())
+    (folder / "probe.mjs").write_text(
+        """
+import plugin from "./plugin.mjs"
+const hooks = {}
+await plugin.setup({tool: {hook: (name, fn) => { hooks[name] = fn }}})
+const event = {tool: "bash", sessionID: "test", callID: "one", input: {command: "pytest"}}
+await hooks["execute.before"](event)
+await hooks["execute.after"]({...event, status: "success"})
+const old = await plugin.server()
+const next = {...event, callID: "two", args: {command: "go build"}}
+await old["tool.execute.before"](next, {args: next.args})
+await old["tool.execute.after"](next, {metadata: {exit: 1}})
+"""
+    )
+    return "node probe.mjs"
+
+
 def check_launcher(name, provider, folder):
     folder.mkdir()
     executable = folder / provider.command[0]
-    executable.write_text(REPORTER, encoding="utf-8")
-    executable.chmod(0o700)
     env = {
         "PATH": str(folder) + os.pathsep + os.environ["PATH"],
         "HOME": str(folder),
@@ -51,6 +75,31 @@ def check_launcher(name, provider, folder):
             raise RuntimeError(f"{name} {args} failed\n{result.stdout}\n{result.stderr}")
         return result.stdout
 
+    run("integrate", name, "--install")
+    run("integrate", name, "--check")
+    # Exercise the actual POSIX command lines inside an active launch. OpenCode uses a JS plugin.
+    if name == "opencode":
+        observe = opencode_probe(folder)
+    else:
+        hooks = json.loads(run("integrate", name, "--print"))["hooks"]
+        if name == "kiro":
+            commands = [h["action"]["command"] for h in hooks]
+        elif name == "copilot":
+            commands = [hooks[k][0]["bash"] for k in ("preToolUse", "postToolUse")]
+        else:
+            commands = [hooks[k][0]["hooks"][0]["command"] for k in ("PreToolUse", "PostToolUse")]
+        body = (
+            dict(toolName="bash", toolArgs=dict(command="pytest"), sessionId="test")
+            if name == "copilot"
+            else dict(
+                tool_name="execute_bash" if name == "kiro" else "Bash",
+                tool_input=dict(command="pytest"),
+                session_id="test",
+            )
+        )
+        observe = "\n".join(f"echo '{json.dumps(body)}' | {cmd}" for cmd in commands)
+    executable.write_text(REPORTER.replace("$OBSERVE", observe), encoding="utf-8")
+    executable.chmod(0o700)
     run("init", name)
     check = json.loads(run("init", name, "--check", "--json"))["assistants"][0]
     assert check["status"] == "ready" and Path(check["executable"]).samefile(executable)
@@ -60,6 +109,10 @@ def check_launcher(name, provider, folder):
     report = json.loads(run("activity", "APP-42", "--json"))
     assert (report["done"], report["total"]) == (1, 2)
     assert not report["working"] and not report["delivery"]["finished"]
+    expected = [("Tests", "finished")]
+    if name == "opencode":
+        expected.append(("Build", "failed"))
+    assert [(tool["name"], tool["outcome"]) for tool in report["observations"]] == expected
     step = report["flows"][0]["steps"][0]
     assert step["name"] == "unit-tests" and step["status"] == "ok" and step["seconds"] >= 0
     events = [json.loads(line) for line in run("events", "--feature", "APP-42").splitlines()]

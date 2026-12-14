@@ -19,10 +19,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Local wheel** · Run this in the directory containing the wheel.
+**Local wheel** · Substitute the filename you downloaded. This example uses 0.5.0.
 
 ```sh
-python -m pip install ./dailies_tracker-0.4.0-py3-none-any.whl
+python -m pip install ./dailies_tracker-0.5.0-py3-none-any.whl
 ```
 
 **Source checkout** · If you have the source checkout, run `python -m pip install .` at its root. Use the same installation in every terminal.
@@ -32,13 +32,32 @@ dailies info --json
 dailies web --demo
 ```
 
-Expect version **0.4.0**, supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
+Check the installed version with `dailies --version`. A checkout reports the version in its `pyproject.toml`. Dailies 0.4 and 0.5 expect supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
 
 ### Install the published CLI
 
-Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Launch the guided tour with `dailies web --demo` or open the terminal demo with `dailies demo`. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
+Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Check your version first. PyPI may lag behind a tag or preview. Use `dailies demo` for the terminal or `dailies web --demo` on 0.4 and later. Coming from 0.3.0? [Back up and migrate your store](recovery.md#upgrade-from-03) before starting the dashboard. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
+
+## Check for updates
+
+In Dailies 0.5, `dailies changelog --latest` describes the installed build offline. `dailies update` asks PyPI for the latest stable version with a non-yanked wheel. A preview can be ahead of PyPI. A stable build replaces a preview with the same version number once available.
+
+```sh
+dailies --version
+dailies changelog --search wait
+dailies update
+```
+
+For scripts, `dailies update --json` returns `installed`, `latest`, `checked` (Unix seconds) and `status`. Expect `current`, `ahead` or `available`. An unavailable check returns `unavailable` and exit 1. These checks leave the tracker untouched.
+
+### Install a newer stable build
+
+1. Verify `command -v dailies` and `dailies info --json` in a terminal outside the assistant. Stop dashboards, agents, hooks and other writers. If several stores are in use, [back each one up](recovery.md#before-an-upgrade).
+2. Only when an update is available, run `dailies update --apply VERSION` with the **exact version** shown. It checks PyPI again, rejects stale choices and snapshots an existing selected database beside it as `NAME.before-VERSION-TIMESTAMP.bak`. A failed backup stops installation.
+3. Dailies invokes the matching uv tool installation or the active virtual environment's pip. For pipx use `pipx upgrade dailies-tracker`. For system packages, custom pins or a source checkout use the original installer. Back up manually before those paths.
+4. Verify the version and schema again. [Check skill copies and native hooks](assistants.md#use-the-skill-across-projects), then restart the dashboard and clients. If you need to recover, [rehearse on a separate path](recovery.md#rehearse-on-a-new-path). Keep older clients away from upgraded stores.
 
 ## Try the demo without writing data
 

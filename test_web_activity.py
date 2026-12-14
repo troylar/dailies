@@ -125,5 +125,7 @@ class ActivityViewTest(unittest.TestCase):
             self.store.db.execute("UPDATE summaries SET body=? WHERE feature='A'", (json.dumps(row),))
         data = self.view()
         attempt = data["lanes"][0]["attempts"][0]
+        self.assertEqual(data["effort"], attempt["seconds"])
+        self.assertEqual(data["activeElapsed"], attempt["seconds"])
         self.assertTrue(attempt["piecesOmitted"])
         self.assertEqual(len(attempt["pieces"]), web_activity.PIECES_PER_ATTEMPT)

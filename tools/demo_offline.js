@@ -22,16 +22,22 @@
     const visible = new Set(issues.slice(start, start + demo.activityPageSize));
     const lanes = matches.filter(lane => visible.has(lane.issue));
     const attempts = lanes.flatMap(lane => lane.attempts);
-    const pieces = attempts.flatMap(attempt => attempt.pieces).sort((a, b) => a[0] - b[0]);
-    let effort = 0, activeElapsed = 0, end = window.from;
-    for (const [from, to] of pieces) {
-      effort += to - from;
-      activeElapsed += Math.max(0, to - Math.max(from, end));
-      end = Math.max(end, to);
+    function totals(filter) {
+      const pieces = attempts.filter(filter).flatMap(a => a.pieces).sort((a, b) => a[0] - b[0]);
+      let effort = 0, elapsed = 0, end = window.from;
+      for (const [from, to] of pieces) {
+        effort += to - from;
+        elapsed += Math.max(0, to - Math.max(from, end));
+        end = Math.max(end, to);
+      }
+      return {effort, elapsed};
     }
+    const {effort, elapsed:activeElapsed} = totals(a => !a.wait && !a.observed);
+    const waitElapsed = totals(a => a.wait).elapsed || undefined;
+    const toolElapsed = totals(a => a.observed).elapsed || undefined;
     return {
       ...window, lanes, page, more: issues.length > start + demo.activityPageSize,
-      attemptCount: attempts.length, omittedLanes: 0, effort, activeElapsed,
+      attemptCount: attempts.length, omittedLanes: 0, effort, activeElapsed, waitElapsed, toolElapsed,
     };
   }
 
@@ -82,11 +88,14 @@
     if (mode === "team") {
       return {demo: true, configured: true, team: teamBoard(project, params.get("person") || "", q)};
     }
-    const matches = matchingRows(project, q);
+    const mine = mode === "work" && params.get("mine") === "1";
+    const matches = matchingRows(project, q).filter(row => !mine || row.mine);
+    if (params.get("sort") === "oldest") matches.reverse();
+    if (params.get("sort") === "project") matches.sort((a,b) => a.project.localeCompare(b.project));
     const rows = matches.slice(page * 60, (page + 1) * 60);
-    const key = params.get("key") || rows[0]?.key;
+    const key = (mine ? rows.find(row => row.key === params.get("key"))?.key : params.get("key")) || rows[0]?.key;
     const issue = demo.issues[key];
-    const response = {rows, count: matches.length, pageSize: 60, projects: demo.projects, demo: true};
+    const response = {rows, now:demo.now, count: matches.length, pageSize: 60, projects: demo.projects, viewer:"Riley", waitingCount: demo.rows.filter(row => row.mine).length, demo: true};
     if (mode === "work" && rows.length && issue) {
       response.issue = {...issue, events: issue.events.slice(0, Number(params.get("history")) || 8)};
     }
@@ -105,6 +114,7 @@
   }
 
   window.dailiesSnapshot = async (url, {headers}) => {
+    if (url === "/releases.json") return new Response(JSON.stringify(demo.releases));
     if (headers["If-None-Match"]) return new Response(null, {status: 304});
     const params = new URL(url, "https://offline.invalid").searchParams;
     return new Response(JSON.stringify(view(params)), {
