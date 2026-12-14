@@ -32,8 +32,8 @@ nav:
   - Overview: index.md
   - What’s new: changelog.md
   - Get started:
-      - Connect an assistant: assistants.md
       - Your first feature: start.md
+      - Connect an assistant: assistants.md
       - Web dashboard: web.md
       - Dashboard tour: tour.md
       - Project milestones: milestones.md

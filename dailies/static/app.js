@@ -74,6 +74,7 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
+let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
 const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 let projectName = route.get("project") || "";
@@ -93,6 +94,7 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
+  if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
     if (teamProject) state.set("project",teamProject);
     if (teamPerson) state.set("person",teamPerson);
@@ -291,6 +293,20 @@ function tasksView(issue, scoped = false) {
   }
   return items.join("") || '<p class="quiet">No tasks yet. Add one with <code>dailies add</code>.</p>';
 }
+function reviewChecklist(gate) {
+  if (!gate) return "";
+  const decisions = gate.prs.map((pr) => `
+    <div class="review-checks">
+      <h3>${esc(pr.ref)} · ${pr.score}%</h3>
+      ${pr.blocked_by_changes ? '<p class="attention">Changes requested</p>' : ""}
+      ${pr.checks.map((row) => `<div class="task">
+        ${statusMark(row.status === "pass" ? "done" : row.status === "fail" ? "failed" : "todo")}
+        <span>${esc(row.check)}<small>${esc(row.source)} · ${row.weight} points${pr.advice[row.check] ? " · AI advice recorded" : ""}</small></span>
+        <small>${esc(row.status)}</small>
+      </div>`).join("")}
+    </div>`).join("");
+  return `<p>${esc(gate.stage)} gate · ${gate.passed ? "Passed" : "Pending"}</p>${decisions}`;
+}
 function activity(issue) {
   const stages = issue.stages
     .map(
@@ -312,9 +328,7 @@ function activity(issue) {
     .join("");
   return (
     `<p>Active ${duration(issue.times.active)} · Paused ${duration(issue.times.paused)} · Elapsed ${duration(issue.times.elapsed)}</p>` +
-    (issue.gate
-      ? `<p>${esc(issue.gate.stage)} gate · ${issue.gate.passed ? "Passed" : "Pending"}</p>`
-      : "") +
+    reviewChecklist(issue.gate) +
     (stages || '<p class="quiet">No delivery stages configured.</p>') +
     steps
   );
@@ -324,7 +338,9 @@ function pulls(issue) {
     issue.prs
       .map(
         (p) => `<div class="task">${icon("pr")}<span>${esc(p.title || p.ref)}
-    <small>${esc(p.ref)} · ${esc(p.author)}</small></span><small>${esc(p.status)}</small></div>`,
+    <small>${esc(p.ref)} · ${esc(p.author)}</small>
+    ${p.tasks?.length ? `<small>Tasks ${p.tasks.map((id) => "#" + esc(id)).join(", ")}</small>` : ""}
+    </span><small>${esc(p.status)}</small></div>`,
       )
       .join("") || '<p class="quiet">No pull requests linked.</p>'
   );
@@ -892,8 +908,97 @@ function teamWorkspace(board) {
 }
 
 
+function renderTour() {
+  const panel = $("#tour");
+  const toggle = $("#tour-toggle");
+  toggle.hidden = !data.demo;
+  const step = chapters[tourIndex];
+  panel.hidden = !step;
+  toggle.textContent = step ? "End tour" : "Take tour";
+  toggle.setAttribute("aria-expanded", String(Boolean(step)));
+  if (!step || panel.dataset.step === step.id) return;
+  panel.dataset.step = step.id;
+  panel.innerHTML = `
+    <div class="tour-top"><strong>Demo tour</strong>
+      <span>${tourIndex + 1} of ${chapters.length}</span>
+    </div>
+    <div class="tour-track" aria-hidden="true">${chapters.map((_, i) =>
+      `<span class="${i <= tourIndex ? "seen" : ""}"></span>`).join("")}</div>
+    <label class="tour-pick"><select id="tour-pick" aria-label="Jump to a feature">
+      ${chapters.map((item, i) =>
+        `<option value="${i}" ${i === tourIndex ? "selected" : ""}>${esc(item.label)}</option>`).join("")}
+    </select>${icon("down")}</label>
+    <div class="tour-story" aria-live="polite">
+      <h2>${esc(step.title)}</h2>
+      <p>${esc(step.story)}</p>
+      <p class="tour-try">${icon("right")}<span>${esc(step.try)}</span></p>
+    </div>
+    ${step.id === "team" ? `<div class="tour-options" aria-label="Filter by contributor">
+      <button data-person="">Everyone</button><button data-person="Riley">Riley</button>
+      <button data-person="Sam">Sam</button></div>` : ""}
+    ${step.id === "preflight" ? `<div class="tour-options" aria-label="Compare check results">
+      <button data-example="API-142">Failing</button><button data-example="WEB-87">Passing</button>
+      <button data-example="DATA-33">Missing</button></div>` : ""}
+    <details class="tour-cli">
+      <summary>Terminal examples</summary>
+      <p>${esc(step.detail)}</p>
+      <pre><code>${esc(step.cli)}</code></pre>
+      <small>Illustrations only. The tour runs no commands.</small>
+    </details>
+    <div class="tour-actions">
+      <button id="tour-back" ${tourIndex ? "" : "disabled"}>Back</button>
+      <button id="tour-next">${tourIndex + 1 === chapters.length ? "Finish" : "Next"}${icon("right")}</button>
+    </div>`;
+  panel.scrollTop = 0;
+  $("#tour-pick").onchange = (event) => visitChapter(Number(event.target.value), "tour-pick");
+  $("#tour-next").onclick = () => visitChapter(tourIndex + 1, "tour-next");
+  $("#tour-back").onclick = () => visitChapter(tourIndex - 1, "tour-back");
+}
+
+function visitChapter(index, focus) {
+  if (!data?.demo) return;
+  clearTimeout(timer);
+  const step = chapters[index];
+  tourIndex = step ? index : -1;
+  drawer(false);
+  renderTour();
+  if (!step) {
+    saveRoute();
+    $("#tour-toggle").focus({ preventScroll: true });
+    return;
+  }
+  view = step.view || "work";
+  selected = step.issue || "";
+  projectName = step.project || "";
+  expanded = step.milestone || "";
+  resetMilestoneTasks();
+  taskIssue = step.taskIssue || "";
+  tab = step.tab || "Tasks";
+  teamSearch = teamProject = teamPerson = activityLane = $("#search").value = "";
+  activityHours = 1;
+  forecastHypothetical = briefPreview = false;
+  page = hierarchyOffset = 0;
+  historyLimit = 8;
+  delete $("#detail").dataset.issue;
+  saveRoute();
+  window.scrollTo(0, 0);
+  if (focus) {
+    const target = document.getElementById(focus);
+    (target.disabled ? $("#tour-next") : target).focus({ preventScroll: true });
+  }
+  load(true);
+}
+$("#tour-toggle").onclick = () => visitChapter(tourIndex < 0 ? 0 : -1, "tour-next");
+
 function render() {
   const issue = data.issue;
+  if (!data.demo) tourIndex = -1;
+  renderTour();
+  document.querySelectorAll(".tour-options button").forEach((button) => {
+    const active = button.hasAttribute("data-person") ? button.dataset.person === teamPerson
+      : button.dataset.example === issue?.key;
+    button.setAttribute("aria-pressed", String(active));
+  });
   $("#workspace").classList.toggle("demo", data.demo);
   $("#workspace").textContent = data.demo ? "Demo workspace" : "Local workspace";
   $("#mode").textContent = data.demo
@@ -1088,12 +1193,16 @@ document.addEventListener("change", (e) => {
 $("#refresh").onclick = () => load(true);
 $("#help").onclick = () => $("dialog").showModal();
 $("#close").onclick = () => $("dialog").close();
-$("#menu").onclick = () => drawer(true);
+$("#menu").onclick = () => {
+  if (tourIndex >= 0) visitChapter(-1);
+  drawer(true);
+};
 $("#dismiss").onclick = $("#shade").onclick = () => drawer(false);
 document.addEventListener("keydown", (e) => {
   if ($("dialog").open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "/" && !e.target.matches("input,textarea,[contenteditable]")) {
     e.preventDefault();
+    if (tourIndex >= 0) visitChapter(-1);
     drawer(true);
     $("#search").focus();
   }
@@ -1118,7 +1227,13 @@ document.addEventListener("click", async (e) => {
     saveRoute();
     filter();
   }
+  if (d.example && data.demo) {
+    tab = "Preflight";
+    setSelection(d.example);
+    load();
+  }
   if (d.view) {
+    if (tourIndex >= 0) visitChapter(-1);
     if (d.view !== view && (view === "team" || d.view === "team")) {
       $("#search").value = d.view === "team" ? teamSearch : "";
       drawer(false);

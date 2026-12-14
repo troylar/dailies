@@ -24,6 +24,18 @@ class WebTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "work #1.db"
 
+    def test_demo_keeps_advice_separate_from_required_review(self):
+        writer = Store(self.path)
+        with closing(writer.db):
+            web.review_demo(writer)
+        result = web.view(self.path, "key=UI-92", None, True)[2]["issue"]
+        self.assertEqual(result["done"], result["total"])
+        self.assertFalse(result["gate"]["passed"])
+        review = result["gate"]["prs"][0]
+        self.assertEqual(review["score"], 90)
+        self.assertIn("accessibility", review["advice"])
+        self.assertEqual(review["checks"][-1]["status"], "pending")
+
     def test_read_only_and_results(self):
         self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
         self.assertFalse(self.path.exists())
@@ -250,6 +262,7 @@ class WebTests(unittest.TestCase):
         ):
             self.assertEqual(cli.main(["web", "--demo"]), 0)
             self.assertIn("http://127.0.0.1:", output.getvalue())
+            self.assertIn("#view=team&tour=team", output.getvalue())
             launch.assert_called_once()
             self.assertEqual(cli.main(["web", "--no-open", "--port", "0"]), 0)
             launch.assert_called_once()

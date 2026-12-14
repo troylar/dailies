@@ -30,6 +30,7 @@ from .demo import (
     milestone_demo,
     preflight_demo,
     repository_demo,
+    review_demo,
     team_demo,
 )
 from .demo import demo as seed_demo
@@ -39,6 +40,7 @@ from .tracker import require
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
+    "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
 }
 PAGE_SIZE = 60
@@ -257,12 +259,15 @@ def serve(path, *, demo, port, no_open, team_folder=None):
                 repository_demo(sample)
                 preflight_demo(sample)
                 hierarchy_demo(sample)
+                review_demo(sample)
             team_folder = folder
             team_demo(folder, started)
         shared = team.Folder(team_folder) if team_folder else None
         with server(path, port, demo, shared) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
-            if shared and not demo:
+            if demo:
+                url += "#view=team&tour=team"
+            elif shared:
                 url += "#view=team"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
             if not no_open:

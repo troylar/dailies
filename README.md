@@ -14,29 +14,27 @@ Python 3.9+ on macOS or Linux. Data stays in a local SQLite file. PyYAML loads s
 
 ## Quick start
 
-Dailies 0.3.0 adds guided assistant setup, session tracking, a changelog, signed policies, rollback, backup and restore. The Python distribution is `dailies-tracker`. The command is `dailies`.
-
-Install the published CLI with `uv tool install dailies-tracker` or `pipx install dailies-tracker`. In an activated virtual environment, use `python -m pip install dailies-tracker`. Run `dailies demo` to explore in memory.
+For the **0.4 development preview**, start with the sample team. Explore the tour without creating an account, connecting an assistant or sharing data. [Install from a wheel](docs/start.md#install-from-a-checkout-or-wheel) or use this checkout.
 
 ### Install from this checkout
-
-Run these commands from the repository root.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install .
-dailies --version
 dailies info
-dailies policy --help
-dailies demo
+dailies web --demo
 ```
 
-**Existing database?** Stop older writers and [back up the database](docs/recovery.md#before-an-upgrade) with Dailies 0.3.0 before running an ordinary command such as `list`. Dailies 0.3.0 upgrades the local file to schema 5. Older clients cannot reopen the upgraded file. The demo, version and info commands leave your usual database alone.
+Choose **Next** to follow a feature from tasks to delivery, or jump to a topic. Press **Ctrl+C** in the terminal to stop. For the in-memory terminal tour use `dailies demo`.
+
+[![Dailies guided tour opening on the sample team](docs/images/web-tour.png)](docs/web.md#explore-the-demo)
+
+The preview reports **0.4.0.dev0** and supports schema **6**. The published **0.3.0** CLI uses schema **5**. For the terminal release use `uv tool install dailies-tracker`. If you already have a database, [back it up before opening it with the preview](docs/recovery.md#before-an-upgrade).
 
 ### Track your first change
 
-Press **q** to leave the demo. Its examples disappear on exit. Pick a new feature key and try these commands in your own database.
+Pick a new feature key and try these commands in your own database.
 
 ```sh
 dailies plan APP-42 "Invite a user" --project Portal

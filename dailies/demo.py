@@ -392,6 +392,37 @@ def preflight_demo(store):
         store.write(key, "record", "demo", user="Riley", topic=TOPIC, payload=receipt)
 
 
+def review_demo(store):
+    """Show how a weighted score differs from an approved review."""
+    profile = {
+        "team": "Platform",
+        "revision": "7",
+        "digest": "a" * 64,
+        "stages": ["Build", "Review", "Release"],
+        "review": {
+            "stage": "Review",
+            "checks": {
+                "tests": {"source": "ci", "weight": 60},
+                "code-review": {"source": "human", "weight": 30},
+                "accessibility": {"source": "human", "weight": 10},
+            },
+        },
+    }
+    key = "UI-92"
+    pr = dict(ref="demo/web#92", head="f" * 40)
+    store.write(key, "plan", "Riley", title="Keyboard access to search", project="Portal", profile=profile)
+    store.write(key, "add", "Riley", name="Move focus into search")
+    store.write(key, "done", "Riley", id=1, detail="Focus moves to the search box")
+    store.write(key, "stage", "Riley", name="Build")
+    store.write(key, "pr", "Riley", status="review", **pr)
+    for name, source, detail in (
+        ("tests", "ci", "Search checks passed"),
+        ("code-review", "human", "Implementation reviewed"),
+        ("accessibility", "ai", "Suggested keyboard check"),
+    ):
+        store.write(key, "review", "Sam", check=name, source=source, outcome="pass", detail=detail, **pr)
+
+
 def hierarchy_demo(store):
     """Show a feature spanning linked tracker issues across projects."""
     for key, project, title, refs in (

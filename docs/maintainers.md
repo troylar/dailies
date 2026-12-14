@@ -16,6 +16,8 @@ python -m tools.walkthroughs
 mkdocs build --strict
 ```
 
+The walkthroughs run the installed CLI from temporary directories. Local stand-ins exercise all five assistant launchers, time a real test, verify results and check session attribution. Separately [try a real assistant](assistants.md#verify-the-integration) to verify skill discovery and permissions.
+
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
 ## Refresh terminal and browser captures

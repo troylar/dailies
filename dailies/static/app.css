@@ -1489,3 +1489,84 @@ header .views button[aria-current="page"] {
   .team-total { padding: 16px; }
   .team-total strong { font-size: 22px; }
 }
+
+.tour-options { display: flex; gap: 3px; background: var(--track-alt); padding: 3px; border-radius: 7px; }
+.tour-options button { flex: 1; border-radius: 5px; padding: 6px 0; font-size: 12px; font-weight: 600; }
+.tour-options [aria-pressed=true] { background: var(--page); color: var(--success-ink); }
+@media (max-width: 970px) { .tour-options { grid-column: 1/-1; } }
+
+/* The guided demo occupies the work rail so the example remains interactive. */
+#tour-toggle[hidden], #tour[hidden], #workspace.demo, #tour:not([hidden]) + #sidebar {
+  display: none;
+}
+#tour-toggle {
+  width: auto; padding: 4px 10px; color: var(--mint); border: 1px solid #507873;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+#tour {
+  background: var(--surface);
+  border-right: 1px solid var(--surface-border);
+  position: fixed; inset: var(--head) auto 0 0;
+  width: var(--rail); padding: 30px 26px 0;
+  display: flex; flex-direction: column; gap: 18px; overflow-y: auto;
+}
+#tour > * { flex-shrink: 0; }
+.tour-top, .tour-actions, .tour-try, .tour-pick {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.tour-top { color: var(--green); font-size: 14px; }
+.tour-track { display: flex; gap: 4px; margin-top: -10px; }
+.tour-track span { background: var(--track); flex: 1; height: 4px; border-radius: 2px; }
+.tour-track .seen { background: var(--green); }
+.tour-pick { position: relative; border-bottom: 1px solid var(--ledger-border); }
+.tour-pick select {
+  appearance: none; width: 100%; min-width: 0; padding: 8px 24px 12px 0;
+  font-weight: 650; font-size: 14px; background: var(--surface);
+}
+.tour-pick svg { position: absolute; right: 0; pointer-events: none; }
+.tour-story h2 { font-size: clamp(28px, 2.5vw, 37px); line-height: 1.08; text-wrap: balance; }
+.tour-story p, .tour-cli p { margin-top: 15px; line-height: 1.55; color: var(--reading-ink); }
+.tour-story .tour-try { color: var(--success-ink); align-items: flex-start; font-weight: 550; }
+.tour-try svg { margin-top: 3px; }
+.tour-cli { border-top: 1px solid var(--surface-border); padding: 14px 0; font-size: 14px; }
+.tour-cli summary { cursor: pointer; font-weight: 600; }
+.tour-cli pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #10263a; color: var(--mint); padding: 14px; border-radius: 6px; font: 12px/1.65 monospace; }
+.tour-cli small { display: block; color: var(--muted); }
+.tour-actions {
+  margin-top: auto; padding: 16px 0 22px; background: var(--surface);
+  border-top: 1px solid var(--surface-border); position: sticky; bottom: 0;
+}
+.tour-actions button { padding: 9px 15px; font-size: 14px; font-weight: 600; }
+.tour-actions button:disabled { opacity: .5; cursor: default; }
+#tour-next { display: flex; align-items: center; gap: 16px; background: var(--green); color: var(--page); border-radius: 6px; }
+@media (min-width: 701px) and (max-width: 960px) {
+  header:has(#tour-toggle:not([hidden])) { gap: 7px; padding: 0 10px; }
+  header .views { gap: 6px; margin: 0; }
+  header .views button { font-size: 12px; }
+  #tour-toggle { padding: 3px 5px; font-size: 12px; }
+}
+@media (max-width: 970px) {
+  #tour {
+    position: static; width: auto; padding: 12px 18px 14px;
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    gap: 8px 12px; border-bottom: 1px solid var(--surface-border);
+  }
+  .tour-top { justify-content: start; font-size: 12px; }
+  .tour-track { grid-column: 1/-1; margin: 0; }
+  .tour-pick { grid-column: 1; grid-row: 3; border: 0; }
+  .tour-pick select { font-size: 13px; padding-block: 4px; }
+  .tour-actions { position: static; grid-column: 2; grid-row: 3; border: 0; padding: 0; margin: 0; gap: 3px; }
+  .tour-actions button { padding: 6px 8px; font-size: 13px; }
+  #tour-next { gap: 2px; }
+  .tour-story, .tour-cli { grid-column: 1/-1; font-size: 13px; }
+  .tour-story h2 { font-size: 24px; }
+  .tour-story p, .tour-cli p { margin-top: 6px; line-height: 1.4; }
+  .tour-cli { padding: 6px 0 0; }
+}
+@media (max-width: 700px) {
+  #tour-toggle { grid-column: 3; justify-self: center; padding: 3px 7px; font-size: 12px; }
+}
+@media (max-width: 375px) {
+  #tour-toggle { font-size: 11px; padding: 3px; }
+  header:has(#tour-toggle:not([hidden])) { padding: 0 6px; gap: 2px; }
+}

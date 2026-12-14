@@ -2,7 +2,7 @@
 
 Give every reporting tool a stable name, then record its work separately from the feature’s task list.
 
-With the preview, [connect your coding assistant](assistants.md) and let Dailies record session boundaries. Use the commands below to report work manually.
+[Connect your coding assistant](assistants.md) and let Dailies record session boundaries. Use the commands below to report work manually.
 
 ## Choose who reports each change
 

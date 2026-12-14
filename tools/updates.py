@@ -15,6 +15,8 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Demo tour": ("Walk through the sample team", "web.md#explore-the-demo"),
+        "Assistant skill": ("Verify your assistant setup", "assistants.md"),
         "Team dashboard": ("Share work with your team", "team-dashboard.md"),
         "Feature hierarchy": ("Organize linked issues", "hierarchy.md"),
         "Preflight": ("Check a branch before pushing", "preflight.md"),

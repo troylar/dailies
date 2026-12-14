@@ -11,7 +11,8 @@ Each developer keeps a separate local SQLite file. Multiple agents on one machin
 | Select different teams on individual issues | Optional YAML profiles below |
 | Require one team process across a project | [Managed project enrollment](docs/rollouts.md#enroll-once) |
 | See what happens when a mandatory check changes | [Rollback practice](docs/policies.md) with a disposable database |
-| Recover a local file or upgrade to schema 5 | [Backup and recovery](docs/recovery.md) |
+| See everyone’s published work | [Team dashboard](docs/team-dashboard.md) |
+| Recover a local database | [Backup and recovery](docs/recovery.md) |
 | Show progress to a manager | [A read-only HTML report](docs/reports.md) |
 
 The examples below use optional profiles. For managed work, omit local profile flags and use the bound project name. Read `dailies policy status PROJECT` for the current default, `dailies gate KEY` for an issue and `dailies policy history PROJECT` for prior rollouts.

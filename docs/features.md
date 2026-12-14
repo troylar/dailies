@@ -2,7 +2,7 @@
 
 Dailies is a local Python tracker for developers and AI coding agents. It turns updates from the people and tools doing the work into a progress report anyone can read.
 
-[Dailies 0.3.0](changelog.md) adds [guided assistant setup](assistants.md), session launching and changelogs. [Automatic repository status](repository-status.md) is a proposal.
+[Dailies 0.3.0](changelog.md) adds [guided assistant setup](assistants.md), session launching and changelogs. The development preview adds explicit [repository refresh](repository-status.md) and the [guided web demo](web.md#explore-the-demo).
 
 ## Available today
 
@@ -63,7 +63,13 @@ Developers apply signed files individually. Dailies does not identify absent dev
 
 ## In the 0.4 preview
 
-[Open the local web dashboard](web.md) and follow a selected issue while your team or coding assistant reports work.
+Run `dailies web --demo` to explore a sample team. The [web guide](web.md) walks through all six views, including daily briefings, active agents and workflow forecasts.
+
+- [Team dashboard](team-dashboard.md) combines selected project summaries through a synced folder.
+- [Feature hierarchy](hierarchy.md) rolls related work up through projects and nested features.
+- [Preflight](preflight.md) checks test results, changed lines, repository coverage and team standards.
+- [Repository evidence](repository-status.md) supports explicit GitHub and Bitbucket Data Center refreshes and file import for Bitbucket Cloud.
+- [Review and delivery](teams.md) shows the score and the checks still missing on each tracked pull request.
 
 ## Planned capabilities
 

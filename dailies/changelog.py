@@ -26,8 +26,20 @@ RELEASES = [
             "Preflight": 43,
             "Feature hierarchy": 45,
             "Team dashboard": 46,
+            "Demo tour": 5,
+            "Assistant skill": 4,
         },
         changes=[
+            (
+                "Demo tour",
+                "Explore the team dashboard, follow an issue through review and see what holds up delivery.",
+                "dailies web --demo",
+            ),
+            (
+                "Assistant skill",
+                "Guide an assistant through nested work, local checks, repository observations and handoffs.",
+                "dailies init --all --dry-run",
+            ),
             (
                 "Web view",
                 "Search projects and follow an issue’s progress, tasks and timeline in your browser.",

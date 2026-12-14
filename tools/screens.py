@@ -194,10 +194,12 @@ def browser_sample():
             repository_demo(store)
             preflight_demo(store)
             hierarchy_demo(store)
+            web.review_demo(store)
         team_demo(tmp, NOW)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
+                "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
@@ -245,6 +247,7 @@ def capture(pages, sample):
             mode = query.get("view", ["work"])[0]
             key = {
                 "work": {
+                    "UI-92": "web-review",
                     "API-142": "web-preflight",
                     "PORTAL-200": "web-hierarchy",
                 }.get(query.get("key", [""])[0], "web"),
@@ -260,6 +263,8 @@ def capture(pages, sample):
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
             ("web-team", "view=team", ".team-total", "light"),
+            ("web-tour", "view=team&tour=team", ".tour-options", "light"),
+            ("web-review", "issue=UI-92&project=Portal&tab=Delivery&tour=review", ".review-checks", "dark"),
             (
                 "web-preflight",
                 "issue=API-142&project=Platform&tab=Preflight",
@@ -292,6 +297,8 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name == "web-review":
+                assert "90%" in browser_page.locator(".review-checks").inner_text()
             if name == "web-team":
                 assert browser_page.evaluate("pct({done:199,total:200})") == 99
                 assert browser_page.locator(".team-item").count() == 7
@@ -322,8 +329,10 @@ def main():
         "web-preflight",
         "web-hierarchy",
         "web-team",
+        "web-review",
     ):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-tour"] = json.dumps({"tour": "team", "board": pages["web-team"]}, sort_keys=True)
     pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
     pages["web-forecast"] = json.dumps(
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},

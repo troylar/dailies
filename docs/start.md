@@ -2,37 +2,39 @@
 
 Go from a fresh installation to a working task list, a timed test and a status report in one terminal session.
 
-Using a coding assistant? Install Dailies 0.3.0 below, then [see your first live update](assistants.md). Check [what’s new](changelog.md) before upgrading.
+For the full guided demo, install the preview below. To track work in a real project, [connect an assistant](assistants.md) or follow the terminal exercise on this page.
 
 ## Install Dailies
 
 Use Python 3.9 or later on macOS or Linux. The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
 
-### Install the published CLI
-
-```sh
-uv tool install dailies-tracker
-dailies --version
-dailies info
-dailies demo
-```
-
-You can also use `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an activated virtual environment. For an existing installation, use `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker`, or `python -m pip install --upgrade dailies-tracker` in the active environment. Read the [backup instructions](recovery.md#before-an-upgrade) before using the upgraded CLI on an existing database.
-
 ### Install from a checkout or wheel
 
-From the repository root, create a separate environment. If you received a wheel, replace the dot in the install command with its local path. Run the examples from the directory containing `examples/`.
+For the complete tour, open a terminal in the preview checkout or unpack the pilot kit and open its folder. Create an isolated environment.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
-dailies --version
-dailies info
-dailies policy --help
 ```
 
-Expect **0.3.0** and support for **schema 5**. Both `info` and the in-memory demo leave the normal database alone. [Back up any earlier database](recovery.md#before-an-upgrade) before running a command that opens it. In a new terminal, activate the same environment or check the executable with `command -v dailies`.
+**Pilot kit** · Run this in the directory containing the wheel.
+
+```sh
+python -m pip install ./dailies_tracker-0.4.0.dev0-py3-none-any.whl
+```
+
+**Source checkout** · If you have the preview source instead, run `python -m pip install .` at its root. Use the same installation in every terminal.
+
+```sh
+dailies info --json
+dailies web --demo
+```
+
+Expect version **0.4.0.dev0**, supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
+
+### Install the published CLI
+
+For the terminal experience you can use `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. The **0.3.0** release uses schema **5**. It lacks the preview web tour, team sharing, hierarchy, repository refresh and Preflight. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
 

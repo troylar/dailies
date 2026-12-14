@@ -8,6 +8,22 @@ Read the release notes offline with `dailies changelog`. Add `--json` for the sa
 
 **A live view of your work**
 
+### Demo tour
+
+Explore the team dashboard, follow an issue through review and see what holds up delivery.
+
+`dailies web --demo`
+
+[Walk through the sample team](docs/web.md#explore-the-demo) · [#5](https://github.com/troylar/dailies/issues/5)
+
+### Assistant skill
+
+Guide an assistant through nested work, local checks, repository observations and handoffs.
+
+`dailies init --all --dry-run`
+
+[Verify your assistant setup](docs/assistants.md) · [#4](https://github.com/troylar/dailies/issues/4)
+
 ### Web view
 
 Search projects and follow an issue’s progress, tasks and timeline in your browser.

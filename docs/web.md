@@ -1,12 +1,31 @@
 # Follow work in a browser
 
-**0.4 development preview** · Install this checkout with `python -m pip install .` in an active virtual environment. The web command is available in the preview.
+**0.4 development preview** · [Install the preview from a wheel or checkout](start.md#install-from-a-checkout-or-wheel). No account, agent or real project is required for this tour.
 
 ```sh
 dailies web --demo
 ```
 
 ## Explore the demo
+
+Start on **Team** with two sample contributors. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. The examples are text. The tour never launches an assistant, contacts a code host, or shares your work. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
+
+[![Guided demo with contributor filters and a shared issue](images/web-tour.png)](images/web-tour.png)
+
+| Stops | Try this |
+| --- | --- |
+| 1–4 · Plan | Compare Riley and Sam, scan the portfolio, inspect an [approved milestone](milestones.md) and open a [nested feature](hierarchy.md). |
+| 5–8 · Build | Read the new scope on GH-52, inspect two [agent attempts](agents.md), compare active and paused time, and try a forecast scenario. |
+| 9–12 · Verify | Switch between failing, passing and missing [Preflight](preflight.md) reports. Compare a recorded PR with [repository evidence](repository-status.md). See why a 90% review is still pending. |
+| 13–15 · Deliver | Find a release waiting for QA, preview a standup and explore [reports](reports.md), [events and hooks](hooks.md). |
+
+**Try the review decision.** On **Scored review gates**, UI-92 has one completed task. The required accessibility check still needs a human. An AI suggestion cannot supply that decision. See [how to define a team checklist](teams.md#verify-a-specific-revision).
+
+[![The completed UI-92 task still has a pending human check](images/web-review.png)](images/web-review.png)
+
+### Explore freely
+
+Select **End tour** for the full sidebar. Select **Help and appearance** to try dark mode or follow your operating system.
 
 Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. Expand **API-24** to see its milestone tasks and their parent groups in place. Only tasks assigned to this milestone appear. Choose **Open issue** for the complete task tree and timeline. Larger milestone task lists load 20 leaves at a time. Task completion and confirmed delivery have separate counts.
 
