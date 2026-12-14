@@ -41,6 +41,7 @@ nav:
   - Work together:
       - Work with agents: agents.md
       - Team rules and review: teams.md
+      - Preflight before pushing: preflight.md
       - Publish a report: reports.md
       - Build a hook: hooks.md
   - Team policies and data:

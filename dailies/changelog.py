@@ -23,6 +23,7 @@ RELEASES = [
             "Repository evidence": 36,
             "GitHub refresh": 38,
             "Bitbucket Data Center refresh": 41,
+            "Preflight": 43,
         },
         changes=[
             (
@@ -59,6 +60,11 @@ RELEASES = [
                 "Bitbucket Data Center refresh",
                 "Read a Data Center pull request from a configured HTTPS instance and record its state and revisions.",
                 "dailies repo APP-42 --bitbucket-dc 'PROJ/portal#14'",
+            ),
+            (
+                "Preflight",
+                "See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.",
+                "dailies preflight APP-42 --json",
             ),
         ],
     ),

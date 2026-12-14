@@ -103,7 +103,7 @@ function saveRoute() {
   history.replaceState(null, "", state.size ? "#" + state : location.pathname);
 }
 let page = 0,
-  tab = ["Delivery", "Pull requests", "Repositories"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
+  tab = ["Delivery", "Pull requests", "Repositories", "Preflight"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
   historyLimit = 8,
   data,
   cachedTag,
@@ -115,7 +115,7 @@ let renderedProjects;
 let renderedList;
 function setSelection(key) {
   if (selected !== key) {
-    tab = "Tasks";
+    if (tab !== "Preflight") tab = "Tasks";
     historyLimit = 8;
     folded.clear();
     selected = key;
@@ -393,11 +393,70 @@ function repositoryView(evidence) {
 }
 
 
+const preflightNames = {
+  changed_lines: "Changed line coverage",
+  repository_lines: "Repository line coverage",
+  repository_branches: "Repository branch coverage",
+  unit_tests: "Unit tests",
+};
+const preflightStates = {
+  pass: "Pass", fail: "Below standard", missing: "Needs evidence",
+  stale: "Policy changed", not_applicable: "No executable changes",
+};
+const coveragePercent = ([covered, total]) => total ? `${(100 * covered / total).toFixed(1)}%` : "Unavailable";
+
+function preflightRow(rule, report) {
+  const {name, minimum, no_regression: noRegression, mode, state} = rule;
+  const ruleParts = [
+    mode === "advisory" ? "Advisory" : "Required",
+    minimum === undefined ? "" : `Minimum ${minimum}%`,
+    noRegression ? "No drop from target" : "",
+  ];
+  const coverage = report?.coverage?.[name];
+  const tests = name === "unit_tests" ? report?.tests : null;
+  const metric = coverage
+    ? `${coveragePercent(coverage.head)} (${coverage.head[0]} of ${coverage.head[1]})${coverage.target ? ` · target ${coveragePercent(coverage.target)}` : ""}`
+    : tests ? `${tests.passed} passed · ${tests.failed} failed · ${tests.skipped} skipped · ${duration(tests.duration_ms / 1000)}` : "";
+  const testNote = name === "unit_tests" ? "No test failures" : "";
+  const label = preflightNames[name] || name.replaceAll("_", " ");
+  const uncovered = name === "changed_lines" ? report?.uncovered : [];
+  const stripeCount = coverage?.head[1] ? Math.round(50 * coverage.head[0] / coverage.head[1]) : 0;
+  const stripe = name === "changed_lines" && coverage?.head[1]
+    ? `<div class="preflight-stripe" aria-hidden="true">${Array.from({length: 50}, (_, i) => `<i class="${i < stripeCount ? "covered" : "uncovered"}"></i>`).join("")}</div>` : "";
+  return `<div class="preflight-row">
+    <div><strong>${esc(label)}</strong><small>${ruleParts.filter(Boolean).join(" · ")}${testNote ? ` · ${testNote}` : ""}</small></div>
+    <span class="status ${state === "pass" ? "neutral" : state === "fail" ? "warning" : "neutral"}">${tests?.failed && state === "fail" ? `${tests.failed} failed` : preflightStates[state]}</span>
+    ${metric ? `<small class="preflight-detail">${metric}${coverage ? ` · ${esc(coverage.scope)}` : ""}</small>` : ""}
+    ${stripe}
+    ${uncovered?.length ? `<details class="preflight-detail"><summary>Inspect reported uncovered lines</summary>
+      <ul>${uncovered.map(([path, line]) => `<li><code>${esc(path)}:${line}</code></li>`).join("")}</ul></details>` : ""}
+  </div>`;
+}
+
+function preflightView(data) {
+  if (!data?.configured) return '<p class="quiet">This issue has no Preflight rules. Add Preflight to the shared team profile.</p>';
+  const observations = data.observations.length ? data.observations : [data.pending];
+  return `<div class="preflight"><div class="preflight-policy"><strong>${esc(data.team)} standards</strong>
+    <small>Revision ${esc(data.revision)}${data.policy.rollout === null ? "" : ` · Rollout ${data.policy.rollout}`}</small></div>
+    ${observations.map(({report, checks, ready, blocking, hold}) => `<section class="preflight-receipt">
+      ${report ? `<small>${esc(report.repository)} · <code>${esc(report.branch)} @ ${esc(report.head.slice(0, 12))}</code></small>
+      <small>Target <code>${esc(report.target_ref)} @ ${esc(report.target.slice(0, 12))}</code> · Reported ${esc(new Date(report.observed_at).toLocaleString())}</small>` : ""}
+      <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Policy on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
+      <small>${hold ? esc(hold) : report ? "Check your current worktree with the Preflight CLI before pushing." : "Import a receipt with dailies preflight FEATURE --from FILE."}</small></div>
+      ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report)).join("")}
+    </section>`).join("")}
+    ${data.count > data.observations.length ? `<p>Showing ${data.observations.length} of ${data.count} receipts. Use the CLI to see every branch.</p>` : ""}
+    <h3>After pushing</h3><p class="quiet">Open Repositories for hosted checks, and Pull requests for recorded review decisions.</p>
+  </div>`;
+}
+
 function showPanel() {
   const issue = data.issue;
+  $("#detail").dataset.selectedTab = tab;
   $("#panel").innerHTML =
     tab === "Tasks" ? tasksView(issue) : tab === "Delivery" ? activity(issue)
-    : tab === "Repositories" ? repositoryView(issue.repositories) : pulls(issue);
+    : tab === "Repositories" ? repositoryView(issue.repositories)
+    : tab === "Preflight" ? preflightView(issue.preflight) : pulls(issue);
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
@@ -753,6 +812,7 @@ function render() {
     ["Delivery", issue.stages.length],
     ["Pull requests", issue.prs.length],
     ["Repositories", issue.repositories?.count || 0],
+    ["Preflight", null],
   ];
   $("#detail").innerHTML = `
     <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}"><i class="dot"></i>${esc(issue.status)}</span></div>
@@ -767,7 +827,7 @@ function render() {
       <section class="work"><div class="tabs">${tabs
         .map(
           ([name, count]) => `
-        <button data-tab="${name}">${name} <span>${count}</span></button>`,
+        <button data-tab="${name}">${name}${count === null ? "" : ` <span>${count}</span>`}</button>`,
         )
         .join("")}<button id="jump">Timeline</button></div><div id="panel"></div></section>
       ${timeline(issue)}

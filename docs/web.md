@@ -64,6 +64,12 @@ The view checks up to 60 recent issue summaries in the same project. A sample mu
 
 The estimate uses ten qualifying samples. P50 is the fifth shortest remaining duration, and P80 is the eighth. Open **Estimate evidence** to see the sample issues. If work is paused, stale, running in parallel, or lacks comparable history, the view explains why it cannot show a range. The delivery section stays separate from active workflow effort. The existing per-issue CLI estimates keep their original method.
 
+## Check a branch before pushing
+
+In the demo, select **Platform**, open **API-142**, then select **Preflight**. The team requires 95% coverage on changed executable lines and a passing unit suite. Open **Inspect reported uncovered lines** to see where coverage is missing. Switch to **WEB-87** to see a passing report or **DATA-33** to see what the dashboard looks like before anyone submits evidence.
+
+[Set team standards and import results](preflight.md)
+
 ## Inspect repository evidence
 
 Open **Repositories** on a selected issue to compare reported source and target revisions, review evidence, and checks. In the demo, **GH-52** has two reported changes. One source is offline, so its last available observation is labeled with its timestamp. [Import an observation](repository-status.md)

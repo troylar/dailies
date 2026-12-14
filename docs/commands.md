@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 51 commands with `dailies` or `python -m dailies`.
+Use these 52 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.4.0.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -414,6 +414,14 @@ Read or import revision-specific repository evidence.
 
 ```text
 dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
+```
+
+### preflight
+
+Show or import checks required before pushing.
+
+```text
+dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
 ```
 
 ### review

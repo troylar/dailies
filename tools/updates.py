@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Preflight": ("Check a branch before pushing", "preflight.md"),
         "Bitbucket Data Center refresh": (
             "Refresh a Data Center change",
             "repository-status.md#refresh-one-bitbucket-data-center-pull-request",

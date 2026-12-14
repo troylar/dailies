@@ -121,6 +121,9 @@ def enforce_baseline(base, candidate):
     check(includes(base["stages"], candidate["stages"]), "Required stages are missing or reordered.")
     for lane, names in base.get("workflows", {}).items():
         check(includes(names, candidate.get("workflows", {}).get(lane, [])), "Required workflow changed.")
+    from .preflight import enforce_baseline as enforce_preflight
+
+    enforce_preflight(base.get("preflight", {}), candidate.get("preflight", {}))
     if review := base.get("review"):
         proposed = candidate["review"]
         check(proposed["stage"] == review["stage"], "Required gate moved.")

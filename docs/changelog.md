@@ -64,6 +64,14 @@ Read a Data Center pull request from a configured HTTPS instance and record its 
 
 [Refresh a Data Center change](repository-status.md#refresh-one-bitbucket-data-center-pull-request) · [#41](https://github.com/troylar/dailies/issues/41)
 
+### Preflight
+
+See the team’s required checks before pushing, including changed line coverage, repository coverage and test results.
+
+`dailies preflight APP-42 --json`
+
+[Check a branch before pushing](preflight.md) · [#43](https://github.com/troylar/dailies/issues/43)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

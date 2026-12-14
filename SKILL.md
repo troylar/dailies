@@ -28,6 +28,13 @@ When launched by `dailies run`, read `DAILIES_FEATURE`, `DAILIES_PROJECT`, `DAIL
 - Check for a JSON result and preserve stderr. A blocked gate and a command error can both exit 1. A local pass is not independent approval. If a policy or PR head changes, verify current evidence again.
 - Use `dailies timeline KEY --json` to explain an earlier decision. Keep signing, policy installation, recovery and external publishing outside ordinary progress reporting. Follow the user's explicit instructions for those operations.
 
+## Report Preflight before pushing
+
+1. Run `dailies preflight KEY --json` when starting the issue. Use the current team rules to plan test tasks for verifiable acceptance criteria. Confirm unclear acceptance criteria with the developer.
+2. Run the project’s configured tools after completing the change. Pass a test task with `dailies result KEY ID pass "test or evidence reference"` after verifying the result. Report failures and record work still awaiting human verification.
+3. Import a Preflight receipt with `dailies preflight KEY --from FILE --json`. Use the actual repository, branch, tested head, target revision, observation time and the effective policy stamp. Use tool output for counts and report named checks when you have evidence for each one. For coverage.py JSON and JUnit XML, see `dailies preflight --help`.
+4. Run `dailies preflight KEY --worktree . --repository HOST/OWNER/REPO --json` before reporting push readiness. Rerun affected checks if the worktree, commit, target or policy changed. Report hosted checks and approvals when the actual results arrive.
+
 ## Project milestones
 
 When asked to organize work across issues, use project milestones. Inspect `dailies milestones show PROJECT --json` and export the approved YAML with `dailies milestones export PROJECT`. Preserve its source, base and existing milestone IDs. If scope_changes is nonempty, review each retired task and its successors before reporting completion. Propose measurable outcomes with success conditions. Map each feature key and leaf ID once, leave uncertain work unassigned, and preserve task history. Save the complete plan as YAML and run `dailies milestones draft PROJECT --from plan.yaml --json`.

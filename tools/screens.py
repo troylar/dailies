@@ -23,7 +23,7 @@ from dailies import (
     web,
     welcome,
 )
-from dailies.demo import activity_demo, demo, forecast_demo, milestone_demo, repository_demo
+from dailies.demo import activity_demo, demo, forecast_demo, milestone_demo, preflight_demo, repository_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -183,9 +183,11 @@ def browser_sample():
             activity_demo(store)
             forecast_demo(store)
             repository_demo(store)
+            preflight_demo(store)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
+                "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
                 "web-activity": "view=activity&hours=1",
@@ -229,7 +231,7 @@ def capture(pages, sample):
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]
             key = {
-                "work": "web",
+                "work": "web-preflight" if query.get("key") == ["API-142"] else "web",
                 "portfolio": "web-milestones",
                 "briefing": "web-briefing",
                 "activity": "web-activity",
@@ -240,6 +242,12 @@ def capture(pages, sample):
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
+            (
+                "web-preflight",
+                "issue=API-142&project=Platform&tab=Preflight",
+                ".preflight-verdict",
+                "light",
+            ),
             ("web-repositories", "issue=GH-52&tab=Repositories", ".repository-observation", "dark"),
             (
                 "web-milestones",
@@ -284,7 +292,7 @@ def main():
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
     assets = {route: sample[route] for route in web.ASSETS}
-    for name in ("web", "web-milestones", "web-briefing", "web-activity"):
+    for name in ("web", "web-milestones", "web-briefing", "web-activity", "web-preflight"):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
     pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
     pages["web-forecast"] = json.dumps(

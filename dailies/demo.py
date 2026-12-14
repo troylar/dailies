@@ -332,3 +332,61 @@ def repository_demo(store):
                 payload=validate(offline, now - 60),
                 now=now - 60,
             )
+
+
+def preflight_demo(store):
+    """Show failed, passing and missing evidence without touching a checkout."""
+    from datetime import datetime, timezone
+
+    from .preflight import TOPIC, policy_stamp
+
+    profile = {
+        "team": "Platform",
+        "revision": "7",
+        "digest": "a" * 64,
+        "stages": ["Build", "Review", "Release"],
+        "preflight": {
+            "changed_lines": {"mode": "required", "minimum": 95},
+            "unit_tests": {"mode": "required"},
+            "repository_lines": {"mode": "required", "no_regression": True},
+            "code_style": {"mode": "required"},
+            "commit_references": {"mode": "required"},
+            "repository_branches": {"mode": "advisory", "minimum": 85},
+        },
+    }
+    now = store.clock()
+    for key, title, repository, passing in (
+        ("API-142", "Customer authentication", "git.example.com/bitbucket/PORTAL/api", False),
+        ("WEB-87", "Keyboard navigation", "github.com/demo/portal-web", True),
+        ("DATA-33", "Export audit history", "git.example.com/bitbucket/PORTAL/audit", None),
+    ):
+        store.write(key, "plan", "demo", user="Riley", project="Platform", title=title, profile=profile)
+        store.write(key, "add", "demo", user="Riley", name="Verify team standards", test=True)
+        if passing is None:
+            continue
+        receipt = {
+            "version": 1,
+            "policy": policy_stamp(profile),
+            "repository": repository,
+            "branch": "feat/" + key.lower(),
+            "head": "d31a902" + "a" * 33,
+            "target_ref": "refs/remotes/origin/main",
+            "target": "8af6711" + "b" * 33,
+            "observed_at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
+            "coverage": {
+                "changed_lines": {"head": [49 if passing else 46, 50], "scope": "Unit suite"},
+                "repository_lines": {"head": [842, 1000], "target": [839, 1000], "scope": "Unit suite"},
+                "repository_branches": {"head": [83, 100], "scope": "Unit suite"},
+            },
+            "tests": {
+                "passed": 344 if passing else 342,
+                "failed": 0 if passing else 2,
+                "skipped": 0,
+                "duration_ms": 102000,
+            },
+            "uncovered": [["src/auth/session.py", 48]]
+            if passing
+            else [["src/auth/session.py", line] for line in (48, 60, 61)] + [["src/auth/token.py", 93]],
+            "checks": {"code_style": "pass", "commit_references": "pass"},
+        }
+        store.write(key, "record", "demo", user="Riley", topic=TOPIC, payload=receipt)

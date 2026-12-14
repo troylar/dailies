@@ -26,7 +26,7 @@ GROUPS = {
     "Plan and update": "plan link add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
-    "Review and deliver": "config defaults stages stage delivery pr prs repo review gate",
+    "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy backup restore",
     "Report and integrate": "publish events hook record",
 }
@@ -274,6 +274,14 @@ Start here
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
     source.add_argument("--github", metavar="OWNER/REPOSITORY#NUMBER", type=clean)
     source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
+    a = cmd("preflight", "Show or import checks required before pushing")
+    a.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    a.add_argument("--worktree", metavar="PATH", type=clean)
+    a.add_argument("--repository", metavar="HOST/OWNER/REPO", type=clean)
+    a.add_argument("--coverage-json", metavar="FILE", type=clean, help="coverage.py head report")
+    a.add_argument("--baseline-json", metavar="FILE", type=clean, help="coverage.py target report")
+    a.add_argument("--scope", type=clean, help="name of the instrumented suite")
+    a.add_argument("--junit-xml", metavar="FILE", type=clean, help="test cases from JUnit XML")
     a = cmd("record", "Append a namespaced plugin observation")
     a.add_argument("topic", type=clean)
     a.add_argument("payload", type=payload, metavar="JSON")
@@ -473,6 +481,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         else:
             milestone_view.snapshot(result, as_json)
         return 0
+    if action == "preflight":
+        from .preflight import command
+
+        return command(store, key, actor, opts.pop("user"), as_json, **opts)
     if action == "repo":
         from .repository_evidence import command
 
