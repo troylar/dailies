@@ -122,6 +122,13 @@ class Store:
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
+        recent = []
+        for flow in f.flows.values():
+            if flow.attempts:
+                recent.append(flow.attempts[-1]["end"])
+            if flow.current:
+                recent.append(flow.current["last"])
+        body["workflow_at"] = max(recent, default=None)
         self.db.execute(
             "INSERT OR REPLACE INTO summaries VALUES (?,?,?,?,?)",
             (f.key, f.project, seq, json.dumps(body), json.dumps(durations)),

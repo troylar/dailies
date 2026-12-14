@@ -44,6 +44,16 @@ dailies note APP-42 "Review ready"
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only.
 
+## Follow agent activity
+
+Open **Agents** to see reported workflow attempts from the past hour. Choose a wider window, select a project, or search by issue, link, or contributor. Select a lane to see its attempts, their results, and who reported them. **Open issue** opens the associated task tree and timeline.
+
+[![Overlapping workflow lanes and a failed unit-test retry](images/web-activity.png)](images/web-activity.png)
+
+The chart uses the existing workflow timers. **Reported step time** adds the plotted intervals. **Elapsed with activity** counts overlapping intervals once. A pause or missing heartbeat can leave a gap. Workflow results and task completion are tracked separately.
+
+Use `dailies begin`, `dailies pulse`, and `dailies end`, or wrap a command with `dailies time`. The chart displays up to eight recent issues per page, four lanes per issue, and the latest twelve attempts per lane. The issue timeline has the remaining history. The agent activity view is the first piece of the 0.5 design in this development build.
+
 ## Change appearance
 
 Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.
@@ -62,4 +72,4 @@ Open the printed URL on this computer. Omit `--port` to choose an available port
 
 The issue list loads up to 60 rows at a time. The browser keeps the existing list when a refresh produces the same rows. Unchanged requests return an empty 304 response. The milestone view reuses the latest project’s task projection and replays only changed issues during the same local day.
 
-Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times. These measurements cover the local API.
+Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.

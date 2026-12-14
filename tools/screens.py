@@ -23,7 +23,7 @@ from dailies import (
     web,
     welcome,
 )
-from dailies.demo import demo, milestone_demo
+from dailies.demo import activity_demo, demo, milestone_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -180,11 +180,13 @@ def browser_sample():
         with closing(store.db):
             milestone_demo(store)
             demo(store)
+            activity_demo(store)
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
+                "web-activity": "view=activity&hours=1",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
     assets = {
@@ -221,7 +223,12 @@ def capture(pages, sample):
                 route.fulfill(content_type=web.ASSETS[url.path][1], body=sample[url.path])
                 return
             mode = parse_qs(url.query).get("view", ["work"])[0]
-            key = {"work": "web", "portfolio": "web-milestones", "briefing": "web-briefing"}[mode]
+            key = {
+                "work": "web",
+                "portfolio": "web-milestones",
+                "briefing": "web-briefing",
+                "activity": "web-activity",
+            }[mode]
             route.fulfill(content_type="application/json", body=sample[key])
 
         browser_page.route("**/*", respond)
@@ -234,6 +241,7 @@ def capture(pages, sample):
                 "light",
             ),
             ("web-briefing", "view=briefing&project=Portal", ".brief-headline", "light"),
+            ("web-activity", "view=activity", "#agent-history", "dark"),
             (
                 "web-dark",
                 "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
@@ -244,6 +252,8 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name == "web-activity":
+                browser_page.locator("[data-activity-lane]").filter(has_text="API-24").click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
         browser.close()
 
@@ -258,7 +268,7 @@ def main():
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
     assets = {route: sample[route] for route in web.ASSETS}
-    for name in ("web", "web-milestones", "web-briefing"):
+    for name in ("web", "web-milestones", "web-briefing", "web-activity"):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     fingerprint = {}

@@ -74,13 +74,15 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
-const validViews = ["portfolio", "work", "briefing"];
+const validViews = ["portfolio", "work", "briefing", "activity"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
 let expanded = route.get("milestone") || "";
 let taskIssue = route.get("taskIssue") || "";
 let taskPage = 0;
+let activityHours = 1;
+let activityLane = "";
 const milestoneFolded = new Set();
 function resetMilestoneTasks() {
   taskIssue = "";
@@ -497,6 +499,84 @@ function briefingView(brief) {
 }
 
 
+
+const attemptLabels = {
+  ok: "Passed", failed: "Failed", stopped: "Stopped",
+  running: "Running", paused: "Paused", stale: "No recent heartbeat",
+};
+const laneId = (lane) => JSON.stringify([lane.issue, lane.lane]);
+
+function activityTrack(lane, window) {
+  const scale = 100 / (window.to - window.from);
+  return `<span class="activity-track" aria-hidden="true">
+    ${lane.attempts.flatMap((attempt) => attempt.pieces.map(([start, end]) => `<i
+      class="attempt-segment ${esc(attempt.outcome)}" data-offset="${(start - window.from) * scale}"
+      data-span="${(end - start) * scale}" title="${esc(attempt.name)} · ${duration(end - start)}"></i>`)).join("")}
+  </span>`;
+}
+
+function attemptHistory(lane) {
+  if (!lane) return "";
+  return `<section id="agent-history" class="agent-history">
+    <div class="agent-history-head">
+      <div><h2>${esc(lane.title)}</h2><p class="quiet">${esc(lane.issue)} · ${esc(lane.lane)}</p></div>
+      <button class="text-action" data-cross-project data-issue-project="${esc(lane.project)}" data-key="${esc(lane.issue)}">Open issue</button>
+    </div>
+    <div class="workspace-lines">${lane.attempts.map((attempt) => `
+      <div class="agent-step">
+        <span class="attempt-mark ${esc(attempt.outcome)}"></span>
+        <div><strong>${esc(attempt.name)}</strong>${attempt.attempt > 1 ? ` <span class="quiet">· Attempt ${attempt.attempt}</span>` : ""}
+        <small>${esc([attempt.agent, attempt.user].filter(Boolean).join(" · "))} · ${esc(time(attempt.started))}</small>
+        ${attempt.detail ? `<small>${esc(attempt.detail)}</small>` : ""}
+        ${attempt.piecesOmitted ? '<small>Earlier intervals omitted from the chart.</small>' : ""}
+        </div>
+        <div><strong>${attemptLabels[attempt.outcome]}</strong><small>${esc(duration(attempt.seconds))} active in view</small></div>
+      </div>`).join("")}</div>
+    ${lane.omitted ? `<p class="quiet">${lane.omitted} earlier attempts omitted. Open the issue for its full history.</p>` : ""}
+  </section>`;
+}
+
+function activityView(window) {
+  const choices = [1, 4, 8, 24].map((hours) =>
+    `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
+  ).join("");
+  const header = `<div class="overview-heading agent-heading"><div><h1>Agent activity</h1>
+    <p class="quiet">${esc(projectName || "All projects")}${window ? ` · ${esc(time(window.from))} to ${esc(time(window.to))}` : ""}</p></div>
+    <label class="agent-range">Time window <select id="activity-hours">${choices}</select></label></div>`;
+  if (!window) return header + '<p>No workflow activity yet. Start a step with <code>dailies begin</code> to see it here.</p>';
+  const selectedLane = window.lanes.find((lane) => laneId(lane) === activityLane) || window.lanes[0];
+  const ticks = [0, 1, 2, 3, 4].map((i) => time(window.from + (window.to - window.from) * i / 4));
+  const pagination = window.page || window.more ? `<div class="pager">
+    <button id="agent-previous" data-page="-1" ${window.page ? "" : "disabled"}>Previous</button>
+    <span>Issue page ${window.page + 1}</span>
+    <button id="agent-next" data-page="1" ${window.more ? "" : "disabled"}>Next</button>
+    </div>` : "";
+  const chart = window.lanes.length ? `
+    <section class="activity-ledger" aria-label="Workflow timelines">
+      <div class="activity-stats">
+        <span><strong>${esc(duration(window.effort))}</strong> reported step time</span>
+        <span><strong>${esc(duration(window.activeElapsed))}</strong> elapsed with activity</span>
+        <span>${window.attemptCount} attempts shown</span>
+      </div>
+      <div class="activity-axis"><span></span><div>${ticks.map((tick) => `<span>${esc(tick)}</span>`).join("")}</div></div>
+      ${window.lanes.map((lane) => {
+        const latest = lane.attempts.at(-1);
+        return `<button class="activity-lane" data-activity-lane="${esc(laneId(lane))}" aria-controls="agent-history"
+          aria-pressed="${lane === selectedLane}">
+          <span class="activity-lane-label"><strong>${esc(lane.issue)} · ${esc(lane.lane)}</strong>
+            <small>${esc(latest.agent)} · ${attemptLabels[latest.outcome]}</small></span>
+          ${activityTrack(lane, window)}
+        </button>`;
+      }).join("")}
+      <div class="activity-legend">${Object.entries(attemptLabels).map(([state, label]) =>
+        `<span><i class="attempt-mark ${state}"></i>${label}</span>`).join("")}</div>
+      <p class="quiet">Totals cover the intervals shown. Overlapping attempts add to step time and count once toward elapsed activity. Gaps have no plotted step.</p>
+      ${window.omittedLanes ? `<p class="quiet">${window.omittedLanes} additional lanes omitted. Open the issue for their history.</p>` : ""}
+    </section>` : '<p>No recorded workflow attempts on this page in the selected window.</p>';
+  return header + chart + pagination + attemptHistory(selectedLane);
+}
+
+
 function render() {
   const issue = data.issue;
   $("#workspace").classList.toggle("demo", data.demo);
@@ -524,9 +604,13 @@ function render() {
     delete $("#detail").dataset.issue;
     $("#detail").innerHTML = view === "portfolio"
       ? portfolioView(data.overview)
-      : briefingView(data.briefing);
+      : view === "activity" ? activityView(data.activity) : briefingView(data.briefing);
     document.querySelectorAll(".milestone-track progress").forEach((bar) => {
       bar.style.flexGrow = bar.value;
+    });
+    document.querySelectorAll(".attempt-segment").forEach((segment) => {
+      segment.style.left = segment.dataset.offset + "%";
+      segment.style.width = segment.dataset.span + "%";
     });
     return;
   }
@@ -587,6 +671,7 @@ async function load(force = false) {
     page,
     history: historyLimit,
   });
+  if (view === "activity") params.set("hours", activityHours);
   if (view === "portfolio" && expanded && taskIssue) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue);
@@ -605,7 +690,7 @@ async function load(force = false) {
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group"]
+      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -654,6 +739,12 @@ $("#project").onchange = (e) => {
   saveRoute();
   filter();
 };
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "activity-hours") return;
+  activityHours = Number(e.target.value);
+  page = 0;
+  load();
+});
 $("#refresh").onclick = () => load(true);
 $("#help").onclick = () => $("dialog").showModal();
 $("#close").onclick = () => $("dialog").close();
@@ -678,6 +769,7 @@ document.addEventListener("click", async (e) => {
   if (!button) return;
   const d = button.dataset;
   if (d.view) {
+    if (d.view !== view) page = 0;
     view = d.view;
     saveRoute();
     window.scrollTo(0, 0);
@@ -704,6 +796,14 @@ document.addEventListener("click", async (e) => {
       other.setAttribute("aria-expanded", String(other.dataset.milestone === expanded));
     });
     load();
+  }
+  if (d.activityLane) {
+    activityLane = d.activityLane;
+    const lane = data.activity.lanes.find((item) => laneId(item) === activityLane);
+    $("#agent-history").outerHTML = attemptHistory(lane);
+    document.querySelectorAll("[data-activity-lane]").forEach((row) => {
+      row.setAttribute("aria-pressed", String(row === button));
+    });
   }
   if (d.scopeIssue) {
     const open = taskIssue === d.scopeIssue;

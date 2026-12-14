@@ -197,3 +197,58 @@ def milestone_demo(store):
     view.run("draft", document=plan, agent="planner", user="Riley", now=now - 60)
     view.run("apply", draft="v1", user="Riley", now=now)
     return project
+
+
+def activity_demo(store):
+    """Add overlapping workflow attempts without changing task completion."""
+    now = store.clock()
+    traces = [
+        (
+            "API-24",
+            "Codex",
+            "Sam",
+            "email-checks",
+            "integration-tests",
+            40,
+            29,
+            "failed",
+            "Test inbox unavailable",
+        ),
+        (
+            "API-24",
+            "Codex",
+            "Sam",
+            "email-checks",
+            "integration-tests",
+            26,
+            18,
+            "failed",
+            "Test inbox unavailable",
+        ),
+        (
+            "WEB-14",
+            "Claude Code",
+            "Riley",
+            "portal",
+            "accessibility",
+            38,
+            23,
+            "ok",
+            "Keyboard checks passed",
+        ),
+        ("WEB-14", "Claude Code", "Riley", "portal", "unit-tests", 19, 10, "ok", "Form tests passed"),
+        ("OPS-08", "OpenCode", "Sam", "release", "package-check", 14, 3, "ok", "Package contents verified"),
+    ]
+    for key, agent, user, lane, name, start, end, outcome, detail in traces:
+        store.write(key, "begin", agent, user=user, lane=lane, name=name, now=now - start * 60)
+        store.write(
+            key,
+            "end",
+            agent,
+            user=user,
+            lane=lane,
+            name=name,
+            now=now - end * 60,
+            outcome=outcome,
+            detail=detail,
+        )

@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, display, web, web_overview
+from dailies import dashboard, display, web, web_activity, web_overview
 from dailies.milestones import Project
 from dailies.storage import Store
 
@@ -104,23 +104,39 @@ def exercise():
             )
             daily = web_overview.DailyCache()
             milestones = web_overview.MilestoneCache()
+            activity = web_activity.ActivityCache()
+            for i in range(12):
+                store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
+                store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
+            revision = store.refresh(all_rows, revision)
             view_latencies = {
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
+                "view=activity": [],
             }
 
             def check_web_views():
                 for query, timings in view_latencies.items():
                     with patch("dailies.storage.time.time", return_value=time.time()):
                         started = time.perf_counter()
-                        status, tag, payload = web.view(path, query, None, False, daily, milestones)
+                        status, tag, payload = web.view(
+                            path, query, None, False, daily, milestones, activity
+                        )
                         timings.append(1000 * (time.perf_counter() - started))
                         assert status == 200
                         assert len(payload["rows"]) <= web.PAGE_SIZE
                         assert len(json.dumps(payload).encode()) < 64 * 1024
-                        assert web.view(path, query, tag, False, daily, milestones) == (304, tag, None)
+                        assert web.view(path, query, tag, False, daily, milestones, activity) == (
+                            304,
+                            tag,
+                            None,
+                        )
+                    if query == "view=activity":
+                        view = payload["activity"]
+                        assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE
+                        assert 0 < view["activeElapsed"] < view["effort"]
                     if "taskIssue" in query:
                         scope = payload["overview"]["taskScope"]
                         assert (

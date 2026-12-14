@@ -24,6 +24,14 @@ Explore approved milestones and nested tasks across issues. Copy the day’s pro
 
 [Explore your projects](docs/web.md#explore-the-demo) · [#30](https://github.com/troylar/dailies/issues/30)
 
+### Agent activity
+
+Compare reported workflow timings across issues and inspect individual attempts.
+
+`dailies web --demo`
+
+[Read workflow timings](docs/web.md#follow-agent-activity) · [#32](https://github.com/troylar/dailies/issues/32)
+
 ## 0.3.0 · Released
 
 **One issue, five coding assistants**

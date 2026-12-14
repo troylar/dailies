@@ -11,9 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from . import changelog, reports, web_overview
+from . import changelog, reports, web_activity, web_overview
+from .demo import activity_demo, milestone_demo
 from .demo import demo as seed_demo
-from .demo import milestone_demo
 from .storage import Store
 from .tracker import require
 
@@ -39,14 +39,7 @@ def portfolio(store, params, now):
         store.db.create_function(
             "matches",
             1,
-            lambda body: (
-                search
-                in " ".join(
-                    str(value)
-                    for name, value in json.loads(body).items()
-                    if name in ("key", "title", "project", "refs", "users")
-                ).casefold()
-            ),
+            lambda body: web_activity.matches(json.loads(body), search),
         )
         where += (" AND " if where else " WHERE ") + "matches(body)"
     total = store.db.execute("SELECT count(*) FROM summaries" + where, values).fetchone()[0]
@@ -62,10 +55,10 @@ def portfolio(store, params, now):
     }
 
 
-def view(path, query, etag, sample, daily=None, milestones=None):
+def view(path, query, etag, sample, daily=None, milestones=None, activity=None):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
-    require(mode in ("work", "portfolio", "briefing"), "Unknown view.")
+    require(mode in ("work", "portfolio", "briefing", "activity"), "Unknown view.")
     if not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
     store = Store(path, read_only=True)
@@ -87,7 +80,14 @@ def view(path, query, etag, sample, daily=None, milestones=None):
             return 304, tag, None
         data = portfolio(store, params, now)
         data["demo"] = sample
-        if mode != "work":
+        if mode == "activity":
+            hours = int(params.get("hours", 1))
+            require(hours in web_activity.WINDOWS, "Choose a supported activity window.")
+            search = params.get("q", "").casefold().strip()
+            data["activity"] = (activity or web_activity.ActivityCache()).read(
+                store, project, search, hours, int(params.get("page", 0)), now, source
+            )
+        if mode in ("portfolio", "briefing"):
             summaries = {}
             scope = (project,) if mode == "briefing" and project else ()
             store.refresh(summaries, projects=scope)
@@ -162,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.sample,
                     self.server.daily,
                     self.server.milestones,
+                    self.server.activity,
                 )
             except (ValueError, sqlite3.Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -193,6 +194,7 @@ def server(path, port, sample):
     http.sample = sample
     http.daily = web_overview.DailyCache()
     http.milestones = web_overview.MilestoneCache()
+    http.activity = web_activity.ActivityCache()
     return http
 
 
@@ -205,6 +207,7 @@ def serve(path, *, demo, port, no_open):
             with closing(sample.db):
                 milestone_demo(sample)
                 seed_demo(sample)
+                activity_demo(sample)
         with server(path, port, demo) as http:
             url = f"http://127.0.0.1:{http.server_port}/"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
