@@ -26,7 +26,7 @@ Inspect `dailies activity KEY`. A timed command only records the step outcome. C
 
 ## The policy command is missing
 
-Run `command -v dailies`, `dailies --version` and `dailies policy --help`. Activate the [same installation](start.md#install-dailies) in both shells. For a missing web, share, hierarchy, repo or preflight command, check that the preview is on your path. Run `dailies info --json` to verify the path and supported schema.
+Run `command -v dailies`, `dailies --version` and `dailies policy --help`. Activate the [same installation](start.md#install-dailies) in both shells. For a missing web, share, hierarchy, repo or preflight command, use Dailies 0.4.0 or later. For native callbacks, check that Dailies 0.5 is on your path with `dailies integrate --help`. Run `dailies info --json` to verify the path and supported schema.
 
 ## My managed project rejects a plan
 
@@ -48,12 +48,18 @@ Check that the publishing process is running and writing the same file you opene
 
 Use `dailies activity KEY` to inspect the sample count. A step needs comparable successful histories on other features. The task range uses timed completions on this feature. [See how ranges are calculated](progress.md#how-reliable-is-the-finish-range).
 
+## My version looks old
+
+Check `command -v dailies`, `dailies --version` and the version in the dashboard footer. Restart the local server from the intended environment after an upgrade. A standalone demo keeps the version it was built with. If a check fails offline, keep using `dailies changelog --latest` and retry `dailies update` when connected. [Check or install an update](start.md#check-for-updates).
+
 ## Environment settings
 
 | Variable | Default or purpose |
 | --- | --- |
 | `DAILIES_DB` | `~/.local/share/dailies/dailies.db` |
 | `DAILIES_USER` | Local login label |
+| `DAILIES_UPDATE_CHECK` | Set to `0` to disable automatic dashboard checks |
+| `DAILIES_ORIGIN` | Update source supplied by the launcher or reporting tool |
 | `DAILIES_AGENT` | Tool label. Defaults to the reporting person on writes |
 | `DAILIES_LANE` | `default` |
 | `DAILIES_CONFIG` | Optional path to a shared team configuration |

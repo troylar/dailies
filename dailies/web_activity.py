@@ -5,6 +5,7 @@ from collections import Counter
 from itertools import chain
 from threading import Lock
 
+from .observations import Observations
 from .tracker import IDLE, merged
 
 ISSUES_PER_PAGE = 8
@@ -49,17 +50,78 @@ def attempt_rows(flow, paused, start, now):
                 "name": name,
                 "attempt": seen[name],
                 "agent": attempt["actor"],
+                "origin": attempt.get("origin"),
                 "user": attempt.get("user", ""),
                 "outcome": outcome,
                 "started": attempt["at"],
                 "ended": end,
                 "detail": attempt.get("detail", ""),
                 "seconds": merged(clipped, start, now),
-                "pieces": clipped[-PIECES_PER_ATTEMPT:],
+                "pieces": clipped,
                 "piecesOmitted": len(clipped) > PIECES_PER_ATTEMPT,
             }
         )
     return recent
+
+
+def tool_lanes(observed, start, now):
+    """Show elapsed intervals separately from declared workflow effort."""
+    lanes = {}
+    seen = Counter()
+    for row in observed.rows(now):
+        lane = row["actor"] + " · " + row["user"]
+        name = row["name"]
+        seen[lane, name] += 1
+        end = row["end"] if row["end"] is not None else now
+        if end < start:
+            continue
+        lo = max(start, row["at"])
+        measured = row["seconds"] is not None
+        lanes.setdefault(lane, []).append(
+            dict(
+                name=name,
+                attempt=seen[lane, name],
+                agent=row["actor"],
+                origin=row.get("origin"),
+                user=row["user"],
+                outcome=row["outcome"],
+                started=row["at"],
+                ended=row["end"],
+                detail="Observed tool · no test verdict" if measured else "Incomplete timing",
+                seconds=end - lo if measured else None,
+                pieces=[[lo, end]] if measured else [],
+                piecesOmitted=False,
+                observed=True,
+            )
+        )
+    return lanes
+
+
+def wait_history(waits, start, now):
+    rows = []
+    for i, w in enumerate(waits, 1):
+        end = w["end"] if w["end"] is not None else now
+        if end < start:
+            continue
+        lo = max(start, w["start"])
+        rows.append(
+            dict(
+                name=f"#{w['task']} · {w['name']}",
+                attempt=i,
+                agent=w["actor"],
+                origin=w.get("origin"),
+                user=w["user"],
+                outcome="waiting" if w["end"] is None else "resolved",
+                started=w["start"],
+                ended=w["end"],
+                detail=" · ".join(filter(None, [w["on"], w["reason"]])),
+                seconds=end - lo,
+                pieces=[[lo, end]],
+                piecesOmitted=False,
+                wait=True,
+            )
+        )
+    return rows
 
 
 class ActivityCache:
@@ -80,13 +142,21 @@ class ActivityCache:
         ):
             row = json.loads(body)
             last = row.get("workflow_at", row["updated"])
-            if last is not None and last >= start - (IDLE if row["steps"] else 0) and matches(row, search):
+            if (
+                any(s[0] == "waiting" for s in row["signals"])
+                or (
+                    last is not None
+                    and last >= start - (IDLE if row["steps"] or row.get("observing") else 0)
+                )
+            ) and matches(row, search):
                 candidates.append((key, revision, row))
         offset = page * ISSUES_PER_PAGE
         selected = candidates[offset : offset + ISSUES_PER_PAGE]
         lanes = []
         attempt_count = 0
         pieces = []
+        tool_pieces = []
+        wait_pieces = []
         effort = 0
         omitted = 0
         with self.lock:
@@ -95,23 +165,45 @@ class ActivityCache:
             for key, revision, row in selected:
                 cached = previous.get(key)
                 if cached and cached[0] == revision:
-                    flows, paused = cached[1:]
+                    flows, paused, observed, waits = cached[1:]
                 else:
                     feature = store.read(key)
                     flows, paused = feature.flows, feature.paused
-                current[key] = (revision, flows, paused)
-                found = []
+                    observed = Observations(feature.events)
+                    waits = sorted(
+                        (w for a in feature.tasks.values() for w in a.waits), key=lambda w: w["start"]
+                    )
+                current[key] = (revision, flows, paused, observed, waits)
+                found = list(tool_lanes(observed, start, now).items())
                 for lane, flow in flows.items():
                     history = attempt_rows(flow, paused, start, now)
                     if history:
                         found.append((lane, history))
-                omitted += max(0, len(found) - LANES_PER_ISSUE)
-                for lane, history in found[:LANES_PER_ISSUE]:
-                    attempts = history[-ATTEMPTS_PER_LANE:]
-                    attempt_count += len(attempts)
-                    for attempt in attempts:
+                if history := wait_history(waits, start, now):
+                    found.append(("Task waits", history))
+                # Totals describe this page's full time window. Limit only the rows
+                # sent to the browser and keep active work visible ahead of history.
+                for _, history in found:
+                    for attempt in history:
+                        if attempt.get("wait"):
+                            wait_pieces.extend(attempt["pieces"])
+                            continue
+                        if attempt.get("observed"):
+                            tool_pieces.extend(attempt["pieces"])
+                            continue
                         pieces.extend(attempt["pieces"])
                         effort += sum(b - a for a, b in attempt["pieces"])
+                omitted += max(0, len(found) - LANES_PER_ISSUE)
+
+                def active(attempt):
+                    return attempt["outcome"] in ("running", "waiting")
+
+                found.sort(key=lambda pair: not any(map(active, pair[1])))
+                for lane, history in found[:LANES_PER_ISSUE]:
+                    attempts = sorted(history, key=active)[-ATTEMPTS_PER_LANE:]
+                    for attempt in attempts:
+                        attempt["pieces"] = attempt["pieces"][-PIECES_PER_ATTEMPT:]
+                    attempt_count += len(attempts)
                     lanes.append(
                         {
                             "issue": key,
@@ -134,4 +226,6 @@ class ActivityCache:
             "omittedLanes": omitted,
             "effort": effort,
             "activeElapsed": merged(pieces, start, now),
+            **({"waitElapsed": merged(wait_pieces, start, now)} if wait_pieces else {}),
+            **({"toolElapsed": merged(tool_pieces, start, now)} if tool_pieces else {}),
         }

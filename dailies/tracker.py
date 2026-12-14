@@ -6,11 +6,36 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from math import ceil, floor
 from statistics import median
+from urllib.parse import urlsplit
 
 from .policy import evaluate
 
 IDLE = 90 * 60
 PR_STATES = ("draft", "open", "review", "changes", "approved", "merged", "closed")
+
+
+LINK_TYPES = ("link", "pr", "branch", "commit", "build", "doc")
+
+
+def web_url(value):
+    """Resolve GitHub PR shorthand or an explicit browser URL, never a guessed remote."""
+    match = re.fullmatch(r"([\w.-]+/[\w.-]+)#([0-9]+)", value)
+    if match:
+        return f"https://github.com/{match[1]}/pull/{match[2]}"
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme in ("http", "https")
+            and url.hostname
+            and url.username is None
+            and "\\" not in value
+            and value.isprintable()
+            and not any(c.isspace() for c in value)
+        ):
+            return value
+    except ValueError:
+        pass
+    return None
 
 
 def pr_key(ref):
@@ -63,6 +88,10 @@ class Task:
     detail: str = ""
     children: list = field(default_factory=list)
     spans: list = field(default_factory=list)
+    waits: list = field(default_factory=list)
+    started: float | None = None
+    paused_at: float | None = None
+    origin: str | None = None
 
     def stale(self, t):
         return self.status == "active" and t - self.since > IDLE
@@ -72,8 +101,28 @@ class Task:
 
     def change(self, event):
         t = event["at"]
+        self.origin = event.get("origin")
         if self.status == "active":
             self.spans.append((self.since, min(t, self.since + IDLE)))
+        if self.status == "waiting":
+            self.waits[-1].update(end=t, end_origin=self.origin)
+        if event["state"] == "waiting":
+            self.waits.append(
+                dict(
+                    task=self.id,
+                    origin=event.get("origin"),
+                    name=self.name,
+                    start=t,
+                    end=None,
+                    on=event.get("on"),
+                    reason=event["detail"],
+                    actor=event["actor"],
+                    user=event.get("user", ""),
+                )
+            )
+        if event["state"] == "active" and self.started is None:
+            self.started = t
+        self.paused_at = t if event.get("kind") == "pause" and self.status == "active" else None
         self.since = t
         self.status = event["state"]
         self.actor = event["actor"]
@@ -183,9 +232,11 @@ class Delivery:
 
 class Feature:
     def __init__(self, events=()):
+        self.origin = "Python"
         self.key = self.title = self.project = ""
         self.paused = False
         self.refs = []
+        self.links = defaultdict(list)
         self.parent = None
         self.users = set()
         self.prs = {}
@@ -309,6 +360,7 @@ class Feature:
                     pr[k] = e[k]
             if e["ref"].startswith(("https://", "http://")):
                 pr["ref"] = e["ref"]
+            pr["origin"] = e.get("origin")
         done, total = self.counts()
         if kind == "plan":
             self.profile = e.get("profile", {})
@@ -322,6 +374,7 @@ class Feature:
                     task.change(
                         {
                             "at": e["at"],
+                            "origin": e.get("origin"),
                             "actor": task.actor,
                             "user": task.user,
                             "state": "suspended" if self.paused else "active",
@@ -337,8 +390,11 @@ class Feature:
                         a["start"] = a["last"] = e["at"]
         if kind in ("plan", "link"):
             self.refs.extend(e["refs"])
+            if e.get("attachment"):
+                self.links[e.get("id")].append(e["attachment"])
         if kind == "add":
             task = Task(e["id"], e["name"], e["parent"], e["test"], since=e["at"])
+            task.origin = e.get("origin")
             self.tasks[task.id] = task
             if not task.parent or self.tasks[task.parent].children:
                 total += 1
@@ -369,6 +425,7 @@ class Feature:
                     {
                         **a,
                         "end": e["at"],
+                        "end_origin": e.get("origin"),
                         "seconds": merged(a["pieces"]),
                         "outcome": e["outcome"],
                         "exit": e.get("exit"),
@@ -394,7 +451,7 @@ class Feature:
         def emit(**fields):
             if sid:
                 fields.setdefault("session", sid)
-            self.apply(dict(at=at, actor=actor, user=user, kind=kind, **fields))
+            self.apply(dict(at=at, actor=actor, user=user, kind=kind, origin=self.origin, **fields))
 
         if kind == "plan":
             require(not self.key, "Feature already exists. Use link or add.")
@@ -463,9 +520,22 @@ class Feature:
         if kind == "pr":
             self._pull_request(data, emit)
         if kind == "link":
-            refs = [s for s in dict.fromkeys(data["refs"]) if s not in self.refs]
-            require(refs, "Already linked.")
-            emit(refs=refs)
+            target = data.get("id")
+            if target is not None:
+                self.task(target)
+            if target is not None or data.get("label") or data.get("category"):
+                require(len(data["refs"]) == 1, "Attach one URL at a time.")
+                url = web_url(data["refs"][0])
+                require(url and len(url) <= 4096, "Use an HTTP(S) URL or owner/repo#123.")
+                category = data.get("category") or "link"
+                require(category in LINK_TYPES, "Unknown link type.")
+                require(all(item["url"] != url for item in self.links[target]), "Already linked.")
+                item = dict(url=url, category=category, label=data.get("label") or "")
+                emit(id=target, refs=[], attachment=item, detail=f"{category} · {item['label'] or url}")
+            else:
+                refs = [s for s in dict.fromkeys(data["refs"]) if s not in self.refs]
+                require(refs, "Already linked.")
+                emit(refs=refs)
         if kind == "parent":
             require(data["parent"] != self.parent, "Parent is already set to that value.")
             emit(
@@ -686,7 +756,19 @@ class Feature:
                 require(not task.test and old != "failed", "Use result pass or result fail for a test.")
             if kind == "result":
                 require(task.test, "Use add --test to record a test task.")
-        emit(id=task.id, state=state, detail=data.get("detail", ""), outcome=data.get("outcome"))
+        extra = {}
+        if kind == "wait":
+            if data.get("on"):
+                extra["on"] = user if data["on"] == "me" else data["on"]
+            require(
+                old != "waiting"
+                or (task.waits[-1]["on"] or "").casefold() != extra.get("on", "").casefold()
+                or task.detail != data["detail"],
+                "Already waiting for this response.",
+            )
+        if old == "waiting":
+            extra["wait_seconds"] = at - task.since
+        emit(id=task.id, state=state, detail=data.get("detail", ""), outcome=data.get("outcome"), **extra)
 
     def _workflow(self, kind, at, actor, user, data, emit):
         lane = data["lane"]

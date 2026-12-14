@@ -154,7 +154,7 @@ def sources():
             for k, p in assistants.PROVIDERS.items()
         ]
         yield "setup", terminal_html(welcome.picker(tools, chosen, "portal", 76))
-        yield "release", terminal_html(changelog.release_lines(82))
+        yield "release", terminal_html(changelog.release_lines(82, changelog.product_releases(latest=True)))
         yield "changes", terminal_html(changelog.issue_lines(changelog.history(feature, 6), 82))
         cache = {}
         store.refresh(cache)
@@ -238,7 +238,7 @@ def capture_readme(page):
     for name, (_, fragment, scheme, selector, margin, height) in README_PANELS.items():
         open_view(name, fragment, 520, scheme)
         if name == "attempts":
-            page.locator("[data-activity-lane]").filter(has_text="API-24").click()
+            page.locator("[data-activity-lane]").filter(has_text="API-24 · email-checks").click()
         panel = page.locator(selector).first
         panel.wait_for()
         top = round(panel.bounding_box()["y"] - margin)
@@ -293,6 +293,9 @@ def capture(pages, sample):
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
+            ("web-changelog", "issue=GH-52", ".now", "dark"),
+            ("web-picker", "issue=GH-52", ".now", "dark"),
+            ("web-catchup", "issue=GH-52", "#catchup", "dark"),
             ("web-team", "view=team", ".team-total", "light"),
             ("web-tour", "view=team&tour=team", ".tour-options", "light"),
             ("web-review", "issue=UI-92&project=Portal&tab=Delivery&tour=review", ".review-checks", "dark"),
@@ -328,6 +331,19 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name == "web-changelog":
+                browser_page.locator("#whats-new").click()
+                browser_page.locator(".edition").first.wait_for()
+                build = changelog.RELEASES[0]
+                footer = browser_page.locator("#build-version").inner_text()
+                day = date.fromisoformat(build["date"])
+                assert footer == f"Dailies {build['version']} · Updated {day:%b} {day.day}, {day.year}"
+            if name == "web-picker":
+                browser_page.locator("#project").click()
+                browser_page.locator("#project:open").wait_for()
+            if name == "web-catchup":
+                browser_page.locator("#catchup summary").click()
+                assert browser_page.locator("#catchup li").count() == 5
             if name == "web-review":
                 assert "90%" in browser_page.locator(".review-checks").inner_text()
             if name == "web-team":
@@ -337,8 +353,31 @@ def capture(pages, sample):
                 browser_page.locator("#forecast-scenario").click()
                 browser_page.locator(".forecast-chart").wait_for()
             if name == "web-activity":
-                browser_page.locator("[data-activity-lane]").filter(has_text="API-24").click()
-            browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=True)
+                browser_page.locator("[data-activity-lane]").filter(
+                    has_text="API-24 · email-checks"
+                ).click()
+            browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=name != "web-changelog")
+            if name == "web-changelog":
+                browser_page.locator("#release-search").fill("#60")
+                assert browser_page.locator(".edition li").count() == 1
+                browser_page.keyboard.press("Escape")
+                assert not browser_page.locator("#release-search").input_value()
+                browser_page.keyboard.press("Escape")
+                browser_page.locator("#releases").wait_for(state="hidden")
+                assert browser_page.locator("#whats-new:focus").count()
+            if name == "web-picker":
+                browser_page.keyboard.press("Escape")
+                browser_page.locator("#search").fill("publish")
+                browser_page.locator("#project").click()
+                browser_page.keyboard.press("Escape")
+                assert browser_page.locator("#search").input_value() == "publish"
+                browser_page.locator("#project").click()
+                browser_page.keyboard.press("ArrowDown")
+                browser_page.keyboard.press("Enter")
+                assert browser_page.locator("#project").input_value()
+            if name == "web-catchup":
+                browser_page.locator("#mark-seen").click()
+                assert not browser_page.locator("#catchup, .unread").count()
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")
@@ -374,6 +413,9 @@ def main():
         "web-review",
     ):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-changelog"] = json.dumps({"scheme": "dark", "changelog": pages["web"]}, sort_keys=True)
+    pages["web-picker"] = json.dumps({"scheme": "dark", "picker": pages["web"]}, sort_keys=True)
+    pages["web-catchup"] = json.dumps({"scheme": "dark", "catchup": pages["web"]}, sort_keys=True)
     pages["web-tour"] = json.dumps({"tour": "team", "board": pages["web-team"]}, sort_keys=True)
     pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)
     pages["web-forecast"] = json.dumps(

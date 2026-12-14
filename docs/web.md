@@ -71,13 +71,68 @@ dailies info
 dailies web
 ```
 
-The browser opens automatically. Keep the terminal running. The page checks for updates every two seconds while visible. Time-based status changes refresh within 30 seconds. Try adding a note to an existing issue in another terminal.
+The browser opens automatically. Keep the terminal running. The page checks for changes to your work every two seconds while visible. Time-based status changes refresh within 30 seconds. Try adding a note to an existing issue in another terminal.
 
 ```sh
 dailies note APP-42 "Review ready"
 ```
 
-Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only.
+Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
+
+## Find recent work
+
+Choose **All projects** below search to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.
+
+[![Project filter open in the dark work browser](images/web-picker.png)](images/web-picker.png)
+
+The issue list starts with **Recently updated** across all projects. Each issue shows its project and the age of its latest recorded event, including tool activity. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
+
+Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
+
+## Since you last looked
+
+In **0.5**, open an issue and keep it in the foreground for a moment. That first visit sets your starting point. When a person, assistant or integration reports new work, the issue gets a **New** badge. Open it to see how many updates arrived, when you last checked, and up to five highlights with their sources.
+
+[![A summary of updates from Claude and Codex on the same issue](images/web-catchup.png)](images/web-catchup.png)
+
+Use **View timeline** to read the individual entries. Repeated updates in one category share a highlight. Counts include each recorded change, even when a task later reopens. Timer heartbeats are excluded. **Mark seen** clears the updates you have on screen. New work arriving after that snapshot stays unread. An open request still appears in **Waiting on you** until someone resolves it.
+
+Reading positions are local to the computer, OS account, Dailies viewer and database. Each position is a small file under `~/.local/state/dailies/seen/` containing an event number, timestamp and fingerprint. This works with the default read-only dashboard across tabs, port changes and restarts. It leaves the work database, sidebar order, hooks and team reports unchanged. Changing database paths starts a new history of visits. If a restore removes the saved event, review the issue and use **Start here** to reset the position.
+
+**Try it in the demo.** Open **GH-52**, expand **Since you last looked** and choose **Mark seen**. Reload to restore the example. The demo keeps this choice in memory.
+
+## Task details
+
+In **0.5**, use **Link** beside the issue title or on a task. Select a PR, branch, commit, build, document or general link. Paste an HTTP(S) URL or a GitHub PR reference such as `org/repo#123`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
+
+```sh
+dailies link APP-42 https://example.org/tree/invite --kind branch --task 1 --label "Invitations"
+dailies link APP-42 'org/repo#123' --kind pr
+dailies web --edit
+```
+
+The default browser shows commands you can copy. With **--edit**, use **Start**, **Pause**, **Resume**, **Wait** and **Link** to save updates locally as the reporting user. If another writer updates the issue while a form is open, close the form, review the latest state and retry. Use this option only on a trusted machine. Local processes able to reach this port can submit changes. Stop it with **Ctrl+C**. The demo always stays read-only.
+
+A task shows its first recorded start, current pause or finish, and accumulated active time. A spinner means work is running. Reduced motion keeps the indicator still. A missing start remains unknown. Dates reflect when Dailies recorded the change. An active task clock caps each uninterrupted span at 90 minutes without an update. Check a stale task before restarting it.
+
+## Waiting on you
+
+Choose **Wait**, name the person who can unblock the task and describe the decision. Clear the name for an unassigned blocker. **Waiting on you** counts issues across all local projects with an open request for the viewer (`DAILIES_USER` or the OS username, ignoring case). It filters the issue list. **Needs attention** also covers blockers with no named recipient. An open PR alone never assigns you a decision.
+
+```sh
+dailies wait APP-42 1 "Approve the invitation copy" --on me
+dailies attention --mine
+dailies activity APP-42
+dailies pause APP-42 1
+```
+
+Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. Expand a task’s wait history for each reason, recipient and duration. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
+
+## Update sources
+
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. **Copy handoff** puts this summary on the clipboard for you to review. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+
+Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 
 ## Follow agent activity
 
@@ -85,9 +140,9 @@ Open **Agents** to see reported workflow attempts from the past hour. Choose a w
 
 [![Overlapping workflow lanes and a failed unit-test retry](images/web-activity.png)](images/web-activity.png)
 
-The chart uses the existing workflow timers. **Reported step time** adds the plotted intervals. **Elapsed with activity** counts overlapping intervals once. A pause or missing heartbeat can leave a gap. Workflow results and task completion are tracked separately.
+The chart uses the existing workflow timers. **Reported step time** includes all workflow intervals in the selected window on the current page, including omitted history. **Elapsed with activity** counts overlapping intervals once. A pause or missing heartbeat can leave a gap. Workflow results and task completion are tracked separately.
 
-Use `dailies begin`, `dailies pulse`, and `dailies end`, or wrap a command with `dailies time`. The chart displays up to eight recent issues per page, four lanes per issue, and the latest twelve attempts per lane. The issue timeline has the remaining history. The agent activity view is the first piece of the 0.5 design in this development build.
+Use `dailies begin`, `dailies pulse`, and `dailies end`, or wrap a command with `dailies time`. The chart displays up to eight recent issues per page, four lanes per issue, and up to twelve attempts per lane. Running work gets priority. [Native assistant hooks](assistants.md#native-hooks) report tool time separately. The tool total counts overlapping intervals once. The issue timeline has the remaining history. The agent activity view is the first piece of the 0.5 design in this development build.
 
 ## Estimate remaining effort
 
@@ -118,6 +173,18 @@ Open **Repositories** on a selected issue to compare reported source and target 
 Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.
 
 [![Portal milestones in dark mode](images/web-dark.png)](images/web-dark.png)
+
+## What's new
+
+Select **What’s new** in the header (the megaphone on smaller screens) or click the version in the footer. **Updated** is the date recorded for that build. The check time inside the dialog tells you when Dailies last reached PyPI.
+
+[![Searchable Dailies release history with version dates, issue links and commands](images/web-changelog.png)](images/web-changelog.png)
+
+Search for `wait`, `#60` or a version. Select a command to copy it, or an issue number to open its GitHub discussion. Escape clears a populated search in Chromium. Press it again to return to work. The installed history and [standalone demo](#open-the-demo-without-a-web-server) work offline.
+
+The live dashboard checks for stable releases while visible, at most once per day automatically per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
+
+The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. To skip automatic checks, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
 
 ## Choose a port
 

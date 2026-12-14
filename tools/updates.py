@@ -9,12 +9,23 @@ def updates(handbook):
     lines = [
         "# What’s new in Dailies",
         "",
-        "Read the release notes offline with `dailies changelog`. Add `--json` for the same notes in a script. Neither command opens a database.",
+        "Open **What’s new** in the dashboard or run `dailies changelog --latest` for this build. Search offline with `dailies changelog --search wait`. Add `--json` for the same notes in a script. Neither command opens a database.",
         "",
         f"**{warning}** · Check `dailies info` and [back up your database]({prefix}recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.",
         "",
     ]
     links = {
+        "Upgrade from 0.3": ("Upgrade safely", "recovery.md#upgrade-from-03"),
+        "Changelog": ("Browse releases", "web.md#whats-new"),
+        "Updates": ("Check for updates", "start.md#check-for-updates"),
+        "Assistant guide": ("Understand the evidence", "agents.md#how-much-can-i-trust-the-data"),
+        "Project picker": ("Filter your work", "web.md#find-recent-work"),
+        "Catch up": ("See what changed", "web.md#since-you-last-looked"),
+        "Issue order": ("Find recent work", "web.md#find-recent-work"),
+        "Task details": ("Attach evidence", "web.md#task-details"),
+        "Waiting on you": ("Track requests", "web.md#waiting-on-you"),
+        "Sources": ("Trace an update", "web.md#update-sources"),
+        "Native hooks": ("Connect local tools", "assistants.md#native-hooks"),
         "Visual handbook": ("Follow a working day", "working-day.md"),
         "Python support": ("Install Dailies", "start.md#install-dailies"),
         "Demo tour": ("Walk through the sample team", "web.md#explore-the-demo"),
@@ -44,7 +55,14 @@ def updates(handbook):
         "Review": ("Check a review", "teams.md"),
     }
     for release in RELEASES:
-        lines.extend([f"## {release['version']} · {release['status']}", "", f"**{release['title']}**", ""])
+        lines.extend(
+            [
+                f"## {release['version']} · {release['status']}",
+                "",
+                f"**{release['title']}** · {release['date']}",
+                "",
+            ]
+        )
         for label, detail, command in release["changes"]:
             references = " · ".join(
                 f"[#{number}](https://github.com/troylar/dailies/issues/{number})"
@@ -83,7 +101,8 @@ def updates(handbook):
             "",
             "<!-- walkthrough -->",
             "```sh",
-            "dailies changelog",
+            "dailies changelog --latest",
+            "dailies changelog --search wait",
             "dailies changelog GH-52 --demo --limit 6",
             "```",
             "",

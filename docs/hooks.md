@@ -1,14 +1,18 @@
 # Build a hook
 
+Looking for assistant callbacks? See [native hooks](assistants.md#native-hooks). This page covers sending Dailies events to other programs.
+
 Use the JSON Lines feed to connect another program to Dailies without depending on its SQLite tables.
 
 ## Choose an integration
 
-- Use `dailies show KEY --json`, `dailies activity KEY --json` or `dailies hierarchy KEY --json` for a local query in the preview. Pin the CLI version and check `dailies info --json` first.
+- Use `dailies show KEY --json`, `dailies activity KEY --json` or `dailies hierarchy KEY --json` for a local query. Pin the CLI version and check `dailies info --json` first.
 - Use explicit CLI commands for changes. Check the exit status, preserve stderr and verify the result before retrying a write.
 - Use the versioned event feed below for local automation. A hook inherits your environment. Only run a trusted program with the data it needs.
 
-The web dashboard uses a private, read-only loopback endpoint. Dailies currently has no supported public HTTP or MCP API. Keep the tracker local. For team use, [publish selected projects](team-dashboard.md). A skill guides the assistant's behavior. It cannot enforce access controls on a process with shell access.
+The web dashboard uses private loopback endpoints. Dailies 0.5 can save [personal reading positions](web.md#since-you-last-looked) outside the issue database. Task changes require `dailies web --edit`. Use CLI queries for unattended status checks. Dailies currently has no supported public HTTP or MCP API. Keep the tracker local. For team use, [publish selected projects](team-dashboard.md). A skill guides the assistant's behavior. It cannot enforce access controls on a process with shell access.
+
+Create a plan before running `dailies events --follow`. If the database is missing, the command exits with instructions so you can retry after initialization.
 
 ## Inspect a real event
 
@@ -31,6 +35,7 @@ The last command emits one JSON object per line. A record keeps a custom observa
 | `project`, `feature`, `kind` | Select work and event types |
 | `at` | Convert Unix seconds to the reader’s local time |
 | `user`, `agent`, `session` | Attribute the change where available. Some fields can be null |
+| `origin` | Optional update source in Dailies 0.5, such as a CLI or hook. Treat missing or null origins as unknown |
 | `data` | Read the event-specific fields. For `record` look for `topic` and `payload` |
 
 ## Test a named consumer
@@ -64,7 +69,7 @@ Try `dailies events --feature API-12 | python builds.py`. To continue listening,
 
 ## Follow managed reviews
 
-On an enrolled project in the preview, inspect the sequence of events for an issue. Substitute your own key or run this in the practice shell after [the rollback](policies.md#5-restore-revision-1-with-rollout-43).
+On an enrolled project, inspect the sequence of events for an issue. Substitute your own key or run this in the practice shell after [the rollback](policies.md#5-restore-revision-1-with-rollout-43).
 
 ```sh
 dailies events --feature WEB-8 --kind plan --kind policy --kind review --kind stage

@@ -14,21 +14,21 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, assistants, changelog, display, policy, policy_cli
+from . import __version__, assistants, changelog, display, integrations, policy, policy_cli
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
-from .tracker import PR_STATES, Error, require
+from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
-    "Get started": "init run changelog",
+    "Get started": "init integrate run changelog update",
     "Find work": "demo info watch web list attention show users milestones",
     "Plan and update": "plan link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy backup restore",
-    "Report and integrate": "publish share events hook record",
+    "Report and integrate": "publish share events hook record observe",
 }
 
 
@@ -91,9 +91,13 @@ Start here
         + "\nUse dailies info to locate your database. Use --json for machine-readable reports.",
     )
     p.add_argument("--version", action="version", version=f"Dailies {__version__}")
+    p.add_argument("--origin", type=clean, help="source label for new events, e.g. CI or Claude Desktop")
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
-    browser = sub.add_parser("web", help="Open the local, live, read-only dashboard")
+    browser = sub.add_parser("web", help="Open the local, live dashboard (read-only by default)")
+    browser.add_argument(
+        "--edit", action="store_true", help="enable local links, task timers and wait requests"
+    )
     browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
     browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
     browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
@@ -106,7 +110,19 @@ Start here
     share.add_argument("--as", dest="owner", type=clean, required=True, help="your team display name")
     share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
+    integrations.register(sub, clean)
     changelog.register(sub, clean)
+    update = sub.add_parser(
+        "update", help="Check PyPI for a newer stable release or install an exact update"
+    )
+    operation = update.add_mutually_exclusive_group()
+    operation.add_argument(
+        "--apply",
+        type=clean,
+        metavar="VERSION",
+        help="back up the database and install this newer stable version",
+    )
+    operation.add_argument("--json", action="store_true", help="print the check result as JSON")
     policy_cli.register(sub, clean)
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
@@ -195,6 +211,9 @@ Start here
                 help="human reporting this change",
             )
             a.add_argument("--agent", type=clean, default=os.environ.get("DAILIES_AGENT") or None)
+            a.add_argument(
+                "--origin", type=clean, default=argparse.SUPPRESS, help="source label for this update"
+            )
         return a
 
     def lane(a):
@@ -217,6 +236,9 @@ Start here
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
+    a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
+    a.add_argument("--kind", dest="category", choices=LINK_TYPES)
+    a.add_argument("--label", type=clean)
     a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
     placement = a.add_mutually_exclusive_group()
     placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")
@@ -247,6 +269,8 @@ Start here
         ("note", "Add a timeline comment"),
     ]:
         a = cmd(verb, desc)
+        if verb == "wait":
+            a.add_argument("--on", type=clean, help="who needs to respond, or me for the reporting user")
         if verb == "note":
             a.add_argument("--task", dest="id", type=int)
         else:
@@ -305,6 +329,7 @@ Start here
     a.add_argument("names", nargs="*", metavar="STAGE", type=clean)
     a.add_argument("--clear", action="store_true")
     a = cmd("attention", "List items needing attention", False)
+    a.add_argument("--mine", action="store_true", help="only task waits directed to me")
     a.add_argument("keys", nargs="*", type=clean)
     filters(a)
     a = cmd("stages", "Set an ordered delivery plan, or adopt the project default")
@@ -432,21 +457,39 @@ def database_info(path, as_json):
 
 def main(args):
     argv = []
-    if args and args[0] in ("time", "hook", "run") and "--" in args:
+    offset = (
+        2 if args[:1] and args[0] == "--origin" else int(bool(args) and args[0].startswith("--origin="))
+    )
+    if len(args) > offset and args[offset] in ("time", "hook", "run") and "--" in args:
         cut = args.index("--")
         args, argv = args[:cut], args[cut + 1 :]
     opts = vars(parser().parse_args(args or ["list"]))
     action = opts.pop("action")
+    origin = opts.pop("origin") or os.environ.get("DAILIES_ORIGIN")
+    require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
-    if action == "changelog" and not key and not opts["demo"]:
-        return changelog.show(as_json)
+    if action == "changelog":
+        latest, search = opts.pop("latest"), opts.pop("search")
+        if not key and not opts["demo"]:
+            return changelog.show(as_json, latest=latest, search=search)
+        require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "integrate":
+        return integrations.setup(**opts)
+    if action == "observe":
+        from .observations import receive
+
+        return receive(**opts)
     if action == "init":
         return assistants.setup(as_json=as_json, **opts)
     # Project commands record the author and tool separately. Other writes
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "update":
+        from . import updates
+
+        return updates.command(path, opts["apply"], as_json)
     if action == "web":
         from .web import serve
 
@@ -455,7 +498,47 @@ def main(args):
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
         return policy_cli.show(policy_cli.admin(action, path, opts), as_json)
-    store = Store(":memory:" if action in ("config", "demo") or opts.get("demo") else path)
+    sample = action in ("config", "demo") or opts.get("demo")
+    query = (
+        action
+        in {
+            "list",
+            "show",
+            "prs",
+            "users",
+            "attention",
+            "timeline",
+            "today",
+            "activity",
+            "delivery",
+            "sessions",
+            "events",
+            "gate",
+            "changelog",
+        }
+        or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
+        or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
+        or (action == "preflight" and not opts.get("source"))
+        or (action == "milestones" and opts["operation"] in ("history", "show"))
+        or (action == "policy" and opts["operation"] == "status")
+    )
+    # An empty installation can still show the onboarding hints. Never create
+    # or silently migrate the user's database for an inspection.
+    memory = sample or path == ":memory:" or (query and not Path(path).expanduser().exists())
+    require(
+        not (action == "events" and opts["follow"] and memory),
+        "Create a plan in a persistent database before using dailies events --follow.",
+    )
+    store = Store(":memory:" if memory else path, read_only=query and not memory)
+    store.origin = origin or "CLI"
+    if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
+        store.binding = (os.environ["DAILIES_FEATURE"], os.environ["DAILIES_SESSION"])
+    if action == "repo":
+        store.origin += " · " + (
+            "GitHub" if opts["github"] else "Bitbucket" if opts["bitbucket_dc"] else "Repository import"
+        )
+    if action == "preflight":
+        store.origin += " · Preflight"
     with closing(store.db):
         return execute(store, action, key, actor, opts, as_json, argv)
 
@@ -594,7 +677,12 @@ def execute(store, action, key, actor, opts, as_json, argv):
         now = store.clock()
         projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
         if action == "attention":
-            return display.print_attention(projects, as_json, now=now)
+            return display.print_attention(
+                projects,
+                as_json,
+                now=now,
+                mine=(os.environ.get("DAILIES_USER") or getpass.getuser()) if opts["mine"] else None,
+            )
         if action in ("prs", "users"):
             return display.directory(action, projects, as_json, opts.get("open", False), now=now)
         if as_json:

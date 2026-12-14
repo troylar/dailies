@@ -49,7 +49,7 @@ class WebTests(unittest.TestCase):
             return [
                 a
                 for lane in view[2]["activity"]["lanes"]
-                if lane["issue"] == "API-24"
+                if lane["issue"] == "API-24" and lane["lane"] != "Task waits"
                 for a in lane["attempts"]
             ]
 
@@ -59,6 +59,32 @@ class WebTests(unittest.TestCase):
             issue = web.view(self.path, "key=GH-52", None, True, sample_time=started)[2]["issue"]
             self.assertEqual(issue["status"], "active")
             self.assertEqual(issue["at"], started)
+
+    def test_sidebar_orders_all_projects_before_paging(self):
+        writer = Store(self.path)
+        with closing(writer.db), patch.object(web, "PAGE_SIZE", 2):
+            for key, project, at in [
+                ("A", "Zebra", 30),
+                ("B", "Amber", 10),
+                ("C", "Zebra", 20),
+                ("D", "Amber", 20),
+            ]:
+                writer.write(key, "plan", "Sam", title="Issue " + key, project=project, now=at)
+
+            def keys(query):
+                return [r["key"] for r in web.view(self.path, query, None, False)[2]["rows"]]
+
+            self.assertEqual(keys(""), ["A", "D"])
+            self.assertEqual(keys("page=1"), ["C", "B"])
+            self.assertEqual(keys("sort=oldest"), ["B", "C"])
+            self.assertEqual(keys("sort=project"), ["D", "B"])
+            self.assertEqual(keys("sort=project&page=1"), ["A", "C"])
+            self.assertEqual(keys("sort=oldest&project=Zebra&q=Issue"), ["C", "A"])
+            writer.write("B", "note", "Sam", detail="Update", now=40)
+            self.assertEqual(keys(""), ["B", "A"])
+            self.assertEqual(web.view(self.path, "key=C", None, False)[2]["issue"]["key"], "C")
+            with self.assertRaisesRegex(Error, "Unknown issue order"):
+                keys("sort=invalid")
 
     def test_read_only_and_results(self):
         self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
@@ -259,6 +285,18 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(get("/api/work")[0], 404)
                 self.assertEqual(get("/../pyproject.toml")[0], 404)
                 headers = {"X-Dailies": "1"}
+                self.assertEqual(get("/api/update")[0], 404)
+                with patch("dailies.updates.check", return_value={"status": "current"}) as check:
+                    with patch.dict("os.environ", DAILIES_UPDATE_CHECK="0"):
+                        self.assertEqual(
+                            json.loads(get("/api/update?auto=1", **headers)[2])["status"], "disabled"
+                        )
+                        check.assert_not_called()
+                        self.assertEqual(get("/api/update", **headers)[0], 200)
+                        check.assert_called_once_with(False)
+                    with patch.dict("os.environ", DAILIES_UPDATE_CHECK="1"):
+                        self.assertEqual(get("/api/update?auto=1", **headers)[0], 200)
+                        check.assert_called_with(True)
                 self.assertEqual(get("/api/work", **headers)[0], 200)
                 writer = Store(self.path)
                 self.addCleanup(writer.db.close)

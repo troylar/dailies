@@ -41,15 +41,15 @@ The API fix is still a draft. The [estimate](docs/progress.md) covers task work.
 Python 3.11+ · macOS or Linux · [uv](https://docs.astral.sh/uv/) · No account required
 
 ```sh
-git clone https://github.com/troylar/dailies.git
-cd dailies
-uv tool install .
+uv tool install dailies-tracker
 dailies web --demo
 ```
 
 Find the fix in **5 · Tasks and scope**. Compare both repos in **10 · Pull requests**.
 
 [More install options](docs/start.md#install-dailies) · [Share the offline demo](docs/web.md#open-the-demo-without-a-web-server) · [Back up before upgrading](docs/recovery.md#before-an-upgrade)
+
+**New in 0.5** · Click the version and date in the footer to [search what’s new](docs/web.md#whats-new). In your terminal, try `dailies changelog --latest` or [check for an update](docs/start.md#check-for-updates).
 
 ## Four questions for your next standup
 
@@ -82,6 +82,8 @@ In a practice project, run `dailies init`. Choose **Claude Code**, **Codex**, **
 
 > Use the Dailies skill to plan APP-42, “Invite a teammate.” Show me the milestones before coding. Once I approve, time each test run, record failures and leave a handoff when you stop.
 
+With [assistant hooks](docs/assistants.md#native-hooks), use **Waiting on you** to find decisions and **Since you last looked** to catch up across tools. [Move from 0.3 to 0.5 safely](docs/recovery.md#upgrade-from-03).
+
 Your agent reports through the CLI. Follow along in `dailies web` or `dailies watch`.
 
 [![The terminal shows the same client update with nested tasks, timed tests, two PRs and the next delivery stage.](docs/images/show.png)](docs/tour.md)
@@ -110,3 +112,5 @@ dailies publish GH-52 --demo -o update.html
 ---
 
 [First feature](docs/start.md) · [Commands](docs/commands.md) · [Troubleshooting](docs/help.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+
+Copyright © 2026 Calvinware, LLC

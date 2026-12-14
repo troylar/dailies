@@ -18,6 +18,8 @@ The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the 
 
 | I need to… | Open |
 | --- | --- |
+| See what changed in my version | [Search What’s new](web.md#whats-new) · [Check for updates](start.md#check-for-updates) |
+| Check the agent’s numbers | [Read the evidence and token estimates](agents.md#how-much-can-i-trust-the-data) |
 | Track my first change | [Create two tasks and run a timed test](start.md#track-a-real-change) |
 | Give my coding assistant a workflow | [Connect an assistant and verify its first update](assistants.md#verify-the-integration) |
 | See how much work is left across issues | [Plan milestones](milestones.md) · [Roll up nested features](hierarchy.md) |
@@ -36,6 +38,6 @@ The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the 
 
 Dailies 0.4 includes the browser, Preflight, repository refresh and team view. Use Python 3.11 or later. [Compare releases and feature limits](features.md).
 
-If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with 0.4.
+If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with a new client.
 
 [What’s new](changelog.md) · [Command reference](commands.md) · [Troubleshooting](help.md)

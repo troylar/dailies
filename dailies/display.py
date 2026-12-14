@@ -53,7 +53,11 @@ def directory(action, projects, as_json, opened, *, now=None):
 
 
 def event_text(e):
-    return " ".join([clock(e["at"], "%m-%d %H:%M:%S"), identity(e), event_detail(e)])
+    return (
+        " ".join([clock(e["at"], "%m-%d %H:%M:%S"), identity(e), event_detail(e)])
+        + " · "
+        + (e.get("origin") or "Source unknown")
+    )
 
 
 def event_detail(e):
@@ -97,6 +101,8 @@ def event_detail(e):
     ]:
         if e.get(k):
             fields.append(" ".join(e[k]) if isinstance(e[k], list) else e[k])
+    if e.get("on"):
+        fields.append("waiting on " + e["on"])
     if e.get("tasks"):
         fields.append(" ".join(f"#{i}" for i in e["tasks"]))
     return " ".join(fields)
@@ -246,7 +252,17 @@ def lines(d, mode, w):
         return
     if mode == "activity":
         yield "ACTIVITY   /   seconds exclude feature pauses"
-        if not d["flows"]:
+        if d["waits"]:
+            yield "  TASK WAITS   /   wall time"
+            for wait in d["waits"]:
+                end = clock(wait["end"], "%b %d %H:%M:%S") if wait["end"] is not None else "now"
+                yield f"  #{wait['task']}  {clock(wait['start'], '%b %d %H:%M:%S')} → {end}  {duration(wait['seconds'])}  {wait['on'] or 'Unassigned'} · {wait['reason']} · {wait.get('origin') or 'Source unknown'}"
+        if d.get("observations"):
+            yield "  ASSISTANT TOOLS   /   elapsed time · no test verdict"
+            for item in d["observations"]:
+                elapsed = "unknown" if item["seconds"] is None else duration(item["seconds"])
+                yield f"  {clock(item['at'])}  {item['name']}  {item['outcome']}  {elapsed}  @{identity(item)} · {item.get('origin') or 'Source unknown'}"
+        elif not d["flows"] and not d["waits"]:
             yield "  Start with dailies begin " + d["key"] + " planning"
         for f in d["flows"]:
             yield ribbon(f)
@@ -256,7 +272,7 @@ def lines(d, mode, w):
                 yield f"  {s['name']:<21} {s['status']:<10} {s['attempts']:>4}  {duration(s['seconds']):>9}    {typical} · n={s['samples']}"
             yield "  ATTEMPTS"
             for a in f["attempts"]:
-                yield f"  {clock(a['at'])} → {clock(a['end'])}  {a['name']}  {duration(a['seconds'])}  {a['outcome']}  @{identity(a)}  {a.get('detail') or ''}"
+                yield f"  {clock(a['at'])} → {clock(a['end'])}  {a['name']}  {duration(a['seconds'])}  {a['outcome']}  @{identity(a)}  {a.get('detail') or ''} · {a.get('origin') or 'Source unknown'}"
             yield ""
         return
     yield "─" * w
@@ -285,6 +301,8 @@ def lines(d, mode, w):
     yield (
         "TASKS   /   " + str(d["original"] if d["original"] is not None else total) + " originally planned"
     )
+    for item in d["links"]:
+        yield f"  {item['label'] or item['category']} · {item['url']}"
     tasks = {a["id"]: a for a in d["tasks"]}
     stack = [(a, 0) for a in reversed(d["tasks"]) if not a["parent"]]
     while stack:
@@ -319,6 +337,11 @@ def lines(d, mode, w):
             + (" [test]" if a["test"] else "")
         )
         yield row + " " * max(2, w - len(row) - len(suffix) - 2) + suffix
+        for label, field in [("Started", "started"), ("Paused", "paused_at"), ("Finished", "finished")]:
+            if a[field] is not None:
+                yield f"    {label} {clock(a[field], '%Y-%m-%d %H:%M:%S')}"
+        for item in a["links"]:
+            yield f"    {item['label'] or item['category']} · {item['url']}"
     yield "─" * w
     yield "BURNDOWN   /   task changes   " + trend(d["changes"])
     yield "RECENT"
@@ -545,8 +568,8 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
         sys.stdout.flush()
 
 
-def print_attention(rows, as_json, *, now=None):
-    items = attention_items(rows, time.time() if now is None else now)
+def print_attention(rows, as_json, *, now=None, mine=None):
+    items = attention_items(rows, time.time() if now is None else now, mine)
     if as_json:
         print(json.dumps(items, ensure_ascii=False))
         return

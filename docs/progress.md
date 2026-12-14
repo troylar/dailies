@@ -42,6 +42,8 @@ If you finish six of nine tasks, the dashboard shows 66% because it drops the fr
 - A session can span breaks. Its elapsed duration is separate from effort. Stage, PR and workflow durations can overlap.
 - Manual timers become stale after 90 minutes of silence. Send `dailies pulse APP-42 unit-tests` for a known running step. The command wrapper sends its own pulses. Pause and restart long task claims at natural checkpoints.
 
+Separate active task time, time waiting for a decision and elapsed wall time. A task and a hooked command can describe the same minutes. Adding them would double count work. Check the [source and timing limits](agents.md#how-much-can-i-trust-the-data) before comparing agents.
+
 ## How reliable is the finish range?
 
 **Task range.** Dailies needs three eligible timed completions on that feature. It estimates sequential work from the middle half of the observed durations, accounting for time already spent. The result assumes uninterrupted work. The estimate can disappear when a task is blocked, stale, past the range or running alongside another task.

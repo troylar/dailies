@@ -53,6 +53,8 @@ def snapshot(folder):
             lanes.extend(window["lanes"])
         activity[hours] = {"from": window["from"], "to": window["to"], "hours": hours, "lanes": lanes}
     return {
+        "releases": web.changelog.RELEASES,
+        "now": workspace["now"],
         "projects": projects,
         "rows": rows,
         "issues": issues,

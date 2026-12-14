@@ -16,7 +16,7 @@ Answer what changed, what remains and what is blocking delivery. Show how an ind
 
 ## Operating context
 
-The guide lives in the repository and builds locally. The CLI runs on macOS and Linux and keeps work in SQLite. Developers can select optional YAML profiles. In the preview a team maintainer can sign project rules, and developers can apply them separately. Keep onboarding, recovery and policy changes distinct. Each installation retains its own history.
+The guide lives in the repository and builds locally. The CLI runs on macOS and Linux and keeps work in SQLite. Developers can select optional YAML profiles. A team maintainer can sign project rules, and developers can apply them separately. Keep onboarding, recovery and policy changes distinct. Each installation retains its own history.
 
 ## Evidence on hand
 

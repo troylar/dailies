@@ -4,7 +4,7 @@ Run the documentation checks from the repository root whenever commands, demo da
 
 ## Read locally
 
-Use a separate Python 3.13 environment for the documentation tools.
+Use a separate Python 3.13 environment for the documentation tools. Have Node.js 22 or later on PATH for the OpenCode walkthrough.
 
 ```sh
 python3.13 -m venv .venv-docs
@@ -35,6 +35,6 @@ The normal check compares both the rendered source and the image bytes with the 
 
 ## Update the reference and examples
 
-Reinstall the checkout after changing application code so the installed CLI and the checked-out parser agree. Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. This also syncs the packaged skill from `SKILL.md` and renders both changelogs from `dailies/changelog.py`. Add an issue number, a useful action and a command for each change. Freeze the previous version and its status before bumping the package version. Refresh the screenshots and run the checks above. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples. Add a final assertion to `CHECKS` in `tools/walkthroughs.py` for any new guide. Exercise both the returned status and the contents of the JSON response for expected gate failures.
+Reinstall the checkout after changing application code so the installed CLI and the checked-out parser agree. Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. This also syncs the packaged skill from `SKILL.md` and renders the repository, handbook and web notes from `dailies/changelog.py`. Set the first entry’s `date` to the build update date in YYYY-MM-DD format. This date appears next to the version in the footer and stays fixed across installs, time zones and PyPI checks. Add an issue number, a useful action and a command for each change. Freeze the previous version and its status before bumping the package version. Refresh the screenshots and run the checks above. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples. Add a final assertion to `CHECKS` in `tools/walkthroughs.py` for any new guide. Exercise both the returned status and the contents of the JSON response for expected gate failures.
 
 Review the [dashboard tour](tour.md) and [first feature](start.md) and the six shortcut labels and captions in `docs/guide.js` when editing the demo. A changed percentage or task name can affect the surrounding explanation even if a screenshot has been refreshed.

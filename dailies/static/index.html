@@ -30,6 +30,9 @@
         <button data-view="team">Team</button>
       </nav>
       <span class="connection" id="connection" role="status">Connecting</span>
+      <button id="whats-new" aria-label="What’s new" title="What’s new" aria-haspopup="dialog">
+        <i data-icon="news"></i><span>What’s new</span>
+      </button>
       <button id="refresh" aria-label="Refresh now" title="Refresh now" data-icon="refresh"></button>
       <button
         id="help"
@@ -45,6 +48,7 @@
           <h2>All work <span id="count"></span></h2>
           <button id="dismiss" aria-label="Close work browser" data-icon="close"></button>
         </div>
+        <button id="my-waits" hidden></button>
         <label class="search"
           ><i data-icon="search"></i
           ><input type="search" id="search" placeholder="Find work…" aria-label="Search work" /><kbd
@@ -57,6 +61,15 @@
             <option value="">All projects</option></select
           ><i data-icon="down"></i
         ></label>
+        <label class="project" id="issue-order">
+          <i data-icon="clock"></i>
+          <select id="sort" aria-label="Sort issues">
+            <option value="recent">Recently updated</option>
+            <option value="oldest">Oldest first</option>
+            <option value="project">By project</option>
+          </select>
+          <i data-icon="down"></i>
+        </label>
       </div>
       <nav id="list" aria-label="Issues"></nav>
     </aside>
@@ -64,6 +77,10 @@
     <main>
       <div id="error" role="alert" hidden></div>
       <div id="detail"><p>Loading work…</p></div>
+      <footer id="build-info">
+        <button id="build-version" aria-haspopup="dialog">Dailies</button>
+        <span>Copyright © 2026 Calvinware, LLC</span>
+      </footer>
     </main>
     <dialog>
       <div class="rail-title">
@@ -86,6 +103,22 @@
       <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
       <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
       <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>
+    </dialog>
+    <dialog id="releases" aria-labelledby="release-title">
+      <div class="release-top">
+        <div class="rail-title">
+          <h2 id="release-title">What’s new</h2>
+          <button id="close-releases" aria-label="Close release notes" data-icon="close"></button>
+        </div>
+        <div class="release-tools">
+          <label class="search"><i data-icon="search"></i>
+            <input id="release-search" type="search" placeholder="Search features, versions or #issues" aria-label="Search release notes">
+          </label>
+          <button id="check-update">Check for updates</button>
+        </div>
+        <div id="update-status" role="status"></div>
+      </div>
+      <div id="release-history" tabindex="0" aria-label="Release history" role="region"></div>
     </dialog>
   </body>
 </html>
