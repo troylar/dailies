@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Note receipts": 124,
             "Decision recovery": 122,
             "Note withdrawal": 120,
             "Sensitive content": 118,
@@ -42,6 +43,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Note receipts",
+                "Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.",
+                "dailies note --help",
+            ),
             (
                 "Decision recovery",
                 "New decision redactions leave local receipts so restoring an older backup can preserve the withdrawal and replacement link.",

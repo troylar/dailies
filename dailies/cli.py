@@ -868,6 +868,15 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    if action == "note":
+        event = changes[0]
+        receipt = {
+            name: event[name]
+            for name in ("note", "at", "kind", "id", "check_in", "markdown")
+            if name in event
+        }
+        print(json.dumps(receipt) if as_json else "Note saved · " + receipt["note"])
+        return
     if as_json:
         print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))
     else:

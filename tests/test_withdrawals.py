@@ -57,6 +57,22 @@ class NoteWithdrawal(unittest.TestCase):
                     sum(e.get("topic") == "dailies.withdrawal.v1" for e in store.read("A").events), 1
                 )
 
+    def test_acknowledgment(self):
+        body = "Private fixture"
+        output = self.run_cli("note", "A", body)
+        self.assertNotIn(body, output)
+        self.assertIn(json.loads(self.run_cli("withdraw", "A", "--json"))[0]["note"], output)
+        with patch("sys.stdin", io.StringIO(body)):
+            result = json.loads(
+                self.run_cli("note", "A", "-", "--markdown", "--task", "1", "--check-in", "--json")
+            )
+        self.assertEqual(set(result), {"note", "kind", "id", "at", "check_in", "markdown"})
+        self.assertEqual(result["id"], 1)
+        self.assertNotIn(body, str(result))
+        self.assertIn(body, self.run_cli("timeline", "A", "--json"))
+        self.run_cli("withdraw", "A", "--note", result["note"])
+        self.assertEqual(self.run_cli("timeline", "A", "--json").count(body), 1)
+
     def test_consumer(self):
         store = Store(self.path)
         with closing(store.db):

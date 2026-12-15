@@ -206,6 +206,8 @@ A rejection such as **Blocked note** identifies the field and reason. Remove the
 
 Stop sharing and check retention requirements first. Use this only with authority to change the local record. The command targets issue notes, including task notes, check-ins and Markdown. It cannot remove text copied into other fields.
 
+**Preview JSON change.** A successful `dailies note` now prints a receipt instead of repeating the note body. Save the returned ID for withdrawal. With `--json`, read `note` for that ID, `id` for the optional task number, `at` for time and `kind` for the event type. Markdown and check-in flags appear when enabled. The receipt omits `detail` and actor labels. Explicit timeline and event reads still include saved bodies.
+
 1. Run `dailies withdraw APP-42` outside an assistant session. The list shows newest first, with ID, state, local time and task number. It omits note text. Use `--json` for precise timestamps.
 2. Check the issue and time. Run `dailies withdraw APP-42 --note ID` with the exact identifier. This replaces the body with **[Note withdrawn]**, retains the original attribution and appends a withdrawal event. There is no undo command.
 3. Run the listing again and verify **withdrawn**. Refresh open dashboards and check previously shared reports separately. Consumers that already received the note must process the new withdrawal event and remove their own copies.

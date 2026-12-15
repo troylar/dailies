@@ -348,7 +348,12 @@ class Store:
                 binding = rollouts.current(self.db, feature.project)
                 if binding:
                     changes.append(rollouts.transition(feature, binding, t))
-            self.append(feature, changes)
+            seq = self.append(feature, changes)
+            if action == "note":
+                # Resolve under the same writer lock. Another client may append
+                # immediately after commit, before the CLI prints a receipt.
+                uid = withdrawals.identity(withdrawals.source(self.db), seq, key, changes[0])
+                return [dict(changes[0], note=uid)]
             if action == "decision" and data.get("redact"):
                 withdrawals.receipt(self.db, "decision", data["redact"])
             return changes
@@ -360,7 +365,9 @@ class Store:
             "INSERT INTO events(feature,event) VALUES (?,?)",
             [(feature.key, json.dumps(e)) for e in changes],
         )
-        self.publish(feature, self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
+        seq = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        self.publish(feature, seq)
+        return seq
 
     def latest_sequence(self) -> int:
         return self.db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]

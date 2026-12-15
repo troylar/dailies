@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Note receipts
+
+Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.
+
+`dailies note --help`
+
+[Use the receipt](recovery.md#withdraw-a-note) · [#124](https://github.com/troylar/dailies/issues/124)
+
 ### Decision recovery
 
 New decision redactions leave local receipts so restoring an older backup can preserve the withdrawal and replacement link.
