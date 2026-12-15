@@ -316,16 +316,26 @@ def view(
                 brief["overall"] = rollup.progress(rows)
                 if keys := parse_qs(query).get("watch"):
                     brief["watch"] = rollup.watch(store, keys, now)
-                if project and rows and plan_revision:
+                if project and rows:
                     cache = milestones or web_overview.MilestoneCache()
                     report = cache.read(store, project, now, source, sequence)
+                    brief["forecast"] = report["forecast"]
                     groups = report["milestones"]
-                    if report["unassigned"]["total"]:
+                    if plan_revision and report["unassigned"]["total"]:
                         groups.append(report["unassigned"])
                     brief["goals"] = [
                         {
                             k: g[k]
-                            for k in ("id", "name", "done", "total", "percent", "blocked", "finished_today")
+                            for k in (
+                                "id",
+                                "name",
+                                "done",
+                                "total",
+                                "percent",
+                                "blocked",
+                                "finished_today",
+                                "forecast",
+                            )
                         }
                         for g in groups
                     ]

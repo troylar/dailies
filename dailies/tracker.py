@@ -932,29 +932,52 @@ def flow_eta(f, lane, t, samples):
     return "Step history", total
 
 
+def task_history(leaves):
+    """Ignore bookkeeping clicks and idle-capped intervals."""
+    samples = [
+        seconds
+        for a in leaves
+        if a.status == "done"
+        and a.spans
+        and all(y - x < IDLE for x, y in a.spans)
+        and (seconds := merged(a.spans)) >= 1
+    ]
+    return len(samples), band(samples)
+
+
+def combine_estimates(estimates, needed, incomplete):
+    complete = estimates and len(estimates) == needed and not incomplete
+    return dict(
+        estimated=len(estimates),
+        unfinished=needed,
+        serial=[sum(part) for part in zip(*estimates, strict=True)] if complete else None,
+        parallel=[max(part) for part in zip(*estimates, strict=True)] if complete else None,
+    )
+
+
 def task_eta(feature, t):
     leaves = feature.leaves()
     todo = [a for a in leaves if a.status != "done"]
-    active = [a for a in todo if a.status == "active"]
     if not leaves:
         return "No tasks", None
     if not todo:
         return "Finished", None
+    return scoped_eta(todo, t, task_history(leaves))
+
+
+def scoped_eta(todo, t, history):
+    """Use same-issue history but charge only the requested unfinished leaves."""
+    active = [a for a in todo if a.status == "active"]
     if any(a.stale(t) for a in active):
         return "Stale task", None
     if any(a.status in ("waiting", "failed") for a in todo):
         return "On hold", None
     if len(active) > 1:
         return "Parallel work", None
-    samples = [
-        merged(a.spans)
-        for a in leaves
-        if a.status == "done" and a.spans and all(y - x < IDLE for x, y in a.spans)
-    ]
-    b = band([x for x in samples if x > 0])
+    count, b = history
     if not b:
         return "Learning", None
     spent = [merged(a.intervals(t)) for a in todo]
     if max(spent) >= b[-1]:
         return "Past range", None
-    return f"{sum(x > 0 for x in samples)} timed tasks", [sum(max(0, d - x) for x in spent) for d in b]
+    return f"{count} timed tasks", [sum(max(0, d - x) for x in spent) for d in b]

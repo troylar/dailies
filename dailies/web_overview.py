@@ -106,7 +106,7 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
             group["issueCount"] = len(members)
             group["issues"] = list(islice(members.values(), MAX_ITEMS))
             group["scopeChanged"] = bool(group.pop("scope_changes"))
-        result["plan"] = {"approved": model["approved"], "groups": groups}
+        result["plan"] = {"approved": model["approved"], "groups": groups, "forecast": model["forecast"]}
     return result
 
 

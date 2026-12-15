@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Milestone estimates
+
+Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.
+
+`dailies milestones show --demo`
+
+[Understand remaining task time](docs/milestones.md#remaining-task-time) · [#144](https://github.com/troylar/dailies/issues/144)
+
 ### Environment check
 
 Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.

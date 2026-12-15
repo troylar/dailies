@@ -1140,6 +1140,27 @@ function milestoneTaskTree(scope) {
   return tasksView(scope, true) + paging;
 }
 
+function taskEffort(f) {
+  if (!f) return "";
+  if (f.scope_changed) return "Review changed scope before estimating";
+  if (f.unplanned) return "No estimate · " + f.unplanned + " issues without tasks";
+  if (f.serial) {
+    const range = values => `<span class="effort-range">${rangeText(values)}</span>`;
+    const other = f.unfinished === 1 ? "" : " sequential · " + range(f.parallel) + " fully parallel";
+    return "Task time · " + range(f.serial) + other;
+  }
+  if (!f.unfinished) return "No remaining planned tasks";
+  const gaps = Object.entries(f.gaps).map(([name,count]) => esc(name) + " × " + count);
+  return "No estimate · " + gaps.join(" · ");
+}
+
+function projectEffort(f) {
+  return f ? `<div class="journey-time"><b>${taskEffort(f)}</b>
+    <small>${f.serial ? "Assumes uninterrupted work. Future waits and delivery are excluded." :
+    f.gaps.Learning ? "Estimates need three timed completions per unfinished issue." :
+    "Task time and delivery are tracked separately."}</small></div>` : "";
+}
+
 function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
@@ -1176,7 +1197,7 @@ function milestoneRow(group) {
     ["remaining", group.left - group.blocked],
   ];
   return `<button class="milestone-row" data-milestone="${esc(key)}" aria-controls="milestone-detail" aria-expanded="${expanded === key}">
-    <strong>${esc(group.name)}${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
+    <strong>${esc(group.name)}<small class="goal-effort">${taskEffort(group.forecast)}</small>${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
     <span class="milestone-track" aria-hidden="true">${segments.filter(([, count]) => count > 0).map(([status, count]) => `
       <progress class="${status}" max="${group.total}" value="${count}"></progress>`).join("")}</span>
     <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} blocked</small>` : ""}</span>
@@ -1203,6 +1224,7 @@ function portfolioView(overview) {
           <h2>Milestones</h2><div class="ledger-legend">
             <span>Done</span><span>Blocked</span><span>Left</span>
           </div></div>
+          ${projectEffort(plan.forecast)}
           ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
           ${plan.groups.map(milestoneRow).join("")}</section>
           <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>`
@@ -1244,6 +1266,7 @@ function progressView(brief) {
     <div class="ledger-title"><h2>${esc(label)}</h2>
       ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
     ${summary}
+    ${watch?"":projectEffort(brief.forecast)}
     ${watch?`<div class="journey-time">${timing}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
@@ -1255,7 +1278,7 @@ function progressView(brief) {
     ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
     ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
       ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
-        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}</small></span>
+        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}</small><small>${taskEffort(g.forecast)}</small></span>
         <progress max="${g.total||1}" value="${g.done}" aria-hidden="true"></progress>
         <b>${g.percent==null?(g.total?"Review":"—"):g.percent+"%"}</b>${icon("right")}</button>`).join("")}</div>`:""}
   </section>`;

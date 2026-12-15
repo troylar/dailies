@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Milestone estimates": 144,
             "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
@@ -52,6 +53,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Milestone estimates",
+                "Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.",
+                "dailies milestones show --demo",
+            ),
             (
                 "Environment check",
                 "Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.",

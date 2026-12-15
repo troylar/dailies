@@ -4,7 +4,7 @@ import json
 
 from . import reports
 from .display import span
-from .tracker import require, task_eta
+from .tracker import combine_estimates, require, task_eta
 
 LIMIT = 25
 REASONS = {
@@ -61,15 +61,11 @@ def watch(store, keys, now):
         )
     result = progress(members)
     needed = sum(m["done"] < m["total"] for m in members)
-    complete = estimates and len(estimates) == needed and not missing and not result["unplanned"]
     return dict(
         **result,
         members=members,
         missing=missing,
-        estimated=len(estimates),
-        unfinished=needed,
-        serial=[sum(part) for part in zip(*estimates, strict=True)] if complete else None,
-        parallel=[max(part) for part in zip(*estimates, strict=True)] if complete else None,
+        **combine_estimates(estimates, needed, missing or result["unplanned"]),
     )
 
 
