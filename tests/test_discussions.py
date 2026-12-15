@@ -191,3 +191,5 @@ class Discussions(unittest.TestCase):
         for invalid in (" \n ", "Control\x1b[0m", "x" * 2001):
             with self.assertRaises(Error):
                 self.command("thread", "A", "--reply", uid, "--text", invalid)
+        with self.assertRaisesRegex(Error, "Enter a message"):
+            self.command("thread", "A", "--reply", uid)
