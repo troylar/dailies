@@ -24,6 +24,16 @@ dailies web stop
 
 `dailies web` still runs in the foreground. Use Ctrl+C in that terminal to stop it. The background commands leave foreground servers alone. Windows service management is not supported.
 
+## Watch an issue on Windows
+
+In PowerShell, run `dailies web` and leave that terminal open. The dashboard opens in your browser. For a terminal without a default browser, use `dailies web --no-open` and open the printed address. Keep both terminals on the same machine, user account and database.
+
+1. Open an issue and choose **Pinned** from the priority menu. That preference survives a restart and leaves issue history unchanged.
+2. Record task progress as usual in a second terminal. The open issue refreshes automatically. If the tab was in the background, return to it to see the latest counts.
+3. Select **Start** on a task. In the default view, the dialog offers **Copy command**. To start timers directly in the browser, stop the foreground server with Ctrl+C, run `dailies web --edit` and use the new address. Select **Start** and confirm **Start timer**. Check the active task with `dailies show KEY`, substituting your issue key.
+
+Use Ctrl+C to stop the foreground server when finished. This is a local workflow on a trusted single-user machine. The Windows browser check uses Edge and a temporary workspace.
+
 ## Explore the demo
 
 Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.

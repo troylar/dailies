@@ -874,6 +874,7 @@ def main(args):
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
     if action == "web":
         if operation := opts.pop("operation"):
+            require(sys.platform != "win32", "Background web commands require macOS or Linux.")
             from . import web_service
 
             return web_service.command(path, operation, as_json, **opts)
