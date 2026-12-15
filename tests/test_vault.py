@@ -337,6 +337,43 @@ class Vault(unittest.TestCase):
             vault_import.convert(source, failed)
         self.assertFalse(list(failed.glob("*.snapshot")))
 
+    def test_publisher_outbox_conversion(self):
+        from dailies import protected_copy, recovery, sharing, team_batches, vault_import
+
+        path = self.root.with_name("publisher.db")
+        source = self.root.with_name("offline.db")
+        archive = self.root.with_name("publisher.backup.vault")
+        target = self.root.with_name("publisher.vault")
+        grant = ("stream", 3, "grant digest")
+        queued = [("stream", i, str(i), bytes([0, i, 255])) for i in (1, 2)]
+        with closing(Store(path).db) as db:
+            with db:
+                team_batches.publisher_tables(db)
+                db.execute("INSERT INTO progress_grants VALUES (?,?,?)", grant)
+                db.executemany("INSERT INTO progress_outbox VALUES (?,?,?,?)", queued)
+            recovery.snapshot(path, source)
+        before = source.read_bytes()
+        vault_import.convert(source, archive)
+        protected_copy.transfer(archive, target, True)
+        with closing((store := Store(target, read_only=True)).db) as db:
+            self.assertEqual(db.execute("SELECT * FROM progress_grants").fetchall(), [grant])
+            self.assertEqual(
+                db.execute("SELECT * FROM progress_outbox ORDER BY position").fetchall(), queued
+            )
+            with self.assertRaises(Error):
+                sharing.permit(store)
+        self.assertEqual(source.read_bytes(), before)
+        for i, sql in enumerate(
+            ("ALTER TABLE progress_outbox ADD COLUMN extra TEXT", "DROP TABLE progress_outbox")
+        ):
+            with self.subTest(sql=sql):
+                with closing(sqlite3.connect(source)) as db:
+                    db.execute(sql)
+                rejected = self.root.with_name(f"invalid-{i}.backup.vault")
+                with self.assertRaisesRegex(Error, "Conversion stopped"):
+                    vault_import.convert(source, rejected)
+                self.assertFalse(list(rejected.glob("*.snapshot")))
+
     def test_minimal_import(self):
         from dailies import recovery, vault_import
 

@@ -431,6 +431,14 @@ def queue(db, scope, grant, signer, recipients, issues, replay):
     return position, payload
 
 
+def publisher_tables(db):
+    """Use the same publisher layout for new sends and offline conversion."""
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_grants(
+             scope TEXT PRIMARY KEY, epoch INTEGER, digest TEXT)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_outbox(
+            scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
+
+
 def send(path, grant, signing_key, recipients, folder, issue, replay):
     from . import kits, rollouts, sharing
 
@@ -461,10 +469,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 == local["source"],
                 "Grant belongs to a different publisher.",
             )
-            db.execute("""CREATE TABLE IF NOT EXISTS progress_grants(
-                     scope TEXT PRIMARY KEY, epoch INTEGER, digest TEXT)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS progress_outbox(
-                    scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
+            publisher_tables(db)
             old = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
             identity = team.digest(local)
             require(

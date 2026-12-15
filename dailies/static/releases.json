@@ -34,6 +34,7 @@
       "Storage usage": 138,
       "Watchlists": 135,
       "Interrupted timers": 226,
+      "Publisher migration": 232,
       "Folder watcher": 230,
       "Folder receipt": 228,
       "Progress batches": 224,
@@ -215,6 +216,11 @@
         "Interrupted timers",
         "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
         "dailies time --help"
+      ],
+      [
+        "Publisher migration",
+        "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
+        "dailies vault-import --help"
       ],
       [
         "Folder watcher",

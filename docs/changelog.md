@@ -240,6 +240,14 @@ A normal termination request stops the timed child and releases its lane for a r
 
 [Recover a timer](help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
 
+### Publisher migration
+
+Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.
+
+`dailies vault-import --help`
+
+[Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
+
 ### Folder watcher
 
 Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.

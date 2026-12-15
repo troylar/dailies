@@ -16,6 +16,7 @@ from . import (
     protected_copy,
     readiness,
     sharing,
+    team_batches,
     vault,
 )
 from .storage import SCHEMA_VERSION, Store
@@ -29,6 +30,9 @@ def tables(db):
     require(all(row[2] == "table" for row in rows), INVALID)
     require(not db.execute("SELECT 1 FROM original.sqlite_master WHERE type='trigger'").fetchone(), INVALID)
     names = {row[1] for row in rows} - {"sqlite_schema"}
+    if "progress_grants" in names or "progress_outbox" in names:
+        # The exact table-set and column checks below require the complete pair.
+        team_batches.publisher_tables(db)
     if "sharing_pauses" in names:
         sharing.ensure_table(db)
     if "hook_notes" in names:

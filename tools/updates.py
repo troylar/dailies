@@ -44,6 +44,7 @@ def updates(handbook):
         "Storage usage": ("Measure local storage", "recovery.md#local-storage"),
         "Watchlists": ("Follow progress", "web.md#watch-a-group-of-issues"),
         "Interrupted timers": ("Recover a timer", "help.md#a-timed-command-was-interrupted"),
+        "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
         "Folder receipt": ("Scan a folder", "team-dashboard.md#receive-a-folder-in-one-pass"),
         "Progress batches": ("Exchange progress", "team-dashboard.md#exchange-progress-batches"),
