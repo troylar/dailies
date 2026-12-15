@@ -785,7 +785,7 @@ dailies report [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --r
 Build an offline board from a curated YAML file.
 
 ```text
-dailies client-board [-h] -o OUTPUT [--json] file
+dailies client-board [-h] -o OUTPUT [--receipt PREVIOUS REQUEST | --rehearse] [--json] file
 ```
 
 ### client-feedback

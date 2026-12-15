@@ -25,6 +25,16 @@ def register(sub):
     command = sub.add_parser("client-board", help="Build an offline board from a curated YAML file")
     command.add_argument("file")
     command.add_argument("-o", "--output", required=True)
+    mode = command.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--receipt",
+        nargs=2,
+        metavar=("PREVIOUS", "REQUEST"),
+        help="show verified priority changes from a previous board and request",
+    )
+    mode.add_argument(
+        "--rehearse", action="store_true", help="enable simulated decisions on a practice board"
+    )
     command.add_argument("--json", action="store_true")
     reviewer = sub.add_parser(
         "client-priority", help="Review or accept a downloaded client priority request"
@@ -97,26 +107,47 @@ def read(file: Path) -> dict:
     return document
 
 
-def export(file: str, output: str, as_json: bool) -> None:
+def export(
+    file: str, output: str, as_json: bool, *, receipt: list[str] | None = None, rehearse: bool = False
+) -> None:
     source = Path(file).expanduser()
     destination = Path(output).expanduser()
     require(destination.suffix.lower() == ".html", "Choose an .html output file.")
     require(destination.resolve() != source.resolve(), "Choose an output separate from the YAML file.")
     board = read(source)
+    report = dict(file=str(destination), revision=board["revision"], stories=len(board["stories"]))
+    if rehearse:
+        report["rehearse"] = True
+    if receipt:
+        previous, request = (Path(name).expanduser() for name in receipt)
+        require(
+            destination.resolve() not in (previous.resolve(), request.resolve()),
+            "Keep receipt inputs separate from the output.",
+        )
+        before = read(previous)
+        proposal = read_request(request, before)
+        expected, moves = priority_change(before, proposal["orderedStories"])
+        require(
+            moves and board == expected, "Use the exact next board created by accepting this changed order."
+        )
+        report["receipt"] = dict(previous=before["revision"], moves=moves)
     # An HTML parser recognizes closing script tags before parsing JavaScript.
     # Escape literal opening brackets even inside JSON strings.
-    data = json.dumps(dict(board, digest=digest(board)), ensure_ascii=True).replace("<", r"\u003c")
+    data = json.dumps(
+        dict(board, digest=digest(board), receipt=report.get("receipt"), rehearse=rehearse),
+        ensure_ascii=True,
+    ).replace("<", r"\u003c")
     write_snapshot(
         destination, TEMPLATE.read_text(encoding="utf-8").replace("__DAILIES_CLIENT_BOARD__", data)
     )
     if as_json:
-        print(
-            json.dumps(
-                dict(file=str(destination), revision=board["revision"], stories=len(board["stories"]))
-            )
-        )
+        print(json.dumps(report))
     else:
         print(f"Offline client board · {destination}")
+        if receipt:
+            print(f"Priority receipt · revision {before['revision']} → {board['revision']}")
+        if rehearse:
+            print("Practice only · simulated decisions enabled")
 
 
 def digest(value: dict) -> str:
@@ -165,26 +196,30 @@ def read_request(path: Path, board: dict) -> dict:
     return request
 
 
-def review(file: str, request: str, accept: str | None, output: str | None, as_json: bool) -> None:
-    require(bool(accept) == bool(output), "Use --accept REVIEW_DIGEST and --output together.")
-    board = read(Path(file).expanduser())
-    proposal = read_request(Path(request).expanduser(), board)
-    review_digest = digest(proposal)
+def priority_change(board: dict, ordered: list[str]) -> tuple[dict, list]:
     stories = {story["id"]: story for story in board["stories"]}
     initial = {ident: position for position, ident in enumerate(stories, 1)}
-    ordered = proposal["orderedStories"]
     moves = [
         dict(id=ident, title=stories[ident]["title"], previous=initial[ident], requested=position)
         for position, ident in enumerate(ordered, 1)
         if initial[ident] != position
     ]
+    updated = dict(board, revision=board["revision"] + 1, stories=[stories[ident] for ident in ordered])
+    return updated, moves
+
+
+def review(file: str, request: str, accept: str | None, output: str | None, as_json: bool) -> None:
+    require(bool(accept) == bool(output), "Use --accept REVIEW_DIGEST and --output together.")
+    board = read(Path(file).expanduser())
+    proposal = read_request(Path(request).expanduser(), board)
+    review_digest = digest(proposal)
+    updated, moves = priority_change(board, proposal["orderedStories"])
     report = dict(board=board["name"], base_revision=board["revision"], digest=review_digest, moves=moves)
     if output:
         require(accept == review_digest, "Review digest changed. Read the request again before accepting.")
         require(moves and board["revision"] < 10**9, "Acceptance needs a changed order and a new revision.")
         destination = Path(output).expanduser()
         require(destination.suffix.lower() in (".yaml", ".yml"), "Choose a new YAML output file.")
-        updated = dict(board, revision=board["revision"] + 1, stories=[stories[ident] for ident in ordered])
         # JSON is valid YAML. A new file keeps the reviewed revision available.
         body = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
         require(

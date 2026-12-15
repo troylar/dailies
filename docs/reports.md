@@ -82,9 +82,9 @@ Use a curated YAML file for an offline review with a client. List the stories in
 dailies client-board examples/client-board.yaml -o client.html
 ```
 
-Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Acceptance and competing edits in the HTML are simulations. To produce a new accepted revision, review the downloaded request using the command below.
+Open the HTML in a browser. Move a story with the arrows or drag it, choose **Review order**, then choose **Download priority request**. Send the saved file to the team through your approved channel. No request leaves the browser automatically. **Edit order** returns to your draft. **Reset order** restores the original ranking and keeps your notes and screenshots in the tab. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Use `--rehearse` with sample data to practice acceptance and competing edits. Only practice boards show those controls.
 
-Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. Attach PNG or JPEG screenshots when a note needs visual context.
+Review the YAML and generated HTML before sharing. The command reads only the supplied files and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. Attach PNG or JPEG screenshots when a note needs visual context.
 
 The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.
 
@@ -96,13 +96,23 @@ Use the YAML for the currently accepted order. The review shows each moved story
 ```sh
 dailies client-priority board.yaml dailies-priority-request.json
 dailies client-priority board.yaml dailies-priority-request.json --accept REVIEW_DIGEST -o board-next.yaml
-dailies client-board board-next.yaml -o client-next.html
+dailies client-board board-next.yaml --receipt board.yaml dailies-priority-request.json -o client-next.html
 ```
 
 Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes a new YAML file and preserves the old one. Use a single current revision for each handed-off board. If two people propose different orders based on the same revision, accept one and send the updated board for the next request. Changes to story text, IDs or order make old requests stale, even if a revision number was reused. Version 1 sample requests from the earlier preview need a fresh download.
 
 The accepted YAML changes story order and advances the revision. It preserves the story content and each delivery status. The local digest matches the reviewed content and does not identify the requester or verify team membership. Use your team's established approval process for the decision.
 
+
+### Show clients what changed
+
+Open **Priority receipt** in the returned HTML. In this example the team moved accessible rooms from third to first while keeping the review status and delivery dates separate.
+
+![The returned booking board shows two changes between revisions 12 and 13](images/client-receipt.png)
+
+Use `--receipt PREVIOUS REQUEST` only for the same audience and the exact next board from the acceptance step. The export checks the previous board fingerprint, the requested order, the revision and every story field. A stale request, a skipped revision, an unchanged order or an edited story stops the export. Return to the reviewed files and retry. For a board with additional changes, omit the receipt and explain the updates in the curated stories.
+
+The receipt lists the previous revision and moved stories with their IDs, titles and old and new ranks. With `--json`, read `receipt.previous` and `receipt.moves`. The request and feedback formats stay the same. The receipt compares files. Confirm the decision maker and recipient through your existing process before sharing. Anyone with the HTML can read its contents.
 
 ### Return notes from an offline board
 

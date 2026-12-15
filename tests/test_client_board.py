@@ -116,6 +116,66 @@ class ClientBoard(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.review(request, *args)
 
+    def test_priority_receipt_matches_the_returned_board(self):
+        request = self.request()
+        review = json.loads(self.review(request, "--json"))
+        updated = self.root / "next.yaml"
+        self.review(request, "--accept", review["digest"], "-o", str(updated))
+        board = client_board.read(updated)
+        args = ["client-board", str(updated), "-o", str(self.output), "--json"]
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main([*args, "--receipt", str(self.input), str(request)])
+        receipt = json.loads(out.getvalue())["receipt"]
+        self.assertEqual(receipt, {"previous": 12, "moves": review["moves"]})
+        payload = self.output.read_text().split("const board=", 1)[1].split(";\n", 1)[0]
+        self.assertEqual(
+            json.loads(payload),
+            dict(board, digest=client_board.digest(board), receipt=receipt, rehearse=False),
+        )
+        self.assertFalse(self.db.exists())
+        self.assertNotIn(str(self.root), self.output.read_text())
+        report = json.loads(self.run_export("--rehearse", "--json"))
+        self.assertTrue(report["rehearse"])
+        self.assertIn('"rehearse": true', self.output.read_text())
+        with redirect_stdout(io.StringIO()) as message:
+            client_board.export(
+                str(updated), str(self.output), False, receipt=[str(self.input), str(request)]
+            )
+        self.assertIn("revision 12 → 13", message.getvalue())
+
+    def test_receipt_rejects_unrelated_revisions_and_preserves_output(self):
+        request = self.request()
+        self.input.write_text(json.dumps(self.document))
+        self.output.write_text("unchanged")
+        previous = self.root / "previous.yaml"
+        previous.write_bytes(self.input.read_bytes())
+        args = ["--receipt", str(previous), str(request)]
+        with self.assertRaisesRegex(Error, "separate"):
+            client_board.export(
+                str(self.input), str(self.output), False, receipt=[str(self.output), str(request)]
+            )
+        with redirect_stdout(io.StringIO()) as message:
+            client_board.export(str(self.input), str(self.root / "practice.html"), False, rehearse=True)
+        self.assertIn("Practice only", message.getvalue())
+        for revision, reverse, edit in [
+            (12, True, False),
+            (14, True, False),
+            (13, False, False),
+            (13, True, True),
+        ]:
+            self.document["revision"] = revision
+            self.document["stories"] = client_board.read(previous)["stories"][:: -1 if reverse else 1]
+            if edit:
+                self.document["stories"][0]["note"] = "Private change"
+            with self.assertRaisesRegex(Error, "exact next board"):
+                self.run_export(*args)
+        self.document = client_board.read(previous)
+        self.request(orderedStories=[story["id"] for story in self.document["stories"]])
+        self.document["revision"] += 1
+        with self.assertRaisesRegex(Error, "exact next board"):
+            self.run_export(*args)
+        self.assertEqual(self.output.read_text(), "unchanged")
+
     def test_review_rejects_stale_and_invalid_requests(self):
         request = self.request()
         self.document["stories"][0]["status"] = "Ready"

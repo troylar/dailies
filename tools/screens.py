@@ -3,11 +3,12 @@
 import argparse
 import hashlib
 import html
+import io
 import json
 import os
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from unittest.mock import patch
 from dailies import (
     assistants,
     changelog,
+    client_board,
     dashboard,
     milestone_view,
     publishing,
@@ -294,6 +296,48 @@ WITHDRAWAL = [
 ]
 
 
+def receipt_sample():
+    """Build the real handoff from the public example. No workspace access."""
+    with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        source = ROOT / "examples" / "client-board.yaml"
+        board = client_board.read(source)
+        request = Path(tmp) / "request.json"
+        next_board = Path(tmp) / "next.yaml"
+        output = Path(tmp) / "return.html"
+        proposal = dict(
+            version=2,
+            board=board["name"],
+            baseRevision=board["revision"],
+            boardDigest=client_board.digest(board),
+            orderedStories=[story["id"] for story in reversed(board["stories"])],
+        )
+        request.write_text(json.dumps(proposal), encoding="utf-8")
+        client_board.review(str(source), str(request), client_board.digest(proposal), str(next_board), True)
+        client_board.export(str(next_board), str(output), True, receipt=[str(source), str(request)])
+        return output.read_text(encoding="utf-8")
+
+
+def capture_receipt(page, source):
+    page.set_content(source)
+    page.locator("#history-title").press("Enter")
+    assert page.locator("#moves b").all_text_contents() == ["3 → 1", "1 → 3"]
+    page.locator("#history-title").blur()
+    page.screenshot(path=IMAGES / "client-receipt.png", full_page=True)
+    for width, scheme in [(375, "dark"), (1160, "light")]:
+        page.set_viewport_size({"width": width, "height": 820})
+        page.emulate_media(color_scheme=scheme)
+        page.locator("#note").fill("Keep this note")
+        page.get_by_role("button", name="Move HB-38 down").press("Enter")
+        page.locator("#request").press("Enter")
+        assert page.locator("#accept").is_hidden() and page.locator("#competing").is_hidden()
+        assert "Nothing has been sent" in page.locator("#receipt").inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.locator("#edit-order").press("Enter")
+        page.locator("#reset").press("Enter")
+        assert page.locator("#note").input_value() == "Keep this note"
+        assert page.locator(".open small").first.inner_text().startswith("HB-38")
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -307,6 +351,7 @@ def capture(pages, sample):
                 page.screenshot(path=path, full_page=True)
             else:
                 page.locator("pre").screenshot(path=path)
+        capture_receipt(page, sample["client-receipt"])
         browser_page = browser.new_page(
             viewport={"width": 1440, "height": 1080},
             locale="en-US",
@@ -615,9 +660,11 @@ def main():
     args = parser.parse_args()
     pages = dict(sources())
     sample = browser_sample()
+    sample["client-receipt"] = receipt_sample()
     if args.refresh:
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
+    pages["client-receipt"] = sample["client-receipt"]
     assets = {route: sample[route] for route in web.ASSETS}
     for name in (
         "web",

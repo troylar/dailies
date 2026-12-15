@@ -307,3 +307,7 @@ The first command checks all five clients. The second expects the selected skill
 The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. A Claude or Codex settings file may include unrelated settings alongside current Dailies registrations. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
 
 These are local expectations supplied for one invocation. They do not establish signed team policy, executable trust, runtime loading or successful tool activity. Use `dailies activity KEY` to inspect recorded work. Keep local comparisons private.
+
+## Help return a client priority decision
+
+Use [the offline handoff](reports.md#show-clients-what-changed) with explicitly selected files. Show the proposed moves before accepting. An authorized person must decide which order to accept. Include a receipt only for that exact next revision and the same audience. Keep rehearsal files separate. A local download cannot prove that the team received a request or promised a date.
