@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Evidence storage": 164,
             "File history": 160,
             "Approval simulation": 155,
             "Local attachments": 154,
@@ -61,6 +62,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Evidence storage",
+                "Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.",
+                "dailies attach APP-7 --usage",
+            ),
             (
                 "File history",
                 "Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.",

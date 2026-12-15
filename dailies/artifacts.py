@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from . import privacy
-from .tracker import require
+from .tracker import Error, require
 
 LIMIT = 10 * 1024 * 1024
 TOPIC = "dailies.attachment.v1"
@@ -21,6 +21,57 @@ def ensure_table(db):
         id TEXT PRIMARY KEY,feature TEXT NOT NULL, name TEXT NOT NULL,
         digest TEXT NOT NULL, content BLOB NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS attachment_issue ON attachments(feature)")
+
+
+def ensure_blobs(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS file_blobs(
+        feature TEXT NOT NULL,digest TEXT NOT NULL,content BLOB NOT NULL,
+        PRIMARY KEY(feature,digest))""")
+
+
+def pooled(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_blobs'").fetchone()
+
+
+def usage(items):
+    logical = sum(i["bytes"] for i in items)
+    stored = sum(i["stored_bytes"] for i in items)
+    return dict(
+        revisions=len(items), logical_bytes=logical, stored_bytes=stored, saved_bytes=logical - stored
+    )
+
+
+def audit(db, key, as_json):
+    """Explicit bounded verification. Never load file bodies on normal issue refresh."""
+    problems = []
+    items = listing(db, key)
+    for item in items:
+        try:
+            verified(db, key, item["id"])
+        except Error:
+            problems.append(item["id"])
+    unused = 0
+    if pooled(db):
+        unused = db.execute(
+            """SELECT count(*) FROM file_blobs b WHERE b.feature=? AND NOT EXISTS(
+            SELECT 1 FROM attachments a WHERE a.feature=b.feature AND a.digest=b.digest AND length(a.content)=0)""",
+            (key,),
+        ).fetchone()[0]
+    report = dict(checked=len(items), unavailable_or_changed=problems, unreferenced_payloads=unused)
+    if as_json:
+        print(json.dumps(report))
+    else:
+        print(
+            len(items),
+            "revision checked ·" if len(items) == 1 else "revisions checked ·",
+            len(problems),
+            "unavailable or changed ·",
+            unused,
+            "unreferenced payloads",
+        )
+        for uid in problems:
+            print("Check backup ·", uid)
+    return int(bool(problems or unused))
 
 
 def ensure_versions(db):
@@ -36,15 +87,26 @@ def listing(db, key):
     ).fetchone()
     metadata = "v.metadata" if versioned else "NULL"
     join = "LEFT JOIN file_versions v ON v.id=a.id" if versioned else ""
+    shared = "NULL"
+    if pooled(db):
+        join += " LEFT JOIN file_blobs b ON b.feature=a.feature AND b.digest=a.digest"
+        shared = "length(b.content)"
     rows = db.execute(
-        f"""SELECT a.id,a.name,a.digest,length(a.content),{metadata}
+        f"""SELECT a.id,a.name,a.digest,length(a.content),{metadata},{shared}
         FROM attachments a {join} WHERE a.feature=? ORDER BY a.rowid""",
         (key,),
     )
     items = {}
-    for uid, name, digest, size, details in rows:
+    counted = set()
+    for uid, name, digest, inline, details, blob_size in rows:
+        size = inline or blob_size or 0
+        stored = size if inline or digest not in counted else 0
+        if not inline:
+            counted.add(digest)
         meta = json.loads(details) if details else dict(file=uid, parents=[], status="current")
-        items[uid] = dict(id=uid, name=name, sha256=digest, bytes=size, **meta)
+        items[uid] = dict(
+            id=uid, name=name, sha256=digest, bytes=size, stored_bytes=stored, unavailable=not size, **meta
+        )
     return list(reversed(items.values()))
 
 
@@ -52,6 +114,10 @@ def verified(db, key, uid):
     row = db.execute(
         "SELECT digest,content FROM attachments WHERE feature=? AND id=?", (key, uid)
     ).fetchone()
+    if row and not row[1] and pooled(db):
+        row = db.execute(
+            "SELECT digest,content FROM file_blobs WHERE feature=? AND digest=?", (key, row[0])
+        ).fetchone()
     require(row and hashlib.sha256(row[1]).hexdigest() == row[0], "Attachment changed or unavailable.")
     return row[1]
 
@@ -106,7 +172,11 @@ def prepare(add):
 
 
 def save(db, item, **changes):
-    meta = {k: v for k, v in item.items() if k not in {"id", "name", "sha256", "bytes"}}
+    meta = {
+        k: v
+        for k, v in item.items()
+        if k not in {"id", "name", "sha256", "bytes", "stored_bytes", "unavailable"}
+    }
     meta.update(changes)
     db.execute("INSERT OR REPLACE INTO file_versions VALUES (?,?)", (item["id"], json.dumps(meta)))
 
@@ -130,6 +200,7 @@ def change(
 ):
     ensure_table(db)
     ensure_versions(db)
+    ensure_blobs(db)
     items = {i["id"]: i for i in listing(db, key)}
     stamp = dict(author=author, at=at, origin=origin)
     require(not reason or len(reason) <= 300 and reason.isprintable(), "Use a short, single-line reason.")
@@ -161,6 +232,11 @@ def change(
         )
         db.execute("DELETE FROM file_versions WHERE id=?", (remove,))
         db.execute("DELETE FROM attachments WHERE id=? AND feature=?", (remove, key))
+        db.execute(
+            """DELETE FROM file_blobs WHERE feature=? AND digest=? AND NOT EXISTS(
+            SELECT 1 FROM attachments WHERE feature=? AND digest=? AND length(content)=0)""",
+            (key, target["sha256"], key, target["sha256"]),
+        )
         return dict(action="removed", attachment=remove)
     uid = uuid.uuid4().hex
     meta = dict(id=uid, file=uid, status="current", parents=[], reason=reason, **stamp)
@@ -205,19 +281,24 @@ def change(
         "Reserve one slot per unresolved candidate.",
     )
     name, body = add
+    digest = hashlib.sha256(body).hexdigest()
+    # No cross-issue lookup. Recheck the exact bytes, including when restoring.
+    existing = db.execute(
+        "SELECT content FROM file_blobs WHERE feature=? AND digest=?", (key, digest)
+    ).fetchone()
+    require(not existing or existing[0] == body, "Attachment changed or unavailable.")
     # Check under the database writer lock. External writers may still consume
     # space, so the SQLite transaction remains the final atomicity boundary.
     file = db.execute("PRAGMA database_list").fetchone()[2]
     if file:
-        estimate = 2 * len(body) + 1024**2
+        estimate = (0 if existing else 2 * len(body)) + 1024**2
         require(
             shutil.disk_usage(Path(file).parent).free >= estimate + (reserve_mib or 0) * 1024**2,
             "Insufficient free space for the copy, journal and chosen reserve.",
         )
-    db.execute(
-        "INSERT INTO attachments VALUES (?,?,?,?,?)",
-        (uid, key, name, hashlib.sha256(body).hexdigest(), body),
-    )
+    if not existing:
+        db.execute("INSERT INTO file_blobs VALUES (?,?,?)", (key, digest, body))
+    db.execute("INSERT INTO attachments VALUES (?,?,?,?,?)", (uid, key, name, digest, b""))
     save(db, meta)
     return dict(action=action, attachment=uid)
 
@@ -238,7 +319,7 @@ def read(db, key, get, output, as_json):
         for item in items:
             print(
                 item["id"],
-                item["status"],
+                "Unavailable" if item["unavailable"] else item["status"],
                 item["name"],
                 item["bytes"],
                 "bytes",

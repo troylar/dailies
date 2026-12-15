@@ -202,8 +202,9 @@ def lines(d, mode, w):
     if d.get("description"):
         yield d["description"]
     for item in d.get("attachments", []):
-        yield f"  Attachment · {item['name']} · {item['bytes']} bytes · {item['status']} · {item['id']}" + (
-            " · pinned" if item.get("pin") else ""
+        yield (
+            f"  Attachment · {item['name']} · {item['bytes']} bytes · {'Unavailable' if item.get('unavailable') else item['status']} · {item['id']}"
+            + (" · pinned" if item.get("pin") else "")
         )
     if resume := d.get("resume"):
         yield f"  {resume['label']}   {resume['action']}"

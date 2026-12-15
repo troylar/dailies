@@ -755,12 +755,13 @@ function fileHistory(issue) {
   }
   const pending=files.filter(f=>f.status==="candidate").length;
   const total=files.reduce((n,f)=>n+f.bytes,0);
+  const stored=files.reduce((n,f)=>n+(f.stored_bytes??f.bytes),0);
   return `<details class="issue-files" data-issue="${esc(issue.key)}" ${open?"open":""}>
     <summary>Local files · ${groups.size}${pending?` <span class="file-pending"> · ${pending} awaiting review</span>`:""}</summary>
-    <p>${files.length} of 50 revision slots used · ${total.toLocaleString()} bytes stored locally</p>
+    <p>${files.length} of 50 revision slots used · ${stored.toLocaleString()} bytes stored locally${stored<total?" · "+(total-stored).toLocaleString()+" bytes saved":""}</p>
     ${Array.from(groups.values(), revisions=>`<section>
       ${revisions.map(file=>`<div class="file-version">
-        <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${esc(titles[file.status]||"Current")}</b></div>
+        <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${file.unavailable?"Unavailable":esc(titles[file.status]||"Current")}</b></div>
         <small>${file.bytes.toLocaleString()} bytes${file.at?" · "+instant(file.at)+" · "+esc(file.author)+" · "+esc(file.origin||"Unknown source"):""}</small>
         ${file.reason?`<p>${esc(file.reason)}</p>`:""}
         ${file.pin?`<p class="file-pin">Pinned · ${esc(file.pin.reason)} · ${esc(file.pin.author)} · ${instant(file.pin.at)}</p>`:""}

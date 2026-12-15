@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Evidence storage
+
+Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.
+
+`dailies attach APP-7 --usage`
+
+[Measure space](docs/web.md#evidence-storage) · [#164](https://github.com/troylar/dailies/issues/164)
+
 ### File history
 
 Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.

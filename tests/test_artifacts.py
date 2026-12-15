@@ -52,8 +52,15 @@ class Attachments(unittest.TestCase):
             self.command("attach", "A", *args)
         store = Store(self.path)
         self.addCleanup(store.db.close)
+        self.assertIn("1 revision checked", self.command("attach", "A", "--verify"))
         with store.db:
             store.db.execute("UPDATE attachments SET digest='changed'")
+        self.assertIn("Unavailable", self.command("show", "A"))
+        self.assertIn("Unavailable", self.command("attach", "A"))
+        self.assertIn("Check backup", self.command("attach", "A", "--verify"))
+        report = json.loads(self.command("attach", "A", "--verify", "--json"))
+        self.assertEqual(report["unavailable_or_changed"], [uid])
+        self.assertEqual(report["unreferenced_payloads"], 1)
         with self.assertRaises(Error):
             self.command("attach", "A", *args)
         with self.assertRaises(Error):
@@ -216,3 +223,55 @@ class Attachments(unittest.TestCase):
         sample = self.path.parent / "sample.txt"
         sample.write_text("demo")
         store.write("A", "attach", "Sam", add=str(sample))
+
+    def test_reuse_and_last_reference(self):
+        self.command("plan", "A", "Example")
+        self.command("plan", "B", "Independent")
+        left = self.revision(b"identical")
+        right = self.revision(b"identical")
+        self.assertNotEqual(left, right)
+        self.assertIn("9 saved", self.command("attach", "A", "--usage"))
+        self.command("attach", "B", "--add", str(self.path.parent / "report.txt"))
+        store = Store(self.path)
+        self.addCleanup(store.db.close)
+
+        def count():
+            return store.db.execute("SELECT count(*) FROM file_blobs").fetchone()[0]
+
+        self.assertEqual(count(), 2)
+        self.command("attach", "A", "--remove", left)
+        output = self.path.parent / "copy"
+        self.command("attach", "A", "--get", right, "--output", str(output))
+        self.assertEqual(output.read_bytes(), b"identical")
+        self.assertEqual(count(), 2)
+        self.command("attach", "A", "--remove", right)
+        self.assertEqual(count(), 1)
+        self.assertEqual(json.loads(self.command("attach", "B", "--usage", "--json"))["stored_bytes"], 9)
+        with store.db:
+            store.db.execute("UPDATE file_blobs SET content=?", (b"damaged",))
+        with self.assertRaisesRegex(Error, "changed"):
+            self.command("attach", "B", "--add", str(self.path.parent / "report.txt"))
+
+    def test_old_inline_and_restore_savings(self):
+        self.command("plan", "A", "Example")
+        store = Store(self.path)
+        self.addCleanup(store.db.close)
+        import hashlib
+
+        from dailies import artifacts
+
+        with store.db:
+            artifacts.ensure_table(store.db)
+            store.db.execute(
+                "INSERT INTO attachments VALUES('old','A','old.txt',?,?)",
+                (hashlib.sha256(b"old").hexdigest(), b"old"),
+            )
+        output = self.path.parent / "copy"
+        self.command("attach", "A", "--get", "old", "--output", str(output))
+        self.assertEqual(output.read_bytes(), b"old")
+        self.assertIn("1 revision checked", self.command("attach", "A", "--verify"))
+        original = self.revision(b"latest", "--base", "old")
+        updated = self.revision(b"new", "--base", original)
+        self.command("attach", "A", "--restore", original, "--base", updated, "--reason", "Restore")
+        report = json.loads(self.command("attach", "A", "--usage", "--json"))
+        self.assertEqual(report, dict(logical_bytes=18, stored_bytes=12, saved_bytes=6, revisions=4))

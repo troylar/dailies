@@ -303,6 +303,10 @@ Start here
     a = cmd("attach", "List, add, save or remove local issue files")
     update = a.add_mutually_exclusive_group()
     update.add_argument("--add", metavar="FILE", type=clean)
+    update.add_argument(
+        "--verify", action="store_true", help="verify stored attachment bytes without modifying them"
+    )
+    update.add_argument("--usage", action="store_true", help="compare logical and stored attachment bytes")
     update.add_argument("--remove", metavar="ID", type=clean)
     update.add_argument("--get", metavar="ID", type=clean)
     update.add_argument("--pin", metavar="ID", type=clean, help="retain an exact evidence revision")
@@ -769,6 +773,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
             )
             store.db.execute("BEGIN")
             require(store.read(key).key, "Unknown issue.")
+            if opts["verify"]:
+                require(not opts["output"], "Verification is displayed locally.")
+                return artifacts.audit(store.db, key, as_json)
+            if opts["usage"]:
+                require(not opts["output"], "Usage is displayed locally.")
+                result = artifacts.usage(artifacts.listing(store.db, key))
+                print(
+                    json.dumps(result)
+                    if as_json
+                    else f"{result['revisions']} revisions · {result['logical_bytes']:,} logical bytes · {result['stored_bytes']:,} stored · {result['saved_bytes']:,} saved"
+                )
+                return
             if opts["compare"]:
                 require(not opts["output"], "Comparison is displayed locally.")
                 return artifacts.compare(
