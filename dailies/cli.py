@@ -342,6 +342,7 @@ Start here
     source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
     a = cmd("preflight", "Show or import checks required before pushing")
     a.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    a.add_argument("--pr", type=clean, help="bind this import to an existing PR head")
     a.add_argument("--worktree", metavar="PATH", type=clean)
     a.add_argument("--repository", metavar="HOST/OWNER/REPO", type=clean)
     a.add_argument("--coverage-json", metavar="FILE", type=clean, help="coverage.py head report")

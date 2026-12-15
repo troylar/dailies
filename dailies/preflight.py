@@ -6,9 +6,9 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import policy
+from . import policy, repository_evidence
 from .repository_evidence import is_commit, is_repository, observation_time
-from .tracker import Error, require
+from .tracker import Error, pr_key, require
 
 TOPIC = "dailies.preflight.v1"
 METRICS = {"changed_lines", "repository_lines", "repository_branches", "unit_tests"}
@@ -83,7 +83,7 @@ def validate_receipt(report, now):
     require(
         isinstance(report, dict)
         and FIELDS <= report.keys()
-        and report.keys() <= FIELDS | {"coverage", "tests", "checks", "uncovered"},
+        and report.keys() <= FIELDS | {"coverage", "tests", "checks", "uncovered", "pr"},
         "Invalid Preflight receipt fields.",
     )
     require(type(report["version"]) is int and report["version"] == 1, "Expected Preflight version 1.")
@@ -95,6 +95,19 @@ def validate_receipt(report, now):
         "Specify the branch and a full local or remote-tracking target ref.",
     )
     require(is_commit(report["head"]) and is_commit(report["target"]), "Supply full Git revisions.")
+    if "pr" in report:
+        repository = report["repository"]
+        prefix = (
+            repository.removeprefix("github.com/").lower()
+            if repository.startswith("github.com/")
+            else repository
+        )
+        require(
+            isinstance(report["pr"], str)
+            and re.fullmatch(re.escape(prefix) + r"#[1-9][0-9]{0,9}", report["pr"])
+            and int(report["pr"].rsplit("#", 1)[1]) < 2**31,
+            "Match the receipt repository and PR number. Use owner/repo#N for github.com or host/path/project/repo#N otherwise.",
+        )
     stamp = report["policy"]
     require(
         isinstance(stamp, dict)
@@ -230,7 +243,56 @@ def evaluate(profile, report, now):
 
 
 def identity(report):
-    return report["repository"], report["branch"], report["target_ref"]
+    return report["repository"], report["branch"], report["target_ref"], report.get("pr")
+
+
+def check_binding(report, feature, observations):
+    """Compare a reported revision with its named PR, without inferring a PR from a branch."""
+    ref = report.get("pr")
+    if not ref:
+        return None
+    pr = feature.prs.get(ref)
+    if not pr or not pr.get("head"):
+        return "Missing recorded PR head."
+    if pr["head"] != report["head"]:
+        return "Recorded PR head changed."
+    if pr["status"] in ("merged", "closed"):
+        return "The pull request is no longer open."
+    repository = report["repository"]
+    if repository.startswith("github.com/"):
+        repository = repository.lower()
+    observed = observations.get((repository, int(ref.rsplit("#", 1)[1])))
+    if observed:
+        if observed["state"] != "available":
+            return "Refresh the repository observation."
+        snapshot = observed["last_seen"]
+        if snapshot["pr_state"] not in (None, "open", "draft"):
+            return "Repository reports the pull request is no longer open."
+        target = report["target_ref"].removeprefix("refs/heads/")
+        if target.startswith("refs/remotes/"):
+            target = target.removeprefix("refs/remotes/").partition("/")[2]
+        if (
+            snapshot["head"]["commit"] != report["head"]
+            or snapshot["target"]["commit"] != report["target"]
+            or snapshot["head"]["branch"] != report["branch"]
+            or snapshot["target"]["branch"] != target
+        ):
+            return "Repository head or target differs from the receipt."
+    return None
+
+
+def assessment(feature, report, now, conflicts, observations):
+    item = evaluate(feature.profile, report, now)
+    problem = check_binding(report, feature, observations)
+    if identity(report) in conflicts:
+        problem = "Conflicting reports at the same time."
+    if problem:
+        item.update(ready=False, hold=" ".join(filter(None, (item["hold"], problem))))
+        for check in item["checks"]:
+            if check["mode"] != "disabled":
+                check["state"] = "stale"
+        item["blocking"] = sum(check["mode"] == "required" for check in item["checks"])
+    return dict(item, results="reported", checkout="unchecked")
 
 
 def evidence(feature, now, limit=None):
@@ -249,6 +311,14 @@ def evidence(feature, now, limit=None):
             conflicts.discard(key)
         elif report["observed_at"] == latest[key]["observed_at"] and report != latest[key]:
             conflicts.add(key)
+    observations = {}
+    if any(r.get("pr") for r in latest.values()):
+        for row in repository_evidence.evidence(feature, now)["observations"]:
+            repository = row["repository"]
+            if repository.startswith("github.com/"):
+                repository = repository.lower()
+            key = repository, row["number"]
+            observations[key] = {"state": "conflict"} if key in observations else row
     reports = sorted(latest.values(), key=lambda report: report["observed_at"], reverse=True)
     return dict(
         team=feature.profile.get("team"),
@@ -258,14 +328,7 @@ def evidence(feature, now, limit=None):
         count=len(reports),
         pending=evaluate(feature.profile, None, now) if not reports else None,
         observations=[
-            dict(
-                evaluate(feature.profile, report, now),
-                ready=False,
-                hold="Conflicting reports at the same time.",
-            )
-            if identity(report) in conflicts
-            else evaluate(feature.profile, report, now)
-            for report in reports[:limit]
+            assessment(feature, report, now, conflicts, observations) for report in reports[:limit]
         ],
     )
 
@@ -314,6 +377,7 @@ def command(
     baseline_json,
     scope,
     junit_xml,
+    pr=None,
 ):
     feature = store.read(key)
     require(feature.key, f"Unknown feature {key}. Run dailies list.")
@@ -325,9 +389,18 @@ def command(
         "--coverage-json requires --from, --worktree and --scope.",
     )
     require(not worktree or repository, "Specify --repository when checking a worktree.")
+    require(not pr or source, "--pr requires --from.")
     if source:
         require(feature.profile.get("preflight"), "This issue has no Preflight rules.")
         report = read_receipt(source, store.clock())
+        if pr:
+            require(report.get("pr", pr_key(pr)) == pr_key(pr), "Different PR in receipt.")
+            report = validate_receipt(dict(report, pr=pr_key(pr)), store.clock())
+        if report.get("pr"):
+            require(
+                feature.prs.get(report["pr"], {}).get("head") == report["head"],
+                "Record this PR and matching head first.",
+            )
         require(report["policy"] == policy_stamp(feature.profile), "This receipt uses a different policy.")
         if worktree:
             require(
@@ -350,7 +423,15 @@ def command(
             require("tests" not in report, "Supply unit tests via the receipt or JUnit XML, not both.")
             report = validate_receipt(dict(report, tests=junit(junit_xml)), store.clock())
         submitted = report
-        store.write(key, "record", actor, user=user, topic=TOPIC, payload=report)
+        store.write(
+            key,
+            "record",
+            actor,
+            user=user,
+            topic=TOPIC,
+            payload=report,
+            expected_events=len(feature.events),
+        )
         feature = store.read(key)
     result = evidence(feature, store.clock())
     exit_code = 0
@@ -361,6 +442,7 @@ def command(
             item["matches_worktree"] = report["repository"] == repository and matches_checkout(
                 worktree, report
             )
+            item["checkout"] = "matched" if item["matches_worktree"] else "mismatch"
         matched = [item for item in observations if item["matches_worktree"]]
         result["ready_to_push"] = (
             len(matched) == 1 and matched[0]["ready"] and (not source or matched[0]["report"] == submitted)
@@ -377,6 +459,7 @@ def command(
             print(
                 f"{report['repository']} · {report['branch']} @ {report['head'][:12]} · {report['observed_at']}"
             )
+            print("  Results reported · checkout", item["checkout"], "·", report.get("pr", "No linked PR"))
             for check in item["checks"]:
                 print(f"  {check['name']}: {check['state']} ({check['mode']})")
             if item["hold"]:

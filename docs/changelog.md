@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Revision evidence
+
+Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.
+
+`dailies preflight KEY`
+
+[Check revisions](preflight.md#bind-a-receipt-to-a-pull-request) · [#100](https://github.com/troylar/dailies/issues/100)
+
 ### Pinned drafts
 
 Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.

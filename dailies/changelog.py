@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Revision evidence": 100,
             "Pinned drafts": 98,
             "Resume summary": 96,
             "Roadmap order": 93,
@@ -31,6 +32,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Revision evidence",
+                "Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.",
+                "dailies preflight KEY",
+            ),
             (
                 "Pinned drafts",
                 "Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.",

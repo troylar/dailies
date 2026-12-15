@@ -616,6 +616,7 @@ def print_gate(result, as_json):
         " · ",
         "PASS" if result["passed"] else "BLOCKED",
     )
+    print("  Reported checks · local policy evaluation")
     if "rollout" in result:
         print(
             "  Local evaluation · rollout",

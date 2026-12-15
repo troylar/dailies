@@ -159,14 +159,16 @@ def evaluate(profile, prs, now=None):
         rows = []
         for key, rule in checks.items():
             evidence = pr.get("checks", {}).get(key, {})
-            if (
-                evidence
-                and "managed" in profile
-                and (
-                    evidence.get("head") != pr.get("head")
-                    or evidence.get("source") != rule["source"]
-                    or evidence.get("digest") != profile["digest"]
-                    or evidence.get("rollout") != profile["managed"]["rollout"]
+            if evidence and (
+                not pr.get("head")
+                or evidence.get("head") != pr.get("head")
+                or evidence.get("source") != rule["source"]
+                or (
+                    "managed" in profile
+                    and (
+                        evidence.get("digest") != profile["digest"]
+                        or evidence.get("rollout") != profile["managed"]["rollout"]
+                    )
                 )
             ):
                 evidence = {}

@@ -461,7 +461,7 @@ dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--fr
 Show or import checks required before pushing.
 
 ```text
-dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
+dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE] [--pr PR] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
 ```
 
 ### review

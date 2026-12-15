@@ -716,6 +716,7 @@ function reviewChecklist(gate) {
   const decisions = gate.prs.map((pr) => `
     <div class="review-checks">
       <h3>${esc(pr.ref)} · ${pr.score}%</h3>
+      <small>Reported head · ${pr.head ? esc(pr.head.slice(0,12)) : "unknown"} · policy ${esc(gate.revision)}</small>
       ${pr.blocked_by_changes ? '<p class="attention">Changes requested</p>' : ""}
       ${pr.checks.map((row) => `<div class="task">
         ${statusMark(row.status === "pass" ? "done" : row.status === "fail" ? "failed" : "todo")}
@@ -878,8 +879,9 @@ function preflightView(data) {
     <small>Revision ${esc(data.revision)}${data.policy.rollout === null ? "" : ` · Rollout ${data.policy.rollout}`}</small></div>
     ${observations.map(({report, checks, ready, blocking, hold}) => `<section class="preflight-receipt">
       ${report ? `<small>${esc(report.repository)} · <code>${esc(report.branch)} @ ${esc(report.head.slice(0, 12))}</code></small>
+      <small>Reported results · Checkout unchecked · ${report.pr ? esc(report.pr) : "No linked PR"}</small>
       <small>Target <code>${esc(report.target_ref)} @ ${esc(report.target.slice(0, 12))}</code> · Reported ${esc(new Date(report.observed_at).toLocaleString())}</small>` : ""}
-      <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Policy on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
+      <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Readiness on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
       <small>${hold ? esc(hold) : report ? "Check your current worktree with the Preflight CLI before pushing." : "Import a receipt with dailies preflight FEATURE --from FILE."}</small></div>
       ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report)).join("")}
     </section>`).join("")}
