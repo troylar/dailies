@@ -4,15 +4,14 @@ import difflib
 import hashlib
 import json
 import os
-import shutil
 import stat
 import uuid
 from pathlib import Path
 
-from . import privacy
+from . import file_limits, privacy
 from .tracker import Error, require
 
-LIMIT = 10 * 1024 * 1024
+LIMIT = file_limits.BOUNDS["max_file_mib"][1] * file_limits.MIB
 TOPIC = "dailies.attachment.v1"
 
 
@@ -167,7 +166,7 @@ def prepare(add):
     with os.fdopen(os.open(path, flags), "rb") as stream:
         require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Choose a regular file.")
         body = stream.read(LIMIT + 1)
-    require(0 < len(body) <= LIMIT, "Attach a nonempty file up to 10 MiB.")
+    require(0 < len(body) <= LIMIT, "Attach a nonempty file up to 64 MiB, subject to project limits.")
     return name, body
 
 
@@ -186,6 +185,7 @@ def change(
     key,
     *,
     author,
+    rules,
     at,
     origin,
     add=None,
@@ -274,12 +274,7 @@ def change(
         else:
             meta["status"] = "candidate"
             action = "candidate"
-    require(add and len(items) < 50, "Choose a file. Keep at most 50 attachment revisions per issue.")
-    pending = sum(i["status"] == "candidate" for i in items.values())
-    require(
-        len(items) + 1 + pending + int(action == "candidate") - int(bool(resolve)) <= 50,
-        "Reserve one slot per unresolved candidate.",
-    )
+    require(add, "Choose a file.")
     name, body = add
     digest = hashlib.sha256(body).hexdigest()
     # No cross-issue lookup. Recheck the exact bytes, including when restoring.
@@ -289,13 +284,16 @@ def change(
     require(not existing or existing[0] == body, "Attachment changed or unavailable.")
     # Check under the database writer lock. External writers may still consume
     # space, so the SQLite transaction remains the final atomicity boundary.
-    file = db.execute("PRAGMA database_list").fetchone()[2]
-    if file:
-        estimate = (0 if existing else 2 * len(body)) + 1024**2
-        require(
-            shutil.disk_usage(Path(file).parent).free >= estimate + (reserve_mib or 0) * 1024**2,
-            "Insufficient free space for the copy, journal and chosen reserve.",
-        )
+    file_limits.check(
+        db,
+        rules,
+        items.values(),
+        len(body),
+        bool(existing),
+        candidate=action == "candidate",
+        resolve=bool(resolve),
+        reserve=reserve_mib or 0,
+    )
     if not existing:
         db.execute("INSERT INTO file_blobs VALUES (?,?,?)", (key, digest, body))
     db.execute("INSERT INTO attachments VALUES (?,?,?,?,?)", (uid, key, name, digest, b""))
@@ -327,3 +325,40 @@ def read(db, key, get, output, as_json):
             )
             if item["parents"]:
                 print("  Based on", *item["parents"], "·", item["author"], item.get("reason") or "")
+
+
+def budget(store, key, path, as_json):
+    rules = file_limits.effective(store.db, store.read(key), store.clock())
+    items = listing(store.db, key)
+    report = file_limits.summary(rules, items)
+    if path:
+        _, body = prepare(path)
+        digest = hashlib.sha256(body).hexdigest()
+        shared = (
+            pooled(store.db)
+            and store.db.execute(
+                "SELECT content FROM file_blobs WHERE feature=? AND digest=?", (key, digest)
+            ).fetchone()
+        )
+        require(not shared or shared[0] == body, "Attachment changed or unavailable.")
+        report["estimate"] = file_limits.check(store.db, rules, items, len(body), bool(shared))
+    if as_json:
+        print(json.dumps(report))
+        return
+    print(
+        rules["source"],
+        "·",
+        "New files paused"
+        if rules["hold"] or not rules["enabled"]
+        else "Near limit"
+        if report["warning"]
+        else "Within limits",
+    )
+    print(
+        f"{rules['max_file_mib']} MiB per file · {rules['max_issue_mib']} MiB per issue · {rules['reserve_mib']} MiB reserve"
+    )
+    print(
+        f"{len(items)} of {rules['max_revisions']} revisions · {report['reserved_slots']} reserved for conflicts · {report['stored_bytes']:,} bytes stored"
+    )
+    if path:
+        print(f"Would add {report['estimate']['additional_bytes']:,} bytes of file data")

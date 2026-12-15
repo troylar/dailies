@@ -743,7 +743,8 @@ function attachment(item) {
 }
 function fileHistory(issue) {
   const files=issue.attachments || [];
-  if (!files.length) return "";
+  const limits=issue.file_limits;
+  if (!files.length && (!limits || limits.source==="Defaults")) return "";
   const previous=$(".issue-files");
   const open=previous?.open && previous.dataset.issue===issue.key;
   const groups=new Map();
@@ -758,7 +759,8 @@ function fileHistory(issue) {
   const stored=files.reduce((n,f)=>n+(f.stored_bytes??f.bytes),0);
   return `<details class="issue-files" data-issue="${esc(issue.key)}" ${open?"open":""}>
     <summary>Local files · ${groups.size}${pending?` <span class="file-pending"> · ${pending} awaiting review</span>`:""}</summary>
-    <p>${files.length} of 50 revision slots used · ${stored.toLocaleString()} bytes stored locally${stored<total?" · "+(total-stored).toLocaleString()+" bytes saved":""}</p>
+    <p>${files.length} of ${limits?.max_revisions??50} revision slots used · ${stored.toLocaleString()} bytes stored locally${stored<total?" · "+(total-stored).toLocaleString()+" bytes saved":""}</p>
+    ${limits?`<p class="${limits.warning || limits.hold || !limits.enabled?"file-pending":""}">${limits.hold || !limits.enabled?"New files paused · ":limits.warning?"Near storage limit · ":""}${esc(limits.source)} · ${limits.max_file_mib} MiB per file · ${limits.max_issue_mib} MiB per issue · ${limits.reserve_mib} MiB free space required${limits.reserved_slots?" · "+limits.reserved_slots+" reserved for conflicts":""}</p>`:""}
     ${Array.from(groups.values(), revisions=>`<section>
       ${revisions.map(file=>`<div class="file-version">
         <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${file.unavailable?"Unavailable":esc(titles[file.status]||"Current")}</b></div>

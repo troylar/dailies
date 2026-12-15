@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Attachment limits
+
+Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.
+
+`dailies attach APP-7 --limits`
+
+[Set file budgets](web.md#attachment-limits) · [#165](https://github.com/troylar/dailies/issues/165)
+
 ### Evidence storage
 
 Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.

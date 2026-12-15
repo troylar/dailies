@@ -78,6 +78,22 @@ class PolicyPilot(unittest.TestCase):
     def apply(self, store, path, **kw):
         return rollouts.activate(store, "Portal", path, **kw)
 
+    def test_storage_rules_override_kept_delivery_profile(self):
+        self.apply(self.a, self.one, **self.first)
+        self.a.write("A", "plan", "Riley", title="Example", project="Portal")
+        digest = self.a.read("A").profile["digest"]
+        sample = self.path / "file"
+        sample.write_text("Example")
+        self.a.write("A", "attach", "Riley", add=str(sample))
+        newer = self.bundle(44, dict(rules("10"), attachments={"enabled": False}), keep=[digest])
+        self.apply(self.a, newer)
+        self.assertEqual(self.a.read("A").profile["digest"], digest)
+        with self.assertRaisesRegex(Error, "paused"):
+            self.a.write("A", "attach", "Riley", add=str(sample))
+        from dailies import artifacts
+
+        self.assertEqual(len(artifacts.listing(self.a.db, "A")), 1)
+
     def ready(self, store, key="W"):
         store.write(key, "plan", "Sam", title="Editor", project="Portal")
         store.write(key, "stage", "Sam", name="build")
@@ -545,3 +561,20 @@ class PolicyPilot(unittest.TestCase):
         self.assertIn("rollout 41", display)
         self.assertNotIn("obsolete", display)
         self.assertEqual(json.loads(encoded), expected)
+
+
+class AttachmentRules(unittest.TestCase):
+    def test_baseline(self):
+        base = dict(rules(), attachments={"max_revisions": 4, "reserve_mib": 100, "enabled": False})
+        for update in ({"max_revisions": 5}, {"reserve_mib": 30}, {"enabled": True}):
+            with self.assertRaisesRegex(ConfigError, "Attachment baseline"):
+                rollouts.enforce_baseline(base, dict(rules(), attachments=base["attachments"] | update))
+        for bad in (
+            {"max_file_mib": True},
+            {"max_revisions": 0},
+            {"max_issue_mib": -1},
+            {"unlimited": True},
+            {"enabled": "no"},
+        ):
+            with self.assertRaises(ConfigError):
+                policy.validate(dict(rules(), attachments=bad))

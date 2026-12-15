@@ -34,7 +34,7 @@ def sequence(names):
 def validate(profile):
     check(
         isinstance(profile, dict)
-        and not profile.keys() - {"revision", "stages", "workflows", "review", "preflight"},
+        and not profile.keys() - {"revision", "stages", "workflows", "review", "preflight", "attachments"},
         "Unknown team setting.",
     )
     check(label(profile.get("revision")), "Set a team revision string.")
@@ -44,6 +44,10 @@ def validate(profile):
         isinstance(flows, dict) and all(label(k) and sequence(v) for k, v in flows.items()),
         "Invalid workflow.",
     )
+    if "attachments" in profile:
+        from . import file_limits
+
+        file_limits.validate(profile["attachments"])
     if "preflight" in profile:
         from .preflight import validate_rules
 

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Attachment limits": ("Set file budgets", "web.md#attachment-limits"),
         "Evidence storage": ("Measure space", "web.md#evidence-storage"),
         "File history": ("Review revisions", "web.md#file-history"),
         "Approval simulation": ("Try team rules", "rollouts.md#simulate-permissions"),

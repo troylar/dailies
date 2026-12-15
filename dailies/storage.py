@@ -7,7 +7,18 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import artifacts, decisions, dependencies, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
+from . import (
+    artifacts,
+    decisions,
+    dependencies,
+    file_limits,
+    hierarchy,
+    privacy,
+    roadmap,
+    rollouts,
+    vault,
+    withdrawals,
+)
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -341,7 +352,13 @@ class Store:
             elif action == "attach":
                 require(feature.key, "Unknown issue.")
                 item = artifacts.change(
-                    self.db, key, author=data.get("user") or actor, at=t, origin=self.origin, **data
+                    self.db,
+                    key,
+                    rules=file_limits.effective(self.db, feature, t),
+                    author=data.get("user") or actor,
+                    at=t,
+                    origin=self.origin,
+                    **data,
                 )
                 changes = feature.change(
                     "record", t, actor, data.get("user", ""), topic=artifacts.TOPIC, payload=item

@@ -357,7 +357,7 @@ dailies attach SHIFT-1 --remove ID
 
 Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
 
-Keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
+By default keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
 
 ## Shift receipts
 
@@ -395,7 +395,7 @@ Open **Local files** under an issue title to see which copy is current, the sour
 
 Replace the uppercase IDs with the ones from your local issue. Adding without a base starts an independent file. When someone has already updated your base, your change becomes a **candidate**. Compare it with the current copy before resolving. Resolution requires the current ID and keeps both parents. If another change arrives, review again. A restore makes a new revision. The original pin stays with the original copy and grants no approval.
 
-The CLI shows a unified diff for printable UTF-8 files up to 16 KiB and 300 lines each. Binary files, larger files and protected workspaces show metadata only. Add `--reserve-mib 500` to an add or restore to request a 500 MiB free-space floor. The local check budgets twice the file size plus 1 MiB before writing. Other applications can still use space during a save. Check the destination before saving a copy. A pin or version history prevents ordinary removal. The 50 slots include all revisions, with one reserved per open candidate for resolution. Each revision has an independent ID. Identical new copies on the same issue reuse storage. This preview has no automatic purge, managed retention or cross-device exchange. Use the matching preview for every writer. Older clients do not understand retention or revision metadata.
+The CLI shows a unified diff for printable UTF-8 files up to 16 KiB and 300 lines each. Binary files, larger files and protected workspaces show metadata only. Add `--reserve-mib 500` to an add or restore to request a 500 MiB free-space floor. The local check budgets twice the file size plus 1 MiB before writing. Other applications can still use space during a save. Check the destination before saving a copy. A pin or version history prevents ordinary removal. The default 50 slots include all revisions, with one reserved per open candidate for resolution. Each revision has an independent ID. Identical new copies on the same issue reuse storage. This preview has no automatic purge, managed retention or cross-device exchange. Use the matching preview for every writer. Older clients do not understand retention or revision metadata.
 
 ## Evidence storage
 
@@ -404,3 +404,37 @@ Run `dailies attach SHIFT-1 --usage` or open **Local files**. Each new attachmen
 Logical bytes count every revision. Stored bytes count each shared payload once plus any older inline files. Saved bytes are the difference. These figures exclude database pages, indexes, journals and backups. Use `dailies storage` for physical database allocation. An older inline file remains readable and keeps its original space. Deleting one reference leaves the other references intact. Removing the last eligible reference frees its content for database reuse. Pinned and versioned files remain protected against ordinary deletion.
 
 Run `dailies attach SHIFT-1 --verify` to read each revision and check its bytes against its recorded SHA-256 digest. This command also counts unreferenced shared payloads. It returns 1 when a discrepancy needs investigation. Missing content appears as **Unavailable** and contributes no bytes to the issue totals. Save a backup for investigation and compare against a trusted prior copy. Verification never deletes or repairs data and cannot authenticate an author or detect coordinated replacement of both the bytes and their recorded digest.
+
+## Attachment limits
+
+Use `dailies attach SHIFT-1 --limits` to see the source, count and space budgets. Before you save a new file, run `dailies attach SHIFT-1 --check screenshot.png`. It reads the proposed file locally and estimates additional file bytes without creating a revision. Check again if another writer saves something. The actual save checks available space and the current limits inside the database transaction.
+
+For a team profile, add the optional `attachments` mapping alongside `stages`. This example uses the defaults.
+
+```yaml
+version: 1
+teams:
+  studio:
+    revision: '1'
+    stages: [build, review, release]
+    attachments:
+      enabled: true
+      max_file_mib: 10
+      max_revisions: 50
+      max_issue_mib: 500
+      reserve_mib: 0
+      warn_percent: 80
+```
+
+Save as `studio.yaml`. Start a local plan with `dailies plan ST-1 "Review the prototype" --config studio.yaml --team studio`. Local plans retain their selected profile. For existing managed projects include the mapping in the [signed rollout](rollouts.md) alongside the required review rules. A changed policy needs a new revision. Current storage rules apply even when earlier delivery checks are retained.
+
+| Limit | Meaning |
+| --- | --- |
+| enabled | Set to false to pause new copies and restores. Existing content remains readable. |
+| max_file_mib | 1–64 MiB per file. Link a larger build to its exact external revision. |
+| max_revisions | 1–200 copies per issue. Each unresolved candidate also reserves one slot for its resolution. |
+| max_issue_mib | 1–12,800 MiB of file contents per issue. Duplicate content reuses bytes but still counts toward revisions. |
+| reserve_mib | Minimum free space to leave on the volume. A higher CLI reserve takes precedence. |
+| warn_percent | 1–100. Show a warning when either reserved and used revision slots or file bytes reach this percentage. |
+
+Lowering a limit never deletes existing evidence. A project above budget may require a reviewed policy change before resolving a conflict. This check covers issue attachments on this device. Other programs, backups, journals, provider quotas and remote devices can consume additional space.

@@ -1,0 +1,92 @@
+"""Versioned attachment budgets. Re-evaluate inside the transaction before saving."""
+
+import shutil
+from pathlib import Path
+
+from . import policy, rollouts
+from .tracker import require
+
+MIB = 1024**2
+DEFAULT = dict(
+    enabled=True, max_file_mib=10, max_revisions=50, max_issue_mib=500, reserve_mib=0, warn_percent=80
+)
+BOUNDS = dict(
+    max_file_mib=(1, 64),
+    max_revisions=(1, 200),
+    max_issue_mib=(1, 12800),
+    reserve_mib=(0, 2**32),
+    warn_percent=(1, 100),
+)
+
+
+def validate(settings):
+    policy.check(
+        isinstance(settings, dict) and not settings.keys() - DEFAULT.keys(), "Unknown attachment limit."
+    )
+    values = DEFAULT | settings
+    policy.check(type(values["enabled"]) is bool, "attachments.enabled must be true or false.")
+    for name, (low, high) in BOUNDS.items():
+        policy.check(
+            type(values[name]) is int and low <= values[name] <= high,
+            f"Choose an integer from {low} to {high} for attachments.{name}.",
+        )
+
+
+def baseline(required, candidate):
+    values = DEFAULT | candidate
+    for name, value in required.items():
+        ok = values[name] >= value if name == "reserve_mib" else values[name] <= value
+        policy.check(ok, f"Attachment baseline would be weakened: {name}.")
+
+
+def effective(db, feature, now):
+    binding = rollouts.current(db, feature.project)
+    settings = feature.profile
+    source = "Plan" if "attachments" in settings else "Defaults"
+    hold = None
+    if binding:
+        # Delivery exceptions on an old plan must not override today's storage limits.
+        body = binding["package"]["body"]
+        settings = body["rules"]
+        source = f"Rollout {body['rollout']}"
+        hold = binding["hold"] or ("Policy expired" if now >= body["expires"] else None)
+    return dict(DEFAULT | settings.get("attachments", {}), source=source, hold=hold)
+
+
+def summary(rules, items):
+    stored = sum(item["stored_bytes"] for item in items)
+    pending = sum(item["status"] == "candidate" for item in items)
+    percent = max(
+        100 * (len(items) + pending) // rules["max_revisions"],
+        100 * stored // (rules["max_issue_mib"] * MIB),
+    )
+    return dict(
+        rules,
+        stored_bytes=stored,
+        revisions=len(items),
+        reserved_slots=pending,
+        percent=percent,
+        warning=percent >= rules["warn_percent"],
+    )
+
+
+def check(db, rules, items, size, shared, *, candidate=False, resolve=False, reserve=0):
+    require(rules["enabled"] and not rules["hold"], "New attachments paused by project policy.")
+    require(size <= rules["max_file_mib"] * MIB, "File exceeds the attachment size limit.")
+    report = summary(rules, items)
+    count = len(items) + 1 + report["reserved_slots"] + int(candidate) - int(resolve)
+    require(
+        count <= rules["max_revisions"],
+        "Revision limit reached. One slot is reserved per unresolved candidate.",
+    )
+    extra = 0 if shared else size
+    require(report["stored_bytes"] + extra <= rules["max_issue_mib"] * MIB, "Issue storage limit reached.")
+    file = db.execute("PRAGMA database_list").fetchone()[2]
+    floor = max(reserve, rules["reserve_mib"])
+    if file:
+        estimate = 2 * extra + MIB
+        require(
+            shutil.disk_usage(Path(file).parent).free >= estimate + floor * MIB,
+            "Insufficient free space for the copy, journal and chosen reserve.",
+        )
+    return dict(file_bytes=size, additional_bytes=extra, reserve_mib=floor)

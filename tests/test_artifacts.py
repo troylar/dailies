@@ -194,7 +194,7 @@ class Attachments(unittest.TestCase):
         candidate = self.revision(b"sibling", "--base", base)
         before = self.command("attach", "A", "--json")
         events = self.command("timeline", "A", "--json")
-        with patch("dailies.artifacts.shutil.disk_usage") as disk:
+        with patch("dailies.file_limits.shutil.disk_usage") as disk:
             disk.return_value.free = 2 * 1024**2
             with self.assertRaisesRegex(Error, "Insufficient"):
                 self.command(
@@ -275,3 +275,66 @@ class Attachments(unittest.TestCase):
         self.command("attach", "A", "--restore", original, "--base", updated, "--reason", "Restore")
         report = json.loads(self.command("attach", "A", "--usage", "--json"))
         self.assertEqual(report, dict(logical_bytes=18, stored_bytes=12, saved_bytes=6, revisions=4))
+
+    def test_limits_and_dry_run(self):
+        config = self.path.parent / "limits.yaml"
+        config.write_text("""version: 1
+teams:
+  web:
+    revision: '1'
+    stages: [review]
+    attachments: {max_file_mib: 1, max_issue_mib: 1, max_revisions: 3, warn_percent: 60}
+""")
+        self.command("plan", "A", "Test", "--config", str(config), "--team", "web")
+        file = self.path.parent / "item"
+        file.write_bytes(b"x" * (1024**2))
+        before = self.command("timeline", "A", "--json")
+        self.assertIn("Would add 1,048,576", self.command("attach", "A", "--check", str(file)))
+        self.assertEqual(before, self.command("timeline", "A", "--json"))
+        self.command("attach", "A", "--add", str(file))
+        self.assertIn("Near limit", self.command("attach", "A", "--limits"))
+        self.assertEqual(
+            json.loads(self.command("attach", "A", "--check", str(file), "--json"))["estimate"][
+                "additional_bytes"
+            ],
+            0,
+        )
+        info = web.view(self.path, "view=work&key=A", None, True)[2]["issue"]["file_limits"]
+        self.assertTrue(info["warning"])
+        self.assertEqual(info["source"], "Plan")
+        self.assertEqual(info["max_revisions"], 3)
+        file.write_bytes(b"extra")
+        with self.assertRaisesRegex(Error, "Issue storage"):
+            self.command("attach", "A", "--add", str(file))
+        file.write_bytes(b"z" * (1024**2 + 1))
+        with self.assertRaisesRegex(Error, "size limit"):
+            self.command("attach", "A", "--check", str(file))
+
+    def test_two_writers_last_slot(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+
+        store = Store(self.path)
+        self.addCleanup(store.db.close)
+        store.write(
+            "A",
+            "plan",
+            "Sam",
+            title="Final slot",
+            profile={"stages": ["test"], "attachments": {"max_revisions": 1}},
+        )
+        sample = self.path.parent / "sample"
+        sample.write_text("Evidence")
+
+        def submit(name):
+            s = Store(self.path)
+            with closing(s.db):
+                try:
+                    s.write("A", "attach", name, add=str(sample))
+                except Error as e:
+                    self.assertIn("Revision limit", str(e))
+                    return False
+                return True
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(submit, ["Sam", "Maya"])), 1)

@@ -18,6 +18,7 @@ from . import (
     changelog,
     continuity,
     decisions,
+    file_limits,
     handoff,
     hierarchy,
     hook_scope,
@@ -364,6 +365,9 @@ def view(
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["description"] = description(feature)
                 detail["attachments"] = artifacts.listing(store.db, feature.key)
+                detail["file_limits"] = file_limits.summary(
+                    file_limits.effective(store.db, feature, now), detail["attachments"]
+                )
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = (

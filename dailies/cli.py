@@ -306,6 +306,10 @@ Start here
     update.add_argument(
         "--verify", action="store_true", help="verify stored attachment bytes without modifying them"
     )
+    update.add_argument(
+        "--check", metavar="FILE", type=clean, help="estimate a new local attachment without saving"
+    )
+    update.add_argument("--limits", action="store_true", help="show effective attachment budgets")
     update.add_argument("--usage", action="store_true", help="compare logical and stored attachment bytes")
     update.add_argument("--remove", metavar="ID", type=clean)
     update.add_argument("--get", metavar="ID", type=clean)
@@ -773,6 +777,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
             )
             store.db.execute("BEGIN")
             require(store.read(key).key, "Unknown issue.")
+            if opts["check"] or opts["limits"]:
+                require(not opts["output"], "Limits are displayed locally.")
+                return artifacts.budget(store, key, opts["check"], as_json)
             if opts["verify"]:
                 require(not opts["output"], "Verification is displayed locally.")
                 return artifacts.audit(store.db, key, as_json)

@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Attachment limits": 165,
             "Evidence storage": 164,
             "File history": 160,
             "Approval simulation": 155,
@@ -62,6 +63,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Attachment limits",
+                "Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.",
+                "dailies attach APP-7 --limits",
+            ),
             (
                 "Evidence storage",
                 "Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.",
