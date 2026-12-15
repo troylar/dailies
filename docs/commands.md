@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 83 commands with `dailies` or `python -m dailies`.
+Use these 84 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -746,6 +746,14 @@ Write a dashboard snapshot to a new local folder.
 
 ```text
 dailies report [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --revision REVISION --output OUTPUT view_id
+```
+
+### client-board
+
+Build an offline board from a curated YAML file.
+
+```text
+dailies client-board [-h] -o OUTPUT [--json] file
 ```
 
 ### publish

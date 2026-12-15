@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Offline client board
+
+Export curated stories and share a standalone board for offline priority review.
+
+`dailies client-board examples/client-board.yaml -o client.html`
+
+[Build a client board](reports.md#export-a-client-board) · [#194](https://github.com/troylar/dailies/issues/194)
+
 ### Workflow preview
 
 Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.

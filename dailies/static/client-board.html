@@ -1,0 +1,197 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Client priorities · Dailies</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#172f38,#e7f1f4);--quiet:light-dark(#48616b,#b2c8d0);--paper:light-dark(#fcfcf9,#14222d);--sheet:light-dark(#f0f5f2,#192f39);--line:light-dark(#cddcd9,#365360);--green:light-dark(#066956,#90e4c5);--warn:light-dark(#904700,#ffc18a);--select:light-dark(#def4eb,#21463f)}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,sans-serif}button,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;font-weight:600;font-size:14px;min-height:40px;padding:7px 10px;border-radius:7px;color:var(--green)}button:hover:not(:disabled){background:var(--select)}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible{outline:3px solid var(--green);outline-offset:2px}header{background:#112738;color:#e5f3f7}header div,main{max-width:1190px;margin:auto;padding:0 4vw}header div,.bar,.pair{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}header div{min-height:64px;padding-block:10px}header b{font:bold 24px Georgia}header i{color:#90e4c5}header small{color:#cae0e8}main{padding-block:42px 70px}.label{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--quiet)}h1,h2{font:normal clamp(36px,5vw,62px)/1.03 Georgia;letter-spacing:-.035em;margin:12px 0}h2{font-size:32px;line-height:1.12}p,small{color:var(--quiet)}p{margin:9px 0 20px}main>p{max-width:65ch}.primary{background:var(--green);color:var(--paper);padding-inline:17px}.primary:hover:not(:disabled){color:var(--green);outline:1px solid var(--green)}.board{display:grid;grid-template-columns:1.08fr 1fr;gap:4vw;margin-top:24px;align-items:start}.story{display:flex;align-items:center;gap:12px;border:1px solid var(--line);padding:10px 8px 10px 15px;border-radius:12px;margin-top:10px}.story[aria-current=true]{background:var(--select);border-color:var(--green)}.story.over{box-shadow:0 -4px var(--green)}.open{flex:1;text-align:left;color:var(--ink);font-size:16px;padding:7px 2px}.open small{display:block;font-size:13px;font-weight:500;margin:4px 0}.rank{font:26px Georgia;color:var(--quiet);cursor:grab}.move{display:grid}.move button{font-size:18px;width:42px}.delivery{color:var(--green)}.warn{color:var(--warn)}article{background:var(--sheet);border-radius:16px;padding:26px;min-width:0}hr{border:0;border-top:1px solid var(--line);margin:20px 0}#updates p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 14px}textarea{width:100%;border:1px solid var(--line);border-radius:8px;display:block;padding:10px;background:var(--paper);margin:12px 0 6px;resize:vertical}#receipt{margin-top:12px;color:var(--green);font-size:14px}#receipt:empty{display:none}.demo{border-top:1px solid var(--line);padding-top:16px;font-size:14px;margin-top:20px}.sample{display:flex;gap:12px;align-items:center;margin:8px 0}.sample svg{width:85px;flex:none}.sample small{font-weight:500}#example[hidden]{display:none}#delivery{font-size:14px;font-weight:650}#panel .pair{gap:5px}#panel button{padding-inline:8px}
+@media(max-width:760px){.board{grid-template-columns:1fr;gap:20px}main{padding:24px 16px}.story{gap:10px}.move{display:flex}.move button{width:36px}.rank{font-size:21px}article{padding:18px}header div{gap:4px}header small{font-size:12px}.bar{gap:6px}.open{font-size:15px}}
+
+#review{margin:0 0 20px;padding:16px 20px;background:var(--sheet);border:1px solid var(--line);border-radius:12px}
+#review h2{font:26px Georgia,serif;margin:0}
+#review p{margin:6px 0 12px}
+#review .options{display:flex;flex-wrap:wrap;gap:6px}
+#compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#compare[hidden]{display:none}
+#compare ol{padding-left:22px;margin-top:6px}
+#compare li{margin:4px 0}
+@media(max-width:480px){#compare{grid-template-columns:1fr;gap:4px}}
+</style>
+<header><div><b><i>❯</i> Dailies</b><small>Client priorities · Offline</small></div></header>
+<main><div class="label" id="board-name"></div><div class="bar"><h1>What comes next?</h1><div><button id="reset">Reset</button> <button class="primary" id="request" disabled>Request this order</button></div></div>
+<p>Drag a story or use the arrows to rank your requests. The team confirms schedule changes separately.</p>
+<div id="receipt" role="status"></div>
+<section id="review" hidden aria-labelledby="review-title">
+<h2 id="review-title" tabindex="-1">Priority request</h2>
+<p id="review-detail"></p>
+<div id="compare" hidden>
+<div><b>Your order</b><ol id="proposed-order"></ol></div>
+<div><b>Latest accepted order</b><ol id="accepted-order"></ol></div>
+</div>
+<div class="options">
+<button id="download">Download priority request</button>
+<button id="accept">Simulate team acceptance</button>
+<button id="competing">Simulate a competing edit</button>
+<button id="keep" hidden>Keep my order as a draft</button>
+<button id="load" hidden>Use latest accepted order</button>
+</div>
+</section>
+<div class="board"><section aria-label="Requested order"><div class="pair"><b>Requested order</b><small id="change">4 stories</small></div><div id="cards"></div>
+<p class="demo">Drafts and simulated decisions stay in this tab until you reload.</p></section>
+<article id="panel" tabindex="-1"><div class="pair"><span id="code" class="label"></span><span id="delivery"></span></div><h2 id="title"></h2><p id="why"></p>
+<b>Team update</b><p id="update"></p><hr><b>Shared notes</b><div id="updates"></div>
+<label for="note" class="label">Your note</label><textarea id="note" maxlength="1200" rows="3" placeholder="Describe what would help…"></textarea>
+<div id="example" hidden></div><div class="pair"><button id="attach">+ Sample screenshot</button><button id="add" class="primary" disabled>Add note</button></div></article></div></main>
+<script>
+const el=id=>document.getElementById(id);
+const board=__DAILIES_CLIENT_BOARD__;
+const stories=board.stories.map(story=>[story.id,story.title,story.status,story.description,story.update,story.note]);
+const escapeHTML=value=>value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+el("board-name").textContent=board.name;
+let order,current,notes,drafts,drag;
+let accepted,revision,pending,reviewedRevision;
+
+function sameOrder(a,b){
+ return a.every((story,index)=>story===b[index]);
+}
+
+function fillOrder(id,items){
+ const list=el(id);
+ list.replaceChildren();
+ for(const index of items){
+  const entry=document.createElement("li");
+  entry.textContent=stories[index][1];
+  list.append(entry);
+ }
+}
+
+function renderReview(){
+ const conflict=pending && pending.revision!==revision;
+ el("review").hidden=!pending;
+ el("accept").hidden=!!conflict;
+ el("download").disabled=!!conflict;
+ el("competing").hidden=!!conflict;
+ el("keep").hidden=!conflict;
+ el("load").hidden=!conflict;
+ el("compare").hidden=!conflict;
+ if(!pending)return;
+ el("review-title").textContent=conflict?"The priority order changed":"Awaiting team confirmation";
+ el("review-detail").textContent=conflict
+  ?"Another editor changed the accepted order while you were drafting. Compare both orders before resubmitting."
+  :"The request uses accepted revision "+pending.revision+". Try an acceptance or a competing edit.";
+ if(conflict){
+  fillOrder("proposed-order",pending.order);
+  fillOrder("accepted-order",accepted);
+ }
+}
+const sample='<div class="sample"><svg viewBox="0 0 110 68" role="img" aria-label="Fictional booking screen"><rect width="110" height="68" rx="4" fill="#f1f5ee"/><path fill="#1e3840" d="M0 0h110v13H0z"/><path stroke="#71928a" stroke-width="4" d="M9 23h58M9 33h88M9 43h48"/><rect x="62" y="50" width="37" height="11" rx="3" fill="#05715c"/></svg><small>booking.png · Example only</small></div>';
+function render(focus){
+ const changed=!sameOrder(order,accepted);
+ el("change").textContent=pending ? (pending.revision===revision?"Request pending":"Review needed") : changed?"Draft order":"Accepted · revision "+revision;
+ el("request").disabled=!!pending || !changed;
+ renderReview();
+ el("cards").innerHTML=order.map((i,n)=>'<div class="story" draggable="true" data-index="'+n+'" aria-current="'+(i===current)+'"><span class="rank">0'+(n+1)+'</span><button class="open">'+escapeHTML(stories[i][1])+'<small>'+stories[i][0]+' · '+escapeHTML(stories[i][2])+'</small></button><div class="move"><button aria-label="Move '+stories[i][0]+' up" '+(n&&!pending?'':'disabled')+'>↑</button><button aria-label="Move '+stories[i][0]+' down" '+(n===order.length-1||pending?'disabled':'')+'>↓</button></div></div>').join("");
+ for(const row of document.querySelectorAll(".story")){
+ const n=Number(row.dataset.index),i=order[n];const [open,up,down]=row.querySelectorAll("button");
+ open.onclick=()=>{current=i;render(i);detail();if(innerWidth<=760)el("panel").focus()};
+ up.onclick=()=>move(n,n-1);down.onclick=()=>move(n,n+1);
+ row.ondragstart=e=>{drag=n;e.dataTransfer.setData("text/plain",stories[i][0])};
+ row.ondragover=e=>{if(drag!=null){e.preventDefault();row.classList.add("over")}};
+ row.ondragleave=()=>row.classList.remove("over");
+ row.ondragend=()=>{drag=null;document.querySelectorAll(".over").forEach(r=>r.classList.remove("over"))};
+ row.ondrop=e=>{e.preventDefault();if(drag!=null)move(drag,n);drag=null};
+ row.draggable=!pending;
+ if(i===focus)open.focus({preventScroll:true});
+ }}
+function move(from,to){
+ if(pending || to<0 || to>=order.length)return;
+ const [i]=order.splice(from,1);order.splice(to,0,i);
+ el("receipt").textContent=stories[i][1]+" moved to position "+(to+1)+". The delivery schedule is unchanged.";
+ render(i);
+}
+function detail(){
+ const [key,title,state,why,update]=stories[current];
+ el("code").textContent=key;el("title").textContent=title;el("why").textContent=why;el("update").textContent=update;
+ el("delivery").textContent=state;el("delivery").className=state==="Needs your input"?"warn":"delivery";
+ el("updates").replaceChildren();
+ notes[current].forEach(note=>{
+ const author=document.createElement("small");author.textContent=note.author;const p=document.createElement("p");p.textContent=note.text;
+ if(note.file)p.insertAdjacentHTML("beforeend",sample);
+ el("updates").append(author,p)
+ }); el("note").value=drafts[current].text;edit();
+}
+function edit(){const d=drafts[current];d.text=el("note").value;el("add").disabled=!d.text.trim()&&!d.file;el("example").hidden=!d.file;el("example").innerHTML=sample;el("attach").textContent=d.file?"Remove screenshot":"+ Sample screenshot"}
+el("note").oninput=edit;
+el("attach").onclick=()=>{drafts[current].file=!drafts[current].file;edit()};
+el("add").onclick=()=>{notes[current].push({...drafts[current],author:"You · Preview"});drafts[current]={text:"",file:false};detail();el("note").focus()};
+el("request").onclick=()=>{
+ if(pending || !reviewedRevision || sameOrder(order,accepted))return;
+ pending={order:order.slice(),revision:reviewedRevision};
+ render();
+ el("receipt").textContent="Request recorded. Awaiting team confirmation.";
+ el("review-title").focus();
+};
+el("download").onclick=()=>{
+ if(!pending || pending.revision!==revision)return;
+ const request={
+  version:1,
+  board:board.name,
+  baseRevision:pending.revision,
+  orderedStories:pending.order.map(index=>stories[index][0])
+ };
+ const blob=new Blob([JSON.stringify(request,null,2)+"\n"],{type:"application/json"});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement("a");
+ link.href=url;
+ link.download="dailies-priority-request.json";
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+el("accept").onclick=()=>{
+ if(!pending || pending.revision!==revision)return;
+ accepted=pending.order.slice();
+ revision++;
+ reviewedRevision=revision;
+ pending=null;
+ render();
+ el("receipt").textContent="Accepted as priority revision "+revision+". The delivery schedule is unchanged.";
+ el("reset").focus();
+};
+el("competing").onclick=()=>{
+ if(!pending || pending.revision!==revision || accepted.length<2)return;
+ accepted=accepted.slice();
+ const alternate=accepted.findIndex((story,index)=>index>0 && story!==pending.order[0]);
+ if(alternate<0)accepted.reverse();
+ else accepted.unshift(...accepted.splice(alternate,1));
+ revision++;
+ render();
+ el("receipt").textContent="Updated order available. Review revision "+revision+" before requesting a change.";
+ el("review-title").focus();
+};
+function reconcile(useLatest){
+ if(!pending || pending.revision===revision)return;
+ order=(useLatest?accepted:pending.order).slice();
+ reviewedRevision=revision;
+ pending=null;
+ render();
+ el("receipt").textContent=useLatest
+  ?"Loaded accepted revision "+revision+"."
+  :"Draft kept. Request this order when you are ready to submit it against revision "+revision+".";
+ (useLatest?el("reset"):el("request")).focus();
+}
+el("keep").onclick=()=>reconcile(false);
+el("load").onclick=()=>reconcile(true);
+
+function reset(){
+ order=stories.map((_,index)=>index);
+ accepted=order.slice();
+ revision=reviewedRevision=board.revision;
+ pending=null;
+ current=0;
+ notes=stories.map(story=>story[5]?[{author:"Shared note",text:story[5]}]:[]);
+ drafts=stories.map(()=>({text:"",file:false}));
+ el("receipt").textContent="";
+ render();
+ detail();
+}
+el("reset").onclick=reset;reset();
+</script></html>

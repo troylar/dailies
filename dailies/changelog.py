@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Offline client board": 194,
             "Workflow preview": 193,
             "Background dashboard": 197,
             "Issue filters": 192,
@@ -76,6 +77,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Offline client board",
+                "Export curated stories and share a standalone board for offline priority review.",
+                "dailies client-board examples/client-board.yaml -o client.html",
+            ),
             (
                 "Workflow preview",
                 "Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.",

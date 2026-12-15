@@ -72,3 +72,18 @@ The built-in templates are in `dailies/status.html` and `dailies/status.md`. The
 ## Incident review
 
 [Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Export a client board
+
+Use a curated YAML file for an offline review with a client. List the stories in their current accepted priority order and set the revision your team is reviewing.
+
+<!-- walkthrough -->
+```sh
+dailies client-board examples/client-board.yaml -o client.html
+```
+
+Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON identifies the board, base revision and ordered story IDs. A team can use it as input to a future review. Acceptance and competing edits in the HTML are simulations. The board does not process actual approvals or synchronize with a Dailies workspace.
+
+Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes you type into the HTML and its sample screenshot stay in the open tab and are excluded from the downloaded request.
+
+The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.

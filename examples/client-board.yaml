@@ -1,0 +1,21 @@
+name: Harbor / Booking portal
+revision: 12
+stories:
+  - id: HB-41
+    title: Change a reservation
+    status: In review
+    description: Let guests change the arrival date online.
+    update: The team is reviewing how the change affects price.
+    note: Show the price difference before confirming.
+  - id: HB-52
+    title: Send a receipt by email
+    status: Scheduled
+    description: Give guests a receipt they can forward.
+    update: The team scheduled this for the next delivery.
+    note: Include the booking reference.
+  - id: HB-38
+    title: Show accessible rooms
+    status: Needs your input
+    description: Let guests narrow search results to rooms that meet their needs.
+    update: Which room details belong in search results?
+    note: A step-free entrance is the first thing our guests ask about.
