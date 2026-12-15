@@ -791,6 +791,41 @@ dailies kit-review signed-kit.json --project Store --trust PUBLIC_KEY
 
 Use the public key printed by key generation. Review requires that exact key on signed bundles. If you expect a signed kit, always pass `--trust`. An unsigned replacement is then rejected. The signature covers the project, expiry, manifest digest and every resource. For a known revoked signing key, pass its printed **Signing key SHA-256** value to `--withdrawn`. Keep the private key outside the shared folder. Team key assignment, rotation and up-to-date withdrawals come from your team's trusted channel. The verifier uses [the existing Ed25519 library](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/).
 
+### Review against a signed publisher roster
+
+A project can authorize multiple kit publishers with one signed roster. The team
+authority uses a dedicated signing key and sends its public key and current roster
+revision to recipients through a trusted channel. Keep the authority and publisher
+private keys outside shared storage.
+
+Save a roster as YAML. Replace `PUBLISHER_KEY` with a kit publisher's raw public
+key from `dailies policy keygen`, and choose a future UTC expiry date.
+
+```yaml
+project: Store
+revision: 1
+expires: 2027-12-01
+publishers:
+  - "PUBLISHER_KEY"
+withdrawn: []
+```
+
+```sh
+dailies policy keygen ./kit-authority.key
+dailies kit-roster roster.yaml --signing-key ./kit-authority.key --output roster-1.json
+dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
+  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1
+```
+
+A new revision can add or remove publishers, including withdrawing all publishers
+with `publishers: []`. Keep known withdrawn key, bundle, manifest and resource digests
+in `withdrawn`. Recipients can add their own withdrawals with `--withdrawn`.
+Publish a new file and communicate the new revision each time. A reviewer supplying
+that revision rejects older files, wrong-project rosters, expired rosters and
+publishers outside the roster. The verifier works offline and uses the supplied
+checkpoint. The team's trusted channel provides confirmation that the checkpoint
+is current.
+
 ## Profile photos
 
 Initials work offline. In a preview environment with the `protected` and

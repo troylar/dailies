@@ -74,7 +74,7 @@ Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for 
 
 ### Local kits
 
-Export pinned guides and checklists in an offline kit and optionally verify the publisher key.
+Export pinned guides and checklists in an offline kit. Verify publishers directly or against a signed project roster.
 
 `dailies kit --help`
 

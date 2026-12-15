@@ -18,6 +18,9 @@ MAX_BUNDLE = 2 * 1024 * 1024
 PORTABLE = "dailies.passive-kit.v1"
 SIGNATURE = "dailies.passive-kit.signature.v1"
 SIGNING_DOMAIN = SIGNATURE.encode("ascii") + b"\0"
+ROSTER_FORMAT = "dailies.passive-kit.roster.v1"
+ROSTER_DOMAIN = ROSTER_FORMAT.encode("ascii") + b"\0"
+MAX_ROSTER = 64 * 1024
 
 
 def register(sub):
@@ -30,7 +33,15 @@ def register(sub):
         "--trust", metavar="PUBLIC_KEY", help="require a signature from this exact Ed25519 key"
     )
     review.add_argument("--expect", metavar="SHA256", help="expected exact bundle digest")
+    review.add_argument("--roster", help="signed project publisher roster")
+    review.add_argument("--authority", metavar="PUBLIC_KEY", help="trusted team authority key")
+    review.add_argument("--checkpoint", type=int, metavar="REVISION", help="expected exact roster revision")
     review.add_argument("--json", action="store_true")
+    roster = sub.add_parser("kit-roster", help="Sign a project publisher roster offline")
+    roster.add_argument("file", help="roster YAML")
+    roster.add_argument("--signing-key", required=True)
+    roster.add_argument("--output", required=True)
+    roster.add_argument("--json", action="store_true")
 
 
 NOTICE = "Local comparison only. Publisher, authorization and revocation freshness unverified. Nothing installed."
@@ -153,6 +164,100 @@ def sealing_key(file):
     return Ed25519PrivateKey.from_private_bytes(raw)
 
 
+def read_roster(file):
+    with Path(file).expanduser().open("rb") as stream:
+        raw = stream.read(MAX_ROSTER + 1)
+    require(len(raw) <= MAX_ROSTER, "Kit roster exceeds 64 KiB.")
+    return raw
+
+
+def hex_values(values, limit):
+    return (
+        isinstance(values, list)
+        and len(values) <= limit
+        and all(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) for value in values)
+        and len(set(values)) == len(values)
+    )
+
+
+def validate_roster(body):
+    require(
+        isinstance(body, dict)
+        and body.keys() == {"format", "project", "revision", "expires", "publishers", "withdrawn"}
+        and body["format"] == ROSTER_FORMAT
+        and policy.label(body["project"])
+        and len(body["project"]) <= 160
+        and type(body["revision"]) is int
+        and 0 < body["revision"] < 2**63
+        and hex_values(body["publishers"], 32)
+        and hex_values(body["withdrawn"], 512),
+        "Invalid kit roster fields. Use distinct lowercase keys and digests.",
+    )
+    try:
+        expires = date.fromisoformat(body["expires"])
+    except (ValueError, TypeError) as exc:
+        raise Error("Invalid kit roster expiry.") from exc
+    require(expires > datetime.now(timezone.utc).date(), "Kit roster expired.")
+
+
+def sign_roster(file, signing_key, output, as_json):
+    raw = read_roster(file)
+    try:
+        spec = policy.load_yaml(raw.decode("utf-8"))
+    except (policy.ConfigError, UnicodeError, OverflowError) as exc:
+        raise Error("Invalid kit roster YAML.") from exc
+    require(isinstance(spec, dict) and "format" not in spec, "Expected a kit roster YAML mapping.")
+    body = dict(spec, format=ROSTER_FORMAT)
+    if type(body.get("expires")) is date:
+        body["expires"] = body["expires"].isoformat()
+    validate_roster(body)
+    key = sealing_key(signing_key)
+    authority = key.public_key().public_bytes_raw().hex()
+    require(authority not in body["publishers"], "Use a separate roster authority key.")
+    signature = key.sign(ROSTER_DOMAIN + rollouts.encoded(body))
+    path = Path(output).expanduser()
+    require(path.suffix.lower() == ".json", "Choose a new .json roster file.")
+    raw = rollouts.encoded(dict(roster=body, signature=signature.hex()))
+    rollouts.private_file(path, lambda temporary: temporary.write_bytes(raw))
+    if as_json:
+        print(json.dumps(dict(project=body["project"], revision=body["revision"], file=str(path))))
+    else:
+        print("Saved kit roster", body["revision"], "for", body["project"], "to", path)
+
+
+def verify_roster(file, project, authority, checkpoint, trust):
+    require(
+        authority and re.fullmatch("[0-9a-f]{64}", authority) and checkpoint is not None and trust,
+        "Supply --authority, --checkpoint and --trust with --roster.",
+    )
+    raw = read_roster(file)
+    try:
+        package = json.loads(raw.decode("utf-8"), object_pairs_hook=policy.unique_object)
+    except (ValueError, RecursionError) as exc:
+        raise Error("Invalid kit roster JSON.") from exc
+    require(
+        isinstance(package, dict)
+        and package.keys() == {"roster", "signature"}
+        and isinstance(package["signature"], str)
+        and re.fullmatch("[0-9a-f]{128}", package["signature"]),
+        "Invalid kit roster signature envelope.",
+    )
+    body = package["roster"]
+    validate_roster(body)
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(authority)).verify(
+            bytes.fromhex(package["signature"]), ROSTER_DOMAIN + rollouts.encoded(body)
+        )
+    except InvalidSignature as exc:
+        raise Error("Kit roster signature verification failed.") from exc
+    require(body["project"] == project, "Kit roster project mismatch.")
+    require(body["revision"] == checkpoint, "Kit roster revision differs from the expected checkpoint.")
+    require(
+        authority != trust and trust in body["publishers"], "Publisher is outside the trusted kit roster."
+    )
+    return body["withdrawn"]
+
+
 def seal(bundle, key):
     signature = key.sign(SIGNING_DOMAIN + rollouts.encoded(bundle))
     return dict(format=SIGNATURE, bundle=bundle, signature=signature.hex())
@@ -220,6 +325,8 @@ def show(result, as_json):
     if result.get("signer_digest"):
         print("Signing key SHA-256", result["signer_digest"])
     print("Local kit ·", result["project"], "· expires", result["expires"], "UTC")
+    if result.get("roster_revision"):
+        print("Kit roster revision", result["roster_revision"])
     if result.get("file"):
         print("Saved", result["file"])
     if result.get("bundle_digest"):
@@ -238,8 +345,24 @@ def show(result, as_json):
             print("│", line)
 
 
-def review(file, project, preview, withdrawn, expect, trust, as_json):
+def review(
+    file,
+    project,
+    preview,
+    withdrawn,
+    expect,
+    trust,
+    as_json,
+    *,
+    roster=None,
+    authority=None,
+    checkpoint=None,
+):
     validate_withdrawn(withdrawn)
+    if roster:
+        withdrawn = [*withdrawn, *verify_roster(roster, project, authority, checkpoint, trust)]
+    else:
+        require(authority is None and checkpoint is None, "Use --authority and --checkpoint with --roster.")
     with Path(file).expanduser().open("rb") as stream:
         body = stream.read(MAX_BUNDLE + 1)
     require(len(body) <= MAX_BUNDLE, "Kit bundle exceeds 2 MiB.")
@@ -278,6 +401,11 @@ def review(file, project, preview, withdrawn, expect, trust, as_json):
         result["signer_digest"] = signer
         result["notice"] = (
             "Signature verified with the supplied key. Check project authority and current withdrawals."
+        )
+    if roster:
+        result["roster_revision"] = checkpoint
+        result["notice"] = (
+            "Publisher verified against the supplied roster checkpoint. Confirm that checkpoint is current."
         )
     for item in entries:
         require(

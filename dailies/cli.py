@@ -47,7 +47,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -694,6 +694,8 @@ def main(args):
         return client_board.export(as_json=as_json, **opts)
     if action == "kit-review":
         return kits.review(as_json=as_json, **opts)
+    if action == "kit-roster":
+        return kits.sign_roster(as_json=as_json, **opts)
     if action == "scheme":
         return schemes.show(as_json=as_json, **opts)
     if action == "permissions":

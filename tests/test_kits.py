@@ -215,3 +215,97 @@ class Kits(unittest.TestCase):
             self.assertRaisesRegex(Error, "owner-only"),
         ):
             kits.sealing_key(key)
+
+    def test_publisher_roster_offline_review(self):
+        from dailies import rollouts
+
+        _, publisher, bundle, receipt = self.signing_fixture()
+        authority = self.root / "authority.key"
+        authority_public = rollouts.generate(authority)["public_key"]
+        source = self.root / "roster.yaml"
+        roster = self.root / "roster.json"
+        spec = dict(project="Store", revision=2, expires="2090-10-21", publishers=[publisher], withdrawn=[])
+        issue = ("kit-roster", str(source), "--signing-key", str(authority))
+        review = ("kit-review", str(bundle), "--project", "Store", "--trust", publisher)
+        options = ("--roster", str(roster), "--authority", authority_public, "--checkpoint", "2")
+        store = self.root / "empty.db"
+        source.write_text(json.dumps(spec))
+        with patch.dict(os.environ, DAILIES_DB=str(store)):
+            summary = json.loads(self.cmd(*issue, "--output", str(roster), "--json"))
+            self.assertEqual(summary["revision"], 2)
+            result = json.loads(self.cmd(*review, *options, "--json"))
+            self.assertEqual(result["roster_revision"], 2)
+            self.assertIn("Kit roster revision 2", self.cmd(*review, *options))
+            self.assertFalse(store.exists())
+        with self.assertRaises(FileExistsError):
+            self.cmd(*issue, "--output", str(roster))
+        for args, message in (
+            (options[:-2], "Supply --authority"),
+            (options[-2:], "with --roster"),
+            ((*options[:-1], "3"), "checkpoint"),
+            ((*options, "--project", "Other"), "project mismatch"),
+            ((*options, "--trust", authority_public), "outside"),
+            ((*options, "--authority", publisher), "verification failed"),
+            ((*options, "--withdrawn", receipt["bundle_digest"]), "Withdrawn kit bundle"),
+        ):
+            with self.subTest(args=args), self.assertRaisesRegex(Error, message):
+                self.cmd(*review, *args)
+        data = json.loads(roster.read_text())
+        for changed, message in (
+            (b"x", "JSON"),
+            (b'{"roster":{},"roster":{}}', "JSON"),
+            (b" " * 65537, "64 KiB"),
+            (json.dumps(dict(data, signature=0)).encode(), "signature envelope"),
+            (
+                json.dumps(dict(data, roster=dict(data["roster"], revision=3))).encode(),
+                "verification failed",
+            ),
+        ):
+            roster.write_bytes(changed)
+            with self.assertRaisesRegex(Error, message):
+                self.cmd(*review, *options)
+        for withdrawn, message in (
+            ([receipt["signer_digest"]], "Withdrawn kit signing key"),
+            ([self.guide["sha256"]], "withdrawn kit resource"),
+        ):
+            source.write_text(json.dumps(dict(spec, withdrawn=withdrawn)))
+            roster.unlink()
+            self.cmd(*issue, "--output", str(roster))
+            with self.assertRaisesRegex(Error, message):
+                self.cmd(*review, *options)
+        source.write_text(json.dumps(dict(spec, publishers=[])))
+        roster.unlink()
+        self.cmd(*issue, "--output", str(roster))
+        with self.assertRaisesRegex(Error, "outside"):
+            self.cmd(*review, *options)
+
+    def test_invalid_rosters_never_write_output(self):
+        from dailies import rollouts
+
+        authority = self.root / "authority.key"
+        public = rollouts.generate(authority)["public_key"]
+        source = self.root / "roster.yaml"
+        roster = self.root / "roster.json"
+        args = ("kit-roster", str(source), "--signing-key", str(authority))
+        spec = dict(project="Store", revision=1, expires="2090-10-21", publishers=[], withdrawn=[])
+        for changed, message in (
+            (b"x: [", "YAML"),
+            (b"[]", "mapping"),
+            (json.dumps(dict(spec, format="x")).encode(), "mapping"),
+            (json.dumps(dict(spec, revision=True)).encode(), "fields"),
+            (json.dumps(dict(spec, publishers=["a" * 64] * 2)).encode(), "fields"),
+            (json.dumps(dict(spec, withdrawn=["wrong"])).encode(), "fields"),
+            (json.dumps(dict(spec, expires="2001-01-01")).encode(), "expired"),
+            (json.dumps(dict(spec, expires="future")).encode(), "expiry"),
+            (json.dumps(dict(spec, publishers=[public])).encode(), "separate"),
+        ):
+            source.write_bytes(changed)
+            with self.assertRaisesRegex(Error, message):
+                self.cmd(*args, "--output", str(roster))
+            self.assertFalse(roster.exists())
+        source.write_text(
+            "project: Store\nrevision: 1\nexpires: 2090-10-21\npublishers: []\nwithdrawn: []\n"
+        )
+        with self.assertRaisesRegex(Error, "new .json"):
+            self.cmd(*args, "--output", str(self.root / "roster.txt"))
+        self.assertIn("Saved kit roster 1", self.cmd(*args, "--output", str(roster)))
