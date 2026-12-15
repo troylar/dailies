@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Issue dependencies
+
+Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.
+
+`dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'`
+
+[Track dependencies](docs/hierarchy.md#dependencies) · [#150](https://github.com/troylar/dailies/issues/150)
+
 ### Storage trends
 
 Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.

@@ -765,6 +765,20 @@ def hierarchy_demo(store):
         ("SEC-18", "AUTH-SLICE"),
     ):
         put(child, 0, "parent", parent=parent)
+    put(
+        "PORTAL-200",
+        0,
+        "depends",
+        add="example/security#18",
+        condition="Confirm the audit evidence before rollout",
+    )
+    put(
+        "PORTAL-200",
+        0,
+        "depends",
+        add="https://jira.example.org/browse/OPS-41",
+        condition="Confirm support coverage for the pilot",
+    )
 
 
 def team_demo(folder, now):

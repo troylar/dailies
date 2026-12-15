@@ -2051,6 +2051,12 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .journey-row:hover { background:var(--hover); }
 .journey-row b { text-align:right; color:var(--green); }
 .journey-row svg { width:16px; }
+.dependency-list { overflow-wrap:anywhere; }
+.dependency-list > div { padding:10px 0; border-bottom:1px solid var(--divider); }
+.dependency-status { display:flex; gap:4px 14px; align-items:baseline; flex-wrap:wrap; }
+.dependency-status a { color:var(--green); }
+.dependency-status span,.dependency-list small { color:var(--muted); font-size:13px; }
+.dependency-list > button { margin-right:12px; }
 .journey-time { padding:14px 18px; background:var(--ledger); border-left:3px solid var(--chart-done); }
 .watch-entry { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; }
 .watch-entry .text-action { font-size:22px; }

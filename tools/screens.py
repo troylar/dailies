@@ -189,7 +189,7 @@ def browser_sample():
                 "web": "view=work&key=GH-52&history=8",
                 "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
-                "web-hierarchy": "view=work&key=PORTAL-200&project=Platform",
+                "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
                 "web-activity": "view=activity&hours=1",
@@ -396,6 +396,10 @@ def capture(pages, sample):
                     has_text="API-24 · email-checks"
                 ).click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=name != "web-changelog")
+            if name == "web-hierarchy":
+                graph = browser_page.locator(".dependency-list")
+                assert "Unresolved" in graph.inner_text()
+                assert graph.locator('[data-key="SEC-18"]').count() == 1
             if name == "web-briefing":
                 browser_page.locator('[data-journey="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()

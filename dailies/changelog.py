@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Issue dependencies": 150,
             "Storage trends": 148,
             "Keyboard navigation": 146,
             "Milestone estimates": 144,
@@ -55,6 +56,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Issue dependencies",
+                "Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.",
+                "dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'",
+            ),
             (
                 "Storage trends",
                 "Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.",

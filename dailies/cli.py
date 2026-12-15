@@ -38,7 +38,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
-    "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -295,6 +295,15 @@ Start here
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
     a.add_argument("--kind", dest="category", choices=LINK_TYPES)
     a.add_argument("--label", type=clean)
+    a = cmd("depends", "Show upstream conditions and blocked issues, or change a private dependency")
+    update = a.add_mutually_exclusive_group()
+    update.add_argument("--add", type=clean, metavar="REFERENCE")
+    update.add_argument("--remove", type=clean, metavar="REFERENCE")
+    a.add_argument("--condition", type=clean, help="what must happen before resuming")
+    a.add_argument(
+        "--team-folder", type=clean, metavar="DIR", help="read existing team snapshots for this query"
+    )
+    a.add_argument("--offset", type=int, default=0, help="first blocked issue to show")
     a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
     placement = a.add_mutually_exclusive_group()
     placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")
@@ -663,6 +672,7 @@ def main(args):
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
+        or (action == "depends" and not (opts["add"] or opts["remove"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
         or (action == "preflight" and not opts.get("source"))
@@ -795,6 +805,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
             else f"Published {report['issues']} items · revision {report['revision']} · {report['file']}"
         )
         return 0
+    if action == "depends":
+        from . import dependencies
+
+        return dependencies.command(store, key, actor, opts.pop("user"), as_json, **opts)
     if action == "hierarchy":
         from .hierarchy import command
 

@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 69 commands with `dailies` or `python -m dailies`.
+Use these 70 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -238,6 +238,14 @@ Link issue keys, URLs or other references.
 
 ```text
 dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE refs [refs ...]
+```
+
+### depends
+
+Show upstream conditions and blocked issues, or change a private dependency.
+
+```text
+dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE] [--condition CONDITION] [--team-folder DIR] [--offset OFFSET] FEATURE
 ```
 
 ### hierarchy

@@ -121,9 +121,11 @@ def exercise():
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
             store.write("A-999", "roadmap", "test", rank=100, due="2029-01-01")
+            store.write("A-999", "depends", "test", add="local:A-998", condition="Approve the contract")
             revision = store.refresh(all_rows, revision)
             view_latencies = {
                 "view=work&sort=roadmap": [],
+                "view=work&key=A-999&dependencies=0": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
@@ -160,6 +162,8 @@ def exercise():
                             assert web.view(path, query, None, False) == (status, tag, payload)
                     if query == "view=work&sort=roadmap":
                         assert payload["rows"][0]["key"] == "A-999"
+                    if "&dependencies=" in query:
+                        assert payload["issue"]["hierarchy"]["dependencies"]["needs"][0]["local"] == "A-998"
                     if "&watch=" in query:
                         brief = payload["briefing"]
                         assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000

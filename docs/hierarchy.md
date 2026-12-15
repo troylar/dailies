@@ -26,3 +26,28 @@ An issue has one immediate parent, and subfeatures can have their own subfeature
 Open an item’s **Hierarchy** tab to see its parent, linked tracker references and direct children. Select any child to continue down the tree. The CLI lists direct children a page at a time with `--limit` and `--offset`. The total always includes all descendants. For approved groupings of specific tasks across issues, use [project milestones](milestones.md).
 
 The preview uses SQLite schema 6 for indexing parent relationships. The first writer upgrades an existing database. [Back up your database](recovery.md#before-an-upgrade) and update the clients using it together.
+
+## Dependencies
+
+Use a dependency when an issue needs a result from another issue. Keep both plans independent. For example, suppose the support team must approve a pilot before it launches.
+
+```sh
+dailies plan PILOT "Launch the pilot" --project Portal
+dailies plan SUPPORT "Prepare coverage" --project Operations
+dailies depends PILOT --add local:SUPPORT --condition "Confirm weekend staffing"
+dailies depends PILOT --add https://jira.example.org/browse/OPS-41 --condition "Approve escalation hours"
+dailies depends PILOT --add example/security#18 --condition "Verify audit evidence"
+dailies depends SUPPORT
+dailies depends PILOT --json
+```
+
+Open **Hierarchy** on PILOT to see **Depends on**. Open SUPPORT to see **Blocks**. Follow a local key to inspect its issue. A dependency never adds tasks to the parent totals, starts timers, clears a wait or closes an issue. Recording the condition is separate from verifying it.
+
+Use `local:KEY` for an existing local issue. A GitHub issue URL or shorthand, a full Jira browse URL or an agreed `dailies:slug` can precede the other team's report. A bare tracker number or title cannot establish identity. Use `dailies link SUPPORT https://jira.example.org/browse/OPS-41` only if SUPPORT actually represents that issue.
+
+To consult existing team reports, choose an authorized folder explicitly with `dailies depends PILOT --team-folder DIR` or `dailies web --team-folder DIR`. This reads existing summary files. Dependency conditions stay in your local history and are excluded from team summaries. Avoid private content in the condition. This feature adds no network exchange or verification of a publisher's identity.
+
+- **Unresolved** means no qualifying match. **Ambiguous** means the identity needs review. Use a specific local key after checking the intended issue.
+- **Reported** shows one set of counts even when several reports agree. **Disputed** means reports differ. **Stale** flags reports older than 24 hours. When the folder has warnings, remote results are withheld.
+- A direct cycle is rejected. A later tracker link can reveal a cycle that was previously invisible. Review the chain and remove the incorrect edge with `dailies depends PILOT --remove local:SUPPORT`. Removal preserves the history.
+- Each issue supports 24 direct requirements. Page through downstream issues with `--offset 24`. The inverse list covers local dependents only.

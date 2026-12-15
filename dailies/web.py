@@ -223,6 +223,8 @@ def view(
     require(mode in ("work", "portfolio", "briefing", "activity", "forecast"), "Unknown view.")
     if not vault.selected(path) and not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
+    graph_requested = mode == "work" and "dependencies" in params
+    snapshots, warnings = shared.read(now) if graph_requested and shared else ([], [])
     store = Store(path, read_only=True)
     with closing(store.db):
         store.db.execute("BEGIN")
@@ -253,6 +255,8 @@ def view(
             source,
             sequence,
             live_revision,
+            [(d["source"], d["revision"], d["published"]) for d in snapshots],
+            warnings,
             plan_revision,
             int(now // 30),
             query,
@@ -369,6 +373,12 @@ def view(
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
                 hierarchy_offset = int(params.get("hierarchyOffset", 0))
                 detail["hierarchy"] = hierarchy.read(store, feature.key, offset=hierarchy_offset)
+                if graph_requested:
+                    from . import dependencies
+
+                    detail["hierarchy"]["dependencies"] = dependencies.read(
+                        store.db, feature.key, now, snapshots, warnings, int(params["dependencies"])
+                    )
                 detail["events"] = changelog.history(
                     feature, int(params.get("history", 30)), dashboard=True
                 )["entries"]

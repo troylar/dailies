@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import decisions, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
+from . import decisions, dependencies, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -156,6 +156,8 @@ class Store:
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
         # Routine reports belong in the timeline without changing the sidebar's recency.
+        if edges := dependencies.current(f.events):
+            body["dependencies"] = edges
         if is_routine(f.events[-1]):
             body["change_seq"], body["change_at"] = self.db.execute(
                 """SELECT seq,json_extract(event, '$.at') FROM events
@@ -322,6 +324,18 @@ class Store:
                     "record", t, actor, data.get("user", ""), topic=decisions.TOPIC, payload=metadata
                 )
                 changes[0]["detail"] = "Decision " + metadata["action"]
+            elif action == "depends":
+                edges = dependencies.revise(
+                    self.db,
+                    feature,
+                    add=data.get("add"),
+                    remove=data.get("remove"),
+                    condition=data.get("condition"),
+                )
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
+                )
+                changes[0].update(dependency=True, detail="Dependencies updated")
             elif action == "roadmap":
                 plan = roadmap.revise(feature.events, data)
                 changes = feature.change(

@@ -213,6 +213,7 @@ function saveRoute() {
 let page = 0,
   tab = ["Delivery", "Pull requests", "Repositories", "Preflight", "Hierarchy"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
   historyLimit = 8,
+  dependencyOffset = 0,
   hierarchyOffset = 0,
   data,
   cachedTag,
@@ -259,7 +260,7 @@ function setSelection(key) {
   if (selected !== key) {
     firstVisit = null;
     if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
-    hierarchyOffset = 0;
+    dependencyOffset = hierarchyOffset = 0;
     historyLimit = 8;
     folded.clear();
     selected = key;
@@ -1078,6 +1079,26 @@ function hierarchyItem(item, role) {
   </button></li>`;
 }
 
+function dependencyView(graph) {
+  if (!graph) return "";
+  const {needs,blocks,count,limit,offset} = graph;
+  const jump = key => `<button class="text-action" data-key="${esc(key)}" data-cross-project data-issue-project="">${esc(key)}</button>`;
+  const compact = ref => ref.replace("https://github.com/","").replace("/issues/","#").replace("https://","").replace("/browse/"," / ");
+  const target = row => row.local ? jump(row.local) : row.target.startsWith("https://")
+    ? `<a href="${esc(row.target)}" target="_blank" rel="noopener noreferrer" title="${esc(row.target)}">${esc(compact(row.target))} ↗</a>`
+    : esc(row.target);
+  return `<section class="dependency-list"><h2>Depends on · ${needs.length}</h2>
+    ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
+      <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
+      ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
+      </div>`).join("")}
+    ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
+    <h2>Blocks · ${count}</h2>${blocks.map(jump).join(" ")}
+    ${count>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous blockers</button>
+      <button data-dependency-page="${offset+limit}" ${offset+limit<count?"":"disabled"}>More blockers</button></div>` : ""}
+    </section>`;
+}
+
 function hierarchyView(tree) {
   if (!tree) return "";
   const refs = tree.refs.map((ref) => `<li>${/^https?:\/\//i.test(ref)
@@ -1091,6 +1112,7 @@ function hierarchyView(tree) {
       ${tree.total ? `<progress aria-label="Feature task progress" max="${tree.total}" value="${tree.done}"></progress>` : ""}
       <p>${tree.left} remaining across this issue and ${tree.descendants} ${tree.descendants === 1 ? "linked item" : "linked items"}</p>
     </section>
+    ${dependencyView(tree.dependencies)}
     ${tree.child_count ? `<h2>Direct children</h2><ul>${tree.children.map((item) => hierarchyItem(item)).join("")}</ul>` :
       '<p>No child issues. Link one with <code>dailies hierarchy CHILD --under PARENT</code>.</p>'}
     ${tree.child_count > tree.limit ? `<div class="pager">
@@ -1686,7 +1708,7 @@ function visitChapter(index, focus) {
   teamSearch = teamProject = teamPerson = activityLane = $("#search").value = "";
   activityHours = 1;
   forecastHypothetical = briefPreview = false;
-  page = hierarchyOffset = 0;
+  page = dependencyOffset = hierarchyOffset = 0;
   historyLimit = 8;
   delete $("#detail").dataset.issue;
   saveRoute();
@@ -1845,6 +1867,7 @@ async function load(force = false) {
   }
   if (view==="briefing") watched.forEach(key=>params.append("watch",key));
   if (view === "activity") params.set("hours", activityHours);
+  if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (view === "portfolio" && expanded && taskIssue) {
@@ -2284,8 +2307,13 @@ document.addEventListener("click", async (e) => {
     hierarchyOffset += Number(d.treePage) * data.issue.hierarchy.limit;
     load();
   }
+  if (d.dependencyPage) {
+    dependencyOffset = Number(d.dependencyPage);
+    load();
+  }
   if (d.tab) {
     tab = d.tab;
+    if (tab==="Hierarchy") load();
     saveRoute();
     showPanel();
   }
