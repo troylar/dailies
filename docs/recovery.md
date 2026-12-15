@@ -92,3 +92,18 @@ The restored copy retains the database identity and named hook checkpoints. A do
 A snapshot does not include files outside SQLite, such as custom templates, separately exported reports, original YAML or a maintainer's signing key. Retain these according to your team's own process.
 
 [Rehearse a managed restore](policies.md#6-rehearse-recovery) · [Hook delivery and retries](hooks.md#plan-for-retries) · [Troubleshooting](help.md)
+
+## Check the schema 6 recovery baseline
+
+From a source checkout, run the focused test with Python 3.11 or later.
+
+```sh
+python -B -m unittest -v tests.test_recovery_baseline
+```
+
+The test uses a temporary database and a fixed clock. It records an issue reference, a task PR,
+37 seconds of work and 90 seconds of waiting. It backs up that database, clears the derived
+summaries **only in the disposable copy**, and restores into a new file. The ordered events
+and the complete JSON results of `list` and `show` must match the original, which is checked again
+after recovery. File paths and SQLite page layouts can differ. This fixture has no managed policy.
+For managed projects, the separate recovery hold described above still applies.
