@@ -89,6 +89,24 @@ The issue list starts with **Recent changes** across all projects. Each issue sh
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
 
+## Resume summary
+
+Returning after time away? Enable this local preview for one command in a POSIX shell. Substitute an existing key.
+
+```sh
+DAILIES_CONTINUITY=1 dailies show APP-7
+DAILIES_CONTINUITY=1 dailies web
+dailies attention --mine
+```
+
+![The oldest direct request beside the last recorded test result](images/resume-summary.png)
+
+In **Work**, choose **Waiting on you** to see the oldest direct request per issue. The viewer is `DAILIES_USER` or your OS username. Opening an issue never acknowledges a request. The preview prioritizes direct requests, a project pause, then unresolved attention items. It suggests the first unfinished task in recorded order when no active work or higher-priority action takes precedence.
+
+**Last change** skips routine check-ins and pulses. **Last recorded result** means the latest reported test outcome, workflow exit or review decision. A workflow exit says only how that step ended. Verify the recorded PR revision against the current checkout and review outstanding checks before resuming. Task completion alone never confirms delivery.
+
+Use `show KEY --json` with the same flag to read the `resume` object. Omit the flag or restart the web viewer without it to use the previous view. No data migration or external service is involved.
+
 ## Roadmap order
 
 In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.

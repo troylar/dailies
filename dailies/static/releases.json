@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Resume summary": 96,
       "Roadmap order": 93,
       "Assistant continuity": 92,
       "Private defaults": 90,
@@ -17,6 +18,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Resume summary",
+        "Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
+        "DAILIES_CONTINUITY=1 dailies show KEY"
+      ],
       [
         "Roadmap order",
         "Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.",

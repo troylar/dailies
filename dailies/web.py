@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import (
     changelog,
+    continuity,
     hierarchy,
     live_tools,
     preflight,
@@ -129,6 +130,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
             dict(
                 {name: row[name] for name in fields},
                 **({"roadmap": roadmap.public(row["roadmap"])} if row.get("roadmap") else {}),
+                **({"inbox": continuity.inbox(row, viewer, now)} if mine and continuity.enabled() else {}),
                 updated=row.get("change_at", row["updated"]),
                 priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
@@ -202,6 +204,7 @@ def view(
             viewer,
             seen.version(root) if root else None,
             priority_enabled,
+            continuity.enabled(),
             saved_priorities,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
@@ -265,6 +268,8 @@ def view(
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
                 if not sample:
                     store.identify(detail)
+                if continuity.enabled():
+                    detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = seen.details(store.db, root, feature, now)

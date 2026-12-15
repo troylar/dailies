@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Resume summary
+
+Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.
+
+`DAILIES_CONTINUITY=1 dailies show KEY`
+
+[Return to an issue](web.md#resume-summary) · [#96](https://github.com/troylar/dailies/issues/96)
+
 ### Roadmap order
 
 Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.

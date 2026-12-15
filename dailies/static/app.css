@@ -1965,3 +1965,19 @@ body:has(#releases[open]) { overflow: hidden; }
   border-bottom: 1px solid var(--line);
 }
 .live-tools li span { color: var(--muted); }
+
+.resume-brief {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 310px),1fr));
+  gap:16px 32px;
+  padding:18px 20px;
+  margin:18px 0;
+  background:var(--surface);
+  border-inline-start:3px solid var(--green);
+  border-radius:0 12px 12px 0;
+  overflow-wrap:anywhere;
+}
+.resume-brief div { display:grid; align-content:start; gap:5px; min-width:0; }
+.resume-brief b { color:var(--green); font-size:14px; }
+.resume-brief small, .request-preview { color:var(--muted); font-size:13px; line-height:1.5; }
+.request-preview { display:block; margin:5px 0; overflow-wrap:anywhere; }

@@ -199,6 +199,19 @@ def lines(d, mode, w):
             yield "  " + event_text(e)
         return
     yield title(d)
+    if resume := d.get("resume"):
+        yield f"  {resume['label']}   {resume['action']}"
+        yield f"  Last change   {clock(resume['changed'], '%Y-%m-%d %H:%M')} · {resume['by']}"
+        if direct := resume["inbox"]:
+            yield f"  Requests   {direct['count']} for you · oldest since {clock(direct['oldest'], '%Y-%m-%d %H:%M')}"
+        if resume["scope_delta"]:
+            yield f"  Scope   {resume['scope_delta']:+d} tasks since work began"
+        if evidence := resume["evidence"]:
+            yield f"  Last result   {evidence['subject']} · {evidence['outcome']} · {clock(evidence['at'], '%Y-%m-%d %H:%M')} · {evidence['by']}"
+        else:
+            yield "  No recorded test, workflow or review result"
+        for pr in resume["heads"]:
+            yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
     if d.get("roadmap"):
         yield "  " + roadmap.describe(d["roadmap"])
     if d.get("team"):

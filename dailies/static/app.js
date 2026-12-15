@@ -237,6 +237,7 @@ function showList() {
         ${row.unread && !demoSeen.has(row.key) ? '<span class="unread">New</span>' : ""}
         <span class="mini">${row.total ? '<progress max="100" value="' + pct(row) + '"></progress>' + pct(row) + "%" : ""}</span>
       </span><strong>${esc(row.title)}</strong>
+      ${row.inbox?.count ? `<span class="request-preview">${esc(row.inbox.text)} · since ${esc(when(row.inbox.oldest))}</span>` : ""}
       ${planLine(row.roadmap)}
       <span class="issue-state">${issueState(row)}</span>
       <span class="issue-updated"><span>${byProject ? "Updated" : esc(row.project || "Unassigned")}</span>${lastUpdate(row.updated)}</span>
@@ -422,6 +423,19 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
+function resumeBrief(r) {
+  if (!r) return "";
+  const result = r.evidence;
+  return `<section class="resume-brief" aria-label="Resume summary">
+    <div><b>${esc(r.label)}</b><strong>${esc(r.action)}</strong>
+    ${r.inbox.count ? `<small>${r.inbox.count} for you · oldest since ${esc(when(r.inbox.oldest))}</small>` : ""}
+    <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
+    <div><b>Last recorded result</b>
+      ${result ? `<strong>${esc(result.subject)} · ${esc(result.outcome)}</strong><small>${esc(when(result.at))} · ${esc(result.by)}</small>`
+        : "<span>No recorded test, workflow or review result</span>"}
+      ${r.heads.map(p => `<small>Recorded head · ${esc(p.ref)} @ ${esc(p.head.slice(0,12))}</small>`).join("")}
+    </div></section>`;
+}
 function pickup(issue) {
   const {sessions, highlights} = issue.pickup;
   const handoffs = sessions.filter(s => s.status === "handoff").length;
@@ -458,7 +472,7 @@ function pickup(issue) {
   if (!lines.length) return "";
   const text = [issue.key + " · " + issue.title, issue.done + " of " + issue.total + " tasks done", ...lines].join("\n");
   return `<details id="pickup" data-key="${esc(issue.key)}" ${open ? "open" : ""}>
-    <summary>Pick up here <span>Updated ${instant(issue.updated)}</span>
+    <summary>Pick up here <span>Updated ${instant(issue.resume?.changed ?? issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
     <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
     <button class="text-action" id="copy-pickup">Copy handoff</button>
@@ -1475,6 +1489,7 @@ function render() {
     </div>
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
+    ${resumeBrief(issue.resume)}
     ${catchup(issue)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}

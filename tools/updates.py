@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Resume summary": ("Return to an issue", "web.md#resume-summary"),
         "Roadmap order": ("Plan work", "web.md#roadmap-order"),
         "Assistant continuity": ("Inspect tool activity", "assistants.md#track-regular-assistant-sessions"),
         "Private defaults": ("Local identity", "web.md#local-identity"),

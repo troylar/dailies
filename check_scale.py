@@ -198,6 +198,15 @@ def exercise():
                     "p95",
                     round(sorted(values)[47], 2),
                 )
+            with patch.dict("os.environ", DAILIES_CONTINUITY="1"):
+                resume_times = []
+                for _ in range(20):
+                    started = time.perf_counter()
+                    status, _, payload = web.view(path, "view=work&key=A-999", None, False)
+                    resume_times.append(1000 * (time.perf_counter() - started))
+                    assert status == 200 and payload["issue"]["resume"]["action"]
+                    assert payload["issue"]["total"] == 100
+                print(f"Resume 100 tasks median {statistics.median(resume_times):.1f} ms")
             t = time.time()
             full = list(display.board(rows, t))
             for offset in (0, 2, 7, 100, 300, 1200, 3000, 99999):

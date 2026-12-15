@@ -18,6 +18,7 @@ from . import (
     __version__,
     assistants,
     changelog,
+    continuity,
     display,
     integrations,
     live_tools,
@@ -733,6 +734,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
         data = display.snapshot(f, action, now, hist, opts.get("date"))
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
+        if action == "show" and continuity.enabled():
+            viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
+            data["resume"] = continuity.summary(f, data, viewer, now)
         if action == "show" and as_json:
             store.identify(data)
         if action == "timeline" and opts.get("user"):
