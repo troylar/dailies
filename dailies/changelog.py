@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Storage trends": 148,
             "Keyboard navigation": 146,
             "Milestone estimates": 144,
             "Environment check": 140,
@@ -54,6 +55,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Storage trends",
+                "Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.",
+                "dailies storage --record-day",
+            ),
             (
                 "Keyboard navigation",
                 "Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.",

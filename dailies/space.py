@@ -6,7 +6,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from . import vault
+from . import growth, vault
 from .tracker import require
 
 FILES = {"": "Database", "-wal": "Write-ahead log", "-shm": "Shared memory", "-journal": "Rollback journal"}
@@ -64,8 +64,58 @@ def size(value):
     return "Unknown" if value is None else f"{value:,} B"
 
 
-def show(path, reserve, as_json):
+def inspect(path, reserve, *, record=False, imported=False):
     report = measure(path, reserve)
+    if "error" in report:
+        return report
+    if vault.selected(Path(path)) or report["allocated"] is None:
+        require(not record, "Recording requires an ordinary workspace with known allocation.")
+        return report
+    try:
+        report["growth"] = growth.summary(
+            path,
+            report,
+            FILES.values(),
+            refresh=(lambda: measure(path, reserve)) if record else None,
+            imported=imported,
+        )
+    except (OSError, ValueError, RecursionError):
+        require(not record, growth.INVALID)
+        report["history_error"] = growth.INVALID
+    return report
+
+
+def describe(history):
+    print(
+        "Saved" if history["recorded"] else "History",
+        "·",
+        history["samples"],
+        "daily samples · last",
+        history["last"] or "never",
+        "UTC",
+    )
+    for period, label in (("week", "7 days"), ("month", "30 days")):
+        delta = history[period]
+        if delta:
+            print(f"{label} · {delta['bytes']:+,} B allocated")
+            for name, value in delta["categories"].items():
+                if value:
+                    print(f"  {name} · {value:+,} B")
+        else:
+            print(label, "· no baseline")
+    if history["imports"]:
+        print("Imports ·", ", ".join(history["imports"]))
+    days = history["reserve_days"]
+    print(
+        "Volume reserve ·",
+        f"about {days} days"
+        if days is not None
+        else "needs 8 consecutive stable daily samples ending today",
+    )
+
+
+def show(path, reserve, as_json, *, record=False, imported=False):
+    report = inspect(path, reserve, record=record, imported=imported)
     if as_json:
         print(json.dumps(report))
     else:
@@ -83,4 +133,8 @@ def show(path, reserve, as_json):
             f"{size(report['free'])} free · {size(report['reserve'])} requested reserve · {size(report['headroom'])} headroom"
         )
         print(SCOPE)
+        if "growth" in report:
+            describe(report["growth"])
+        elif "history_error" in report:
+            print(report["history_error"])
     return int("error" in report)

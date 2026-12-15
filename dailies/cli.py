@@ -167,6 +167,13 @@ Start here
         default=0,
         help="compare available space to this reserve without changing any settings",
     )
+    sample = usage.add_mutually_exclusive_group()
+    sample.add_argument(
+        "--record-day", action="store_true", help="save today's UTC allocation sample locally"
+    )
+    sample.add_argument(
+        "--import-day", action="store_true", help="save today's sample and flag a one-off import"
+    )
     usage.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
@@ -617,7 +624,13 @@ def main(args):
     if action == "storage":
         from . import space
 
-        return space.show(path, opts["reserve_mib"], as_json)
+        return space.show(
+            path,
+            opts["reserve_mib"],
+            as_json,
+            record=opts["record_day"] or opts["import_day"],
+            imported=opts["import_day"],
+        )
     if action == "storage-check":
         from . import readiness
 

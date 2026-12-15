@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Storage trends": ("Track daily growth", "recovery.md#daily-growth"),
         "Keyboard navigation": ("Explore milestones", "milestones.md#remaining-task-time"),
         "Milestone estimates": ("Understand remaining task time", "milestones.md#remaining-task-time"),
         "Environment check": ("Compare setup", "assistants.md#compare-user-and-project-setup"),

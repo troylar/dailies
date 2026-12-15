@@ -265,3 +265,13 @@ The reserve is a comparison for this measurement. It defaults to zero. It does n
 Dailies checks filesystem metadata for the database and its SQLite sidecars without opening the database, unlocking a vault or walking the rest of the disk. Allocated bytes are reported by the filesystem and can differ from file length. Sparse files, compression, clones and snapshots can affect physical use. Unsupported allocation counters appear as unknown. The file set can change while a writer runs. Retry if measurement is incomplete.
 
 These figures exclude other workspaces, private backups, caches, exports and cloud quotas. They cannot tell you how much a deletion would free. Keep all database files together. Never remove a journal, shared-memory file or write-ahead log to free space. Use the separate `storage-check` command for offline migration readiness.
+
+### Daily growth
+
+For an ordinary local workspace, run `dailies storage --record-day` at about the same time each day. Use `dailies storage --import-day` on days with a one-off import. Repeat measurements replace today's UTC sample and preserve its import flag. The next save drops observations older than 30 days. There is no background scan or automatic cleanup.
+
+Read the results with `dailies storage --reserve-mib 1024`, add `--json` for automation, or open **Help → Local storage**. Reading never records a sample. A 7- or 30-day delta compares current allocated bytes with the exact baseline date. It includes changes in journals, which can shrink after a checkpoint. Missing dates stay unknown.
+
+The reserve estimate uses **volume-wide free space**, including other applications. It divides current headroom by the median daily loss, rounded up to whole days. It requires eight consecutive UTC samples ending today with no import flags and positive losses between half and twice their median. A change since the latest sample larger than twice the median also hides the estimate. A reached reserve has zero days left. This estimate cannot predict sudden writes or guarantee capacity.
+
+Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.

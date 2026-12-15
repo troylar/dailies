@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Storage trends
+
+Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.
+
+`dailies storage --record-day`
+
+[Track daily growth](docs/recovery.md#daily-growth) · [#148](https://github.com/troylar/dailies/issues/148)
+
 ### Keyboard navigation
 
 Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.

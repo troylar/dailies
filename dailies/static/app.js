@@ -1991,6 +1991,23 @@ function spaceSize(bytes) {
   while (bytes>=1024 && i<units.length-1) { bytes/=1024; i++; }
   return bytes.toLocaleString(undefined,{maximumFractionDigits:2})+" "+units[i];
 }
+function storageGrowth(report) {
+  const h = report.growth;
+  if (!h) return report.history_error ? `<p>${esc(report.history_error)}</p>` : "";
+  if (!h.samples) return "<p>No daily history. Save a sample with <code>dailies storage --record-day</code>.</p>";
+  const delta = bytes => (bytes > 0 ? "+" : bytes < 0 ? "−" : "") + spaceSize(Math.abs(bytes));
+  const change = (label, value) => value
+    ? `<p><b>${label} · ${delta(value.bytes)}</b></p>
+      <dl>${Object.entries(value.categories).filter(([,n])=>n).map(([key,n])=>
+        `<div><dt>${esc(key)}</dt><dd>${delta(n)}</dd></div>`).join("")}</dl>`
+    : `<p>${label} · No baseline</p>`;
+  return `<h3>Allocation change</h3><p>${h.samples} daily samples · last ${esc(h.last)} UTC</p>
+    ${change("7 days", h.week)}${change("30 days", h.month)}
+    ${h.imports.length ? `<p>Imports · ${esc(h.imports.join(", "))}</p>` : ""}
+    <p>Volume reserve · ${h.reserve_days == null ? "needs 8 consecutive stable daily samples ending today" :
+      h.reserve_days === 0 ? "reached" : "about " + h.reserve_days + " days at the recent rate"}</p>`;
+}
+
 async function measureStorage(){
   spaceRequest?.abort();
   const report=$("#space-report");
@@ -2012,7 +2029,7 @@ async function measureStorage(){
       <dl>${result.files.map(row=>`<div><dt>${esc(row.label)}</dt><dd>${spaceSize(row.allocated)}</dd></div>`).join("")}</dl>
       <p>${spaceSize(result.free)} free on this volume</p>
       <b class="${result.headroom<=0?"attention":""}">${spaceSize(Math.abs(result.headroom))} ${result.headroom<0?"below":"above"} a ${spaceSize(result.reserve)} reserve</b>
-      <p>${esc(result.scope)} This comparison does not reserve space.</p>`;
+      <p>${esc(result.scope)} This comparison does not reserve space.</p>${storageGrowth(result)}`;
   } catch {
     if(!request.signal.aborted) report.textContent="Storage measurement unavailable. Check the workspace and retry.";
   }
