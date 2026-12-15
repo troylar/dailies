@@ -170,3 +170,43 @@ class ClientBoard(unittest.TestCase):
             self.assertRaisesRegex(Error, "Shorten"),
         ):
             self.review(request, "--accept", report["digest"], "-o", str(self.root / "large.yaml"))
+
+    def feedback(self, **updates):
+        request = self.root / "feedback.json"
+        content = {
+            "version": 1,
+            "board": self.document["name"],
+            "baseRevision": self.document["revision"],
+            "boardDigest": client_board.digest(self.document),
+            "notes": [{"story": "HB-38", "text": "Add entrance width.\nInclude the unit."}],
+        }
+        request.write_text(json.dumps(dict(content, **updates)))
+        return request
+
+    def read_feedback(self, request, *options):
+        self.input.write_text(json.dumps(self.document))
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["client-feedback", str(self.input), str(request), *options])
+        self.assertFalse(self.db.exists())
+        return out.getvalue()
+
+    def test_feedback_displays_story_and_handles_multiline_text(self):
+        request = self.feedback()
+        self.assertIn("    Include the unit.", self.read_feedback(request))
+        result = json.loads(self.read_feedback(request, "--json"))
+        self.assertEqual(result["notes"][0]["title"], "Show accessible rooms")
+        self.assertEqual(result["notes"][0]["text"].count("\n"), 1)
+        self.assertEqual(result["revision"], 12)
+
+    def test_feedback_rejects_other_boards_control_text_and_attachments(self):
+        for changes in (
+            {"version": True},
+            {"baseRevision": 11},
+            {"notes": []},
+            {"notes": [{"story": "Elsewhere", "text": "Sample"}]},
+            {"notes": [{"story": "HB-38", "text": "x\x1b[4m"}]},
+            {"notes": [{"story": "HB-38", "text": "x", "attachment": "anything"}]},
+        ):
+            with self.assertRaises(Error):
+                self.read_feedback(self.feedback(**changes))
+        self.assertFalse(self.db.exists())

@@ -10,7 +10,7 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 ### Offline client board
 
-Export curated stories, review returned priority requests, and save an accepted order as a new revision.
+Export a curated board, read returned client notes, and save an accepted priority order as a new revision.
 
 `dailies client-board examples/client-board.yaml -o client.html`
 

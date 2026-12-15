@@ -84,7 +84,7 @@ dailies client-board examples/client-board.yaml -o client.html
 
 Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Acceptance and competing edits in the HTML are simulations. To produce a new accepted revision, review the downloaded request using the command below.
 
-Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes you type into the HTML and its sample screenshot stay in the open tab and are excluded from the downloaded request.
+Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. The sample screenshot stays in the tab.
 
 The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.
 
@@ -102,3 +102,14 @@ dailies client-board board-next.yaml -o client-next.html
 Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes a new YAML file and preserves the old one. Use a single current revision for each handed-off board. If two people propose different orders based on the same revision, accept one and send the updated board for the next request. Changes to story text, IDs or order make old requests stale, even if a revision number was reused. Version 1 sample requests from the earlier preview need a fresh download.
 
 The accepted YAML changes story order and advances the revision. It preserves the story content and each delivery status. The local digest matches the reviewed content and does not identify the requester or verify team membership. Use your team's established approval process for the decision.
+
+
+### Return notes from an offline board
+
+Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes, draft text and sample screenshots.
+
+```sh
+dailies client-feedback board.yaml dailies-client-feedback.json
+```
+
+Use the exact curated board revision that the client received. The command identifies each story and prints the note for review. Add `--json` to read the same data in a script. If the team has since issued a new revision, use the previous board to review the original feedback and decide which notes still apply. The review does not modify your workspace or attach files.

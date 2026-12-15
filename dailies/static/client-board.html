@@ -38,7 +38,7 @@
 <div class="board"><section aria-label="Requested order"><div class="pair"><b>Requested order</b><small id="change">4 stories</small></div><div id="cards"></div>
 <p class="demo">Drafts and simulated decisions stay in this tab until you reload.</p></section>
 <article id="panel" tabindex="-1"><div class="pair"><span id="code" class="label"></span><span id="delivery"></span></div><h2 id="title"></h2><p id="why"></p>
-<b>Team update</b><p id="update"></p><hr><b>Shared notes</b><div id="updates"></div>
+<b>Team update</b><p id="update"></p><hr><div class="pair"><b>Shared notes</b><button id="feedback" disabled>Download feedback</button></div><div id="updates"></div>
 <label for="note" class="label">Your note</label><textarea id="note" maxlength="1200" rows="3" placeholder="Describe what would help…"></textarea>
 <div id="example" hidden></div><div class="pair"><button id="attach">+ Sample screenshot</button><button id="add" class="primary" disabled>Add note</button></div></article></div></main>
 <script>
@@ -121,10 +121,38 @@ function detail(){
  el("updates").append(author,p)
  }); el("note").value=drafts[current].text;edit();
 }
-function edit(){const d=drafts[current];d.text=el("note").value;el("add").disabled=!d.text.trim()&&!d.file;el("example").hidden=!d.file;el("example").innerHTML=sample;el("attach").textContent=d.file?"Remove screenshot":"+ Sample screenshot"}
+function feedbackNotes(){
+ return notes.flatMap((entries,index)=>entries.filter(note=>note.local && note.text.trim()).map(note=>({
+  story:stories[index][0],text:note.text
+ })));
+}
+
+function edit(){
+ const draft=drafts[current];
+ draft.text=el("note").value.replaceAll("\t"," ");
+ el("add").disabled=(!draft.text.trim()&&!draft.file) || notes.flat().filter(note=>note.local).length>=20;
+ el("feedback").disabled=!feedbackNotes().length;
+ el("example").hidden=!draft.file;
+ el("example").innerHTML=sample;
+ el("attach").textContent=draft.file?"Remove screenshot":"+ Sample screenshot";
+}
 el("note").oninput=edit;
 el("attach").onclick=()=>{drafts[current].file=!drafts[current].file;edit()};
-el("add").onclick=()=>{notes[current].push({...drafts[current],author:"You · Preview"});drafts[current]={text:"",file:false};detail();el("note").focus()};
+el("add").onclick=()=>{
+ if(el("add").disabled)return;
+ notes[current].push({...drafts[current],author:"You",local:true});
+ drafts[current]={text:"",file:false};
+ detail();
+ el("note").focus();
+};
+el("feedback").onclick=()=>{
+ const items=feedbackNotes();
+ if(!items.length)return;
+ downloadJSON("dailies-client-feedback.json",{
+  version:1,board:board.name,baseRevision:board.revision,boardDigest:board.digest,notes:items
+ });
+ el("receipt").textContent="Feedback downloaded for exported revision "+board.revision+".";
+};
 el("request").onclick=()=>{
  if(pending || !reviewedRevision || sameOrder(order,accepted))return;
  pending={order:order.slice(),revision:reviewedRevision};
@@ -141,14 +169,17 @@ el("download").onclick=()=>{
   boardDigest:board.digest,
   orderedStories:pending.order.map(index=>stories[index][0])
  };
- const blob=new Blob([JSON.stringify(request,null,2)+"\n"],{type:"application/json"});
+ downloadJSON("dailies-priority-request.json",request);
+};
+function downloadJSON(name,data){
+ const blob=new Blob([JSON.stringify(data,null,2)+"\n"],{type:"application/json"});
  const url=URL.createObjectURL(blob);
  const link=document.createElement("a");
  link.href=url;
- link.download="dailies-priority-request.json";
+ link.download=name;
  link.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
+}
 el("accept").onclick=()=>{
  if(!pending || pending.revision!==revision)return;
  accepted=pending.order.slice();

@@ -27,6 +27,12 @@ def register(sub):
     reviewer.add_argument("--accept", metavar="REVIEW_DIGEST")
     reviewer.add_argument("-o", "--output", help="new YAML file for the next revision")
     reviewer.add_argument("--json", action="store_true")
+    feedback_reader = sub.add_parser(
+        "client-feedback", help="Review offline client notes for a curated board"
+    )
+    feedback_reader.add_argument("file", help="curated board YAML")
+    feedback_reader.add_argument("feedback", help="downloaded client feedback JSON")
+    feedback_reader.add_argument("--json", action="store_true")
 
 
 def text(value: object, limit: int, *, optional: bool = False) -> bool:
@@ -102,14 +108,28 @@ def digest(value: dict) -> str:
     return hashlib.sha256(rollouts.encoded(value)).hexdigest()
 
 
-def read_request(path: Path, board: dict) -> dict:
+def read_json(path: Path, limit: int, label: str) -> dict:
     with path.open("rb") as stream:
-        raw = stream.read(8193)
-    require(len(raw) <= 8192, "Keep priority requests within 8 KiB.")
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, f"Keep {label} within {limit // 1024} KiB.")
     try:
-        request = json.loads(raw.decode("utf-8"), object_pairs_hook=policy.unique_object)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=policy.unique_object)
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-        raise policy.ConfigError("Use a valid UTF-8 priority request with unique keys.") from exc
+        raise policy.ConfigError(f"Use valid UTF-8 {label} JSON with unique keys.") from exc
+
+
+def check_board(document: dict, board: dict) -> None:
+    require(
+        document["board"] == board["name"]
+        and type(document["baseRevision"]) is int
+        and document["baseRevision"] == board["revision"]
+        and document["boardDigest"] == digest(board),
+        "The file refers to a different board revision. Review it against the exported board.",
+    )
+
+
+def read_request(path: Path, board: dict) -> dict:
+    request = read_json(path, 8192, "priority requests")
     require(
         isinstance(request, dict)
         and request.keys() == {"version", "board", "baseRevision", "boardDigest", "orderedStories"}
@@ -117,13 +137,7 @@ def read_request(path: Path, board: dict) -> dict:
         and request["version"] == 2,
         "Download a version 2 request from the current client board.",
     )
-    require(
-        request["board"] == board["name"]
-        and type(request["baseRevision"]) is int
-        and request["baseRevision"] == board["revision"]
-        and request["boardDigest"] == digest(board),
-        "The request is for a different board revision. Export the current board and request its order.",
-    )
+    check_board(request, board)
     expected = {story["id"] for story in board["stories"]}
     proposed = request["orderedStories"]
     require(
@@ -173,3 +187,46 @@ def review(file: str, request: str, accept: str | None, output: str | None, as_j
             print(f"Accepted priority revision {report['accepted_revision']} · {output}")
         else:
             print(f"Review digest · {review_digest}")
+
+
+def feedback(file: str, feedback: str, as_json: bool) -> None:
+    board = read(Path(file).expanduser())
+    document = read_json(Path(feedback).expanduser(), 128 * 1024, "client feedback")
+    require(
+        isinstance(document, dict)
+        and document.keys() == {"version", "board", "baseRevision", "boardDigest", "notes"}
+        and type(document["version"]) is int
+        and document["version"] == 1,
+        "Download feedback from a client board.",
+    )
+    check_board(document, board)
+    notes = document["notes"]
+    require(isinstance(notes, list) and 1 <= len(notes) <= 20, "Provide 1–20 client notes.")
+    titles = {story["id"]: story["title"] for story in board["stories"]}
+    items = []
+    for note in notes:
+        require(
+            isinstance(note, dict)
+            and note.keys() == {"story", "text"}
+            and isinstance(note["story"], str)
+            and note["story"] in titles,
+            "Each note must name one story on the exported board.",
+        )
+        value = note["text"]
+        require(
+            isinstance(value, str)
+            and 1 <= len(value) <= 1200
+            and value.strip()
+            and value.replace("\n", "").isprintable(),
+            "Use 1–1,200 printable characters per note. Line breaks are allowed.",
+        )
+        items.append(dict(story=note["story"], title=titles[note["story"]], text=value))
+    privacy.screen(items, "client feedback")
+    if as_json:
+        print(json.dumps(dict(board=board["name"], revision=board["revision"], notes=items)))
+    else:
+        print(f"{board['name']} · revision {board['revision']} · client feedback")
+        for item in items:
+            print(f"  {item['story']} · {item['title']}")
+            for line in item["text"].split("\n"):
+                print(f"    {line}")
