@@ -1809,7 +1809,9 @@ main .update-evidence { color: var(--reading-ink); margin: 2px 0 0; }
 .status-picks { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .status-picks button { width:auto; height:auto; min-height:40px; }
 .status-picks button[value=apply] { background:var(--selected); color:var(--selected-ink); font-weight:600; padding:8px 14px; border-radius:8px; }
-@media(max-height:670px) { aside .filters { max-height:65dvh; overflow:auto; flex-shrink:0; } }
+@media (max-height: 670px) {
+  aside .filters { max-height: 50%; padding-block: 8px; }
+}
 #issue-order[hidden] { display:none; }
 #issue-order { color:var(--muted); font-size:13px; }
 #issue-order select { padding-block:6px; }
