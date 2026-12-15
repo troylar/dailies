@@ -300,8 +300,13 @@ class TeamTests(unittest.TestCase):
         reports, messages = strict.read(NOW)
         self.assertEqual([d["revision"] for d in reports], [2])
         self.assertEqual(messages, [])
-        with patch.object(team, "read_file", side_effect=AssertionError("Re-read a cached snapshot")):
+        with (
+            patch.object(team, "read_file", side_effect=AssertionError("Re-read a cached snapshot")),
+            patch.object(team.policy, "load_yaml", side_effect=AssertionError("Parsed unchanged trust")),
+        ):
             self.assertEqual(strict.read(NOW), (reports, []))
+        trust_path.write_text(trust_path.read_text() + "\n")
+        self.assertEqual(strict.read(NOW), (reports, []))
         configure(publishers={source: dict(record, minimum_revision=3)})
         self.assertEqual(strict.read(NOW)[0], [])
         configure(publishers={source: dict(record, minimum_revision=2)})

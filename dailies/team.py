@@ -183,10 +183,12 @@ def outside_shared(path, folder, message):
     )
 
 
-def trust_file(path, folder):
+def trust_file(path, folder, cached=(None, None)):
     outside_shared(path, folder, "Keep the trust file outside the shared folder.")
+    raw = read_regular(path, MAX_TRUST)
+    if raw == cached[0]:
+        return cached
     try:
-        raw = read_regular(path, MAX_TRUST)
         trust = policy.load_yaml(raw.decode("utf-8"))
     except (UnicodeError, policy.ConfigError, OverflowError) as exc:
         raise Error("Invalid team trust YAML.") from exc
@@ -215,7 +217,7 @@ def trust_file(path, folder):
             "Invalid trusted team publisher.",
         )
         record["projects"] = frozenset(record["projects"])
-    return trust
+    return raw, trust
 
 
 def publish(store, folder, projects, owner, include_roadmap=False, *, exchange=None, signing_key=None):
@@ -335,6 +337,7 @@ class Folder:
         self.path = Path(path).expanduser()
         self.trust_path = Path(trust).expanduser() if trust else None
         self.trust = None
+        self.trust_bytes = None
         self.lock = Lock()
         self.signature = None
         self.files = {}
@@ -342,7 +345,8 @@ class Folder:
         self.warnings = []
 
     def _update_trust(self):
-        trust = trust_file(self.trust_path, self.path)
+        raw, trust = trust_file(self.trust_path, self.path, (self.trust_bytes, self.trust))
+        self.trust_bytes = raw
         if trust == self.trust:
             return
         if self.trust and self.trust["exchange"] == trust["exchange"]:
