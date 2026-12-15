@@ -1226,7 +1226,7 @@ const rangeText = values => esc([values[0],values[2]].map(duration).join("–"))
 function progressView(brief) {
   if (!brief.overall) return "";
   const all=brief.overall, watch=brief.watch, group=watch || all;
-  const label=watch ? "Watching · "+watched.size+" issues" : (projectName || "All projects");
+  const label=watch ? "Watching · "+watched.size+(watched.size===1?" issue":" issues") : (projectName || "All projects");
   const summary=`<div class="journey-score">
     <div><strong>${rateText(group)}</strong><span>Tasks done</span></div>
     <div><b>${group.done} of ${group.total} done · ${group.total-group.done} left</b>
@@ -1235,7 +1235,9 @@ function progressView(brief) {
   </div>`;
   const timing = watch && (watch.serial
     ? `<b>${rangeText(watch.serial)} sequential · ${rangeText(watch.parallel)} fully parallel</b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
-    : watch.missing.length || watch.unplanned || watch.unfinished
+    : watch.missing.length || watch.unplanned
+      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
+    : watch.unfinished
       ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
       : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
   return `<section class="journey" aria-label="Combined progress">

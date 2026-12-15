@@ -7,6 +7,17 @@ from .display import span
 from .tracker import require, task_eta
 
 LIMIT = 25
+REASONS = {
+    "Finished": "All planned tasks complete",
+    "Learning": "Needs at least three timed completions on this issue",
+    "Past range": "Work has exceeded its usual duration",
+    "Parallel work": "Multiple tasks are running",
+    "No tasks": "No tasks planned yet",
+    "paused": "Resume work to estimate",
+    "stale": "Needs a fresh update",
+    "blocked": "Resolve the blocker to estimate",
+    "waiting": "Wait duration unknown",
+}
 
 
 def progress(rows):
@@ -33,7 +44,7 @@ def watch(store, keys, now):
         row = reports.overview(feature, now)
         reason, estimate = task_eta(feature, now)
         if row["status"] in ("paused", "stale", "blocked", "waiting"):
-            reason, estimate = row["status"].capitalize(), None
+            reason, estimate = row["status"], None
         if estimate:
             estimates.append(estimate)
         members.append(
@@ -44,7 +55,7 @@ def watch(store, keys, now):
                 status=row["status"],
                 done=row["done"],
                 total=row["total"],
-                reason=reason,
+                reason=REASONS.get(reason, reason),
                 eta=estimate,
             )
         )
@@ -78,6 +89,10 @@ def display(store, keys, as_json):
             f"Remaining task time · sequential {span(group['serial'])} · fully parallel {span(group['parallel'])}"
         )
         print("Assumes uninterrupted work. Excludes future waits and delivery.")
+    elif group["missing"] or group["unplanned"]:
+        print(f"No combined forecast · {len(group['missing'])} missing · {group['unplanned']} unplanned")
+    elif not group["unfinished"]:
+        print("All planned tasks complete. Check delivery separately.")
     else:
         print(
             f"No combined forecast · {group['estimated']}/{group['unfinished']} unfinished issues estimated"

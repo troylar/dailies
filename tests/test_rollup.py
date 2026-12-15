@@ -62,3 +62,8 @@ class Rollups(unittest.TestCase):
             self.assertIsNone(group["serial"])
             self.assertEqual(group["estimated"], 1)
         self.assertIn("No combined forecast", self.run_cli("Z"))
+        self.assertIn("Resolve the blocker", self.run_cli("A"))
+        self.store.write("B", "done", "Riley", id=4)
+        self.assertIn("All planned tasks complete", self.run_cli("B"))
+        self.store.write("Z", "add", "Riley", name="First")
+        self.assertIn("three timed completions", self.run_cli("Z"))
