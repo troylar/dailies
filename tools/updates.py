@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Workflow preview": ("Try a scheme", "teams.md#preview-workflow-schemes"),
         "Background dashboard": ("Manage the server", "web.md#background-dashboard"),
         "Issue filters": ("Filter by status", "web.md#filter-issues-by-status"),
         "Project budgets": ("Set a project limit", "web.md#project-attachment-budgets"),

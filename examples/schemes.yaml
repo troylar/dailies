@@ -1,0 +1,28 @@
+version: 1
+revision: studio-1
+minimum: [scope-reviewed]
+default: standard
+bindings:
+  - {project: Checkout, scheme: reviewed}
+  - {project: Payments, scheme: reviewed}
+  - {project: Checkout, repo: studio/docs, scheme: standard}
+schemes:
+  standard:
+    states:
+      ready: {label: Planned, category: ready}
+      build: {label: Building, category: in-progress}
+      shipped: {label: Available, category: done}
+    moves:
+      - {from: ready, to: build, roles: [developer], checks: []}
+      - {from: build, to: shipped, roles: [release], checks: [tests]}
+  reviewed:
+    states:
+      ready: {label: Ready for engineering, category: ready}
+      build: {label: Building, category: in-progress}
+      review: {label: Peer review, category: in-progress}
+      shipped: {label: Available, category: done}
+    moves:
+      - {from: ready, to: build, roles: [developer], checks: []}
+      - {from: build, to: review, roles: [developer], checks: [tests, coverage]}
+      - {from: review, to: build, roles: [reviewer], checks: [changes-requested]}
+      - {from: review, to: shipped, roles: [release], checks: [approved, tests]}

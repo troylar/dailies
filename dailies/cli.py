@@ -32,6 +32,7 @@ from . import (
     policy,
     policy_cli,
     roadmap,
+    schemes,
     sharing,
     shifts,
     vault,
@@ -49,7 +50,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy permissions sharing withdraw backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "report publish share events hook receipt record observe",
 }
 
@@ -165,6 +166,7 @@ Start here
     update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
     permissions.register(sub)
+    schemes.register(sub)
     create = sub.add_parser(
         "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
     )
@@ -676,6 +678,8 @@ def main(args):
         if not key and not opts["demo"]:
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "scheme":
+        return schemes.show(as_json=as_json, **opts)
     if action == "permissions":
         return permissions.show(as_json=as_json, **opts)
     if action == "environment":

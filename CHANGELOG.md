@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Workflow preview
+
+Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.
+
+`dailies scheme examples/schemes.yaml Checkout`
+
+[Try a scheme](docs/teams.md#preview-workflow-schemes) · [#193](https://github.com/troylar/dailies/issues/193)
+
 ### Background dashboard
 
 Keep the local dashboard running after closing the terminal. Find its URL with web status and end it with web stop.

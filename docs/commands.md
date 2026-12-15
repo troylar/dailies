@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 82 commands with `dailies` or `python -m dailies`.
+Use these 83 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -660,6 +660,14 @@ Simulate team approval rules without granting access.
 
 ```text
 dailies permissions [-h] --proposer PROPOSER [--reviewer REVIEWER] [--json] file project change
+```
+
+### scheme
+
+Preview workflow bindings, gates and state migrations offline.
+
+```text
+dailies scheme [-h] [--repo REPO] [--move FROM TO] [--role ROLE] [--evidence EVIDENCE] [--previous PREVIOUS] [--map OLD NEW] [--json] file project
 ```
 
 ### sharing

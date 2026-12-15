@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Workflow preview": 193,
             "Background dashboard": 197,
             "Issue filters": 192,
             "Project budgets": 190,
@@ -75,6 +76,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Workflow preview",
+                "Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.",
+                "dailies scheme examples/schemes.yaml Checkout",
+            ),
             (
                 "Background dashboard",
                 "Keep the local dashboard running after closing the terminal. Find its URL with web status and end it with web stop.",
