@@ -309,6 +309,11 @@ class Feature:
                 self.sessions[sid]["last"] = e["at"]
         if kind in ("stages", "stage"):
             self.delivery.apply(e)
+        if kind == "correct":
+            if e["id"] is None:
+                self.title = e["title"]
+            else:
+                self.tasks[e["id"]].name = e["title"]
         if kind == "parent":
             self.parent = e["parent"]
         if kind == "policy":
@@ -471,7 +476,7 @@ class Feature:
         delivery = self.delivery
         if delivery.finished:
             require(
-                kind in ("link", "note", "pr", "stage", "record", "parent")
+                kind in ("link", "note", "pr", "stage", "record", "parent", "correct")
                 or (kind == "session" and data["operation"] != "start"),
                 "Delivery complete. Reopen a stage first.",
             )
@@ -490,6 +495,7 @@ class Feature:
             "pr",
             "session",
             "record",
+            "correct",
             "review",
         ):
             raise Error("Feature paused. Use dailies resume first.")
@@ -545,6 +551,25 @@ class Feature:
             emit(
                 parent=data["parent"],
                 detail="Under " + data["parent"] if data["parent"] else "Removed parent",
+            )
+        if kind == "correct":
+            target = data.get("id")
+            require(target is None or type(target) is int, "Choose a task.")
+            previous = self.title if target is None else self.task(target).name
+            values = (data.get("title"), data.get("reason"))
+            require(
+                all(isinstance(v, str) and v.isprintable() and v.strip() and len(v) <= 300 for v in values),
+                "Give a title and reason, each up to 300 printable characters.",
+            )
+            title, reason = (v.strip() for v in values)
+            require(title != previous, "Title unchanged.")
+            emit(
+                id=target,
+                previous=previous,
+                title=title,
+                reason=reason,
+                detail=f"Previously {previous} · {reason}",
+                check_in=True,
             )
         if kind == "record":
             emit(topic=data["topic"], payload=data["payload"])

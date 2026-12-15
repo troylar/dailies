@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Title corrections": 163,
             "Attachment limits": 165,
             "Evidence storage": 164,
             "File history": 160,
@@ -63,6 +64,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Title corrections",
+                "Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.",
+                "dailies show APP-7 --json",
+            ),
             (
                 "Attachment limits",
                 "Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.",
@@ -594,6 +600,10 @@ def entry(f, e):
             kind = "Waiting on " + e["on"]
         if "wait_seconds" in e:
             text += " · " + wait_note(e)
+    elif kind == "correct":
+        kind = "Title corrected"
+        target = f"Task #{e['id']}" if e["id"] else "Issue"
+        text = f"{target} · {e['previous']} → {e['title']} · {e['reason']}"
     elif e.get("native") or e.get("native_gap"):
         kind, text = "Tool", e["detail"]
     elif kind == "session":

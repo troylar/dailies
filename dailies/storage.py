@@ -288,6 +288,8 @@ class Store:
                 )
             if (expected := data.pop("expected_events", None)) is not None:
                 require(expected == len(feature.events), "Issue changed. Refresh and try again.")
+            if action == "correct":
+                require(type(expected) is int, "Supply the current issue revision.")
             t = self.clock() if now is None else now
             if feature.events:
                 require(t >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")

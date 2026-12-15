@@ -103,6 +103,8 @@ def preview(store, key, pin=None):
             token(identity["issue_id"], draft, draft_edges) == pin, "Pin does not match this local plan."
         )
     delta = changes(draft, latest)
+    if any(e["kind"] == "correct" for e in issue.events[draft["events"] :]):
+        delta["titles_changed"] = True
     if pin is not None and any(event.get("context") for event in issue.events[int(match[1]) :]):
         delta["description_changed"] = True
     if draft_edges != latest_edges:
@@ -151,6 +153,8 @@ def comparison(report):
             lines.append(key.title() + " tasks · " + ", ".join(f"#{n}" for n in d[key]))
     if d["milestone_changed"]:
         lines.append(f"Current milestone plan v{report['current_milestone']}")
+    if d.get("titles_changed"):
+        lines.append("Issue or task title corrected. Review the current plan.")
     if d.get("description_changed"):
         lines.append("Description changed. Review the current issue.")
     if d.get("dependencies_changed"):

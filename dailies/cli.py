@@ -42,7 +42,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
-    "Plan and update": "plan describe attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -296,6 +296,11 @@ Start here
     a.add_argument("--project", type=clean)
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
     a.add_argument("--description", help="purpose and expected outcome")
+    a = cmd("correct", "Correct an issue or task title at a known issue revision")
+    a.add_argument("--task", dest="id", type=int)
+    a.add_argument("--title", required=True)
+    a.add_argument("--reason", required=True)
+    a.add_argument("--revision", type=int, required=True, dest="expected_events")
     a = cmd("describe", "Replace the issue description without changing progress")
     group = a.add_mutually_exclusive_group(required=True)
     group.add_argument("description", nargs="?", default=argparse.SUPPRESS)
@@ -1003,6 +1008,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
         if action == "show":
+            data["event_count"] = len(f.events)
             data["description"] = issue_description(f)
             data["attachments"] = artifacts.listing(store.db, key)
         if action == "show" and continuity.enabled():

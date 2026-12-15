@@ -438,3 +438,27 @@ Save as `studio.yaml`. Start a local plan with `dailies plan ST-1 "Review the pr
 | warn_percent | 1–100. Show a warning when either reserved and used revision slots or file bytes reach this percentage. |
 
 Lowering a limit never deletes existing evidence. A project above budget may require a reviewed policy change before resolving a conflict. This check covers issue attachments on this device. Other programs, backups, journals, provider quotas and remote devices can consume additional space.
+
+## Corrections
+
+Use **Correct title** beside an issue or task to fix its wording. Explain
+the change so a teammate can follow it in the timeline. In read-only mode,
+copy the command to run locally. With `dailies web --edit`, save directly.
+
+Read `event_count` from `dailies show APP-7 --json`. If it is 12, for example,
+the following corrects task 2. Omit `--task 2` to change the issue title.
+
+```sh
+dailies correct APP-7 --task 2 --title 'Verify the handoff' --reason 'The receiving shift verifies the fix' --revision 12
+```
+
+Use the issue event count, not the team policy revision. If another update
+arrives, review it and read the count again. Each correction records the
+old and new titles, reason, time, actor and source. To undo one, submit
+another correction. Earlier handoffs keep the original wording and flag
+the change on comparison.
+
+Corrections leave task IDs, timing, status, test results, external records
+and approvals alone. Original text stays in history. For sensitive content,
+stop sharing and use the withdrawal process where supported. A title correction
+cannot erase exposed data.

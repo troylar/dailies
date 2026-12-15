@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Title corrections": ("Correct a title", "web.md#corrections"),
         "Attachment limits": ("Set file budgets", "web.md#attachment-limits"),
         "Evidence storage": ("Measure space", "web.md#evidence-storage"),
         "File history": ("Review revisions", "web.md#file-history"),

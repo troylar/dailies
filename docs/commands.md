@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 74 commands with `dailies` or `python -m dailies`.
+Use these 75 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -230,6 +230,14 @@ Replace the issue description without changing progress.
 
 ```text
 dailies describe [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--clear] FEATURE [description]
+```
+
+### correct
+
+Correct an issue or task title at a known issue revision.
+
+```text
+dailies correct [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] --title TITLE --reason REASON --revision EXPECTED_EVENTS FEATURE
 ```
 
 ### attach

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Title corrections
+
+Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.
+
+`dailies show APP-7 --json`
+
+[Correct a title](web.md#corrections) · [#163](https://github.com/troylar/dailies/issues/163)
+
 ### Attachment limits
 
 Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.

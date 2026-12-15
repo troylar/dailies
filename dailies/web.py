@@ -437,14 +437,18 @@ def edit_task(path, payload):
     key, action = field("key"), field("action")
     task, revision = payload.get("task"), payload.get("revision")
     require(
-        key and type(revision) is int and action in ("describe", "link", "wait", "start", "pause"),
+        key
+        and type(revision) is int
+        and action in ("correct", "describe", "link", "wait", "start", "pause"),
         "Invalid edit.",
     )
     require(
-        (action in ("describe", "link") and task is None) or (type(task) is int and task > 0),
+        (action in ("correct", "describe", "link") and task is None) or (type(task) is int and task > 0),
         "Choose a task.",
     )
     data = dict(id=task, expected_events=revision)
+    if action == "correct":
+        data.update(title=field("title", 300), reason=field("reason", 300))
     if action == "describe":
         require(task is None and isinstance(payload.get("description"), str), "Expected issue description.")
         data = dict(description=payload["description"], expected_events=revision)
