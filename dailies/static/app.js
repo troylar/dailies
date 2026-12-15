@@ -1963,7 +1963,7 @@ function briefingView(brief) {
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
             <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
               <small>${esc(dayChange(item.counts))}</small></span>
-            <span class="quiet">${esc(multiDay ? instant(item.updated) : time(item.updated))}</span>
+            <span class="quiet">${multiDay ? instant(item.updated) : esc(time(item.updated))}</span>
           </button>`).join("")}</div>` : '<p class="quiet">No substantive issue updates in this window.</p>'}
       </section>
     </div>`;

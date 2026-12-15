@@ -192,6 +192,7 @@ def browser_sample():
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
+                "briefing-week": "view=briefing&project=Portal&days=7",
                 "web-activity": "view=activity&hours=1",
                 "web-forecast": "view=forecast&key=REL-17&project=Launch+checks&hypothetical=1",
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
@@ -302,7 +303,7 @@ def capture(pages, sample):
                 }.get(query.get("key", [""])[0], "web"),
                 "portfolio": "web-milestones",
                 "team": "web-team",
-                "briefing": "web-briefing",
+                "briefing": "briefing-week" if query.get("days") == ["7"] else "web-briefing",
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
@@ -401,6 +402,10 @@ def capture(pages, sample):
                 assert "Unresolved" in graph.inner_text()
                 assert graph.locator('[data-key="SEC-18"]').count() == 1
             if name == "web-briefing":
+                browser_page.locator("#briefing-days").select_option("7")
+                browser_page.get_by_role("heading", name="Catch up").wait_for()
+                change = browser_page.locator(".brief-grid .workspace-line:has(time)").first
+                assert change.locator("span").first.bounding_box()["width"] > 100
                 browser_page.locator('[data-journey="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()
                 browser_page.evaluate("load(true)")
