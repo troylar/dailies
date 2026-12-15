@@ -10,6 +10,7 @@ from contextlib import closing
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
@@ -712,9 +713,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer normally resolves the bound address with getfqdn.
+        # Local dashboards use the numeric loopback address exclusively.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def server(path, port, sample, shared=None, *, sample_time=None, edit=False):
     require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
-    http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    http = LoopbackServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.edit = edit and not sample
     http.sample = sample

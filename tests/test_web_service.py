@@ -28,6 +28,14 @@ class Background(unittest.TestCase):
             self.assertEqual(cli.main(["web", *args, "--json"]), 0)
             return json.loads(out.getvalue())
 
+    def test_loopback_bind_is_offline(self):
+        with (
+            patch.object(socket, "getfqdn", side_effect=AssertionError),
+            web.server(self.path, 0, False) as server,
+        ):
+            self.assertEqual(server.server_name, "127.0.0.1")
+            self.assertEqual(server.server_port, server.socket.getsockname()[1])
+
     def test_lifecycle(self):
         with self.assertRaises(Error):
             self.call()
@@ -110,6 +118,6 @@ class Background(unittest.TestCase):
                 parent.sendall(json.dumps([str(self.path), opts]).encode() + b"\n")
                 self.assertEqual(len(parent.recv(2)), 2)
                 parent.sendall(ack)
-                parent.shutdown(socket.SHUT_WR)
+                parent.close()
                 future.result(5)
                 self.assertEqual(request.call_count, int(bool(ack)))
