@@ -38,6 +38,7 @@ if dailies events --feature WEB-8 > feed.txt 2> pause.txt; then exit 1; fi
 test ! -s feed.txt
 grep -q 'Publication paused' pause.txt
 DAILIES_DB="$workdir/practice.db" dailies events --feature WEB-8 --kind stage | python -c 'import json,sys; decisions=[d["data"]["decision"] for d in map(json.loads,sys.stdin) if "decision" in d["data"]]; assert [d["rollout"] for d in decisions]==[41]'""",
+    "pilot": 'test ! -e "$DAILIES_DB"',
     "reports": "grep -q 'Publish a client update' sample.html && test -s sample.md",
     "hooks": 'test -z "$(dailies hook build-log --feature API-12 --kind record -- python examples/summary.py)"',
 }
@@ -63,6 +64,8 @@ def main():
                 "DAILIES_USER": "Riley",
                 "workdir": folder,
             }
+            if path.stem == "pilot":
+                env["TMPDIR"] = folder
             script = "\n".join([*chunks, CHECKS.get(path.stem, "true")])
             result = subprocess.run(
                 ["bash", "-euo", "pipefail", "-c", script],
