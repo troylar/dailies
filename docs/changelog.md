@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Watchlists
+
+See project and milestone progress in Briefing. Combine watched issues and compare sequential and parallel task time when the evidence supports both.
+
+`dailies rollup --help`
+
+[Follow progress](web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
+
 ### Team conflicts
 
 A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.

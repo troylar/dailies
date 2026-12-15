@@ -36,6 +36,13 @@ def validate(doc, project, leaves):
     goals = doc.get("milestones")
     require(isinstance(goals, list), "Expected a list of milestones.")
     ids, names, assigned = set(), {"unassigned"}, set()
+    goals = [
+        dict(g, tasks=g["tasks"].copy()) if isinstance(g, dict) and isinstance(g.get("tasks"), dict) else g
+        for g in goals
+    ]
+    by_issue = {}
+    for issue, task_id in leaves:
+        by_issue.setdefault(issue, []).append(task_id)
     for goal in goals:
         require(
             isinstance(goal, dict) and goal.keys() == {"id", "name", "goal", "tasks"},
@@ -55,6 +62,8 @@ def validate(doc, project, leaves):
         names.add(goal["name"].casefold())
         require(isinstance(goal["tasks"], dict), "Map each feature to a list of leaf IDs, or use {}.")
         for key, tasks in goal["tasks"].items():
+            if tasks == "all":
+                tasks = goal["tasks"][key] = sorted(by_issue.get(key, []))
             require(
                 policy.label(key) and isinstance(tasks, list) and tasks, "Expected a feature and task IDs."
             )

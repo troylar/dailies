@@ -128,6 +128,7 @@ def exercise():
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
+                "view=briefing&project=Project-0&watch=A-0&watch=A-20&watch=A-40&watch=A-60&watch=A-80": [],
                 "view=activity": [],
             }
 
@@ -159,6 +160,10 @@ def exercise():
                             assert web.view(path, query, None, False) == (status, tag, payload)
                     if query == "view=work&sort=roadmap":
                         assert payload["rows"][0]["key"] == "A-999"
+                    if "&watch=" in query:
+                        brief = payload["briefing"]
+                        assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000
+                        assert brief["goals"][0]["total"] == 5000
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE

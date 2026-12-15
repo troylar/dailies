@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Watchlists": 135,
             "Team conflicts": 134,
             "Policy confirmation": 132,
             "Publication pause": 130,
@@ -49,6 +50,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Watchlists",
+                "See project and milestone progress in Briefing. Combine watched issues and compare sequential and parallel task time when the evidence supports both.",
+                "dailies rollup --help",
+            ),
             (
                 "Team conflicts",
                 "A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.",

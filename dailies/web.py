@@ -224,7 +224,7 @@ def view(
         sequence = store.latest_sequence()
         project = params.get("project", "")
         plan_revision = None
-        if mode == "portfolio" and project:
+        if mode in ("portfolio", "briefing") and project:
             plan_revision = store.db.execute(
                 "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
                 (project,),
@@ -304,7 +304,25 @@ def view(
                     task_scope,
                 )
             else:
-                data["briefing"] = daily.read(store, rows, now, source, sequence)
+                from . import rollup
+
+                brief = data["briefing"] = daily.read(store, rows, now, source, sequence)
+                brief["overall"] = rollup.progress(rows)
+                if keys := parse_qs(query).get("watch"):
+                    brief["watch"] = rollup.watch(store, keys, now)
+                if project and rows and plan_revision:
+                    cache = milestones or web_overview.MilestoneCache()
+                    report = cache.read(store, project, now, source, sequence)
+                    groups = report["milestones"]
+                    if report["unassigned"]["total"]:
+                        groups.append(report["unassigned"])
+                    brief["goals"] = [
+                        {
+                            k: g[k]
+                            for k in ("id", "name", "done", "total", "percent", "blocked", "finished_today")
+                        }
+                        for g in groups
+                    ]
         if mode in ("work", "forecast") and data["rows"]:
             key = selected or data["rows"][0]["key"]
             feature = store.read(key)

@@ -113,3 +113,15 @@ A handwritten starter plan like the example can omit both `source` and `base` be
 ## Upgrading an existing installation
 
 Schema 4 added milestone plan history. The development checkout upgrades the database to schema 6 on first ordinary open and preserves feature events and plans. Older clients refuse a newer schema, so update the tools using the same file together. [Back up the database](recovery.md#before-an-upgrade) before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.
+
+## Follow a whole issue
+
+In a draft, use `all` for an issue whose current tasks belong together. For example, inside one milestone you can write
+
+```yaml
+tasks:
+  API-24: all
+  WEB-14: [2, 6]
+```
+
+Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).

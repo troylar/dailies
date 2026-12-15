@@ -78,6 +78,7 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
+const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(Boolean).slice(0,25));
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
 const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
@@ -191,6 +192,7 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
+  if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
   if (view === "work" && localDecision) state.set("decision",localDecision);
   const order = view === "team" ? teamOrder : sortControl.value;
   if (planOrders.includes(order)) state.set("sort",order);
@@ -335,7 +337,9 @@ function showList() {
       ${planLine(row.roadmap)}
       <span class="issue-state">${issueState(row)}</span>
       <span class="issue-updated"><span>${byProject ? "Updated" : esc(row.project || "Unassigned")}</span>${lastUpdate(row.updated)}</span>
-    </button>`,
+    </button>${view==="briefing" && !window.dailiesSnapshot ? `<button class="watch-toggle" data-watch="${esc(row.key)}"
+      aria-label="Watch ${esc(row.key)}" aria-pressed="${watched.has(row.key)}" ${watched.size>=25&&!watched.has(row.key)?"disabled":""}>
+      ${watched.has(row.key)?"✓ Watching":watched.size>=25?"25 issue limit":"+ Watch"}</button>`:""}`,
       )
       .join("")}</section>`,
     )
@@ -1217,6 +1221,44 @@ function dayChange(counts) {
   return `${counts.finished} finished · ${counts.added} added · ${counts.removed} removed from open work · ${counts.reopened} reopened`;
 }
 
+const rateText = row => row.total ? pct(row)+"%" : "—";
+const rangeText = values => esc([values[0],values[2]].map(duration).join("–"));
+function progressView(brief) {
+  if (!brief.overall) return "";
+  const all=brief.overall, watch=brief.watch, group=watch || all;
+  const label=watch ? "Watching · "+watched.size+" issues" : (projectName || "All projects");
+  const summary=`<div class="journey-score">
+    <div><strong>${rateText(group)}</strong><span>Tasks done</span></div>
+    <div><b>${group.done} of ${group.total} done · ${group.total-group.done} left</b>
+      <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
+      <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
+  </div>`;
+  const timing = watch && (watch.serial
+    ? `<b>${rangeText(watch.serial)} sequential · ${rangeText(watch.parallel)} fully parallel</b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    : watch.missing.length || watch.unplanned || watch.unfinished
+      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
+      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
+  return `<section class="journey" aria-label="Combined progress">
+    <div class="ledger-title"><h2>${esc(label)}</h2>
+      ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
+    ${summary}
+    ${watch?`<div class="journey-time">${timing}</div>
+      ${watch.members.map(row=>`<div class="watch-entry">
+        <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
+        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?rangeText(row.eta):esc(row.reason)}</small></span>
+        <b>${row.done}/${row.total}</b></button>
+        <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
+      ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}
+      <p class="quiet">${esc(projectName||"All projects")} overall · ${rateText(all)} · ${all.done}/${all.total} tasks</p>`:""}
+    ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
+    ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
+      ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
+        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}</small></span>
+        <progress max="${g.total||1}" value="${g.done}" aria-hidden="true"></progress>
+        <b>${g.percent==null?(g.total?"Review":"—"):g.percent+"%"}</b>${icon("right")}</button>`).join("")}</div>`:""}
+  </section>`;
+}
+
 function briefingView(brief) {
   if (!brief) return '<h1>Daily briefing</h1><p>Start tracking work to see a daily update.</p>';
   const counts = brief.counts;
@@ -1232,6 +1274,7 @@ function briefingView(brief) {
   ].join("\n");
   return `<div class="overview-heading"><h1>Daily briefing</h1>
       <p class="quiet">${esc(scope)} · ${esc(brief.day)} · Updated ${esc(time(brief.at))}</p></div>
+    ${progressView(brief)}
     <section class="brief-lead">
       <p class="brief-headline">${esc(summary)}</p>
       <p>${esc(dayChange(counts))}</p>
@@ -1775,6 +1818,7 @@ async function load(force = false) {
     if (teamOrder !== "title") params.set("sort",teamOrder);
     params.set("q",teamSearch);
   }
+  if (view==="briefing") watched.forEach(key=>params.append("watch",key));
   if (view === "activity") params.set("hours", activityHours);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
@@ -1802,7 +1846,7 @@ async function load(force = false) {
       lastQuery = query;
       const focus = document.activeElement;
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -1998,6 +2042,23 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if(d.watch || button.id==="clear-watch") {
+    if(!d.watch) watched.clear();
+    else if(watched.has(d.watch)) watched.delete(d.watch);
+    else if(watched.size<25) watched.add(d.watch);
+    saveRoute();
+    load();
+    return;
+  }
+  if(d.journey) {
+    view="portfolio";
+    expanded=d.journey;
+    resetMilestoneTasks();
+    saveRoute();
+    await load();
+    $("#milestone-detail")?.scrollIntoView({block:"start"});
+    return;
+  }
   if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
   if(button.id==="my-waits"||button.id==="all-work") {

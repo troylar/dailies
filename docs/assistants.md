@@ -253,3 +253,7 @@ For a formatted status note in the preview, use `dailies note KEY '**Next** Revi
 ### When an update is rejected
 
 If Dailies reports **Blocked note** or another [sensitive content warning](recovery.md#sensitive-content), leave the original value out of the response, logs and retries. Record only a safe description of the outcome. Check the saved issue before claiming success. A skipped assistant activity can leave a gap in the timeline.
+
+### Report combined progress
+
+When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.

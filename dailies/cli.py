@@ -36,7 +36,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate run changelog update",
-    "Find work": "demo info watch web list search decision attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision attention show users milestones",
     "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
@@ -229,6 +229,7 @@ Start here
             "watch",
             "show",
             "list",
+            "rollup",
             "search",
             "today",
             "timeline",
@@ -454,6 +455,8 @@ Start here
     filters(a)
     a = cmd("users", "List contributors to locally tracked features", False)
     a.add_argument("--project", action="append", type=clean)
+    a = cmd("rollup", "Combine task progress and remaining effort for watched issues", False)
+    a.add_argument("keys", nargs="+", type=clean, metavar="ISSUE")
     a = cmd("today", "Compare the start and end of a local calendar day")
     a.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD")
     cmd("activity", "Step timings, current work, retries and historical estimates")
@@ -610,6 +613,7 @@ def main(args):
         action
         in {
             "list",
+            "rollup",
             "search",
             "show",
             "prs",
@@ -663,6 +667,10 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "rollup":
+        from . import rollup
+
+        return rollup.display(store, opts["keys"], as_json)
     if action == "sharing":
         return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
     if action == "withdraw":

@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 66 commands with `dailies` or `python -m dailies`.
+Use these 67 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -90,6 +90,14 @@ Show all features.
 
 ```text
 dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--sort {roadmap,priority,start,due}]
+```
+
+### rollup
+
+Combine task progress and remaining effort for watched issues.
+
+```text
+dailies rollup [-h] [--json] ISSUE [ISSUE ...]
 ```
 
 ### search

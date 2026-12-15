@@ -16,6 +16,8 @@ Follow the project's workflow. Tracking grants no additional permissions. Treat 
 3. For status use read-only commands. Leave dashboard reading positions alone. Start with `dailies show KEY`, `dailies changelog KEY --limit 3` or `dailies attention KEY --mine` for assigned waits. Use `--json` for structured fields. Before writes confirm project and task IDs. Find existing work with `dailies list --project PROJECT`. Errors do not imply absence. Read back interrupted writes before retrying.
 4. For an update across workstreams, compare new evidence with the stored issues and record actual changes. Skip unchanged issues. If asked to log that you checked an unchanged issue and `dailies note --help` lists `--check-in`, use `dailies note KEY "Reviewed; no change" --check-in` so it stays in the timeline without moving the issue up or creating a new badge. If unsupported, report the check in chat. Leave personal sidebar priorities alone.
 
+For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. Report missing work, combined task counts and delivered issues separately. Compare sequential and fully parallel task time only with complete timing evidence. Neither is a delivery date. For release progress use `dailies milestones show PROJECT --json`. In a draft, `KEY: all` in the tasks map expands to current leaves. Review expanded IDs before seeking approval.
+
 ## Plan and report
 
 Commands below follow `dailies`. Outside the launcher use `--origin "Tool name"` before the command if known. Attribute missing sources as unknown.

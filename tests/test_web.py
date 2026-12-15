@@ -246,6 +246,9 @@ class WebTests(unittest.TestCase):
             status, tag, data = web.view(self.path, query, None, True, milestones=cache)
             self.assertEqual(status, 200)
             rows = data["overview"]["plan"]["groups"]
+            briefing_query = "view=briefing&project=Portal"
+            _, brief_tag, body = web.view(self.path, briefing_query, None, True, milestones=cache)
+            self.assertEqual(body["briefing"]["goals"][1]["percent"], 60)
             profile = rows[1]
             self.assertEqual((profile["done"], profile["blocked"], profile["total"]), (3, 1, 5))
             self.assertEqual({i["key"] for i in profile["issues"]}, {"API-24", "QA-12", "WEB-14"})
@@ -258,6 +261,12 @@ class WebTests(unittest.TestCase):
             seq = writer.latest_sequence()
             plan.run("apply", draft="v2")
             self.assertEqual(seq, writer.latest_sequence())
+            self.assertEqual(
+                web.view(self.path, briefing_query, brief_tag, True, milestones=cache)[2]["briefing"][
+                    "goals"
+                ][1]["name"],
+                "Contact details",
+            )
             status, _, data = web.view(self.path, query, tag, True, milestones=cache)
             self.assertEqual(status, 200)
             self.assertEqual(data["overview"]["plan"]["groups"][1]["name"], "Contact details")
@@ -279,6 +288,12 @@ class WebTests(unittest.TestCase):
             self.assertEqual(replays, ["WEB-14"])
             pilot = updated["overview"]["plan"]["groups"][2]
             self.assertTrue(pilot["scopeChanged"])
+            writer.write("WEB-14", "add", "Riley", name="Later request")
+            groups = web.view(self.path, briefing_query, None, True, milestones=cache)[2]["briefing"][
+                "goals"
+            ]
+            self.assertIsNone(groups[2]["percent"])
+            self.assertEqual((groups[-1]["id"], groups[-1]["total"]), (None, 1))
 
     def test_milestone_tasks_keep_only_assigned_leaves_and_ancestor_path(self):
         now = datetime(2026, 12, 11, 15).timestamp()

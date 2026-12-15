@@ -314,3 +314,18 @@ In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This rea
 ### Publication paused
 
 A notice above your local work shows how many publication pauses remain. Run `dailies sharing status` against the same database to inspect each ID. The dashboard remains available for local review. The Team view reads existing snapshots independently. [Review publication before resuming](recovery.md#pause-publication).
+
+## Watch a group of issues
+
+Open **Briefing**. The top bar shows completed tasks divided by current leaf tasks. Delivery is counted separately. Choose a project to see its approved milestones, today's finishes, blocked task counts and unassigned work. Select a milestone to open its issues and tasks in Portfolio. Review indicates an approved task has left scope.
+
+Use **+ Watch** below an issue in the sidebar. On a phone, open the menu first. Combine up to 25 issues, even across projects. Search and project filters change the list and the daily briefing. They leave the watchlist intact. In an ordinary workspace, bookmark the page to keep a view. Give each bookmark a name. The URL contains the issue keys and belongs on this machine. Keep it private. Protected workspaces keep the selection in the current page only.
+
+```sh
+dailies rollup API-24 WEB-14 QA-12
+dailies rollup API-24 WEB-14 QA-12 --json
+```
+
+Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%. Unplanned issues have no tasks to count. Missing keys are flagged. **Clear watchlist** returns to the overall view. The standup text still covers the daily project scope.
+
+**Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
