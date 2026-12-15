@@ -27,6 +27,7 @@ def updates(handbook):
         "Work sidebar": ("Filter work", "web.md"),
         "Priority menu": ("Choose an order", "web.md"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),
+        "Assistant startup": ("Check native hooks", "assistants.md#native-hooks"),
         "Local kits": ("Inspect a kit", "web.md#local-kits"),
         "Dashboard reports": ("Capture a report", "web.md#dashboard-reports"),
         "Saved dashboards": ("Build a dashboard", "web.md#saved-dashboards"),

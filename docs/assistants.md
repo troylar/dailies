@@ -130,6 +130,8 @@ The refresh skips missing files. Use `dailies init` to add an assistant. A confl
 
 ## Native hooks
 
+Each hook starts a local process. Standard `dailies observe` calls skip loading the full command parser. Ignored calls still incur Python startup time. Existing hooks use this path automatically after a CLI upgrade. No change to your assistant settings is required.
+
 Imagine you switch from a test run in Kiro to a review in Copilot. When you come back, you can see when the first command failed, when the retry ran and how long it took. The issue stays open until someone checks the evidence.
 
 Run `dailies --version` first. Use 0.5.0 or later for native hooks. Run these commands in a trusted checkout using a POSIX shell. Inspect the files before enabling them.
