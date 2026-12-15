@@ -176,6 +176,38 @@ def sources():
             yield "report", file.read_text(encoding="utf-8")
 
 
+WATCH_QUERY = "view=briefing&watch=API-24&watch=UI-92&watch=WEB-14&watch=QA-12&watch=DOC-4"
+
+
+def watch_sample(path):
+    """A fork and a join with three measured tasks per issue."""
+    store = Store(path, clock=lambda: NOW)
+    with closing(store.db):
+        for key, title, minutes in (
+            ("API-24", "Publish the customer schema", 12),
+            ("UI-92", "Confirm the sign-in layout", 8),
+            ("WEB-14", "Connect the profile form", 15),
+            ("QA-12", "Verify profile changes", 7),
+            ("DOC-4", "Write the support checklist", 6),
+        ):
+            now = NOW - 9000
+            store.write(key, "plan", "Sam", title=title, project="Portal", now=now)
+            for n in range(1, 5):
+                store.write(key, "add", "Sam", name=f"Task {n}", now=now)
+                if n < 4:
+                    store.write(key, "start", "Sam", id=n, now=now)
+                    now += 60 * (minutes + n - 2)
+                    store.write(key, "done", "Sam", id=n, now=now)
+        for child, parent in (
+            ("WEB-14", "API-24"),
+            ("WEB-14", "UI-92"),
+            ("QA-12", "WEB-14"),
+            ("DOC-4", "API-24"),
+        ):
+            store.write(child, "depends", "Sam", add="local:" + parent, condition="Confirm the plan")
+    return web.view(path, WATCH_QUERY, None, True)[2]
+
+
 def browser_sample():
     """Use the normal response and packaged assets without a running server."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -198,6 +230,7 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
     assets = {
         route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
@@ -307,6 +340,8 @@ def capture(pages, sample):
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
+            if mode == "briefing" and query.get("watch"):
+                key = "web-order"
             body = sample[key]
             if mode == "portfolio" and portfolio_wait_fixture:
                 payload = json.loads(body)
@@ -442,6 +477,18 @@ def capture(pages, sample):
             if name == "web-catchup":
                 browser_page.locator("#mark-seen").click()
                 assert not browser_page.locator("#catchup, .unread").count()
+        browser_page.emulate_media(color_scheme="dark")
+        browser_page.goto(f"http://127.0.0.1/?capture=web-order#{WATCH_QUERY}")
+        toggle = browser_page.locator("#order-toggle")
+        toggle.press("Enter")
+        panel = browser_page.locator(".journey-time")
+        lines = panel.inner_text().splitlines()
+        assert lines.index("WEB-14 after API-24, UI-92") < lines.index("QA-12 after WEB-14")
+        assert "31m–37m" in panel.inner_text()
+        panel.evaluate("node => node.scrollIntoView({block:'center'})")
+        panel.screenshot(path=IMAGES / "web-order.png")
+        toggle.press("Space")
+        assert not panel.locator("details[open]").count()
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")
@@ -564,6 +611,7 @@ def main():
         "web",
         "web-milestones",
         "web-briefing",
+        "web-order",
         "web-activity",
         "web-preflight",
         "web-hierarchy",

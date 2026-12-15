@@ -162,6 +162,7 @@ def exercise():
             for i in range(12):
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
+            store.write("A-20", "depends", "test", add="local:A-0", condition="Check scope")
             store.write("A-999", "roadmap", "test", rank=100, due="2029-01-01")
             store.write("A-999", "depends", "test", add="local:A-998", condition="Approve the contract")
             revision = store.refresh(all_rows, revision)
@@ -220,6 +221,19 @@ def exercise():
                         brief = payload["briefing"]
                         assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000
                         assert brief["goals"][0]["total"] == 5000
+                        assert brief["watch"]["order"]["after"] == [{"key": "A-20", "needs": ["A-0"]}]
+                        # Each task has a one-second history. Active work can exceed
+                        # that range during refresh, leaving the order but no timing.
+                        watch = brief["watch"]
+                        if not active:
+                            assert watch["order"]["seconds"] == [20, 20, 20]
+                        estimates = {row["key"]: row["eta"] for row in watch["members"]}
+                        if all(estimates.values()):
+                            assert watch["order"]["seconds"] == [
+                                a + b for a, b in zip(estimates["A-0"], estimates["A-20"], strict=True)
+                            ]
+                        else:
+                            assert watch["order"]["seconds"] is None
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE

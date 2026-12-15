@@ -2121,6 +2121,12 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .dependency-status span,.dependency-list small { color:var(--muted); font-size:13px; }
 .dependency-list > button { margin-right:12px; }
 .journey-time { padding:14px 18px; background:var(--ledger); border-left:3px solid var(--chart-done); }
+.watch-order { overflow-wrap:anywhere; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:12px; }
+.watch-order strong { display:block; font-size:17px; margin-bottom:6px; }
+.watch-comparison span { display:inline-block; }
+.watch-order summary { color:var(--green); cursor:pointer; width:fit-content; padding:6px 0; }
+.watch-order ul { padding-left:20px; margin:10px 0; }
+.watch-order li + li { margin-top:5px; }
 .watch-entry { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; }
 .watch-entry .text-action { font-size:22px; }
 .watch-toggle { margin:0 14px 8px; min-height:32px; color:var(--green); font-size:13px; font-weight:600; }

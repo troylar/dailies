@@ -282,7 +282,7 @@ If Dailies reports **Blocked note** or another [sensitive content warning](recov
 
 ### Report combined progress
 
-When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
+When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. When `order` is present, lead with `order.problems` or explain `first`, `after` and the estimated `seconds` if available. Sequential and fully parallel comparisons ignore dependencies. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
 
 ## Compare user and project setup
 

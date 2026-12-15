@@ -399,6 +399,16 @@ Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%
 
 **Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
 
+**With dependencies** models the time needed if each issue starts as soon as its prerequisites finish and independent issues can run together. Expand **See task order** to find the first issues and what follows each one. For example, if API and design each take two minutes and the web change needs both plus one minute of work, the group needs three minutes with dependencies. The five-minute sequential and two-minute fully parallel comparisons ignore the links.
+
+![A five-issue watchlist with API and UI first, followed by web and verification work](images/web-order.png)
+
+In this five-issue example, the checklist can run alongside the web change. The longest chain runs from API-24 through WEB-14 to QA-12. Plan for 31–37 minutes of uninterrupted task work if those independent issues have people available.
+
+Dailies looks only at remaining tasks and the current local workspace. Completed tasks cost zero additional time. Confirm the actual acceptance conditions and delivery separately. Under **Check dependencies**, inspect the affected issues with `dailies depends KEY`. Add missing prerequisites to the watchlist, plan unplanned issues or resolve ambiguous references and cycles before relying on the order. Unknown timings can still show the order.
+
+In `rollup --json`, `order` is null when no unfinished issue records dependencies. Otherwise `first` lists issues with no remaining task prerequisites, `after` lists each subsequent `key` and its `needs` in dependency order and `seconds` gives low, midpoint and high estimates or null. A nonempty `problems` map withholds the order. The result never includes private condition text.
+
 ## Issue context
 
 Put the purpose under the title so someone returning after a few days can understand the work before reading its history. Explain who benefits and what will count as success.

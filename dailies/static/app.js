@@ -1915,6 +1915,24 @@ function dayChange(counts) {
 
 const rateText = row => row.total ? pct(row)+"%" : "—";
 const rangeText = values => esc([values[0],values[2]].map(duration).join("–"));
+function watchOrder(order) {
+  if (!order) return "";
+  const problems = Object.entries(order.problems);
+  const heading = problems.length ? "Check dependencies" :
+    order.seconds ? "With dependencies · " + rangeText(order.seconds) : "Task order · time unknown";
+  const lines = problems.length
+    ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
+    : [`First · <b>${esc(order.first.join(", "))}</b>`,
+       ...order.after.map(({key, needs}) =>
+         `<b>${esc(key)}</b> after ${esc(needs.join(", "))}`)];
+  return `<div class="watch-order"><strong>${heading}</strong>
+    <details ${document.querySelector("#order-toggle")?.parentElement.open ? "open" : ""}>
+      <summary id="order-toggle">${problems.length ? "Review affected issues" : "See task order"}</summary>
+      <ul>${lines.map(line => `<li>${line}</li>`).join("")}</ul>
+      <small>Task order only. Confirm conditions and delivery separately.</small>
+    </details></div>`;
+}
+
 function progressView(brief) {
   if (!brief.overall) return "";
   const all=brief.overall, watch=brief.watch, group=watch || all;
@@ -1926,7 +1944,7 @@ function progressView(brief) {
       <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
   const timing = watch && (watch.serial
-    ? `<b>${rangeText(watch.serial)} sequential · ${rangeText(watch.parallel)} fully parallel</b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${rangeText(watch.serial)} sequential</span> · <span>${rangeText(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
     : watch.missing.length || watch.unplanned
       ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
     : watch.unfinished
@@ -1938,7 +1956,7 @@ function progressView(brief) {
       ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
     ${summary}
     ${watch?"":projectEffort(brief.forecast)}
-    ${watch?`<div class="journey-time">${timing}</div>
+    ${watch?`<div class="journey-time">${watchOrder(watch.order)}${timing}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
         <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?rangeText(row.eta):esc(row.reason)}</small></span>

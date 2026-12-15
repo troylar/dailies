@@ -50,6 +50,7 @@ RELEASES = [
             "Milestone estimates": 144,
             "Environment check": 140,
             "Storage usage": 138,
+            "Task order": 258,
             "Watchlists": 135,
             "Missed heartbeats": 238,
             "Branch attribution": 240,
@@ -252,6 +253,11 @@ RELEASES = [
                 "Storage usage",
                 "Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.",
                 "dailies storage --reserve-mib 1024",
+            ),
+            (
+                "Task order",
+                "See which watched issues can run together and how dependencies change remaining task time. Check unclear links before trusting an estimate.",
+                "dailies rollup API-24 WEB-14 QA-12",
             ),
             (
                 "Watchlists",

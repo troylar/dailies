@@ -264,6 +264,14 @@ Open Help → Local storage to measure the database and its journals. Compare fr
 
 [Measure local storage](recovery.md#local-storage) · [#138](https://github.com/troylar/dailies/issues/138)
 
+### Task order
+
+See which watched issues can run together and how dependencies change remaining task time. Check unclear links before trusting an estimate.
+
+`dailies rollup API-24 WEB-14 QA-12`
+
+[Check task order](web.md#watch-a-group-of-issues) · [#258](https://github.com/troylar/dailies/issues/258)
+
 ### Watchlists
 
 See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.

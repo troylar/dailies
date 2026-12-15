@@ -47,6 +47,7 @@ def updates(handbook):
         "Milestone estimates": ("Understand remaining task time", "milestones.md#remaining-task-time"),
         "Environment check": ("Compare setup", "assistants.md#compare-user-and-project-setup"),
         "Storage usage": ("Measure local storage", "recovery.md#local-storage"),
+        "Task order": ("Check task order", "web.md#watch-a-group-of-issues"),
         "Watchlists": ("Follow progress", "web.md#watch-a-group-of-issues"),
         "Missed heartbeats": ("Check a silent command", "help.md#a-timed-command-was-interrupted"),
         "Branch attribution": ("Connect a feature branch", "assistants.md#connect-a-feature-branch"),
