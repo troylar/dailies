@@ -167,6 +167,30 @@ Before replacing a shared file, Dailies saves a private, byte-for-byte backup al
 
 Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
 
+### Connect a feature branch
+
+If **Agent activity** shows calls but the issue is empty, check whether the
+issue has a branch link. From the checkout dedicated to that issue, confirm
+the repository and issue, then run
+
+```sh
+dailies link APP-42 --current-branch
+dailies activity APP-42 --json
+```
+
+An assistant can do this once when picking up confirmed work. Repeating the
+same binding returns **already linked** without a new event or progress update.
+Recently observed unlinked calls on that branch can now appear on the issue.
+Calls that had a known issue at the start keep it.
+
+The command reads local Git metadata only. It needs a named branch, an origin
+URL and a local symbolic `origin/HEAD` identifying the default branch.
+It refuses the default branch, common shared names and a branch linked to
+another issue. Never bind a shared checkout to whichever issue happens to be
+active. For an unknown default or a hosting service with different URL rules,
+verify the actual branch URL before using `dailies link APP-42 URL --kind branch`.
+Use explicit sessions when a single branch serves multiple issues.
+
 ### Track regular assistant sessions
 
 Enable the current native hooks once, then open your assistant as usual. Existing generated configurations show **upgradeable**. The installer makes a private backup. For Claude and Codex settings that contain other hooks, use the user-level merge command above. Restart the client so it loads the new hook configuration.

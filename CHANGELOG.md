@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](docs/web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Branch attribution
+
+Connect a dedicated checkout to its issue once. Repeating the link keeps the issue in place and recent matching calls become visible.
+
+`dailies link APP-42 --current-branch`
+
+[Connect a feature branch](docs/assistants.md#connect-a-feature-branch) · [#240](https://github.com/troylar/dailies/issues/240)
+
 ### Interrupted timers
 
 A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.

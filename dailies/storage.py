@@ -290,6 +290,16 @@ class Store:
                 )
             if (expected := data.pop("expected_events", None)) is not None:
                 require(expected == len(feature.events), "Issue changed. Refresh and try again.")
+            if action == "link" and (candidates := data.pop("branch_candidates", None)):
+                from .live_tools import MATCH
+
+                # Match and append under the same writer lock, including alternate URL spellings.
+                owners = self.db.execute(MATCH + " LIMIT 2", (json.dumps(candidates),)).fetchall()
+                if owners:
+                    require(
+                        owners == [(key,)], "Branch already linked to another issue. Check the assignment."
+                    )
+                    return []
             if action == "correct":
                 require(type(expected) is int, "Supply the current issue revision.")
             t = self.clock() if now is None else now

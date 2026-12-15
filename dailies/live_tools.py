@@ -53,12 +53,24 @@ def git(directory, *args):
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def branch_refs(directory):
+def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
     """Only use checkout metadata. Never interpret the tool's shell command."""
     if not isinstance(directory, str) or not Path(directory).is_absolute():
         return []
     try:
-        branch = git(directory, "symbolic-ref", "--quiet", "--short", "HEAD")
+        # Short refs can grow a "heads/" prefix when a tag shares the branch name.
+        ref = git(directory, "symbolic-ref", "--quiet", "HEAD")
+        if not ref.startswith("refs/heads/"):
+            return []
+        branch = ref.removeprefix("refs/heads/")
+        if for_link:
+            default = git(directory, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+            if (
+                not default.startswith("refs/remotes/origin/")
+                or default == f"refs/remotes/origin/{branch}"
+                or branch.casefold() in {"main", "master", "trunk", "develop", "development"}
+            ):
+                return []
         remote = git(directory, "config", "--local", "--get", "remote.origin.url")
         scp = re.fullmatch(r"[^@/]+@([^:/]+):(.+)", remote)
         target = urlsplit(f"ssh://{scp[1]}/{scp[2]}" if scp else remote)

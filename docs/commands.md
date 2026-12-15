@@ -325,7 +325,7 @@ dailies roadmap [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [-
 Link issue keys, URLs or other references.
 
 ```text
-dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE refs [refs ...]
+dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--current-branch] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE [refs ...]
 ```
 
 ### depends
