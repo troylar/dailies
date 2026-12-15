@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Dashboard refresh": ("Measure web performance", "web.md#web-performance"),
         "Live assistant activity": (
             "Follow regular sessions",
             "assistants.md#track-regular-assistant-sessions",

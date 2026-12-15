@@ -160,7 +160,7 @@ class Store:
             (f.key, f.project, seq, json.dumps(body), json.dumps(durations)),
         )
 
-    def refresh(self, cache, after=0, keys=(), projects=()):
+    def refresh(self, cache, after=0, keys=(), projects=(), *, decode=json.loads):
         sql = "SELECT revision,feature,body FROM summaries WHERE revision>?"
         values = [after]
         for field, items in (("feature", keys), ("project", projects)):
@@ -168,7 +168,7 @@ class Store:
                 sql += " AND " + field + " IN (" + ",".join("?" for _ in items) + ")"
                 values.extend(items)
         for seq, key, body in self.db.execute(sql, values):
-            row = json.loads(body)
+            row = decode(body)
             # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
             # affected rows until the next write replaces the cached projection.
             gate = row.get("gate")

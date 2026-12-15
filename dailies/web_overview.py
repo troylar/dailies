@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from functools import lru_cache
 from itertools import islice
 from threading import Lock
 
@@ -85,6 +86,7 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
             if task_scope and (group["id"] or "unassigned") == task_scope[0]:
                 milestone, key, load_tasks = task_scope
                 result["taskScope"] = {"milestone": milestone, "issue": key, **load_tasks(leaves)}
+            ranks = {"failed": 0, "waiting": 0, "stale": 1, "active": 2}
             members = {}
             for task in leaves:
                 key = task["feature"]
@@ -92,7 +94,7 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
                     members[key] = {"key": key, "done": 0, "total": 0, "next": None}
                 members[key]["total"] += 1
                 members[key]["done"] += task["status"] == "done"
-                rank = {"failed": 0, "waiting": 0, "stale": 1, "active": 2}.get(task["status"])
+                rank = ranks.get(task["status"])
                 next_task = members[key]["next"]
                 if rank is not None and (next_task is None or rank < next_task["rank"]):
                     members[key]["next"] = {
@@ -157,6 +159,12 @@ class DailyCache:
         self.identity = None
         self.revision = 0
         self.deltas = {}
+        # One bounded cache per server. Identical sequences can have different
+        # content after restore, so key on the exact JSON. Treat rows as read-only.
+        self._decode = lru_cache(maxsize=2048)(json.loads)
+
+    def summary(self, body):
+        return self._decode(body) if len(body) <= 4096 else json.loads(body)
 
     def read(self, store, rows, now, source, sequence):
         with self.lock:

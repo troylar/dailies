@@ -118,7 +118,15 @@ def exercise():
                 "view=activity": [],
             }
 
-            def check_web_views():
+            cold = {query: [] for query in view_latencies}
+            for query, samples in cold.items():
+                for _ in range(5):
+                    started = time.perf_counter()
+                    status, _, payload = web.view(path, query, None, False)
+                    samples.append(1000 * (time.perf_counter() - started))
+                    assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
+
+            def check_web_views(*, compare=False):
                 for query, timings in view_latencies.items():
                     with patch("dailies.storage.time.time", return_value=time.time()):
                         started = time.perf_counter()
@@ -134,6 +142,8 @@ def exercise():
                             tag,
                             None,
                         )
+                        if compare:
+                            assert web.view(path, query, None, False) == (status, tag, payload)
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE
@@ -164,10 +174,15 @@ def exercise():
                 )
                 assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
                 reads.append(1000 * (time.perf_counter() - start))
-                check_web_views()
+                check_web_views(compare=i in (0, 49))
             for query, timings in view_latencies.items():
                 warm_p95 = statistics.quantiles(timings[1:], n=20)[18]
-                print(f"{query}: cold {timings[0]:.1f} ms, update p95 {warm_p95:.1f} ms")
+                samples = cold[query]
+                print(
+                    f"{query}: cold median {statistics.median(samples):.1f} ms "
+                    f"({min(samples):.1f}–{max(samples):.1f}), "
+                    f"update median {statistics.median(timings[1:]):.1f} ms, p95 {warm_p95:.1f} ms"
+                )
             assert project.run()["milestones"][0]["active"] == 3
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10

@@ -379,8 +379,8 @@ class Project:
             id=None, name="Unassigned", goal="Choose a milestone in the next draft.", tasks=[]
         )
         mapping = assignments(goals)
-        for ref, task in sorted(leaves.items()):
-            groups[mapping.get(ref)]["tasks"].append(task)
+        for ref in sorted(leaves):
+            groups[mapping.get(ref)]["tasks"].append(leaves[ref])
         retired = list(self._retired(mapping, leaves))
         for group in groups.values():
             group.update(totals(group["tasks"]))

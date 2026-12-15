@@ -220,7 +220,8 @@ def view(
         if mode in ("portfolio", "briefing"):
             summaries = {}
             scope = (project,) if mode == "briefing" and project else ()
-            store.refresh(summaries, projects=scope)
+            daily = daily or web_overview.DailyCache()
+            store.refresh(summaries, projects=scope, decode=daily.summary)
             rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()
@@ -243,9 +244,7 @@ def view(
                     task_scope,
                 )
             else:
-                data["briefing"] = (daily or web_overview.DailyCache()).read(
-                    store, rows, now, source, sequence
-                )
+                data["briefing"] = daily.read(store, rows, now, source, sequence)
         if mode in ("work", "forecast") and data["rows"]:
             key = selected or data["rows"][0]["key"]
             feature = store.read(key)

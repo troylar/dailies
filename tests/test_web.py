@@ -205,6 +205,34 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_summary_reuse_tracks_content_and_keeps_live_status_fresh(self):
+        cache = web.web_overview.DailyCache()
+        body = '{"key":"A","title":"Original"}'
+        self.assertIs(cache.summary(body), cache.summary(body))
+        self.assertEqual(cache.summary(body.replace("Original", "Restored"))["title"], "Restored")
+        large = json.dumps({"title": "a" * 4096})
+        self.assertEqual(cache.summary(large), json.loads(large))
+        self.assertIsNot(cache.summary(large), cache.summary(large))
+
+        now = datetime(2026, 12, 11, 12).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        with closing(writer.db):
+            writer.write("A", "plan", "Sam", title="Checkout", project="Portal")
+            writer.write("A", "add", "Sam", name="Ship")
+            writer.write("A", "start", "Sam", id=1)
+
+            def check(at):
+                args = (self.path, "view=portfolio", None, True)
+                cached = web.view(*args, daily=cache, sample_time=at)
+                self.assertEqual(cached, web.view(*args, sample_time=at))
+                return cached[2]["overview"]["projects"][0]
+
+            self.assertEqual(check(now)["active"], 1)
+            self.assertEqual(check(now + 86400)["active"], 0)
+            self.assertEqual(check(now)["active"], 1)
+            writer.write("A", "done", "Sam", id=1)
+            self.assertEqual(check(now)["done"], 1)
+
     def test_portfolio_uses_approved_milestones_and_current_scope(self):
         now = datetime(2026, 12, 11, 15).timestamp()
         writer = Store(self.path, clock=lambda: now)

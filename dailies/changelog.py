@@ -22,8 +22,14 @@ RELEASES = [
             "Sidebar priorities": 77,
             "Skill updates": 79,
             "Live assistant activity": 81,
+            "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Dashboard refresh",
+                "Portfolio and briefing views reuse unchanged issue summaries while updating live timers.",
+                "dailies web",
+            ),
             (
                 "Live assistant activity",
                 "Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.",
