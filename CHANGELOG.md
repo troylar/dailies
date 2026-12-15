@@ -72,6 +72,14 @@ Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for 
 
 [Check delivery](docs/hooks.md#delivery-receipts) · [#182](https://github.com/troylar/dailies/issues/182)
 
+### Assistant startup
+
+Native hooks skip the full command parser. Existing assistant settings keep working.
+
+`dailies observe --help`
+
+[Check native hooks](docs/assistants.md#native-hooks) · [#242](https://github.com/troylar/dailies/issues/242)
+
 ### Local kits
 
 Export pinned guides and checklists in an offline kit. Verify publishers directly or against a signed project roster.

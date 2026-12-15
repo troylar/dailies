@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .assistants import PROVIDERS, inspect_file, integration_order, provider_id
+from .providers import PHASES
 from .rollouts import private_file
 from .tracker import require
 
@@ -57,7 +58,7 @@ def register(sub, clean):
     mode.add_argument("--check", action="store_true", help="require matching files")
     hook = sub.add_parser("observe", help="Receive one native hook on stdin for local activity")
     hook.add_argument("provider", type=provider_id, choices=PROVIDERS)
-    hook.add_argument("phase", choices=["before", "after", "failure"])
+    hook.add_argument("phase", choices=PHASES)
 
 
 def config(provider, *, legacy=False):

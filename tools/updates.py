@@ -23,6 +23,7 @@ def updates(handbook):
         "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),
         "Profile photos": ("Choose a photo", "web.md#profile-photos"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),
+        "Assistant startup": ("Check native hooks", "assistants.md#native-hooks"),
         "Local kits": ("Inspect a kit", "web.md#local-kits"),
         "Dashboard reports": ("Capture a report", "web.md#dashboard-reports"),
         "Saved dashboards": ("Build a dashboard", "web.md#saved-dashboards"),

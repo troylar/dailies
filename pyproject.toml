@@ -21,7 +21,7 @@ Repository = "https://github.com/troylar/dailies"
 Issues = "https://github.com/troylar/dailies/issues"
 
 [project.scripts]
-dailies = "dailies.cli:entrypoint"
+dailies = "dailies.startup:entrypoint"
 
 [tool.ruff]
 target-version = "py311"

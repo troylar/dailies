@@ -26,6 +26,7 @@ RELEASES = [
             "Storage breakdown": 188,
             "Profile photos": 186,
             "Hook receipts": 182,
+            "Assistant startup": 242,
             "Local kits": 180,
             "Dashboard reports": 173,
             "Saved dashboards": 172,
@@ -124,6 +125,11 @@ RELEASES = [
                 "Hook receipts",
                 "Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.",
                 "dailies receipt --help",
+            ),
+            (
+                "Assistant startup",
+                "Native hooks skip the full command parser. Existing assistant settings keep working.",
+                "dailies observe --help",
             ),
             (
                 "Local kits",
