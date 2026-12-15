@@ -196,9 +196,9 @@ Select **What’s new** in the header (the megaphone on smaller screens) or clic
 
 Search for `wait`, `#60` or a version. Select a command to copy it, or an issue number to open its GitHub discussion. Escape clears a populated search in Chromium. Press it again to return to work. The installed history and [standalone demo](#open-the-demo-without-a-web-server) work offline.
 
-The live dashboard checks for stable releases while visible, at most once per day automatically per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
+The preview keeps automatic PyPI requests off by default. To opt in, run `DAILIES_UPDATE_CHECK=1 dailies web`. While visible, the dashboard then checks at most once per day per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
 
-The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. To skip automatic checks, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
+The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. On 0.5.0, automatic checks are on by default. To disable them, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
 
 ## Choose a port
 
@@ -207,6 +207,12 @@ dailies web --no-open --port 8765
 ```
 
 Open the printed URL on this computer. Omit `--port` to choose an available port. Dailies binds to `127.0.0.1` and serves the page and its assets locally. Anyone with local access to that port can read the displayed work. Stop the server with **Ctrl+C** when you finish. The demo uses an isolated temporary database.
+
+## Local identity
+
+The preview adds `workspace_id`, `issue_id` and a `task_id` on each task in `dailies show KEY --json` and the live work view’s issue response. Continue using the short issue key and numeric task ID in commands. One local store represents one personal workspace across repositories. Projects organize work inside it and share the same access boundary.
+
+Independent stores give identical keys different IDs. A backup or restore keeps the workspace, issue and task identities, including the existing event feed source and sequence. These IDs identify records within one store lineage. Divergent copies can reuse sequences. Never combine writers or treat these IDs as permission to sync. Demo responses omit private identifiers. The local database still uses schema 6.
 
 ## Web performance
 

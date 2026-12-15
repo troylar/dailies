@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Private defaults": 90,
             "Delivery planning": 88,
             "Attention layout": 73,
             "Issue updates": 75,
@@ -26,6 +27,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Private defaults",
+                "Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.",
+                "dailies show KEY --json",
+            ),
             (
                 "Delivery planning",
                 "Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.",

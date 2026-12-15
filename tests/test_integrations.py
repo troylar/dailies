@@ -329,7 +329,13 @@ class NativeHooks(unittest.TestCase):
             )
 
     def test_automatic_anonymous_callbacks_drain_overlapping_calls(self):
-        payload = dict(tool_name="bash", session_id="provider-session")
+        payload = dict(
+            tool_name="bash",
+            session_id="provider-session",
+            tool_input={"command": "pytest private-marker"},
+            prompt="private-marker",
+            tool_response={"stdout": "private-marker"},
+        )
         with patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""):
             for phase in (
                 "after",
@@ -351,6 +357,8 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(newest["outcome"], "stale")
             raw = self.store.db.execute("SELECT * FROM live_tools").fetchall()
             self.assertNotIn("provider-session", repr(raw))
+            self.assertNotIn("private-marker", repr(raw))
+            self.assertNotIn("private-marker", repr(rows))
 
     def test_automatic_callbacks_need_a_session_and_existing_tracker(self):
         payload = dict(tool_name="bash", cwd=".")

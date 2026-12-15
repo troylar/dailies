@@ -257,6 +257,8 @@ def view(
                 )
             else:
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
+                if not sample:
+                    store.identify(detail)
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = seen.details(store.db, root, feature, now)
@@ -392,7 +394,7 @@ class Handler(BaseHTTPRequestHandler):
 
             mime = "application/json"
             automatic = route.query == "auto=1"
-            if automatic and (self.server.sample or os.environ.get("DAILIES_UPDATE_CHECK") == "0"):
+            if automatic and (self.server.sample or os.environ.get("DAILIES_UPDATE_CHECK") != "1"):
                 body = b'{"status":"disabled"}'
             else:
                 body = json.dumps(updates.check(automatic)).encode()

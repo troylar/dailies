@@ -194,6 +194,21 @@ class Store:
             for (e,) in self.db.execute("SELECT event FROM events WHERE feature=? ORDER BY seq", (key,))
         )
 
+    def identify(self, detail):
+        """Attach local references to a selected issue without changing stored events."""
+        source, first = self.db.execute(
+            "SELECT value, (SELECT min(seq) FROM events WHERE feature=?) FROM metadata WHERE key='source'",
+            (detail["key"],),
+        ).fetchone()
+        # The source and creation sequence survive backup and summary rebuild.
+        # Never derive the identity from user names, task titles or external refs.
+        workspace = uuid.uuid5(uuid.NAMESPACE_URL, f"dailies:workspace:{source}")
+        issue = uuid.uuid5(workspace, f"issue:{first}")
+        detail["workspace_id"] = str(workspace)
+        detail["issue_id"] = str(issue)
+        for task in detail["tasks"]:
+            task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
+
     def write(self, key, action, actor, now=None, **data):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Private defaults
+
+Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.
+
+`dailies show KEY --json`
+
+[Local identity](docs/web.md#local-identity) · [#90](https://github.com/troylar/dailies/issues/90)
+
 ### Delivery planning
 
 Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.

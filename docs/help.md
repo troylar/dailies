@@ -58,7 +58,7 @@ Check `command -v dailies`, `dailies --version` and the version in the dashboard
 | --- | --- |
 | `DAILIES_DB` | `~/.local/share/dailies/dailies.db` |
 | `DAILIES_USER` | Local login label |
-| `DAILIES_UPDATE_CHECK` | Set to `0` to disable automatic dashboard checks |
+| `DAILIES_UPDATE_CHECK` | Set to `1` to opt into daily PyPI checks in the preview. Use `0` to disable them on 0.5.0. |
 | `DAILIES_ORIGIN` | Update source supplied by the launcher or reporting tool |
 | `DAILIES_AGENT` | Tool label. Defaults to the reporting person on writes |
 | `DAILIES_LANE` | `default` |

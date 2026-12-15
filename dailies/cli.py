@@ -709,6 +709,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
         data = display.snapshot(f, action, store.clock(), hist, opts.get("date"))
+        if action == "show" and as_json:
+            store.identify(data)
         if action == "timeline" and opts.get("user"):
             data["events"] = [e for e in data["events"] if e.get("user") == opts["user"]]
         if as_json:

@@ -30,7 +30,7 @@ Dailies tracks nested work, project milestones, timed workflow steps, PR review 
 
 ## Team updates and local data
 
-The dashboard includes team snapshots, nested features, revision-specific Preflight and read-only GitHub and Bitbucket Data Center PR refresh. In 0.5, open **What’s new** or use `dailies changelog --latest`. The live dashboard checks PyPI daily unless you set `DAILIES_UPDATE_CHECK=0`. Run `dailies update` to check manually.
+The dashboard includes team snapshots, nested features, revision-specific Preflight and read-only GitHub and Bitbucket Data Center PR refresh. In 0.5, open **What’s new** or use `dailies changelog --latest`. Automatic PyPI checks are opt-in in this preview. Start with `DAILIES_UPDATE_CHECK=1 dailies web` to enable daily checks. Run `dailies update` to check manually.
 
 Run `dailies info` to locate the database without upgrading it. Before upgrading, stop older writers and [back up your tracker](https://github.com/troylar/dailies/blob/main/docs/recovery.md#before-an-upgrade). Update every client that opens the file. Version 0.4 and 0.5 use schema 6. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
 

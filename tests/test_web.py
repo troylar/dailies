@@ -399,6 +399,12 @@ class WebTests(unittest.TestCase):
                 headers = {"X-Dailies": "1"}
                 self.assertEqual(get("/api/update")[0], 404)
                 with patch("dailies.updates.check", return_value={"status": "current"}) as check:
+                    with patch.dict(os.environ):
+                        os.environ.pop("DAILIES_UPDATE_CHECK", None)
+                        self.assertEqual(
+                            json.loads(get("/api/update?auto=1", **headers)[2])["status"], "disabled"
+                        )
+                        check.assert_not_called()
                     with patch.dict("os.environ", DAILIES_UPDATE_CHECK="0"):
                         self.assertEqual(
                             json.loads(get("/api/update?auto=1", **headers)[2])["status"], "disabled"
