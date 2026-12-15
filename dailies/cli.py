@@ -10,6 +10,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -54,7 +55,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen events hook receipt record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint events hook receipt record observe",
 }
 
 
@@ -162,6 +163,13 @@ Start here
     keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
+    checkpoint = sub.add_parser(
+        "team-checkpoint", help="Record verified folder revisions in this workspace"
+    )
+    checkpoint.add_argument("--team-folder", required=True, type=clean, metavar="DIR")
+    checkpoint.add_argument("--team-trust", required=True, type=clean, metavar="FILE")
+    checkpoint.add_argument("--recipient-key", type=clean, metavar="FILE")
+    checkpoint.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
     environment.register(sub, clean)
@@ -738,6 +746,24 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "team-checkpoint":
+        from .team import Folder
+
+        result = Folder(
+            opts["team_folder"],
+            trust=opts["team_trust"],
+            recipient_key=opts["recipient_key"],
+            workspace=path,
+        ).checkpoint(time.time())
+        if as_json:
+            print(json.dumps(result))
+        else:
+            print(
+                f"Recorded {len(result['recorded'])} team checkpoints from {result['observed']} publishers."
+            )
+            for warning in result["warnings"]:
+                print(warning)
+        return 0
     if action == "vault-import":
         from . import vault_import
 

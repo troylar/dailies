@@ -120,6 +120,39 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(withheld["state"], "Team evidence unavailable")
         self.assertNotIn("reporters", withheld)
 
+    def test_signed_checkpoint_applies_to_normal_dependency_reads(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        key = self.root / "publisher.key"
+        public = rollouts.generate(key)["public_key"]
+        first = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=key)
+        peer.write("Peer", "done", "Sam", id=1)
+        second = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=key)
+        trust = self.root / "trust.yaml"
+        trust.write_text(
+            json.dumps(
+                dict(
+                    version=1,
+                    exchange="pilot",
+                    publishers={
+                        first["source"]: dict(
+                            owner="Sam", projects=["One"], public_key=public, minimum_revision=1
+                        )
+                    },
+                )
+            )
+        )
+        flags = ("--team-folder", str(self.folder), "--team-trust", str(trust))
+        with (
+            patch("dailies.cli.time.time", return_value=self.now),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(cli.main(["team-checkpoint", *flags]), 0)
+        self.assertIn("Recorded 1", output.getvalue())
+        self.assertEqual(self.read("A", *flags)["needs"][0]["reporters"], ["Sam"])
+        Path(second["file"]).unlink()
+        self.assertEqual(self.read("A", *flags)["needs"][0]["state"], "Team evidence unavailable")
+
     def test_grouped_aliases_keep_dispute_ahead_of_stale_reports(self):
         other = "https://jira.example.org/browse/API-43"
         self.add("A", REF)

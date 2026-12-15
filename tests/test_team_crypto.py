@@ -4,15 +4,17 @@ import builtins
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 
-from dailies import cli, rollouts, team, team_crypto, web
+from dailies import cli, kits, rollouts, team, team_checkpoints, team_crypto, web
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -117,6 +119,147 @@ class EncryptedTeam(unittest.TestCase):
         self.assertTrue(any(Path(earlier["file"]).name in warning for warning in warnings))
         Path(encrypted["file"]).unlink()
         self.assertEqual(self.view(self.sam).read(1780000000)[0], [])
+
+    def receiver_workspace(self):
+        path = self.root / "receiving.db"
+        with closing(Store(path).db):
+            pass
+        return path
+
+    def checkpoint(self, workspace, recipient, *, as_json=True):
+        with (
+            patch.dict(os.environ, DAILIES_DB=str(workspace)),
+            patch("dailies.cli.time.time", return_value=1780000000),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(
+                cli.main(
+                    [
+                        "team-checkpoint",
+                        "--team-folder",
+                        str(self.folder),
+                        "--team-trust",
+                        str(self.trust),
+                        "--recipient-key",
+                        str(recipient),
+                        *(["--json"] if as_json else []),
+                    ]
+                ),
+                0,
+            )
+        return json.loads(output.getvalue()) if as_json else output.getvalue()
+
+    def test_checkpoint_survives_restart_and_quarantines_same_revision_forks(self):
+        workspace = self.receiver_workspace()
+        first = self.publish()
+        self.authorize(first)
+        self.writer.write("INV-8", "done", "Riley", id=1)
+        second = self.publish()
+        newest = Path(second["file"])
+        data = newest.read_bytes()
+        point = self.checkpoint(workspace, self.sam)
+        self.assertEqual(point["recorded"][first["source"]][0], 2)
+        self.assertEqual(self.checkpoint(workspace, self.sam)["recorded"], {})
+        newest.unlink()
+        receiver = team.Folder(self.folder, self.trust, self.sam, workspace)
+        docs, warnings = receiver.read(1780000000)
+        self.assertEqual(docs, [])
+        self.assertIn("checkpoint", " ".join(warnings))
+        output = self.checkpoint(workspace, self.sam, as_json=False)
+        self.assertIn("Recorded 0 team checkpoints", output)
+        self.assertIn("No snapshot reaches the trusted checkpoint", output)
+        newest.write_bytes(data)
+        self.assertEqual(receiver.read(1780000000)[0][0]["revision"], 2)
+
+        envelope = json.loads(data)
+        keys = {first["source"]: bytes.fromhex(self.public)}
+        header = team_crypto.verify(envelope, "portal", keys)
+        altered = team_crypto.open_bundle(
+            envelope, header, team_crypto.recipient_key(self.sam), team.MAX_BYTES
+        )
+        changed = altered["snapshot"]
+        changed["issues"][0]["title"] = "Different signed report"
+        altered["sha256"] = team.digest(changed)
+        signing_key = kits.sealing_key(self.signing)
+        altered["signature"] = signing_key.sign(team.signed_scope("portal", changed)).hex()
+        newest.write_bytes(
+            team.encoded(
+                team_crypto.seal(altered, signing_key, team_crypto.recipient_list(self.recipients))
+            )
+        )
+        docs, warnings = receiver.read(1780000000)
+        self.assertEqual(docs, [])
+        self.assertIn("differs from its stored checkpoint", " ".join(warnings))
+        self.assertEqual(self.checkpoint(workspace, self.sam)["recorded"], {first["source"]: [2, None]})
+        newest.write_bytes(data)
+        self.assertEqual(team.Folder(self.folder, self.trust, self.sam, workspace).read(1780000000)[0], [])
+
+    def test_checkpoint_remembers_exclusion_without_poisoning_another_recipient(self):
+        workspace = self.receiver_workspace()
+        first = self.publish()
+        self.authorize(first)
+        self.checkpoint(workspace, self.maya)
+        self.recipients.write_text(json.dumps([self.sam_public]))
+        second = self.publish()
+        self.assertEqual(self.checkpoint(workspace, self.maya)["recorded"], {first["source"]: [2, None]})
+        Path(second["file"]).unlink()
+        self.assertEqual(team.Folder(self.folder, self.trust, self.maya, workspace).read(1780000000)[0], [])
+        self.assertEqual(
+            team.Folder(self.folder, self.trust, self.sam, workspace).read(1780000000)[0][0]["revision"], 1
+        )
+        # Multiple local writers serialize updates without lowering the newest checkpoint.
+        prefix = team_checkpoints.namespace("parallel", None)
+        source = first["source"]
+        with ThreadPoolExecutor(max_workers=2) as cohort:
+            futures = [
+                cohort.submit(team_checkpoints.record, workspace, prefix, {source: (n, "a" * 64)})
+                for n in (8, 3)
+            ]
+            for future in futures:
+                future.result()
+        self.assertEqual(team_checkpoints.load(workspace, prefix, [source])[source][0], 8)
+
+    def test_checkpoint_detects_workspace_created_while_reader_runs(self):
+        workspace = self.root / "receiver.db"
+        self.assertFalse(workspace.exists())
+        first = self.publish()
+        self.authorize(first)
+        receiver = team.Folder(self.folder, self.trust, self.maya, workspace)
+        self.assertEqual(receiver.read(1780000000)[0][0]["revision"], 1)
+        self.assertFalse(workspace.exists())
+
+        Store(workspace).db.close()
+        self.recipients.write_text(json.dumps([self.sam_public]))
+        second = self.publish()
+        self.assertEqual(self.checkpoint(workspace, self.maya)["recorded"], {first["source"]: [2, None]})
+        Path(second["file"]).unlink()
+        docs, warnings = receiver.read(1780000000)
+        self.assertEqual(docs, [])
+        self.assertIn("checkpoint", " ".join(warnings))
+
+        workspace.unlink()
+        docs, warnings = receiver.read(1780000000)
+        self.assertEqual(docs, [])
+        self.assertIn("checkpoints unavailable", " ".join(warnings))
+
+    def test_checkpoint_refuses_invalid_state_without_writing_work_events(self):
+        workspace = self.receiver_workspace()
+        receipt = self.publish()
+        self.authorize(receipt)
+        self.checkpoint(workspace, self.sam)
+        with closing(Store(workspace, read_only=True).db) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+        with closing(Store(workspace, existing=True).db) as db, db:
+            db.execute("UPDATE metadata SET value='[]' WHERE key LIKE 'team-checkpoint-%'")
+        docs, warnings = team.Folder(self.folder, self.trust, self.sam, workspace).read(1780000000)
+        self.assertEqual(docs, [])
+        self.assertIn("checkpoints unavailable", warnings[0])
+        with self.assertRaisesRegex(Error, "Review the receiving"):
+            self.checkpoint(workspace, self.sam)
+        missing = self.root / "missing.db"
+        with self.assertRaisesRegex(Error, "existing receiving workspace"):
+            self.checkpoint(missing, self.sam)
+        self.assertFalse(missing.exists())
 
     def test_envelope_authenticity_and_receiver_scope(self):
         receipt = self.publish()

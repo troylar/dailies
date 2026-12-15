@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](docs/web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Team checkpoints
+
+Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.
+
+`dailies team-checkpoint --help`
+
+[Keep a checkpoint](docs/team-dashboard.md#keep-a-checkpoint-across-restarts) · [#222](https://github.com/troylar/dailies/issues/222)
+
 ### Encrypted team summaries
 
 Publish a signed summary encrypted for selected recipients using hybrid ML-KEM-768 and X25519.

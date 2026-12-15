@@ -46,6 +46,7 @@ RELEASES = [
             "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
+            "Team checkpoints": 222,
             "Encrypted team summaries": 220,
             "Signed team snapshots": 218,
             "Team conflicts": 134,
@@ -218,6 +219,11 @@ RELEASES = [
                 "Watchlists",
                 "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
                 "dailies rollup --help",
+            ),
+            (
+                "Team checkpoints",
+                "Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.",
+                "dailies team-checkpoint --help",
             ),
             (
                 "Encrypted team summaries",

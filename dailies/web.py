@@ -846,7 +846,9 @@ def serve(
             team_folder = folder
             team_demo(folder, started)
         shared = (
-            team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key) if team_folder else None
+            team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key, workspace=path)
+            if team_folder
+            else None
         )
         with server(path, port, demo, shared, sample_time=started if demo else None, edit=edit) as http:
             if run:

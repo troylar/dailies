@@ -109,9 +109,10 @@ projects, valid signatures and revisions at or above the configured floor.
 The dashboard shows **Signed snapshots required**. If the trust file is missing
 or invalid, the reader withholds all team reports. Remove an entry from the local
 trust file to withdraw that publisher. The running viewer reloads the trust file.
-For restart-safe replay protection, advance the local `minimum_revision` through
-your trusted channel as checkpoints are accepted. Between restarts, the viewer
-also keeps the newest usable revision it has seen in memory. A restore can carry
+The viewer keeps the newest usable revision in memory during a session.
+[Record a local checkpoint](#keep-a-checkpoint-across-restarts) to retain that
+revision in the receiving workspace, and maintain the trusted minimum revision
+for any new or restored workspace. A restore can carry
 the same tracker UUID, so pause the replaced publisher before reusing a key.
 
 ## Encrypt summaries for selected recipients
@@ -161,10 +162,34 @@ signature authenticates the envelope. [Cryptography HPKE reference](https://cryp
 To remove access to future summaries, update the local recipient list and
 publish a new encrypted revision. Previous files remain readable with the old
 recipient key. When a reader sees an authenticated newer revision that omits its
-key, it withholds the superseded report in that session. Advance the receiver's
-trusted revision floor through the independent channel before relying on it after
-a restart or rollback. Use a new key and restart the dashboard when rotating its
+key, it withholds the superseded report in that session. [Record the newer generation as a checkpoint](#keep-a-checkpoint-across-restarts)
+so the existing receiving workspace keeps withholding the superseded report after a restart. Use a new key and restart the dashboard when rotating its
 recipient identity.
+
+## Keep a checkpoint across restarts
+
+From the existing receiving workspace, record verified snapshots in the local
+database. The command writes publisher source IDs, revision numbers and
+digests. The dashboard and dependency queries read them automatically for the
+same exchange when they use that database and trust file.
+
+```sh
+dailies team-checkpoint --team-folder ./portal-exchange --team-trust ./portal-trust.yaml --json
+```
+
+For an encrypted folder, use its receiving identity with
+`--recipient-key ./maya-recipient.key`. Each recipient has a distinct
+checkpoint scope. A newer authenticated publication that omits that key can
+be recorded as a withheld revision even when its contents are unavailable.
+
+A restarted reader withholds earlier snapshots and a different authenticated
+report claiming the recorded revision. Use a newer verified revision to move
+past a disputed one. Recording a checkpoint updates local metadata. Opening the
+dashboard or querying a dependency leaves that metadata alone.
+
+The publisher trust channel still supplies the minimum revision when setting up a
+new workspace or recovering an older database. Keep the receiving workspace
+outside the shared folder.
 
 ## If a report looks wrong
 

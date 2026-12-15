@@ -3,7 +3,7 @@
 import json
 from collections import defaultdict
 
-from . import reports, team, team_view
+from . import reports, team, team_checkpoints, team_view
 from .tracker import require
 
 TOPIC = "dailies.dependencies.v1"
@@ -217,7 +217,12 @@ def command(
         require(not condition, "Use --condition with --add.")
     now = store.clock()
     snapshots, warnings = (
-        team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key).read(now)
+        team.Folder(
+            team_folder,
+            trust=team_trust,
+            recipient_key=recipient_key,
+            workspace=team_checkpoints.workspace_path(store),
+        ).read(now)
         if team_folder
         else ([], [])
     )

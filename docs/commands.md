@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 90 commands with `dailies` or `python -m dailies`.
+Use these 91 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -818,6 +818,14 @@ Create an owner-only encrypted-folder recipient key.
 
 ```text
 dailies team-keygen [-h] [--json] file
+```
+
+### team-checkpoint
+
+Record verified folder revisions in this workspace.
+
+```text
+dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
 ```
 
 ### events

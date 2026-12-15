@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import stat
 import tempfile
 from pathlib import Path
@@ -12,7 +13,7 @@ from threading import Lock
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import policy, privacy, reports, roadmap, sharing, team_crypto
+from . import policy, privacy, reports, roadmap, sharing, team_checkpoints, team_crypto, vault
 from .tracker import Error, require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -373,7 +374,7 @@ def verify_bundle(path, bundle, verify):
 class Folder:
     """Keep the last verified revision while a sync client replaces or delays files."""
 
-    def __init__(self, path, trust=None, recipient_key=None):
+    def __init__(self, path, trust=None, recipient_key=None, workspace=None):
         self.path = Path(path).expanduser()
         self.trust_path = Path(trust).expanduser() if trust else None
         self.recipient = None
@@ -382,6 +383,14 @@ class Folder:
             key_path = Path(recipient_key).expanduser()
             outside_shared(key_path, self.path, "Keep the recipient key outside the shared folder.")
             self.recipient = team_crypto.recipient_key(key_path)
+        self.workspace = None
+        if workspace and trust:
+            candidate = Path(workspace).expanduser()
+            outside_shared(candidate, self.path, "Keep the receiving workspace outside the shared folder.")
+            self.workspace = candidate
+        self.workspace_seen = False
+        self.checkpoints = {}
+        self.conflicts = {}
         self.publisher_keys = {}
         self.excluded = {}
         self.trust = None
@@ -422,13 +431,63 @@ class Folder:
         self.files.clear()
         self.trust = trust
 
+    def checkpoint_namespace(self):
+        return team_checkpoints.namespace(
+            self.trust["exchange"], self.recipient[2] if self.recipient else None
+        )
+
+    def _checkpoint_decision(self, doc):
+        point = self.checkpoints.get(doc["source"])
+        if point is None or doc["revision"] > point[0]:
+            return "accept"
+        if doc["revision"] < point[0] or point[1] is None:
+            return "withhold"
+        return "accept" if digest(doc) == point[1] else "conflict"
+
+    def _update_checkpoints(self):
+        if self.workspace is None:
+            return
+        if not self.workspace_seen and not self.workspace.exists():
+            return
+        self.workspace_seen = True
+        points = team_checkpoints.load(self.workspace, self.checkpoint_namespace(), self.publisher_keys)
+        if points == self.checkpoints:
+            return
+        self.checkpoints = points
+        self.latest = {
+            source: doc for source, doc in self.latest.items() if self._checkpoint_decision(doc) == "accept"
+        }
+        self.signature = None
+
+    def checkpoint(self, now):
+        require(
+            self.workspace is not None and self.workspace.exists(),
+            "Select an existing receiving workspace. Check dailies info.",
+        )
+        docs, warnings = self.read(now)
+        require(self.trust and not self.checkpoint_error, "Review the receiving trust file and workspace.")
+        candidates = {doc["source"]: (doc["revision"], digest(doc)) for doc in docs}
+        for observations in (self.excluded, self.conflicts):
+            for source, revision in observations.items():
+                point = (revision, None)
+                candidates[source] = team_checkpoints.advance(candidates.get(source), point)
+        recorded = team_checkpoints.record(self.workspace, self.checkpoint_namespace(), candidates)
+        return {"observed": len(candidates), "recorded": recorded, "warnings": warnings}
+
     def read(self, now):
         with self.lock:
+            self.checkpoint_error = False
             if self.trust_path:
                 try:
                     self._update_trust()
                 except (OSError, ValueError, RecursionError):
+                    self.checkpoint_error = True
                     return [], ["Team trust file unavailable or invalid. Reports withheld."]
+                try:
+                    self._update_checkpoints()
+                except (OSError, sqlite3.Error, vault.driver().Error, ValueError):
+                    self.checkpoint_error = True
+                    return [], ["Team checkpoints unavailable or invalid. Reports withheld."]
             try:
                 require(self.path.is_dir(), "Folder unavailable.")
                 paths = sorted(self.path.glob("dailies-*.json"))
@@ -463,6 +522,7 @@ class Folder:
         warnings = []
         incoming = {}
         below_checkpoint = set()
+        self.conflicts = {}
         current = {}
         for path, stamp in zip(paths, signature, strict=True):
             try:
@@ -483,7 +543,12 @@ class Folder:
                 continue
             current[stamp] = doc
             source = doc["source"]
-            if self.trust and doc["revision"] < self.trust["publishers"][source]["minimum_revision"]:
+            decision = self._checkpoint_decision(doc)
+            if decision == "conflict":
+                self.conflicts[source] = doc["revision"]
+            elif decision == "withhold" or (
+                self.trust and doc["revision"] < self.trust["publishers"][source]["minimum_revision"]
+            ):
                 below_checkpoint.add(source)
             else:
                 incoming.setdefault(source, {}).setdefault(doc["revision"], []).append(doc)
@@ -498,6 +563,10 @@ class Folder:
             else:
                 incoming.pop(source, None)
                 warnings.append(f"Current encrypted snapshot is unavailable to this recipient · {source}")
+        for source, revision in self.conflicts.items():
+            incoming.pop(source, None)
+            self.latest.pop(source, None)
+            warnings.append(f"Snapshot differs from its stored checkpoint · {source} · revision {revision}")
         for source, versions in incoming.items():
             top = max(versions)
             previous = self.latest.get(source)
@@ -509,6 +578,7 @@ class Folder:
                 default=None,
             )
             if conflict is not None:
+                self.conflicts[source] = conflict
                 warnings.append(
                     f"Conflicting snapshots · {source} · revision {conflict} and later withheld"
                 )
