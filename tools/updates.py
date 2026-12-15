@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),
         "Local kits": ("Inspect a kit", "web.md#local-kits"),
         "Dashboard reports": ("Capture a report", "web.md#dashboard-reports"),
         "Saved dashboards": ("Build a dashboard", "web.md#saved-dashboards"),

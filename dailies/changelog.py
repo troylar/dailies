@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Hook receipts": 182,
             "Local kits": 180,
             "Dashboard reports": 173,
             "Saved dashboards": 172,
@@ -69,6 +70,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Hook receipts",
+                "Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.",
+                "dailies receipt --help",
+            ),
             (
                 "Local kits",
                 "Compare pinned guides and checklists against a local manifest without installing files.",

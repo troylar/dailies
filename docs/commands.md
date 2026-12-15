@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 81 commands with `dailies` or `python -m dailies`.
+Use these 82 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -769,7 +769,15 @@ dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--
 Deliver events to a named consumer via stdin. Append -- COMMAND.
 
 ```text
-dailies hook [-h] [--timeout TIMEOUT] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+```
+
+### receipt
+
+Inspect the last scanned sequence for a named hook.
+
+```text
+dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] name
 ```
 
 ### record

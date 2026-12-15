@@ -50,7 +50,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions sharing withdraw backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report publish share events hook record observe",
+    "Report and integrate": "report publish share events hook receipt record observe",
 }
 
 
@@ -224,6 +224,7 @@ Start here
         if action == "hook":
             stream.add_argument("name", type=clean)
             stream.add_argument("--timeout", type=int, default=30)
+            stream.add_argument("--attempts", type=int, default=1, help="total attempts per page, 1–5")
         else:
             stream.add_argument("--after", type=int, default=0)
         stream.add_argument("--follow", action="store_true")
@@ -441,6 +442,9 @@ Start here
     report.add_argument("view_id")
     report.add_argument("--revision", type=int, required=True)
     report.add_argument("--output", type=clean, required=True)
+    cmd("receipt", "Inspect the last scanned sequence for a named hook", False).add_argument(
+        "name", type=clean
+    )
     kit = cmd("kit", "Inspect pinned local guides and checklists")
     kit.add_argument("manifest", type=clean, help="pinned YAML attachment ID")
     kit.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
@@ -712,6 +716,7 @@ def main(args):
     query = (
         action
         in {
+            "receipt",
             "kit",
             "list",
             "rollup",
@@ -779,6 +784,10 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "receipt":
+        from .hooks import receipt
+
+        return receipt(store, opts["name"], as_json)
     if action == "kit":
         from . import kits
 

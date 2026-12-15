@@ -124,3 +124,28 @@ An empty list cannot establish that all copies are gone. The report excludes unn
 ## Incident review
 
 [Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Delivery receipts
+
+Run `dailies receipt build-log --json` to read a named subscription's latest
+checkpoint without invoking the program. The `dailies.hook-receipt.v1` response
+contains the name, project, feature, kinds and `scanned_through`. A null
+project or feature and an empty kinds list mean no filter on that dimension.
+Readers should tolerate additional fields and reject unknown schema versions.
+
+A cursor of 90 means the consumer has scanned through local sequence 90.
+That includes events skipped by filters. A successful exit acknowledges the
+selected page. It gives no evidence that a recipient kept, processed or
+deleted a particular record. Event payloads still use `dailies.event.v1`.
+
+For an authorized consumer that deduplicates on the full event ID, add
+`--attempts 3` before the command separator in `dailies hook`. After a failed
+exit or timeout the worker waits one second, then two seconds before the
+third attempt. The default is one attempt per page. Five attempts is the
+maximum, with delays of 1, 2, 4 and 8 seconds. The timeout applies per attempt.
+A failed process might already have completed some work.
+
+Before retrying, Dailies checks the publication hold, cursor and source page.
+A change stops the retry. Inspect the current scope and incident status before
+restarting. A pause cannot recall data already delivered or cancel a process
+already running. Stop older workers separately.

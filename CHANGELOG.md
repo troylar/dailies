@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Hook receipts
+
+Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.
+
+`dailies receipt --help`
+
+[Check delivery](docs/hooks.md#delivery-receipts) · [#182](https://github.com/troylar/dailies/issues/182)
+
 ### Local kits
 
 Compare pinned guides and checklists against a local manifest without installing files.
