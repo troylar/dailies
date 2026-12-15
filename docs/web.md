@@ -327,7 +327,7 @@ The issue list loads up to 60 rows at a time. The browser keeps the existing lis
 
 Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.
 
-The server reuses up to 2,048 decoded summaries of at most 4,096 characters each. Larger summaries still work and are decoded on demand. Each refresh reads the current SQLite snapshot and recalculates clock-dependent status.
+The server reuses up to 2,048 decoded summaries of at most 4,096 characters each. Each refresh caches only the first 2,048 eligible summaries it reads. It decodes larger summaries and remaining rows on demand so a long backlog cannot flush the entire cache on each pass. Each refresh reads the current SQLite snapshot and recalculates clock-dependent status.
 
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
 

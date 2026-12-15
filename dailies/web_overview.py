@@ -11,6 +11,7 @@ from . import reports
 from .milestones import Project, ProjectScope, day_scope
 
 MAX_ITEMS = 12
+SUMMARY_CAPACITY = 2048
 MILESTONE_TASK_PAGE = 20
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
 
@@ -161,10 +162,20 @@ class DailyCache:
         self.deltas = {}
         # One bounded cache per server. Identical sequences can have different
         # content after restore, so key on the exact JSON. Treat rows as read-only.
-        self._decode = lru_cache(maxsize=2048)(json.loads)
+        self._decode = lru_cache(maxsize=SUMMARY_CAPACITY)(json.loads)
 
-    def summary(self, body):
-        return self._decode(body) if len(body) <= 4096 else json.loads(body)
+    def decoder(self):
+        """Give each scan its own admission budget so its tail cannot evict its prefix."""
+        remaining = SUMMARY_CAPACITY
+
+        def decode(body):
+            nonlocal remaining
+            if not remaining or len(body) > 4096:
+                return json.loads(body)
+            remaining -= 1
+            return self._decode(body)
+
+        return decode
 
     def read(self, store, rows, now, source, sequence):
         with self.lock:

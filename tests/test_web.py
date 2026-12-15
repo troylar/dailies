@@ -255,14 +255,40 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_portfolio_larger_than_summary_cache_still_reuses_rows(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("S", "plan", "Sam", title="Checkout", project="Portal")
+            template = json.loads(db.execute("SELECT body FROM summaries").fetchone()[0])
+            limit = web.web_overview.SUMMARY_CAPACITY
+            with db:
+                db.executemany(
+                    "INSERT INTO summaries(feature, project, revision, body) VALUES (?,?,?,?)",
+                    (
+                        (str(i), "Portal", i + 2, json.dumps(dict(template, key=str(i))))
+                        for i in range(limit)
+                    ),
+                )
+
+            def read():
+                return web.view(self.path, "view=portfolio", None, False, daily=cache)[2]["overview"]
+
+            initial = read()
+            self.assertEqual(initial["projects"][0]["issues"], limit + 1)
+            self.assertEqual(read(), initial)
+            info = cache._decode.cache_info()
+            self.assertEqual((info.currsize, info.hits), (limit, limit))
+
     def test_summary_reuse_tracks_content_and_keeps_live_status_fresh(self):
         cache = web.web_overview.DailyCache()
+        decode = cache.decoder()
         body = '{"key":"A","title":"Original"}'
-        self.assertIs(cache.summary(body), cache.summary(body))
-        self.assertEqual(cache.summary(body.replace("Original", "Restored"))["title"], "Restored")
+        self.assertIs(decode(body), decode(body))
+        self.assertEqual(decode(body.replace("Original", "Restored"))["title"], "Restored")
         large = json.dumps({"title": "a" * 4096})
-        self.assertEqual(cache.summary(large), json.loads(large))
-        self.assertIsNot(cache.summary(large), cache.summary(large))
+        self.assertEqual(decode(large), json.loads(large))
+        self.assertIsNot(decode(large), decode(large))
 
         now = datetime(2026, 12, 11, 12).timestamp()
         writer = Store(self.path, clock=lambda: now)

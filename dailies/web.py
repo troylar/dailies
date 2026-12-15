@@ -375,7 +375,7 @@ def view(
             summaries = {}
             scope = (project,) if mode == "briefing" and project else ()
             daily = daily or web_overview.DailyCache()
-            store.refresh(summaries, projects=scope, decode=daily.summary)
+            store.refresh(summaries, projects=scope, decode=daily.decoder())
             rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()
