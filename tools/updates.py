@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Saved dashboards": ("Build a dashboard", "web.md#saved-dashboards"),
         "Personal inbox": ("Set quiet hours", "web.md#personal-inbox"),
         "Discussions": ("Discuss local work", "web.md#discussions"),
         "Title corrections": ("Correct a title", "web.md#corrections"),

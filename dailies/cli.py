@@ -20,6 +20,7 @@ from . import (
     assistants,
     changelog,
     continuity,
+    dashboards,
     decisions,
     discussions,
     display,
@@ -43,7 +44,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -436,6 +437,7 @@ Start here
     a.add_argument("term", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--page", type=int, default=1)
+    dashboards.register(cmd("views", "Save, inspect or reuse local dashboards", False))
     inbox.register(
         cmd("profile", "Set local display name, role and quiet hours", False),
         cmd("inbox", "Review personal requests and discussion replies", False),
@@ -719,6 +721,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
         or (action == "sharing" and opts["operation"] in ("status", "history"))
@@ -765,6 +768,12 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "views":
+        require(
+            not (opts["share"] and vault.selected(os.environ.get("DAILIES_DB", ""))),
+            "Definition sharing disabled for protected workspaces.",
+        )
+        return dashboards.command(store, opts, as_json)
     if action in ("profile", "inbox"):
         return inbox.command(store, action, opts, as_json)
     if action == "rollup":

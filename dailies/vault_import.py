@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import (
     artifacts,
+    dashboards,
     decisions,
     discussions,
     hook_scope,
@@ -34,6 +35,8 @@ def tables(db):
         hook_scope.ensure_table(db)
     if "file_blobs" in names:
         artifacts.ensure_blobs(db)
+    if "dashboards" in names:
+        dashboards.ensure(db)
     if "inbox_profiles" in names:
         inbox.ensure(db)
     if "messages" in names:

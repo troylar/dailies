@@ -288,6 +288,145 @@ document.addEventListener("keydown",e=>{
     openFinder();
   }
 });
+const dashboardLabels={progress:"Task progress",states:"Issue status",requests:"Needs you",issues:"Work list"};
+function dashboardWidgets(report) {
+  const link=item=>"#"+new URLSearchParams({view:"work",issue:item.key,...(item.task?{task:item.task}:{})});
+  const sections=report.widgets.map(({type,value:v})=>{
+    let html="";
+    if(type==="progress") {
+      html=`<div class="journey-score"><div><strong>${rateText(v)}</strong><span>Tasks done</span></div>
+        <div><b>${v.done} of ${v.total} done · ${v.total-v.done} left</b>
+        <progress value="${v.done}" max="${v.total||1}" aria-label="Tasks completed"></progress>
+        <small>${v.delivered} of ${v.issues} delivered · ${v.unplanned} without tasks</small></div></div>`;
+    } else if(type==="states") {
+      html=Object.entries(v).map(([state,count])=>`<span class="state-count">${esc(state)} <b>${count}</b></span>`).join("")||"No matching issues";
+    } else if(type==="issues"||type==="requests") {
+      html=v.items.map(item=>`<a class="dashboard-item" href="${esc(link(item))}">
+        <span><small>${esc(item.key)} · ${esc(item.project||"Task #"+item.task)}</small>${esc(item.title)}</span>
+        ${item.task?"↗":`<span>${item.done}/${item.total} · ${esc(item.status)}<small>${esc([item.roadmap.priority,item.roadmap.due].filter(Boolean).join(" · "))}</small></span>`}</a>`).join("")||"No matching items";
+      if(type==="requests" && v.total>v.items.length) html+=`<small>First ${v.items.length} of ${v.total} · Open Inbox to review all requests.</small>`;
+      if(type==="issues" && (v.page>1||v.more)) html+=`<div class="pager"><button data-page="${v.page-1}" ${v.page<=1?"disabled":""}>Previous</button>Page ${v.page}<button data-page="${v.page+1}" ${!v.more?"disabled":""}>Next</button></div>`;
+    }
+    return `<section><h3>${dashboardLabels[type]||"Unavailable widget"}</h3>${html}</section>`;
+  });
+  return `${report.unmatched?`<p class="partial">Partial scope · ${report.unmatched} selections have no matching work.</p>`:""}${sections.join("")}`;
+}
+function openDashboards(initial="") {
+  if (!data || data.demo || window.dailiesSnapshot || $("dialog[open]")) return;
+  const modal=document.createElement("dialog");
+  modal.id="dashboards";
+  modal.setAttribute("aria-label","Saved dashboards");
+  document.body.append(modal);
+  modal.innerHTML='<button class="text-action" data-close>Close</button><div role="alert"></div><div class="dash-body"></div>';
+  const body=modal.querySelector(".dash-body"), warning=modal.querySelector("[role=alert]");
+  let current=null,busy=false,page=1;
+  const timer=setInterval(async()=>{
+    const panel=body.querySelector("[data-live-dashboard]");
+    if(!current||busy||!panel||document.hidden||panel.contains(document.activeElement)) return;
+    const snapshot=current;
+    try {
+      const latest=await call({id:snapshot.id,revision:snapshot.revision,page});
+      if(!panel.isConnected||busy||snapshot!==current||panel.contains(document.activeElement)) return;
+      panel.innerHTML=dashboardWidgets(latest);
+      body.querySelector("[data-updated]").textContent=instant(latest.captured);
+      body.querySelector("[data-freshness]").textContent=latest.head!==snapshot.head||latest.pin!==snapshot.pin?"Layout changed. Reopen from Dashboards to review.":"";
+    } catch {
+      if(panel.isConnected) body.querySelector("[data-freshness]").textContent="Refresh failed. Showing the last successful result.";
+    }
+  },15000);
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>{clearInterval(timer);modal.remove();};
+  modal.showModal();
+  async function call(params,payload) {
+    const response=await fetch(payload?"/api/views":"/api/work?"+new URLSearchParams({view:"views",...params}),{
+      method:payload?"POST":"GET",headers:{"X-Dailies":"1","Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined});
+    if(response.status===204) return;
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.error||"Dashboard unavailable");
+    return result;
+  }
+  async function run(job) {
+    if(busy) return;
+    busy=true;
+    warning.textContent="";
+    try { await job(); }
+    catch(error){warning.textContent=error.message; modal.scrollTop=0;}
+    finally {busy=false;}
+  }
+  async function show(id="",revision=null) {
+    const report=await call(id?{id,page,...(revision?{revision}:{})}:{});
+    if(!modal.open) return;
+    current=id?report:null;
+    if(!id) {
+      body.innerHTML=`<h2>Saved dashboards</h2><p>Personal layouts · Live local work</p>
+        ${data.editable?'<button class="text-action" data-new>+ New dashboard</button>':"<small>Use dailies web --edit to save dashboards.</small>"}
+        ${report.views.map(row=>`<button class="dashboard-item" data-board="${esc(row.id)}"><span>${esc(row.title)}<small>${esc(row.id)}</small></span><b>${row.pin?"Pinned v"+row.pin:"v"+row.head} ↗</b></button>`).join("")||"<p>No saved dashboards yet.</p>"}`;
+    } else {
+      const doc=report.definition;
+      body.innerHTML=`<button class="text-action" data-board="">← Dashboards</button>
+        <h2>${esc(doc.title)}</h2><small>${esc(Object.values(doc.scope)[0].join(" · "))} · ${esc(doc.order)} order</small>
+        <p>Layout v${report.revision} of ${report.head}${report.pin?" · Pinned v"+report.pin:""} · Live data as of <time data-updated>${instant(report.captured)}</time></p><small data-freshness role="status"></small>
+        <div class="actions">
+        ${report.revision>1?`<button data-version="${report.revision-1}">Earlier layout</button>`:""}
+        ${report.revision<report.head?`<button data-version="${report.revision+1}">Later layout</button>`:""}
+        <button data-version="${report.revision}">Refresh</button>
+        ${data.editable?`${report.revision===report.head?'<button data-edit>Edit</button>':'<button data-change="restore">Restore as new</button>'}
+        <button data-change="${report.pin===report.revision?"unpin":"pin"}">${report.pin===report.revision?"Unpin":"Pin v"+report.revision}</button>
+        <button data-clone>Make a copy</button>`:""}
+        </div>
+        ${!protectedWorkspace?`<details><summary>Share layout</summary><p>Copy this template to reuse the layout. It leaves out titles, project names, issues and results.</p><textarea readonly aria-label="Portable YAML" rows="5">${esc(report.template)}</textarea></details>`:""}
+        <div data-live-dashboard>${dashboardWidgets(report)}</div>`;
+    }
+    modal.scrollTop=0;
+  }
+  function edit(saved,clone=false) {
+    const doc=saved?.definition||{title:"",order:"priority",scope:watched.size?{issues:[...watched]}:{projects:projectName?[projectName]:[]},widgets:["progress","states","issues"]};
+    const editing=saved&&!clone;
+    body.innerHTML=`<h2>${editing?"Edit":"New"} dashboard</h2>
+      <form><label>Dashboard ID<input required name="slug" maxlength="48" pattern="[a-z][a-z0-9\\-]*" placeholder="release-check" value="${editing?esc(saved.id):""}" ${editing?"readonly":""}></label>
+      <label>Title<input required name="title" maxlength="100" value="${esc(doc.title)}"></label>
+      <label>Scope<select name="scope"><option value="projects">Projects</option><option value="issues" ${doc.scope.issues?"selected":""}>Issues</option></select></label>
+      <label>Project names or issue keys · one per line<textarea required name="keys" rows="3" placeholder="Up to 25 selections">${esc(Object.values(doc.scope)[0].join("\n"))}</textarea></label>
+      <label>Order<select name="order">${["priority","due","start","roadmap","recent"].map(k=>`<option ${k===doc.order?"selected":""}>${k}</option>`).join("")}</select></label>
+      <fieldset><legend>Sections in reading order</legend>${[...doc.widgets,...Object.keys(dashboardLabels).filter(w=>!doc.widgets.includes(w))].map(k=>`<div class="widget-option"><label><input type="checkbox" name="widgets" value="${k}" ${doc.widgets.includes(k)?"checked":""}> ${dashboardLabels[k]}</label><button type="button" data-direction="up" aria-label="Move ${dashboardLabels[k]} up">↑</button><button type="button" data-direction="down" aria-label="Move ${dashboardLabels[k]} down">↓</button></div>`).join("")}</fieldset>
+      <button type="submit">Save dashboard</button> <button type="button" data-board="">Cancel</button></form>`;
+    body.querySelector("form").onsubmit=event=>{
+      event.preventDefault();
+      const form=new FormData(event.target);
+      const id=form.get("slug");
+      const definition={version:1,title:form.get("title"),order:form.get("order"),widgets:form.getAll("widgets"),
+        scope:{[form.get("scope")]:form.get("keys").split("\n").map(s=>s.trim()).filter(Boolean)}};
+      const base=editing?saved.head:0;
+      run(async()=>{await call({},{op:"save",id,base,definition});page=1;await show(id,base+1);});
+    };
+  }
+  body.onclick=event=>{
+    const btn=event.target.closest("button");
+    if(!btn||busy) return;
+    const d=btn.dataset;
+    if(d.board!==undefined){page=1;run(()=>show(d.board));}
+    if(d.new!==undefined) edit(null);
+    if(d.edit!==undefined||d.clone!==undefined) edit(current,d.clone!==undefined);
+    if(d.direction){
+      const row=btn.closest(".widget-option"),other=d.direction==="up"?row.previousElementSibling:row.nextElementSibling;
+      if(other?.classList.contains("widget-option")) {
+        if(d.direction==="up") other.before(row); else other.after(row);
+        btn.focus();
+      }
+    }
+    if(d.page){page=Number(d.page);run(()=>show(current.id,current.revision));}
+    if(d.version){page=1;run(()=>show(current.id,Number(d.version)));}
+    if(d.change) run(async()=>{
+      const {id,head,revision}=current;
+      await call({},{id,op:d.change,base:head,revision});
+      page=1;
+      await show(id,d.change==="restore"?head+1:null);
+    });
+  };
+  run(()=>show(initial));
+}
+$("#saved-views").onclick=()=>openDashboards();
+
 const inboxButton=$("#inbox-button");
 let inboxChecked=0, inboxVersion=0;
 function inboxBadge(report) {
@@ -1539,6 +1678,7 @@ function progressView(brief) {
       : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
   return `<section class="journey" aria-label="Combined progress">
     <div class="ledger-title"><h2>${esc(label)}</h2>
+      ${!window.dailiesSnapshot&&!data.demo?'<button class="text-action" id="save-watch">Dashboards</button>':""}
       ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
     ${summary}
     ${watch?"":projectEffort(brief.forecast)}
@@ -1981,6 +2121,7 @@ function render() {
   notice.textContent = notice.hidden ? "" :
     `Publication paused · ${data.publicationPauses} active. Local work continues. Run dailies sharing status to review.`;
   inboxButton.hidden=Boolean(window.dailiesSnapshot || data.demo || !data.viewer);
+  $("#saved-views").hidden=inboxButton.hidden;
   checkInbox();
   $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
@@ -2600,6 +2741,7 @@ document.addEventListener("click", async (e) => {
     openThread(data.issue.key,"",d.discussTask?{task:Number(d.discussTask)}:d.discussFile?{file:d.discussFile}:{});
     return;
   }
+  if (button.id === "save-watch") { openDashboards(); return; }
   if (button.id === "issue-decisions") { openFinder(data.issue.key); return; }
   if (button.id === "preview-plan") { previewPlan(data.issue.key); return; }
   if (button.id === "copy-pickup") {
@@ -2652,7 +2794,7 @@ load().then(()=>{
     row?.focus();
     row?.scrollIntoView({block:"center"});
   }
-  if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
+  if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
   setInterval(checkInbox, 30000);

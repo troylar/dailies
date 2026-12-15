@@ -556,3 +556,85 @@ permissions. The CLI and browser use the same local user label by default.
 Use `DAILIES_USER` consistently to keep the same viewer when switching tools.
 Profiles and receipts are kept separately from issue events in the same
 database and its backups. Anyone with direct database access can read them.
+
+## Saved dashboards
+
+Open **Dashboards** from the issue sidebar or the daily briefing. With
+`dailies web --edit`, choose **New dashboard**. Give the layout a short
+ID such as `handoff` and a title. The editor starts with your current
+watchlist or selected project. Choose **Projects** or **Issues** and
+enter one exact name or key per line. Check the sections you want and
+move them with the arrows. Save to see live progress.
+
+- **Task progress** combines planned tasks once per issue. An issue with
+  no tasks contributes to the unplanned count. Delivery is separate.
+- **Issue status** counts the matching work in each current state.
+- **Needs you** lists the first 25 current waits directed to your user.
+  Open the inbox for a longer list.
+- **Work list** opens issues in the chosen order, 25 per page. Recent
+  uses substantive changes. Roadmap, priority, start and due use planning
+  fields, with missing values last.
+
+An open dashboard refreshes every 15 seconds while visible. Automatic
+updates pause when focus is inside the results. Use **Refresh** to check
+immediately. Review any partial scope warning before reporting progress.
+A renamed or missing project can leave an unmatched selection.
+
+### Reuse a layout from the CLI
+
+Save the following as `shift.yaml`. Replace the sample projects with your own.
+
+```yaml
+version: 1
+title: Shift handoff
+scope:
+  projects: [Day, Night]
+order: due
+widgets: [progress, requests, states, issues]
+```
+
+Use `issues: [APP-7, APP-9]` instead of `projects` to track specific issues.
+Choose 1–25 distinct selectors, up to 10,000 matching issues and up to
+100 dashboards per local viewer. The five orders are `recent`, `roadmap`,
+`priority`, `start` and `due`.
+
+```sh
+dailies views --validate shift.yaml
+dailies views handoff --save shift.yaml --base 0
+dailies views
+dailies views handoff --json
+```
+
+Edit the YAML and save against the latest revision. A competing edit stops
+the save. Keep your draft and compare it to the latest version before retrying.
+
+```sh
+dailies views handoff --save shift.yaml --base 1
+dailies views handoff --diff 1 2
+dailies views handoff --pin 1 --base 2
+dailies views handoff --revision 2
+dailies views handoff --unpin --base 2
+dailies views handoff --restore 1 --base 2
+```
+
+Pinning keeps a layout, with live data. Earlier and later layouts remain
+available. Restoring creates a new revision. A pin stays in effect until
+you unpin it. Open a saved dashboard directly with the local URL fragment
+`#view=work&dashboard=handoff`.
+
+### Share a template
+
+Expand **Share layout** or print the portable YAML with the CLI. It includes
+only the schema version, order and section names. Check the template before
+sharing it through an approved channel. No message is sent. A recipient
+chooses a local ID, title and scope.
+
+```sh
+dailies views handoff --share > layout.yaml
+dailies views review --save layout.yaml --title 'Release review' --project Day --base 0
+```
+
+Sharing templates is disabled for protected workspaces. Personal layouts
+live in your local database and backups. Viewer labels and filters are
+conveniences for a trusted local user. They do not enforce team permissions
+or grant access to another device. Imported team snapshots are excluded.

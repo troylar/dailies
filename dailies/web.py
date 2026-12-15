@@ -17,6 +17,7 @@ from . import (
     artifacts,
     changelog,
     continuity,
+    dashboards,
     decisions,
     discussions,
     file_limits,
@@ -189,6 +190,18 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
+    if mode == "views":
+        require(not sample and (vault.selected(path) or path.is_file()), "Local dashboards unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            revision = int(params["revision"]) if "revision" in params else None
+            result = dashboards.read(
+                store.db, local_user(), now, params.get("id"), revision, int(params.get("page", 1))
+            )
+            if "definition" in result and not vault.selected(path):
+                result["template"] = dashboards.template(result["definition"])
+            return 200, "", result
     if mode == "inbox":
         require(not sample and (vault.selected(path) or path.is_file()), "Inbox unavailable.")
         store = Store(path, read_only=True)
@@ -524,7 +537,8 @@ class Handler(BaseHTTPRequestHandler):
             and not vault.selected(self.server.database)
         )
         if not personal and (
-            not self.server.edit or self.path not in ("/api/task", "/api/thread", "/api/inbox")
+            not self.server.edit
+            or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views")
         ):
             self.send_error(404)
             return
@@ -548,10 +562,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps(entry).encode())
                 return
-            if self.path == "/api/inbox":
+            if self.path in ("/api/inbox", "/api/views"):
                 store = Store(self.server.database, existing=True)
                 with closing(store.db):
-                    inbox.update(store.db, local_user(), store.clock(), payload)
+                    apply = inbox.update if self.path == "/api/inbox" else dashboards.change
+                    apply(store.db, local_user(), store.clock(), payload)
             elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
             elif self.path == "/api/priority":

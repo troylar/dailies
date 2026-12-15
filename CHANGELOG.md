@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Saved dashboards
+
+Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.
+
+`dailies views`
+
+[Build a dashboard](docs/web.md#saved-dashboards) · [#172](https://github.com/troylar/dailies/issues/172)
+
 ### Personal inbox
 
 See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.

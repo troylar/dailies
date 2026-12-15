@@ -2142,3 +2142,27 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #personal-inbox article .text-action { display:inline-flex; }
 #personal-inbox article a { text-decoration-thickness:1px; text-underline-offset:4px; text-decoration-color:var(--surface-border); }
 #personal-inbox article a:hover { color:var(--green); }
+
+#saved-views { margin-inline-start:8px; text-decoration:none; }
+#dashboards { width:min(790px,95vw); max-height:88dvh; overflow-wrap:anywhere; }
+#dashboards [data-close] { float:right; }
+#dashboards button { display:inline-flex; padding:8px; width:auto; height:auto; font-size:14px; }
+#dashboards section { border-top:1px solid var(--surface-border); margin-top:18px; }
+#dashboards small { display:block; font-size:13px; color:var(--muted); }
+#dashboards .dashboard-item { display:flex; align-items:center; justify-content:space-between; gap:18px; width:100%; padding:12px 0; text-align:left; border-bottom:1px solid var(--divider); color:var(--ink); text-decoration:none; }
+#dashboards .dashboard-item:hover { color:var(--green); }
+#dashboards .dashboard-item>:last-child { text-align:right; }
+#dashboards .state-count { display:inline-block; padding-right:1em; }
+#dashboards .state-count b, #dashboards summary { color:var(--green); }
+#dashboards [role=alert], #dashboards .partial { color:var(--tone-warn); }
+#dashboards label { display:block; margin:10px 0; }
+#dashboards input:not([type=checkbox]), #dashboards select, #dashboards textarea { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; font:inherit; color:inherit; }
+#dashboards fieldset { border:1px solid var(--surface-border); margin:16px 0; border-radius:10px; }
+#dashboards .widget-option { display:flex; gap:8px; align-items:center; }
+#dashboards .widget-option label { margin-right:auto; }
+#dashboards .widget-option button, #dashboards [type=submit] { background:var(--badge-bg); }
+@media(max-width:600px) {
+  #dashboards .journey-score { display:block; }
+  #dashboards .actions { flex-wrap:wrap; }
+}
+#dashboards .journey-score progress { display:block; width:100%; }

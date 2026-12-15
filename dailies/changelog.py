@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Saved dashboards": 172,
             "Personal inbox": 170,
             "Discussions": 161,
             "Title corrections": 163,
@@ -66,6 +67,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Saved dashboards",
+                "Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.",
+                "dailies views",
+            ),
             (
                 "Personal inbox",
                 "See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.",
