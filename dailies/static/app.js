@@ -2552,6 +2552,7 @@ function render() {
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
     ${issueMilestones(issue)}
     ${fileHistory(issue)}
+    ${issue.workflow ? `<p class="meta">Workflow · <strong>${esc(issue.workflow.label)}</strong> · ${esc(issue.workflow.scheme)} · ${esc(issue.workflow.revision)}</p>` : ""}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}

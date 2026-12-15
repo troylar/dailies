@@ -102,7 +102,7 @@ RELEASES = [
             ),
             (
                 "Workflow preview",
-                "Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.",
+                "Preview schemes offline. On unmanaged issues, use workflow to sign local moves, check evidence and migrate states. Native delivery stays separate.",
                 "dailies scheme examples/schemes.yaml Checkout",
             ),
             (

@@ -125,3 +125,50 @@ dailies scheme candidate.yaml Checkout --previous examples/schemes.yaml --map re
 Review `migration.changed_moves` and `migration.removed_moves` before sharing. The comparison checks every state in the previously selected scheme. It does not inspect live issues. Unchanged IDs map automatically. Use one `--map OLD NEW` per rename. Missing states, category changes, duplicate destinations and dropped minimum checks require resolution. A label-only change can keep the same ID.
 
 To rehearse rollback, copy the old content under a fresh revision, retain the current minimum checks and compare against the current file with the reverse mapping. The comparison checks only the two supplied revisions. JSON includes SHA-256 digests of their exact bytes for review. A digest alone provides no approval or proof of authorship. `authorized` is always false.
+
+## Apply a workflow to a local issue
+
+Use `dailies workflow CHECK-7` to see the current state, possible moves, missing checks and the issue event count. Add `--json` to read the same information in a script. The issue header and `dailies show CHECK-7` show the recorded workflow label alongside native progress. A workflow is separate from timed steps, delivery stages and board columns.
+
+**Scope.** This is opt-in for an existing issue in an unmanaged local project. The person who first binds it chooses the trust anchor. Do this yourself on a trusted machine before giving anyone write access. A managed project blocks local workflow changes. A local signature proves access to a key. It cannot authenticate a teammate across machines or prevent a database owner from replacing or restoring the entire database. Keep using managed policies for mandatory delivery gates.
+
+### Example with two roles
+
+On a Mac or Linux machine, generate **dedicated** signing keys with `dailies policy keygen PATH --json`. Each signer keeps their own private file outside repositories, shared folders and assistant workspaces. Only the returned public values belong in the grants file. Windows does not support these owner-only signing files.
+
+For this example, a lead confirms scope and a developer starts work. Replace the placeholders with the respective 64-character public keys. Review the permissions before signing. Limit each YAML file to 64 KiB, the resolved scheme with grants to 256 KiB and minimum checks to 128. Grants are a snapshot, so changing the file later has no effect on an existing issue.
+
+```yaml
+authority: "LEAD_PUBLIC_KEY"
+members:
+  "LEAD_PUBLIC_KEY":
+    roles: [reviewer]
+    checks: [scope-reviewed, approved, changes-requested]
+  "DEVELOPER_PUBLIC_KEY":
+    roles: [developer, release]
+    checks: [tests, coverage]
+```
+
+Start with an existing Checkout issue. Run the following steps as the indicated signer. Replace each count with the fresh `expected` value after reviewing the latest work. The example assumes one planning event and no intervening work.
+
+```sh
+dailies workflow CHECK-7 --json
+dailies workflow CHECK-7 --bind examples/schemes.yaml --initial ready --repo studio/app --grants grants.yaml --signing-key "$LEAD_KEY" --expected 1
+dailies workflow CHECK-7 --approve build scope-reviewed --reference review-42 --signing-key "$LEAD_KEY" --expected 2
+dailies workflow CHECK-7 --move build --signing-key "$DEVELOPER_KEY" --expected 3
+```
+
+The developer now sees **Building**. Until the lead confirms scope, the move fails without changing the issue. Each approval is a signed assertion for one check and destination. The reference identifies evidence for human review. Dailies does not fetch it or infer a test result. Use short, non-sensitive IDs. Public grants, issue history and references remain in local event data and backups.
+
+An intervening note, timer, test or other issue event clears prior approvals. A successful move or migration clears them too. If the count changed, inspect the issue again before deciding whether to reapprove. A move into a done category requires a completed native delivery plan. You cannot attest `delivery-receipt` yourself. Reopening a delivery stage changes native delivery immediately. The workflow label describes the last signed state. Include a return move in the catalog for teams that need rework.
+
+### Migrate an issue or revoke a grant
+
+Use the comparison above before applying a new catalog. Only the original authority can migrate. The project and repository scope stay pinned. Pass a replacement `--grants` file with the same authority to remove a signer or change their permissions. Repeat intentionally for each affected issue.
+
+```sh
+dailies workflow CHECK-7 --migrate candidate.yaml --map review peer --signing-key "$LEAD_KEY" --expected 4
+dailies workflow CHECK-7 --migrate rollback.yaml --map peer review --signing-key "$LEAD_KEY" --expected 5
+```
+
+Use a fresh revision for each change, including rollback. The previous state IDs must map one-to-one within their reporting categories. Retain all minimum checks. The original receipts remain in `dailies timeline CHECK-7 --json`. Keep a private recovery copy of the authority key. There is no local override for a lost authority.

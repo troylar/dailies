@@ -42,6 +42,7 @@ from . import (
     shifts,
     vault,
     web_overview,
+    workflow,
 )
 from .demo import demo
 from .hooks import dispatch
@@ -56,7 +57,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy permissions scheme sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-send team-receive events hook receipt record observe",
 }
 
@@ -550,6 +551,7 @@ Start here
         "--status", choices=STATUS_FILTERS, action="append", help="repeat to include any selected status"
     )
     a.add_argument("--sort", choices=roadmap.SORTS)
+    workflow.register(cmd("workflow", "Inspect or sign an issue workflow transition"))
     roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
     a = cmd("repo", "Read or import revision-specific repository evidence")
     source = a.add_mutually_exclusive_group()
@@ -943,6 +945,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "workflow" and not workflow.writing(opts))
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
@@ -990,7 +993,7 @@ def main(args):
     store = Store(
         ":memory:" if memory else path,
         read_only=query and not memory,
-        existing=current_branch or action in ("sharing", "report"),
+        existing=current_branch or action in ("sharing", "report", "workflow"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1006,6 +1009,8 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "workflow":
+        return workflow.command(store, key, actor, opts, as_json)
     if action == "receipt":
         from .hooks import receipt
 

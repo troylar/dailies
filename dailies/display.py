@@ -228,6 +228,8 @@ def lines(d, mode, w):
             yield "  No recorded test, workflow or review result"
         for pr in resume["heads"]:
             yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
+    if flow := d.get("workflow"):
+        yield f"  Workflow · {flow['label']} · {flow['scheme']} · {flow['revision']}"
     if d.get("roadmap"):
         yield "  " + roadmap.describe(d["roadmap"])
     if d.get("team"):

@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 94 commands with `dailies` or `python -m dailies`.
+Use these 95 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -692,6 +692,14 @@ Preview workflow bindings, gates and state migrations offline.
 
 ```text
 dailies scheme [-h] [--repo REPO] [--move FROM TO] [--role ROLE] [--evidence EVIDENCE] [--previous PREVIOUS] [--map OLD NEW] [--json] file project
+```
+
+### workflow
+
+Inspect or sign an issue workflow transition.
+
+```text
+dailies workflow [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--bind CATALOG | --migrate CATALOG | --approve TO CHECK | --move TO] [--initial INITIAL] [--grants GRANTS] [--repo REPO] [--map OLD NEW] [--reference REFERENCE] [--signing-key SIGNING_KEY] [--expected EXPECTED] FEATURE
 ```
 
 ### sharing

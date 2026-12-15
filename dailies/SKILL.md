@@ -64,6 +64,11 @@ Commands below follow `dailies`. Outside the launcher use `--origin "Tool name"`
 - Run `start KEY ID` when work on that leaf begins, before recording results. Link timers with `--task ID`. Timers do not start or complete tasks. Never backdate a missing start. Finish with `done KEY ID "evidence"` only after verification. For tests use `time KEY unit-tests --task ID -- COMMAND ARGS` instead of manual timing. Inspect output and exit status. Record `result KEY ID pass "evidence"` or `result KEY ID fail "reason"` separately. A timer or hook cannot establish a pass.
 - Record `wait KEY ID "decision needed"`. Add `--on NAME` only for a known recipient or `--on me` for the reporting human. Preserve unresolved waits. Record the decision with `note KEY "decision" --task ID`. Restart with `start KEY ID` when work resumes. End steps and release only your own unfinished claims with `pause KEY ID`. Pausing a feature affects everyone.
 
+## Issue workflows
+
+- Check command availability first. Use `workflow KEY --json` for recorded state, next moves, missing checks and expected event count. `scheme` only simulates. Workflow labels do not establish native delivery. Report both separately.
+- Never locate, request or handle a private signing key, bind an authority or attest a check for a person. Give the signer the issue, intended move and evidence reference. A stale event count requires a fresh review. Keep signed workflow activity separate from timed steps.
+
 ## Verify readiness
 
 - Task percentage counts leaves only. Before closing the last leaf, recheck remaining required outcomes and add any real omissions without duplicating work. Leave pending checks, reviews and merges open until verified. Keep completed implementation tasks done. Never add filler tasks to change the percentage.

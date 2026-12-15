@@ -247,6 +247,11 @@ def snapshot(f, mode, t, hist, day=None):
     reason, eta = task_eta(f, t)
     if data["status"] in ("paused", "blocked", "stale"):
         eta, reason = None, data["status"].title()
+    workflow = next(
+        (event["workflow_receipt"] for event in reversed(f.events) if event.get("workflow_receipt")), None
+    )
+    if workflow:
+        data["workflow"] = workflow
     attached = links(f)
     data["links"] = list(attached[None].values())
     tasks = {}

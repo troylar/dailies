@@ -18,6 +18,7 @@ from . import (
     rollouts,
     vault,
     withdrawals,
+    workflow,
 )
 from .observations import Observations
 from .reports import overview
@@ -265,6 +266,7 @@ class Store:
 
     def write(self, key, action, actor, now=None, **data):
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
+        require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
         privacy.screen((key, actor, self.origin), "issue identity")
         privacy.screen(
             data,
@@ -422,6 +424,13 @@ class Store:
                     "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
                 )
                 changes[0].update(dependency=True, detail="Dependencies updated")
+            elif action == "workflow":
+                require(type(expected) is int, "Supply the current issue revision.")
+                require(
+                    not rollouts.current(self.db, feature.project),
+                    "Managed project. Local workflow changes are disabled.",
+                )
+                changes = workflow.change(self.db, feature, t, actor, **data)
             elif action == "roadmap":
                 plan = roadmap.revise(feature.events, data)
                 changes = feature.change(
