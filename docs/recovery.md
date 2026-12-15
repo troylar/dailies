@@ -227,6 +227,47 @@ This is logical withdrawal. It leaves original archives unchanged and cannot gua
 
 Check [named hook delivery](hooks.md#check-withdrawal-delivery) with `dailies withdraw APP-42 --status ID`. A filtered subscription can skip the withdrawal even after processing newer work.
 
+### Check withdrawal receipts before restoring
+
+A backup from Monday can contain a note you withdrew on Friday. Save the
+latest receipt checkpoint **after** withdrawing a note or redacting a decision.
+Run this against the current workspace after stopping writers.
+
+```sh
+dailies withdrawal-checkpoint --json
+```
+
+Keep the returned `checkpoint` (64 hexadecimal characters) independently of
+the backup and receipt folder. Keep a private copy of the latest receipt
+folder too. The checkpoint cannot reconstruct a lost receipt. The command
+reads the local inventory and checks for receipts missing from known note
+withdrawals and decision redactions. Its output includes only the digest and
+receipt count. Older redactions that predate receipts can prevent checkpoint
+creation. Keep those copies isolated for manual review.
+
+When recovering, restore access to the original account's receipt folder.
+Set `SAVED_DIGEST` from your independently kept record. Use an unused
+destination. The first example is for an ordinary backup and the second is
+for a protected archive.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Before.db" --withdrawal-checkpoint "${SAVED_DIGEST:?Set the saved checkpoint}"
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Day1.backup.vault" --withdrawal-checkpoint "${SAVED_DIGEST:?Set the saved checkpoint}"
+```
+
+A mismatch stops recovery before the finished workspace appears. A protected
+restore can leave a staged directory. Keep it unused. Check the selected
+workspace, missing receipts and any more recent withdrawals before retrying
+at a new path. Never generate a replacement digest from a suspect backup to
+make the check pass.
+
+The digest binds a particular receipt set to a workspace lineage. It cannot
+prove that the saved checkpoint is the newest, authenticate its custodian or
+detect a newer withdrawal missing from both records. Keep writers stopped
+through verification. Without this option, restore still applies available
+local receipts but has no independent inventory to compare.
+
+
 ## Pause publication
 
 When an incident needs review, first check `dailies info` and confirm the workspace. Stop older publishers and run `dailies sharing pause` outside a launched assistant session. Save the returned ID. Use a separate pause for each incident. The tracker stores the ID, operator label, time and reason category separately from issue activity. Keep sensitive details out of operator labels.

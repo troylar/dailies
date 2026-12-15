@@ -240,6 +240,14 @@ A normal termination request stops the timed child and releases its lane for a r
 
 [Recover a timer](docs/help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
 
+### Withdrawal checkpoint
+
+Save a fingerprint of local withdrawal receipts. Require it when restoring an older backup to catch missing receipts before opening the recovered workspace.
+
+`dailies withdrawal-checkpoint --json`
+
+[Check receipts](docs/recovery.md#check-withdrawal-receipts-before-restoring) · [#234](https://github.com/troylar/dailies/issues/234)
+
 ### Publisher migration
 
 Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.

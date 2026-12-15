@@ -161,8 +161,17 @@ class Vault(unittest.TestCase):
             self.command("decision", "A", "--redact", decision)
             uid = json.loads(self.command("withdraw", "A", "--json"))[0]["note"]
             self.command("withdraw", "A", "--note", uid)
+            report = json.loads(self.command("withdrawal-checkpoint", "--json"))
+            self.assertEqual(report["receipts"], 2)
+            rejected = self.root.with_name("mismatch.vault")
+            with (
+                patch.dict(os.environ, DAILIES_DB=str(rejected)),
+                self.assertRaisesRegex(Error, "withdrawal"),
+            ):
+                self.command("restore", str(backup), "--withdrawal-checkpoint", "0" * 64)
+            self.assertFalse(list(rejected.glob("*.cipher")))
             with patch.dict(os.environ, DAILIES_DB=str(target)):
-                self.command("restore", str(backup))
+                self.command("restore", str(backup), "--withdrawal-checkpoint", report["checkpoint"])
                 output = self.command("timeline", "A", "--json")
                 self.assertIn("Withdrawn", self.command("decision", "A", "--show", decision))
                 self.assertNotIn("Synthetic private note", output)

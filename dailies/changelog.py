@@ -47,6 +47,7 @@ RELEASES = [
             "Storage usage": 138,
             "Watchlists": 135,
             "Interrupted timers": 226,
+            "Withdrawal checkpoint": 234,
             "Publisher migration": 232,
             "Folder watcher": 230,
             "Folder receipt": 228,
@@ -229,6 +230,11 @@ RELEASES = [
                 "Interrupted timers",
                 "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
                 "dailies time --help",
+            ),
+            (
+                "Withdrawal checkpoint",
+                "Save a fingerprint of local withdrawal receipts. Require it when restoring an older backup to catch missing receipts before opening the recovered workspace.",
+                "dailies withdrawal-checkpoint --json",
             ),
             (
                 "Publisher migration",

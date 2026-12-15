@@ -1,8 +1,11 @@
 """Logical note withdrawal. Local receipts survive rollback of the workspace."""
 
+import hashlib
 import json
 import os
+import sqlite3
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import decisions, privacy, rollouts
@@ -125,17 +128,15 @@ def command(store, key, uid, actor, user, as_json):
             )
 
 
-def reconcile(store):
-    """Run under the restore writer lock, before rebuilding any summaries."""
-    folder = directory(store.db)
+def receipts(db: sqlite3.Connection) -> Iterator[tuple[str, str]]:
+    """Validate each local receipt once before using it for recovery."""
+    folder = directory(db)
     require(not folder.is_symlink(), INVALID)
     try:
         paths = sorted(folder.iterdir())
     except FileNotFoundError:
         return
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, INVALID)
-    lineage = source(store.db)
-    pending = {}
     for path in paths:
         if path.is_dir() and not path.is_symlink():
             continue
@@ -150,6 +151,36 @@ def reconcile(store):
             and path.read_bytes() == uid.encode(),
             INVALID,
         )
+        yield seq, uid
+
+
+def checkpoint(db: sqlite3.Connection, entries: list[tuple[str, str]]) -> dict[str, str | int]:
+    """Bind the exact local inventory to this lineage without reading note bodies into the report."""
+    lineage = source(db)
+    known = set(entries)
+    for position, key, raw in db.execute(
+        """SELECT seq,feature,event FROM events WHERE json_extract(event,'$.kind')='note'
+           AND json_extract(event,'$.withdrawn')=1"""
+    ):
+        require((str(position), identity(lineage, position, key, json.loads(raw))) in known, INVALID)
+    if decisions.available(db):
+        for (uid,) in db.execute("SELECT id FROM decisions WHERE body IS NULL"):
+            require(("decision", uid) in known, INVALID)
+    payload = json.dumps(["dailies.withdrawals.v1", lineage, entries], separators=(",", ":"))
+    return {"checkpoint": hashlib.sha256(payload.encode()).hexdigest(), "receipts": len(entries)}
+
+
+def reconcile(store, expected=None):
+    """Run under the restore writer lock, before rebuilding any summaries."""
+    entries = list(receipts(store.db))
+    if expected is not None:
+        require(
+            checkpoint(store.db, entries)["checkpoint"] == expected,
+            "Withdrawal checkpoint mismatch. Verify the latest receipts before restoring.",
+        )
+    lineage = source(store.db)
+    pending = {}
+    for seq, uid in entries:
         if seq == "decision":
             if decisions.available(store.db):
                 decision = store.db.execute(
