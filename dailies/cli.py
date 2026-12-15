@@ -167,7 +167,7 @@ Start here
     conversion.add_argument("destination", type=clean, metavar="DIR.backup.vault")
     conversion.add_argument("--json", action="store_true")
     usage = sub.add_parser(
-        "storage", help="Measure local database files and free space without opening the store"
+        "storage", help="Measure local database files and free space. Open only for --breakdown"
     )
     usage.add_argument(
         "--reserve-mib",
@@ -181,6 +181,11 @@ Start here
     )
     sample.add_argument(
         "--import-day", action="store_true", help="save today's sample and flag a one-off import"
+    )
+    sample.add_argument(
+        "--breakdown",
+        action="store_true",
+        help="open the current workspace read-only to inspect database pages",
     )
     usage.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
@@ -705,6 +710,7 @@ def main(args):
             as_json,
             record=opts["record_day"] or opts["import_day"],
             imported=opts["import_day"],
+            details=opts["breakdown"],
         )
     if action == "storage-check":
         from . import readiness

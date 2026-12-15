@@ -67,6 +67,9 @@ class Photos(unittest.TestCase):
         self.assertIsNone(self.read())
         self.assertIn("Photo saved", self.command("profile", "--photo", str(self.file), "--revision", "0"))
         data = base64.b64decode(self.read())
+        details = json.loads(self.command("storage", "--breakdown", "--json"))["breakdown"]
+        self.assertEqual(details["photo_bytes"], len(data))
+        self.assertEqual(details["attachment_bytes"], 0)
         self.assertNotIn(b"Private caption", data)
         with Image.open(io.BytesIO(data)) as image:
             self.assertEqual(image.size, (256, 256))

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),
         "Profile photos": ("Choose a photo", "web.md#profile-photos"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),
         "Local kits": ("Inspect a kit", "web.md#local-kits"),

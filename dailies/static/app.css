@@ -2177,3 +2177,9 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #personal-inbox .portrait .choose-photo { position:relative; overflow:hidden; cursor:pointer; display:inline-block; border-radius:8px; background:var(--badge-bg); color:var(--green); padding:8px 12px; margin:10px 0 0; font-weight:600; }
 #personal-inbox .choose-photo:focus-within { outline:2px solid var(--green); outline-offset:3px; }
 #personal-inbox .choose-photo input { cursor:pointer; position:absolute; inset:0; height:100%; opacity:0; }
+#space-report .page-strip { width:100%; height:10px; display:block; border-radius:5px; overflow:hidden; }
+#space-report dt span { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; background:currentColor; }
+#space-report .page-group-0 { color:var(--green); fill:currentColor; }
+#space-report .page-group-1 { color:var(--tone-warn); fill:currentColor; }
+#space-report .page-group-2 { color:var(--muted); fill:currentColor; }
+#space-report .page-group-3 { color:#8d80d5; fill:currentColor; }

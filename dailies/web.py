@@ -184,7 +184,7 @@ def view(
         from . import space
 
         require(not sample, "Storage is available in local workspaces only.")
-        report = space.inspect(path, int(params.get("reserve", 0)))
+        report = space.inspect(path, int(params.get("reserve", 0)), details=params.get("breakdown") == "1")
         return (503 if "error" in report else 200), "", report
     if mode == "withdrawal":
         require(not sample and (vault.selected(path) or path.is_file()), "Delivery status unavailable.")

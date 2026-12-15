@@ -1,12 +1,15 @@
-"""On-demand filesystem counters. No SQLite connection or directory tree scan."""
+"""Filesystem counters by default. Open a read-only snapshot only on explicit request."""
 
 import json
 import re
 import shutil
+import sqlite3
 import stat
+from contextlib import closing
 from pathlib import Path
 
 from . import growth, vault
+from .storage import Store
 from .tracker import require
 
 FILES = {"": "Database", "-wal": "Write-ahead log", "-shm": "Shared memory", "-journal": "Rollback journal"}
@@ -64,10 +67,55 @@ def size(value):
     return "Unknown" if value is None else f"{value:,} B"
 
 
-def inspect(path, reserve, *, record=False, imported=False):
+ROW_LIMIT = 50000
+PARTIAL = "Unknown payload totals. A category exceeds the inspection budget or cannot be measured."
+UNAVAILABLE = "Database details unavailable. Check the workspace version and access."
+PAGE_SCOPE = "Logical pages include reusable space. Do not add them to filesystem allocation."
+
+
+def breakdown(path):
+    """Classify logical bytes once. BLOB lengths are read without loading the files."""
+    with closing(Store(path, read_only=True).db) as db:
+        db.execute("BEGIN")
+        page_size = int(db.execute("PRAGMA page_size").fetchone()[0])
+        logical = page_size * int(db.execute("PRAGMA page_count").fetchone()[0])
+        reusable = page_size * int(db.execute("PRAGMA freelist_count").fetchone()[0])
+        result = dict(page_bytes=logical, reusable_bytes=reusable, scope=PAGE_SCOPE)
+        totals = {"attachment_bytes": 0, "photo_bytes": 0}
+        for table, column, category in (
+            ("attachments", "content", "attachment_bytes"),
+            ("file_blobs", "content", "attachment_bytes"),
+            ("profile_images", "png", "photo_bytes"),
+        ):
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone():
+                continue
+            rows, total = db.execute(
+                f"SELECT count(*),coalesce(sum(n),0) FROM (SELECT length({column}) AS n FROM {table} LIMIT ?)",
+                (ROW_LIMIT + 1,),
+            ).fetchone()
+            if rows > ROW_LIMIT:
+                totals[category] = None
+            elif totals[category] is not None:
+                totals[category] += total
+        other = None
+        if None not in totals.values():
+            other = logical - reusable - sum(totals.values())
+            require(other >= 0, UNAVAILABLE)
+        return dict(result, **totals, other_bytes=other)
+
+
+def inspect(path, reserve, *, record=False, imported=False, details=False):
+    require(not (details and record), "Inspect database pages separately from recording a sample.")
     report = measure(path, reserve)
     if "error" in report:
         return report
+    if details:
+        try:
+            report["breakdown"] = breakdown(path)
+        except (OSError, ValueError, sqlite3.Error, vault.driver().Error):
+            report["breakdown_error"] = UNAVAILABLE
     if vault.selected(Path(path)) or report["allocated"] is None:
         require(not record, "Recording requires an ordinary workspace with known allocation.")
         return report
@@ -114,8 +162,8 @@ def describe(history):
     )
 
 
-def show(path, reserve, as_json, *, record=False, imported=False):
-    report = inspect(path, reserve, record=record, imported=imported)
+def show(path, reserve, as_json, *, record=False, imported=False, details=False):
+    report = inspect(path, reserve, record=record, imported=imported, details=details)
     if as_json:
         print(json.dumps(report))
     else:
@@ -133,8 +181,23 @@ def show(path, reserve, as_json, *, record=False, imported=False):
             f"{size(report['free'])} free · {size(report['reserve'])} requested reserve · {size(report['headroom'])} headroom"
         )
         print(SCOPE)
+        if "breakdown_error" in report:
+            print(UNAVAILABLE)
+        if "breakdown" in report:
+            b = report["breakdown"]
+            print("Database pages ·", size(b["page_bytes"]))
+            for label, key in (
+                ("Attachments", "attachment_bytes"),
+                ("Profile photos", "photo_bytes"),
+                ("Other data and overhead", "other_bytes"),
+                ("Reusable inside SQLite", "reusable_bytes"),
+            ):
+                print("  " + label + " ·", size(b[key]))
+            print(PAGE_SCOPE)
+            if b["other_bytes"] is None:
+                print(PARTIAL)
         if "growth" in report:
             describe(report["growth"])
         elif "history_error" in report:
             print(report["history_error"])
-    return int("error" in report)
+    return int("error" in report or "breakdown_error" in report)

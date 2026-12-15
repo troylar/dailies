@@ -266,6 +266,32 @@ Dailies checks filesystem metadata for the database and its SQLite sidecars with
 
 These figures exclude other workspaces, private backups, caches, exports and cloud quotas. They cannot tell you how much a deletion would free. Keep all database files together. Never remove a journal, shared-memory file or write-ahead log to free space. Use the separate `storage-check` command for offline migration readiness.
 
+### Database pages
+
+Choose **Inspect database pages** in **Help → Local storage**, or run
+`dailies storage --breakdown --json`. This extra step opens the current store
+read-only and can unlock a protected workspace. It does not migrate an old
+database. A failed inspection keeps the filesystem figures available and
+returns exit status 1 from the CLI.
+
+The four rows describe a single logical database snapshot.
+
+| Row | What counts |
+| --- | --- |
+| Attachments | Every stored file body, including older inline revisions. Shared content counts once within its issue. |
+| Profile photos | Saved thumbnail bytes, excluding the original images. |
+| Other data and overhead | Everything else in occupied pages, including work history, indexes and unused space within live pages. |
+| Reusable inside SQLite | Whole pages available for reuse by future writes. They stay in the database file. |
+
+These rows add up to the logical page capacity. Never add them to the physical
+allocation above. A write in the journal may already be visible in the logical
+snapshot. Filesystem measurements can also change during the inspection.
+
+The check reads lengths for at most 50,001 rows per file or thumbnail table.
+Above 50,000 rows the affected category and the remaining overhead are unknown.
+The report contains no issue titles, paths, file contents or viewer names.
+Use the ordinary storage check for routine monitoring.
+
 ### Daily growth
 
 For an ordinary local workspace, run `dailies storage --record-day` at about the same time each day. Use `dailies storage --import-day` on days with a one-off import. Repeat measurements replace today's UTC sample and preserve its import flag. The next save drops observations older than 30 days. There is no background scan or automatic cleanup.

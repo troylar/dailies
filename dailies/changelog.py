@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Storage breakdown": 188,
             "Profile photos": 186,
             "Hook receipts": 182,
             "Local kits": 180,
@@ -71,6 +72,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Storage breakdown",
+                "Inspect reusable database pages and see how much space attachments and profile photos occupy.",
+                "dailies storage --breakdown",
+            ),
             (
                 "Profile photos",
                 "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",

@@ -700,10 +700,10 @@ The argument is the backup. Set `DAILIES_DB` to a new destination before running
 
 ### storage
 
-Measure local database files and free space without opening the store.
+Measure local database files and free space. Open only for --breakdown.
 
 ```text
-dailies storage [-h] [--reserve-mib RESERVE_MIB] [--record-day | --import-day] [--json]
+dailies storage [-h] [--reserve-mib RESERVE_MIB] [--record-day | --import-day | --breakdown] [--json]
 ```
 
 ### storage-check

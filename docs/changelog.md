@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Storage breakdown
+
+Inspect reusable database pages and see how much space attachments and profile photos occupy.
+
+`dailies storage --breakdown`
+
+[Inspect database pages](recovery.md#database-pages) · [#188](https://github.com/troylar/dailies/issues/188)
+
 ### Profile photos
 
 Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.

@@ -20,6 +20,8 @@ For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. Report
 
 ## Plan and report
 
+Use `dailies storage --json` for filesystem totals. Only request `--breakdown` when inspecting database contents is appropriate. It can unlock a vault. Reusable pages remain inside the database. Keep unknown categories explicit and never add logical payload sizes to allocated bytes.
+
 Keep profile photos private. Never request email addresses, perform Gravatar lookups on a user's behalf or put photos in reports. Users can preview a local image in a protected workspace under Inbox → Profile. Confirm a current revision before changing preferences. A name or photo cannot establish identity.
 
 Use `dailies receipt NAME --json` to inspect a named hook locally. Its cursor includes skipped events. Never infer downstream completion. Leave retries off unless the user authorizes replay to a consumer that deduplicates by event ID.

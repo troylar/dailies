@@ -2572,7 +2572,26 @@ function storageGrowth(report) {
       h.reserve_days === 0 ? "reached" : "about " + h.reserve_days + " days at the recent rate"}</p>`;
 }
 
-async function measureStorage(){
+function spaceBreakdown(result) {
+  if(result.breakdown_error) return `<p>${esc(result.breakdown_error)}</p>`;
+  const b=result.breakdown;
+  if(!b) return '<button class="text-action" type="button" data-breakdown>Inspect database pages</button><p>Opens this workspace read-only. A protected workspace may require unlocking.</p>';
+  const entries=[["Attachments",b.attachment_bytes],["Profile photos",b.photo_bytes],["Other data and overhead",b.other_bytes],["Reusable inside SQLite",b.reusable_bytes]];
+  let offset=0;
+  const complete=b.other_bytes!=null && b.page_bytes>0;
+  const segments=complete?entries.map(([,bytes],i)=>{
+    const start=offset;
+    offset+=bytes;
+    return `<rect class="page-group-${i}" x="${100*start/b.page_bytes}" width="${100*bytes/b.page_bytes}" height="1"></rect>`;
+  }).join(""):"";
+  return `<h3 tabindex="-1">Database pages · ${spaceSize(b.page_bytes)}</h3>
+    ${complete?`<svg aria-hidden="true" class="page-strip" viewBox="0 0 100 1" preserveAspectRatio="none">${segments}</svg>`:""}
+    <dl>${entries.map(([label,value],i)=>`<div><dt>${complete?`<span aria-hidden="true" class="page-group-${i}"></span>`:""}${label}</dt><dd>${spaceSize(value)}</dd></div>`).join("")}</dl>
+    ${b.other_bytes==null?"<p>Incomplete totals · inspection limit reached.</p>":""}
+    <p>${esc(b.scope)} Reusable pages can hold future writes.</p>`;
+}
+
+async function measureStorage(details=false){
   spaceRequest?.abort();
   const report=$("#space-report");
   report.replaceChildren();
@@ -2581,9 +2600,10 @@ async function measureStorage(){
   if (!form.reportValidity()) return;
   const request=new AbortController();
   spaceRequest=request;
-  report.textContent="Measuring files…";
+  report.textContent=details?"Inspecting database pages…":"Measuring files…";
   try {
     const query=new URLSearchParams({view:"storage",reserve:form.elements.reserve.value});
+    if(details) query.set("breakdown","1");
     const response=await fetch("/api/work?"+query,{headers:{"X-Dailies":"1"},signal:request.signal});
     if (!response.ok) throw new Error();
     const result=await response.json();
@@ -2593,12 +2613,19 @@ async function measureStorage(){
       <dl>${result.files.map(row=>`<div><dt>${esc(row.label)}</dt><dd>${spaceSize(row.allocated)}</dd></div>`).join("")}</dl>
       <p>${spaceSize(result.free)} free on this volume</p>
       <b class="${result.headroom<=0?"attention":""}">${spaceSize(Math.abs(result.headroom))} ${result.headroom<0?"below":"above"} a ${spaceSize(result.reserve)} reserve</b>
-      <p>${esc(result.scope)} This comparison does not reserve space.</p>${storageGrowth(result)}`;
+      <p>${esc(result.scope)} This comparison does not reserve space.</p>${spaceBreakdown(result)}${storageGrowth(result)}`;
+    const inspect=report.querySelector("[data-breakdown]");
+    if(inspect) inspect.onclick=()=>measureStorage(true);
+    if(details) {
+      const heading=report.querySelector("[tabindex]");
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"center"});
+    }
   } catch {
     if(!request.signal.aborted) report.textContent="Storage measurement unavailable. Check the workspace and retry.";
   }
 }
-spacePanel.ontoggle=measureStorage;
+spacePanel.ontoggle=()=>measureStorage();
 $("#space-form").onsubmit=e=>{e.preventDefault();measureStorage();};
 $("#space-form").oninput=()=>{spaceRequest?.abort();$("#space-report").textContent="Measure again to compare this reserve.";};
 $("dialog").addEventListener("close",()=>{spaceRequest?.abort();spacePanel.open=false;$("#space-report").replaceChildren();});
