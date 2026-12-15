@@ -324,6 +324,23 @@ def capture_discussion(browser, source):
     assert page.evaluate("feedbackNotes()") == [
         {"story": "HB-38", "text": "Yes, please show both.", "replyTo": "units"}
     ]
+    image = {"name": "sample.png", "mimeType": "image/png", "buffer": page.locator("#cards").screenshot()}
+    status = page.locator("#attachment-status")
+    for _ in range(3):
+        page.locator("#attachment").set_input_files(image)
+        page.locator("#example img").wait_for()
+        assert "HB-38" in status.inner_text()
+        page.locator(".open").last.press("Enter")
+        assert "HB-38" not in status.inner_text()
+        page.locator(".open").first.press("Enter")
+        page.locator("#add").press("Enter")
+    assert "3 screenshots" in status.inner_text() and page.locator("#attach").is_disabled()
+    for n in range(16):
+        page.locator("#note").fill(f"Note {n}")
+        page.locator("#add").press("Enter")
+    page.locator("#note").fill("One more")
+    assert page.locator("#add").is_disabled() and "20 notes" in status.inner_text()
+    assert page.locator("#feedback").is_enabled()
     page.close()
 
 

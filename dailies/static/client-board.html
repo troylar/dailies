@@ -225,9 +225,13 @@ function edit(){
  el("add").textContent=parent?"Add reply":"Add note";
  draft.text=el("note").value.replaceAll("\t"," ");
  const saved=notes.flat().filter(note=>note.local);
- el("add").disabled=draft.loading || (!draft.text.trim()&&!draft.file) || saved.length>=20 ||
-  (!!draft.file && saved.filter(note=>note.file).length>=3);
- el("attach").disabled=draft.loading;
+ const full=saved.length>=20, imagesFull=saved.filter(note=>note.file).length>=3;
+ el("add").disabled=draft.loading || (!draft.text.trim()&&!draft.file) || full || (!!draft.file&&imagesFull);
+ el("attach").disabled=draft.loading || (!draft.file&&(imagesFull||full));
+ const status=full?"20 notes added. Download feedback before closing this tab. Extra drafts are excluded.":
+  imagesFull?(draft.file?"3 screenshots added. Remove this screenshot to add text only.":"3 screenshots added. You can still add text."):
+  draft.loading?"Preparing screenshot…":draft.file?"Screenshot ready · "+stories[current][0]:draft.error||"";
+ if(el("attachment-status").textContent!==status)el("attachment-status").textContent=status;
  el("feedback").disabled=!feedbackNotes().length;
  el("example").hidden=!draft.file;
  el("example").replaceChildren(...(draft.file?[imageNode(draft.file)]:[]));
@@ -237,7 +241,7 @@ el("note").oninput=edit;
 el("attach").onclick=()=>{
  if(drafts[current].file){
   drafts[current].file=null;
-  el("attachment-status").textContent="";
+  drafts[current].error="";
   edit();
  }else el("attachment").click();
 };
@@ -267,10 +271,10 @@ el("attachment").onchange=async()=>{
   if(!image.startsWith("data:image/jpeg;base64,") || image.split(",")[1].length>1398100)throw new Error();
   if(drafts[story]===draft){
    draft.file=image;
-   el("attachment-status").textContent="Screenshot ready · "+stories[story][0];
+   draft.error="";
   }
  }catch{
-  el("attachment-status").textContent="Choose a PNG or JPEG up to 5 MiB and 16 megapixels.";
+  draft.error="Choose a PNG or JPEG up to 5 MiB and 16 megapixels.";
  }finally{
   if(bitmap)bitmap.close();
   draft.loading=false;

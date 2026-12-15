@@ -154,7 +154,7 @@ messages:
 
 ### Return notes from an offline board
 
-Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text.
+Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text. At 20 notes, download the feedback before closing the tab. If you need another batch, open a fresh copy of the same board and add only the remaining notes. At three screenshots you can still add text.
 
 ```sh
 dailies client-feedback board.yaml dailies-client-feedback.json
