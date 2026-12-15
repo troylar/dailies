@@ -305,6 +305,17 @@ Start here
     update.add_argument("--add", metavar="FILE", type=clean)
     update.add_argument("--remove", metavar="ID", type=clean)
     update.add_argument("--get", metavar="ID", type=clean)
+    update.add_argument("--pin", metavar="ID", type=clean, help="retain an exact evidence revision")
+    update.add_argument("--restore", metavar="ID", type=clean, help="copy a revision into a new head")
+    update.add_argument(
+        "--compare", metavar="ID", nargs=2, type=clean, help="compare two revisions locally"
+    )
+    a.add_argument("--base", metavar="ID", type=clean, help="revision an edit started from")
+    a.add_argument(
+        "--resolve", metavar="ID", type=clean, help="candidate to reconcile with the current base"
+    )
+    a.add_argument("--reason", type=clean, help="why this revision or pin matters")
+    a.add_argument("--reserve-mib", type=int, help="leave this much free space when saving a revision")
     a.add_argument("--output", metavar="FILE", type=clean, help="new file for --get")
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
@@ -692,7 +703,7 @@ def main(args):
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
-        or (action == "attach" and not (opts["add"] or opts["remove"]))
+        or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
         or (action == "depends" and not (opts["add"] or opts["remove"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
@@ -749,10 +760,20 @@ def execute(store, action, key, actor, opts, as_json, argv):
             as_json,
         )
     if action == "attach":
-        if opts["add"] or opts["remove"]:
+        if opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]:
             require(not opts["output"], "Use --output only with --get.")
         else:
+            require(
+                not (opts["base"] or opts["resolve"] or opts["reason"] or opts["reserve_mib"] is not None),
+                "Choose a file update.",
+            )
+            store.db.execute("BEGIN")
             require(store.read(key).key, "Unknown issue.")
+            if opts["compare"]:
+                require(not opts["output"], "Comparison is displayed locally.")
+                return artifacts.compare(
+                    store.db, key, opts["compare"], as_json, metadata_only=bool(store.workspace)
+                )
             require(not opts["get"] or not store.workspace, "Cannot export from a protected workspace.")
             return artifacts.read(store.db, key, opts["get"], opts["output"], as_json)
     if action == "decision":
@@ -978,6 +999,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    if action == "attach" and not as_json:
+        change = changes[0]["payload"]
+        print("Local attachment", change["action"], change["attachment"])
+        return
     if action == "note":
         event = changes[0]
         receipt = {

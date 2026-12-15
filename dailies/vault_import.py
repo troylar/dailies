@@ -21,6 +21,8 @@ def tables(db):
         sharing.ensure_table(db)
     if "hook_notes" in names:
         hook_scope.ensure_table(db)
+    if "file_versions" in names:
+        artifacts.ensure_versions(db)
     if "attachments" in names:
         artifacts.ensure_table(db)
     if "decisions" in names:

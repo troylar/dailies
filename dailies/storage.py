@@ -340,7 +340,9 @@ class Store:
                 changes = []
             elif action == "attach":
                 require(feature.key, "Unknown issue.")
-                item = artifacts.change(self.db, key, **data)
+                item = artifacts.change(
+                    self.db, key, author=data.get("user") or actor, at=t, origin=self.origin, **data
+                )
                 changes = feature.change(
                     "record", t, actor, data.get("user", ""), topic=artifacts.TOPIC, payload=item
                 )

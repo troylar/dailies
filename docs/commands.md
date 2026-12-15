@@ -237,7 +237,7 @@ dailies describe [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [
 List, add, save or remove local issue files.
 
 ```text
-dailies attach [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add FILE | --remove ID | --get ID] [--output FILE] FEATURE
+dailies attach [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add FILE | --remove ID | --get ID | --pin ID | --restore ID | --compare ID ID] [--base ID] [--resolve ID] [--reason REASON] [--reserve-mib RESERVE_MIB] [--output FILE] FEATURE
 ```
 
 ### roadmap

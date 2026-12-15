@@ -357,7 +357,7 @@ dailies attach SHIFT-1 --remove ID
 
 Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
 
-Keep up to 50 regular files per issue, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
+Keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
 
 ## Shift receipts
 
@@ -379,3 +379,20 @@ dailies shift APP-7
 Verification keeps Sam accountable. A request using `--mode transfer` changes ownership on acceptance. The original sender acknowledges the results. Neither operation starts a timer. Participants are self-reported labels. This sends no message and grants no permission. Avoid sensitive content. The local journal persists in the database and backups.
 
 Before acceptance the sender can cancel or reassign, and the recipient can decline or request clarification after receipt. If the reviewed plan changed, the sender must review a fresh pin and reassign with `--to`, `--message`, `--receipt` and `--pin`. After a change to returned work, repeat the return with the current reviewed pin. A competing action using an old receipt fails. Read the latest state before deciding how to proceed.
+
+## File history
+
+Open **Local files** under an issue title to see which copy is current, the source and date of edits, and outstanding candidates. Read the full revision IDs with `dailies attach SHIFT-1 --json`. An ID always refers to one copy, even if you use the same filename again.
+
+| Goal | Command |
+| --- | --- |
+| Retain the exact copy reviewed | `dailies attach SHIFT-1 --pin ORIGINAL --reason "Review of build 38"` |
+| Save a change based on that copy | `dailies attach SHIFT-1 --add report.txt --base ORIGINAL` |
+| Compare two revisions | `dailies attach SHIFT-1 --compare CURRENT CANDIDATE` |
+| Accept a combined edit | `dailies attach SHIFT-1 --add merged.txt --base CURRENT --resolve CANDIDATE --reason "Keep both fixes"` |
+| Choose the candidate unchanged | `dailies attach SHIFT-1 --restore CANDIDATE --base CURRENT --resolve CANDIDATE --reason "Keep the updated screenshot"` |
+| Restore an earlier copy | `dailies attach SHIFT-1 --restore ORIGINAL --base CURRENT --reason "Return to the reviewed design"` |
+
+Replace the uppercase IDs with the ones from your local issue. Adding without a base starts an independent file. When someone has already updated your base, your change becomes a **candidate**. Compare it with the current copy before resolving. Resolution requires the current ID and keeps both parents. If another change arrives, review again. A restore makes a new revision. The original pin stays with the original copy and grants no approval.
+
+The CLI shows a unified diff for printable UTF-8 files up to 16 KiB and 300 lines each. Binary files, larger files and protected workspaces show metadata only. Add `--reserve-mib 500` to an add or restore to request a 500 MiB free-space floor. The local check budgets twice the file size plus 1 MiB before writing. Other applications can still use space during a save. Check the destination before saving a copy. A pin or version history prevents ordinary removal. The 50 slots include all revisions, with one reserved per open candidate for resolution. Each revision stores a full copy. This preview has no automatic purge, managed retention or cross-device exchange. Use the matching preview for every writer. Older clients do not understand retention or revision metadata.

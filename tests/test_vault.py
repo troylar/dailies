@@ -257,7 +257,10 @@ class Vault(unittest.TestCase):
             old.write("X", "decision", "Sam", add="Example decision")
             sample = self.root / "sample.txt"
             sample.write_text("Example evidence")
-            old.write("X", "attach", "Sam", add=str(sample))
+            original = old.write("X", "attach", "Sam", add=str(sample))[0]["payload"]["attachment"]
+            old.write("X", "attach", "Sam", pin=original, reason="Reviewed")
+            sample.write_text("Updated evidence")
+            old.write("X", "attach", "Sam", add=str(sample), base=original)
             old.write("X", "add", "Sam", name="Review")
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
             with old.db:
@@ -278,7 +281,13 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
-            (item,) = json.loads(self.command("attach", "X", "--json"))
+            item, previous = json.loads(self.command("attach", "X", "--json"))
+            self.assertEqual(item["parents"], [original])
+            self.assertEqual(previous["pin"]["reason"], "Reviewed")
+            self.assertNotIn("pin", item)
+            comparison = self.command("attach", "X", "--compare", original, item["id"], "--json")
+            self.assertIsNone(json.loads(comparison)["diff"])
+            self.assertNotIn("Updated evidence", comparison)
             self.assertEqual(item["name"], "sample.txt")
             with self.assertRaisesRegex(Error, "protected workspace"):
                 self.command("attach", "X", "--get", item["id"], "--output", str(sample))

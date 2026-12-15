@@ -1,8 +1,10 @@
 """Local evidence kept out of the event stream and shared reports."""
 
+import difflib
 import hashlib
 import json
 import os
+import shutil
 import stat
 import uuid
 from pathlib import Path
@@ -21,13 +23,65 @@ def ensure_table(db):
     db.execute("CREATE INDEX IF NOT EXISTS attachment_issue ON attachments(feature)")
 
 
+def ensure_versions(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS file_versions(
+        id TEXT PRIMARY KEY, metadata TEXT NOT NULL)""")
+
+
 def listing(db, key):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachments'").fetchone():
         return []
+    versioned = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_versions'"
+    ).fetchone()
+    metadata = "v.metadata" if versioned else "NULL"
+    join = "LEFT JOIN file_versions v ON v.id=a.id" if versioned else ""
     rows = db.execute(
-        "SELECT id,name,digest,length(content) FROM attachments WHERE feature=? ORDER BY rowid DESC", (key,)
+        f"""SELECT a.id,a.name,a.digest,length(a.content),{metadata}
+        FROM attachments a {join} WHERE a.feature=? ORDER BY a.rowid""",
+        (key,),
     )
-    return [dict(id=i, name=name, sha256=digest, bytes=size) for i, name, digest, size in rows]
+    items = {}
+    for uid, name, digest, size, details in rows:
+        meta = json.loads(details) if details else dict(file=uid, parents=[], status="current")
+        items[uid] = dict(id=uid, name=name, sha256=digest, bytes=size, **meta)
+    return list(reversed(items.values()))
+
+
+def verified(db, key, uid):
+    row = db.execute(
+        "SELECT digest,content FROM attachments WHERE feature=? AND id=?", (key, uid)
+    ).fetchone()
+    require(row and hashlib.sha256(row[1]).hexdigest() == row[0], "Attachment changed or unavailable.")
+    return row[1]
+
+
+def compare(db, key, pair, as_json, *, metadata_only):
+    items = {i["id"]: i for i in listing(db, key)}
+    left, right = pair
+    require(
+        left in items and right in items and items[left]["file"] == items[right]["file"],
+        "Choose two revisions of one file.",
+    )
+    result = dict(before=items[left], after=items[right], diff=None)
+    if not metadata_only and max(items[i]["bytes"] for i in pair) <= 16384:
+        a, b = [verified(db, key, i).decode("utf8", errors="surrogateescape") for i in pair]
+        if all(
+            len(t.splitlines()) <= 300
+            and t.replace("\n", "").replace("\r", "").replace("\t", "").isprintable()
+            for t in (a, b)
+        ):
+            result["diff"] = "\n".join(
+                difflib.unified_diff(a.splitlines(), b.splitlines(), left, right, lineterm="")
+            )
+            if not result["diff"] and a != b:
+                result["diff"] = "Line endings differ."
+    if as_json:
+        print(json.dumps(result))
+    else:
+        for item in (items[left], items[right]):
+            print(item["id"], item["name"], item["bytes"], item["sha256"])
+        print("Metadata only" if result["diff"] is None else result["diff"] or "Identical content")
 
 
 def prepare(add):
@@ -51,20 +105,121 @@ def prepare(add):
     return name, body
 
 
-def change(db, key, add=None, remove=None, **_):
+def save(db, item, **changes):
+    meta = {k: v for k, v in item.items() if k not in {"id", "name", "sha256", "bytes"}}
+    meta.update(changes)
+    db.execute("INSERT OR REPLACE INTO file_versions VALUES (?,?)", (item["id"], json.dumps(meta)))
+
+
+def change(
+    db,
+    key,
+    *,
+    author,
+    at,
+    origin,
+    add=None,
+    remove=None,
+    base=None,
+    restore=None,
+    resolve=None,
+    pin=None,
+    reason=None,
+    reserve_mib=None,
+    **_,
+):
     ensure_table(db)
-    if remove:
-        deleted = db.execute("DELETE FROM attachments WHERE id=? AND feature=?", (remove, key))
-        require(deleted.rowcount, "Unknown attachment on this issue.")
+    ensure_versions(db)
+    items = {i["id"]: i for i in listing(db, key)}
+    stamp = dict(author=author, at=at, origin=origin)
+    require(not reason or len(reason) <= 300 and reason.isprintable(), "Use a short, single-line reason.")
+    require(not (pin or remove) or not (base or resolve), "Choose a revision operation.")
+    require(
+        not (restore or resolve) or (base and reason),
+        "Restoring or resolving requires --base and --reason.",
+    )
+    require(
+        reserve_mib is None or (add or restore) and 0 <= reserve_mib <= 2**32,
+        "Choose a nonnegative reserve for an add or restore only.",
+    )
+    if remove or pin:
+        target = items.get(remove or pin)
+        require(target, "Unknown attachment on this issue.")
+        if pin:
+            require(
+                reason and not target.get("pin") and target["status"] in ("current", "previous"),
+                "Pin an unpinned accepted revision with --reason.",
+            )
+            verified(db, key, pin)
+            save(db, target, pin=dict(**stamp, reason=reason))
+            return dict(action="pinned", attachment=pin)
+        require(
+            not target.get("pin")
+            and not target["parents"]
+            and not any(remove in i["parents"] for i in items.values()),
+            "Retained evidence. Pinned or versioned files cannot be removed.",
+        )
+        db.execute("DELETE FROM file_versions WHERE id=?", (remove,))
+        db.execute("DELETE FROM attachments WHERE id=? AND feature=?", (remove, key))
         return dict(action="removed", attachment=remove)
-    require(add and len(listing(db, key)) < 50, "Choose a file. Keep at most 50 attachments per issue.")
-    name, body = add
     uid = uuid.uuid4().hex
+    meta = dict(id=uid, file=uid, status="current", parents=[], reason=reason, **stamp)
+    action = "added"
+    if base:
+        parent = items.get(base)
+        require(
+            parent and parent["status"] in ("current", "previous"),
+            "Choose an accepted base revision on this issue.",
+        )
+        meta.update(file=parent["file"], parents=[base])
+        if restore or resolve:
+            require(parent["status"] == "current", "Current version changed. Review again.")
+        if resolve:
+            candidate = items.get(resolve)
+            require(
+                candidate and candidate["status"] == "candidate" and candidate["file"] == meta["file"],
+                "Choose an open candidate on this file.",
+            )
+            meta["parents"].append(resolve)
+            save(db, candidate, status="resolved")
+        if restore:
+            source = items.get(restore)
+            require(
+                source
+                and source["file"] == meta["file"]
+                and (source["status"] != "candidate" or restore == resolve),
+                "Choose a revision on this file. Resolve candidates explicitly.",
+            )
+            add = source["name"], verified(db, key, restore)
+            meta["copied_from"] = restore
+        if parent["status"] == "current":
+            save(db, parent, status="previous")
+            action = "resolved" if resolve else "restored" if restore else "revised"
+        else:
+            meta["status"] = "candidate"
+            action = "candidate"
+    require(add and len(items) < 50, "Choose a file. Keep at most 50 attachment revisions per issue.")
+    pending = sum(i["status"] == "candidate" for i in items.values())
+    require(
+        len(items) + 1 + pending + int(action == "candidate") - int(bool(resolve)) <= 50,
+        "Reserve one slot per unresolved candidate.",
+    )
+    name, body = add
+    # Check under the database writer lock. External writers may still consume
+    # space, so the SQLite transaction remains the final atomicity boundary.
+    file = db.execute("PRAGMA database_list").fetchone()[2]
+    if file:
+        estimate = 2 * len(body) + 1024**2
+        require(
+            shutil.disk_usage(Path(file).parent).free >= estimate + (reserve_mib or 0) * 1024**2,
+            "Insufficient free space for the copy, journal and chosen reserve.",
+        )
     db.execute(
         "INSERT INTO attachments VALUES (?,?,?,?,?)",
         (uid, key, name, hashlib.sha256(body).hexdigest(), body),
     )
-    return dict(action="added", attachment=uid)
+    save(db, meta)
+    return dict(action=action, attachment=uid)
 
 
 def read(db, key, get, output, as_json):
@@ -72,16 +227,22 @@ def read(db, key, get, output, as_json):
     require(bool(get) == bool(output), "Use --get ID with --output FILE.")
     if get:
         require(any(item["id"] == get for item in items), "Unknown attachment on this issue.")
-        row = db.execute(
-            "SELECT digest,content FROM attachments WHERE feature=? AND id=?", (key, get)
-        ).fetchone()
-        require(row and hashlib.sha256(row[1]).hexdigest() == row[0], "Attachment changed or unavailable.")
+        content = verified(db, key, get)
         with os.fdopen(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
-            stream.write(row[1])
+            stream.write(content)
         items = [item for item in items if item["id"] == get]
     if as_json:
         print(json.dumps(items))
     else:
         print("Local attachments ·", len(items))
         for item in items:
-            print(item["id"], item["name"], item["bytes"], "bytes")
+            print(
+                item["id"],
+                item["status"],
+                item["name"],
+                item["bytes"],
+                "bytes",
+                "· pinned" if item.get("pin") else "",
+            )
+            if item["parents"]:
+                print("  Based on", *item["parents"], "·", item["author"], item.get("reason") or "")

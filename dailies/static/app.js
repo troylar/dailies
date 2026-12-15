@@ -741,6 +741,36 @@ function attachment(item) {
     ? match[1] + " #" + match[2] : label || (category === "link" ? url.split("/")[2] : category);
   return `<a class="attachment" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${icon(category==="pr" ? "pr" : "link")}${esc(text)} ↗</a>`;
 }
+function fileHistory(issue) {
+  const files=issue.attachments || [];
+  if (!files.length) return "";
+  const previous=$(".issue-files");
+  const open=previous?.open && previous.dataset.issue===issue.key;
+  const groups=new Map();
+  const titles={current:"Current",previous:"Previous",candidate:"Needs review",resolved:"Resolved"};
+  for(const file of files) {
+    const key=file.file || file.id;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(file);
+  }
+  const pending=files.filter(f=>f.status==="candidate").length;
+  const total=files.reduce((n,f)=>n+f.bytes,0);
+  return `<details class="issue-files" data-issue="${esc(issue.key)}" ${open?"open":""}>
+    <summary>Local files · ${groups.size}${pending?` <span class="file-pending"> · ${pending} awaiting review</span>`:""}</summary>
+    <p>${files.length} of 50 revision slots used · ${total.toLocaleString()} bytes stored locally</p>
+    ${Array.from(groups.values(), revisions=>`<section>
+      ${revisions.map(file=>`<div class="file-version">
+        <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${esc(titles[file.status]||"Current")}</b></div>
+        <small>${file.bytes.toLocaleString()} bytes${file.at?" · "+instant(file.at)+" · "+esc(file.author)+" · "+esc(file.origin||"Unknown source"):""}</small>
+        ${file.reason?`<p>${esc(file.reason)}</p>`:""}
+        ${file.pin?`<p class="file-pin">Pinned · ${esc(file.pin.reason)} · ${esc(file.pin.author)} · ${instant(file.pin.at)}</p>`:""}
+        <code>${esc(file.id)}</code>
+        ${file.parents?.length?`<small>Based on ${file.parents.map(id=>esc(id.slice(0,8))).join(" + ")}${file.copied_from?" · Copied from "+esc(file.copied_from.slice(0,8)):""}</small>`:""}
+      </div>`).join("")}</section>`).join("")}
+    <p>Use <code>dailies attach</code> with the issue key and <code>--compare ID ID</code> to compare two revisions. Use <code>--get ID --output FILE</code> to save a copy outside protected workspaces.</p>
+  </details>`;
+}
+
 function actionButton(action, task, text) {
   return `<button class="task-action" data-action="${action}" data-task="${task || ""}">${text}</button>`;
 }
@@ -1828,9 +1858,7 @@ function render() {
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-decisions" class="text-action">Decision log</button>' : ""}
-    ${issue.attachments?.length ? `<details class="issue-files"><summary>Local files · ${issue.attachments.length}</summary>
-      <p>Use <code>dailies attach</code> with the issue key, <code>--get ID</code> and <code>--output FILE</code> to save a copy in an unprotected workspace.</p>
-      ${issue.attachments.map(file=>`<div><strong>${esc(file.name)}</strong> · ${file.bytes.toLocaleString()} bytes <code>${esc(file.id)}</code></div>`).join("")}</details>` : ""}
+    ${fileHistory(issue)}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### File history
+
+Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.
+
+`dailies attach APP-7 --json`
+
+[Review revisions](docs/web.md#file-history) · [#160](https://github.com/troylar/dailies/issues/160)
+
 ### Approval simulation
 
 Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "File history": ("Review revisions", "web.md#file-history"),
         "Approval simulation": ("Try team rules", "rollouts.md#simulate-permissions"),
         "Local attachments": ("Attach evidence", "web.md#local-attachments"),
         "Issue context": ("Explain an issue", "web.md#issue-context"),

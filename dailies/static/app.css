@@ -2107,3 +2107,9 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .issue-files summary { cursor: pointer; font-weight: 600; color: var(--green); }
 .issue-files div { padding-block: .4rem; }
 .issue-files code { font-size: .85em; }
+.issue-files section { border-block-start:1px solid var(--line); margin-block:1rem; }
+.issue-files .file-version { padding:.6rem 0 .6rem 1rem; border-inline-start:2px solid var(--line); }
+.file-version small,.file-version code { display:block; margin-block:.3rem; }
+.file-version p { margin:.4rem 0; }
+.file-version b,.file-pin { color:var(--green); font-size:.9em; }
+.issue-files .file-pending { color:light-dark(#994116,#ffb588); }

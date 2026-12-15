@@ -73,3 +73,146 @@ class Attachments(unittest.TestCase):
         ]:
             with self.assertRaises(Error):
                 self.command("attach", "A", *options)
+
+    def revision(self, body, *opts):
+        sample = self.path.parent / "report.txt"
+        sample.write_bytes(body)
+        return json.loads(self.command("attach", "A", "--add", str(sample), *opts, "--json"))["payload"][
+            "attachment"
+        ]
+
+    def test_history(self):
+        self.command("plan", "A", "Example")
+        first = self.revision(b"one")
+        self.command("attach", "A", "--pin", first, "--reason", "Initial review")
+        current = self.revision(b"two", "--base", first)
+        peer = self.revision(b"three", "--base", first)
+        self.assertIn("candidate", self.command("attach", "A"))
+        self.assertIn("pinned", self.command("show", "A"))
+        diff = json.loads(self.command("attach", "A", "--compare", current, peer, "--json"))
+        self.assertIn("+three", diff["diff"])
+        self.assertIn("-two", self.command("attach", "A", "--compare", current, peer))
+        head = self.revision(
+            b"combined", "--base", current, "--resolve", peer, "--reason", "Accepted both edits"
+        )
+        for opts in [
+            ("--remove", first),
+            ("--remove", head),
+            ("--restore", first, "--base", current, "--reason", "stale"),
+            ("--restore", first),
+            ("--pin", first, "--reason", "again"),
+            ("--restore", first, "--base", head, "--resolve", peer, "--reason", "again"),
+        ]:
+            with self.assertRaises(Error):
+                self.command("attach", "A", *opts)
+        self.command("attach", "A", "--restore", first, "--base", head, "--reason", "Revert change")
+        restored, merged, resolved, prior, original = json.loads(self.command("attach", "A", "--json"))
+        self.assertEqual(restored["status"], "current")
+        self.assertEqual(restored["copied_from"], first)
+        self.assertNotIn("pin", restored)
+        self.assertEqual(original["pin"]["reason"], "Initial review")
+        self.assertEqual(merged["parents"], [current, peer])
+        self.assertEqual(merged["status"], "previous")
+        self.assertEqual(resolved["status"], "resolved")
+        self.assertEqual(prior["status"], "previous")
+        self.assertEqual(original["sha256"], restored["sha256"])
+        self.assertNotEqual(original["id"], restored["id"])
+
+    def test_legacy_and_comparison(self):
+        self.command("plan", "A", "Example")
+        first = self.revision(b"same")
+        store = Store(self.path)
+        self.addCleanup(store.db.close)
+        with store.db:
+            store.db.execute("DROP TABLE file_versions")
+        self.assertIn(first, self.command("attach", "A"))
+        other = self.revision(b"same", "--base", first)
+
+        def compare(i, j):
+            return self.command("attach", "A", "--compare", i, j)
+
+        self.assertIn("Identical content", compare(first, other))
+        eol = self.revision(b"same\n", "--base", other)
+        self.assertIn("Line endings differ", compare(first, eol))
+        binary = self.revision(b"\x00\xff", "--base", eol)
+        self.assertIn("Metadata only", compare(first, binary))
+        large = self.revision(b"a" * 17000, "--base", binary)
+        self.assertIn("Metadata only", compare(first, large))
+        alien = self.revision(b"unrelated")
+        with self.assertRaises(Error):
+            compare(first, alien)
+        with self.assertRaises(Error):
+            self.command("attach", "A", "--restore", alien, "--base", large, "--reason", "Wrong file")
+        self.assertIn("current", self.command("attach", "A"))
+
+    def test_competing_revisions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+
+        self.command("plan", "A", "Example")
+        base = self.revision(b"v1")
+
+        def submit(author):
+            file = self.path.parent / author
+            file.write_text(author)
+            store = Store(self.path)
+            with closing(store.db):
+                return store.write("A", "attach", author, add=str(file), base=base)[0]["payload"]["action"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(submit, ["Sam", "Maya"]), ["candidate", "revised"])
+        entries = json.loads(self.command("attach", "A", "--json"))
+        self.assertEqual(sum(i["status"] == "current" for i in entries), 1)
+        candidate, head, _ = entries
+        self.command(
+            "attach",
+            "A",
+            "--restore",
+            candidate["id"],
+            "--resolve",
+            candidate["id"],
+            "--base",
+            head["id"],
+            "--reason",
+            "Keep other copy",
+        )
+        self.assertEqual(
+            json.loads(self.command("attach", "A", "--json"))[0]["sha256"], candidate["sha256"]
+        )
+
+    def test_space_failure_rolls_back_history(self):
+        self.command("plan", "A", "Example")
+        base = self.revision(b"reviewed")
+        current = self.revision(b"changed", "--base", base)
+        candidate = self.revision(b"sibling", "--base", base)
+        before = self.command("attach", "A", "--json")
+        events = self.command("timeline", "A", "--json")
+        with patch("dailies.artifacts.shutil.disk_usage") as disk:
+            disk.return_value.free = 2 * 1024**2
+            with self.assertRaisesRegex(Error, "Insufficient"):
+                self.command(
+                    "attach",
+                    "A",
+                    "--restore",
+                    candidate,
+                    "--base",
+                    current,
+                    "--resolve",
+                    candidate,
+                    "--reason",
+                    "Retry later",
+                    "--reserve-mib",
+                    "5",
+                )
+        self.assertEqual(before, self.command("attach", "A", "--json"))
+        self.assertEqual(events, self.command("timeline", "A", "--json"))
+        with self.assertRaises(Error):
+            self.revision(b"invalid", "--reserve-mib", "-1")
+
+    def test_memory_store(self):
+        store = Store(":memory:")
+        self.addCleanup(store.db.close)
+        store.write("A", "plan", "Sam", title="Test")
+        sample = self.path.parent / "sample.txt"
+        sample.write_text("demo")
+        store.write("A", "attach", "Sam", add=str(sample))

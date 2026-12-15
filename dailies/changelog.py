@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "File history": 160,
             "Approval simulation": 155,
             "Local attachments": 154,
             "Issue context": 153,
@@ -60,6 +61,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "File history",
+                "Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.",
+                "dailies attach APP-7 --json",
+            ),
             (
                 "Approval simulation",
                 "Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.",
