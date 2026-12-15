@@ -82,3 +82,91 @@ class ClientBoard(unittest.TestCase):
     def test_optional_blank_fields(self):
         self.document["stories"][0].update(note="", update="")
         self.assertIn("Offline client board", self.run_export())
+
+    def request(self, **updates):
+        path = self.root / "request.json"
+        request = {
+            "version": 2,
+            "board": self.document["name"],
+            "baseRevision": self.document["revision"],
+            "boardDigest": client_board.digest(self.document),
+            "orderedStories": [item["id"] for item in reversed(self.document["stories"])],
+        }
+        path.write_text(json.dumps(dict(request, **updates)))
+        return path
+
+    def review(self, request, *options):
+        self.input.write_text(json.dumps(self.document))
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["client-priority", str(self.input), str(request), *options])
+        self.assertFalse(self.db.exists())
+        return out.getvalue()
+
+    def test_review_then_accept_into_new_revision(self):
+        request = self.request()
+        report = json.loads(self.review(request, "--json"))
+        self.assertEqual([row["requested"] for row in report["moves"]], [1, 3])
+        self.assertIn("Review digest", self.review(request))
+        updated = self.root / "next.yaml"
+        args = ("--accept", report["digest"], "-o", str(updated))
+        self.assertIn("Accepted priority revision 13", self.review(request, *args))
+        actual = client_board.read(updated)
+        self.assertEqual(actual, dict(self.document, revision=13, stories=self.document["stories"][::-1]))
+        self.assertEqual(client_board.read(self.input), self.document)
+        with self.assertRaises(FileExistsError):
+            self.review(request, *args)
+
+    def test_review_rejects_stale_and_invalid_requests(self):
+        request = self.request()
+        self.document["stories"][0]["status"] = "Ready"
+        with self.assertRaisesRegex(Error, "different board revision"):
+            self.review(request)
+        for changes in (
+            {"baseRevision": 42},
+            {"board": "Different"},
+            {"baseRevision": 12.0},
+            {"version": 1},
+            {"orderedStories": None},
+            {"orderedStories": ["HB-41"]},
+            {"orderedStories": [None, "HB-38", "HB-52"]},
+            {"orderedStories": ["HB-41"] * 3},
+        ):
+            with self.assertRaises(Error):
+                self.review(self.request(**changes))
+        for bad, exception in (
+            (b" " * 8193, Error),
+            (b'{"key":1,"key":2}', ConfigError),
+            (b"\xff", ConfigError),
+        ):
+            request.write_bytes(bad)
+            with self.assertRaises(exception):
+                self.review(request)
+
+    def test_acceptance_requires_exact_review_and_new_revision(self):
+        request = self.request()
+        report = json.loads(self.review(request, "--json"))
+        with self.assertRaisesRegex(Error, "together"):
+            self.review(request, "--accept", report["digest"])
+        with self.assertRaisesRegex(Error, "digest changed"):
+            self.review(request, "--accept", "0" * 64, "-o", str(self.root / "never.yaml"))
+        with self.assertRaisesRegex(Error, "new YAML"):
+            self.review(request, "--accept", report["digest"], "-o", str(self.output))
+        unchanged = [story["id"] for story in self.document["stories"]]
+        request = self.request(orderedStories=unchanged)
+        report = json.loads(self.review(request, "--json"))
+        with self.assertRaisesRegex(Error, "changed order"):
+            self.review(request, "--accept", report["digest"], "-o", str(self.root / "never.yaml"))
+
+    def test_acceptance_does_not_create_an_oversized_board(self):
+        from unittest.mock import patch
+
+        request = self.request()
+        board = self.document
+        report = json.loads(self.review(request, "--json"))
+        board["stories"][0]["description"] = "x" * 65_537
+        with (
+            patch.object(client_board, "read", return_value=board),
+            patch.object(client_board, "read_request", return_value=json.loads(request.read_text())),
+            self.assertRaisesRegex(Error, "Shorten"),
+        ):
+            self.review(request, "--accept", report["digest"], "-o", str(self.root / "large.yaml"))

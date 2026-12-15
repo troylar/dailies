@@ -1,10 +1,11 @@
 """Render an offline priority board from a deliberately authored client handoff."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
 
-from . import policy, privacy
+from . import policy, privacy, rollouts
 from .publishing import write_snapshot
 from .tracker import require
 
@@ -18,6 +19,14 @@ def register(sub):
     command.add_argument("file")
     command.add_argument("-o", "--output", required=True)
     command.add_argument("--json", action="store_true")
+    reviewer = sub.add_parser(
+        "client-priority", help="Review or accept a downloaded client priority request"
+    )
+    reviewer.add_argument("file", help="current curated board YAML")
+    reviewer.add_argument("request", help="downloaded priority request JSON")
+    reviewer.add_argument("--accept", metavar="REVIEW_DIGEST")
+    reviewer.add_argument("-o", "--output", help="new YAML file for the next revision")
+    reviewer.add_argument("--json", action="store_true")
 
 
 def text(value: object, limit: int, *, optional: bool = False) -> bool:
@@ -75,7 +84,7 @@ def export(file: str, output: str, as_json: bool) -> None:
     board = read(source)
     # An HTML parser recognizes closing script tags before parsing JavaScript.
     # Escape literal opening brackets even inside JSON strings.
-    data = json.dumps(board, ensure_ascii=True).replace("<", r"\u003c")
+    data = json.dumps(dict(board, digest=digest(board)), ensure_ascii=True).replace("<", r"\u003c")
     write_snapshot(
         destination, TEMPLATE.read_text(encoding="utf-8").replace("__DAILIES_CLIENT_BOARD__", data)
     )
@@ -87,3 +96,80 @@ def export(file: str, output: str, as_json: bool) -> None:
         )
     else:
         print(f"Offline client board · {destination}")
+
+
+def digest(value: dict) -> str:
+    return hashlib.sha256(rollouts.encoded(value)).hexdigest()
+
+
+def read_request(path: Path, board: dict) -> dict:
+    with path.open("rb") as stream:
+        raw = stream.read(8193)
+    require(len(raw) <= 8192, "Keep priority requests within 8 KiB.")
+    try:
+        request = json.loads(raw.decode("utf-8"), object_pairs_hook=policy.unique_object)
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise policy.ConfigError("Use a valid UTF-8 priority request with unique keys.") from exc
+    require(
+        isinstance(request, dict)
+        and request.keys() == {"version", "board", "baseRevision", "boardDigest", "orderedStories"}
+        and type(request["version"]) is int
+        and request["version"] == 2,
+        "Download a version 2 request from the current client board.",
+    )
+    require(
+        request["board"] == board["name"]
+        and type(request["baseRevision"]) is int
+        and request["baseRevision"] == board["revision"]
+        and request["boardDigest"] == digest(board),
+        "The request is for a different board revision. Export the current board and request its order.",
+    )
+    expected = {story["id"] for story in board["stories"]}
+    proposed = request["orderedStories"]
+    require(
+        isinstance(proposed, list)
+        and len(proposed) == len(expected)
+        and all(isinstance(ident, str) for ident in proposed)
+        and set(proposed) == expected,
+        "The request must contain each current story ID exactly once.",
+    )
+    return request
+
+
+def review(file: str, request: str, accept: str | None, output: str | None, as_json: bool) -> None:
+    require(bool(accept) == bool(output), "Use --accept REVIEW_DIGEST and --output together.")
+    board = read(Path(file).expanduser())
+    proposal = read_request(Path(request).expanduser(), board)
+    review_digest = digest(proposal)
+    stories = {story["id"]: story for story in board["stories"]}
+    initial = {ident: position for position, ident in enumerate(stories, 1)}
+    ordered = proposal["orderedStories"]
+    moves = [
+        dict(id=ident, title=stories[ident]["title"], previous=initial[ident], requested=position)
+        for position, ident in enumerate(ordered, 1)
+        if initial[ident] != position
+    ]
+    report = dict(board=board["name"], base_revision=board["revision"], digest=review_digest, moves=moves)
+    if output:
+        require(accept == review_digest, "Review digest changed. Read the request again before accepting.")
+        require(moves and board["revision"] < 10**9, "Acceptance needs a changed order and a new revision.")
+        destination = Path(output).expanduser()
+        require(destination.suffix.lower() in (".yaml", ".yml"), "Choose a new YAML output file.")
+        updated = dict(board, revision=board["revision"] + 1, stories=[stories[ident] for ident in ordered])
+        # JSON is valid YAML. A new file keeps the reviewed revision available.
+        body = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
+        require(
+            len(body.encode("utf-8")) <= 65_536, "Shorten the curated board before accepting this request."
+        )
+        rollouts.private_file(destination, lambda temp: temp.write_text(body, encoding="utf-8"))
+        report.update(accepted_revision=updated["revision"], file=str(destination))
+    if as_json:
+        print(json.dumps(report))
+    else:
+        print(f"{board['name']} · revision {board['revision']}")
+        for move in moves:
+            print(f"  {move['id']} · {move['title']} · {move['previous']} → {move['requested']}")
+        if output:
+            print(f"Accepted priority revision {report['accepted_revision']} · {output}")
+        else:
+            print(f"Review digest · {review_digest}")

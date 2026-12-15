@@ -52,7 +52,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board publish share events hook receipt record observe",
+    "Report and integrate": "report client-board client-priority publish share events hook receipt record observe",
 }
 
 
@@ -680,6 +680,8 @@ def main(args):
         if not key and not opts["demo"]:
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "client-priority":
+        return client_board.review(as_json=as_json, **opts)
     if action == "client-board":
         return client_board.export(as_json=as_json, **opts)
     if action == "scheme":

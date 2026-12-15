@@ -68,7 +68,7 @@ function renderReview(){
  const conflict=pending && pending.revision!==revision;
  el("review").hidden=!pending;
  el("accept").hidden=!!conflict;
- el("download").disabled=!!conflict;
+ el("download").disabled=!!conflict || revision!==board.revision;
  el("competing").hidden=!!conflict;
  el("keep").hidden=!conflict;
  el("load").hidden=!conflict;
@@ -77,7 +77,9 @@ function renderReview(){
  el("review-title").textContent=conflict?"The priority order changed":"Awaiting team confirmation";
  el("review-detail").textContent=conflict
   ?"Another editor changed the accepted order while you were drafting. Compare both orders before resubmitting."
-  :"The request uses accepted revision "+pending.revision+". Try an acceptance or a competing edit.";
+  :revision===board.revision
+   ?"The request uses accepted revision "+pending.revision+". Download it for review or try a simulated decision."
+   :"This is simulated revision "+revision+". Reset to the exported revision to download a reviewable request.";
  if(conflict){
   fillOrder("proposed-order",pending.order);
   fillOrder("accepted-order",accepted);
@@ -131,11 +133,12 @@ el("request").onclick=()=>{
  el("review-title").focus();
 };
 el("download").onclick=()=>{
- if(!pending || pending.revision!==revision)return;
+ if(!pending || pending.revision!==board.revision || revision!==board.revision)return;
  const request={
-  version:1,
+  version:2,
   board:board.name,
   baseRevision:pending.revision,
+  boardDigest:board.digest,
   orderedStories:pending.order.map(index=>stories[index][0])
  };
  const blob=new Blob([JSON.stringify(request,null,2)+"\n"],{type:"application/json"});

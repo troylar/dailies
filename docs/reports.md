@@ -82,8 +82,23 @@ Use a curated YAML file for an offline review with a client. List the stories in
 dailies client-board examples/client-board.yaml -o client.html
 ```
 
-Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON identifies the board, base revision and ordered story IDs. A team can use it as input to a future review. Acceptance and competing edits in the HTML are simulations. The board does not process actual approvals or synchronize with a Dailies workspace.
+Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Acceptance and competing edits in the HTML are simulations. To produce a new accepted revision, review the downloaded request using the command below.
 
 Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes you type into the HTML and its sample screenshot stay in the open tab and are excluded from the downloaded request.
 
 The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.
+
+
+### Review and accept an offline request
+
+Use the YAML for the currently accepted order. The review shows each moved story and returns a digest of the exact request and board revision.
+
+```sh
+dailies client-priority board.yaml dailies-priority-request.json
+dailies client-priority board.yaml dailies-priority-request.json --accept REVIEW_DIGEST -o board-next.yaml
+dailies client-board board-next.yaml -o client-next.html
+```
+
+Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes a new YAML file and preserves the old one. Use a single current revision for each handed-off board. If two people propose different orders based on the same revision, accept one and send the updated board for the next request. Changes to story text, IDs or order make old requests stale, even if a revision number was reused. Version 1 sample requests from the earlier preview need a fresh download.
+
+The accepted YAML changes story order and advances the revision. It preserves the story content and each delivery status. The local digest matches the reviewed content and does not identify the requester or verify team membership. Use your team's established approval process for the decision.

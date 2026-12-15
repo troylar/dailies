@@ -10,7 +10,7 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 ### Offline client board
 
-Export curated stories and share a standalone board for offline priority review.
+Export curated stories, review returned priority requests, and save an accepted order as a new revision.
 
 `dailies client-board examples/client-board.yaml -o client.html`
 
