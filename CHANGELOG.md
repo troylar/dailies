@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Keep blocker labels readable** · 2026-12-14
 
+### Live assistant activity
+
+Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.
+
+`dailies integrate --user --check`
+
+[Follow regular sessions](docs/assistants.md#track-regular-assistant-sessions) · [#81](https://github.com/troylar/dailies/issues/81)
+
 ### Skill updates
 
 Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.

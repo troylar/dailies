@@ -1942,3 +1942,16 @@ body:has(#releases[open]) { overflow: hidden; }
 @media (max-width: 410px) {
   .connection { font-size: 0; gap: 0; }
 }
+
+.live-tools { margin-block: 1.5rem; }
+.live-tools h2 { font-size: 1rem; }
+.live-tools ul { list-style: none; margin: 0; padding: 0; }
+.live-tools li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1rem;
+  padding: .6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.live-tools li span { color: var(--muted); }

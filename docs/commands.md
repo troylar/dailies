@@ -590,7 +590,7 @@ dailies record [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEA
 
 ### observe
 
-Receive one native hook on stdin inside dailies run.
+Receive one native hook on stdin for local activity.
 
 ```text
 dailies observe [-h] {claude,opencode,codex,kiro,copilot} {before,after,failure}
