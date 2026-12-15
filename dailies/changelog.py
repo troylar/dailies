@@ -50,6 +50,7 @@ RELEASES = [
             "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
+            "Branch attribution": 240,
             "Interrupted timers": 226,
             "Publisher migration": 232,
             "Folder watcher": 230,
@@ -248,6 +249,11 @@ RELEASES = [
                 "Watchlists",
                 "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
                 "dailies rollup --help",
+            ),
+            (
+                "Branch attribution",
+                "Connect a dedicated checkout to its issue once. Repeating the link keeps the issue in place and recent matching calls become visible.",
+                "dailies link APP-42 --current-branch",
             ),
             (
                 "Interrupted timers",

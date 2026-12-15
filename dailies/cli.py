@@ -402,7 +402,10 @@ Start here
     a.add_argument("--reserve-mib", type=int, help="leave this much free space when saving a revision")
     a.add_argument("--output", metavar="FILE", type=clean, help="new file for --get")
     a = cmd("link", "Link issue keys, URLs or other references")
-    a.add_argument("refs", nargs="+", type=clean)
+    a.add_argument("refs", nargs="*", type=clean)
+    a.add_argument(
+        "--current-branch", action="store_true", help="link the current dedicated Git branch to this issue"
+    )
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
     a.add_argument("--kind", dest="category", choices=LINK_TYPES)
     a.add_argument("--label", type=clean)
@@ -955,10 +958,24 @@ def main(args):
         "Create a plan in a persistent database before using dailies events --follow.",
     )
     require(action != "sharing" or not memory, "Choose an existing workspace. Check dailies info.")
+    current_branch = action == "link" and opts.pop("current_branch")
+    if current_branch:
+        require(
+            not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category")),
+            "Use --current-branch alone with the issue key.",
+        )
+        refs = live_tools.branch_refs(os.getcwd(), for_link=True)
+        require(
+            refs,
+            "Use a dedicated branch with a known origin and origin/HEAD, or link a verified URL explicitly.",
+        )
+        opts.update(refs=[refs[0]], category="branch", branch_candidates=refs)
+    elif action == "link":
+        require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
         ":memory:" if memory else path,
         read_only=query and not memory,
-        existing=action in ("sharing", "report"),
+        existing=current_branch or action in ("sharing", "report"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1292,6 +1309,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    if action == "link" and not changes:
+        return policy_cli.show({"result": "already linked", "key": key}, as_json)
     if action == "attach" and not as_json:
         change = changes[0]["payload"]
         print("Local attachment", change["action"], change["attachment"])

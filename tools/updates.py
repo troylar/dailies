@@ -47,6 +47,7 @@ def updates(handbook):
         "Environment check": ("Compare setup", "assistants.md#compare-user-and-project-setup"),
         "Storage usage": ("Measure local storage", "recovery.md#local-storage"),
         "Watchlists": ("Follow progress", "web.md#watch-a-group-of-issues"),
+        "Branch attribution": ("Connect a feature branch", "assistants.md#connect-a-feature-branch"),
         "Interrupted timers": ("Recover a timer", "help.md#a-timed-command-was-interrupted"),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
