@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shlex
 import sqlite3
 import tempfile
 import unittest
@@ -53,6 +54,46 @@ class MilestoneTest(unittest.TestCase):
 
     def run_action(self, operation="show", **kwargs):
         return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
+
+    def test_follow_issue_across_approved_milestones(self):
+        def command(*args):
+            output = io.StringIO()
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(output):
+                cli.main(list(args))
+            return output.getvalue()
+
+        doc = plan()
+        doc["milestones"] = [goal("profile", {"A": [1], "W": [2]}), goal("pilot", {"A": [2]})]
+        self.run_action("draft", document=doc)
+        self.assertNotIn("milestones", json.loads(command("show", "A", "--json")))
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+        select = ("milestones", "show", "Portal", "--milestone")
+        self.assertEqual(json.loads(command(*select, "unassigned", "--json"))["milestone"]["total"], 0)
+        self.write("A", "add", name="New scope")
+        before = self.store.read("A").events
+        groups = json.loads(command("show", "A", "--json"))["milestones"]
+        self.assertEqual(
+            [(g["id"], g["done"], g["total"]) for g in groups],
+            [("profile", 1, 1), ("pilot", 0, 1), (None, 0, 1)],
+        )
+        from dailies import web
+
+        self.assertEqual(groups, web.view(self.path, "key=A", None, True)[2]["issue"]["milestones"])
+        lines = command("show", "A").splitlines()
+        links = [shlex.split(line)[1:] for line in lines if "dailies milestones show" in line]
+        self.assertEqual(len(links), 3)
+        text = command(*links[0])
+        self.assertIn("W #2", text)
+        self.assertIn("A #1", text)
+        self.assertNotIn("A #2", text)
+        self.assertIn("New scope", command(*links[2]))
+        result = json.loads(command(*select, "profile", "--json"))
+        self.assertEqual(set(result), {"project", "approved", "base", "at", "milestone"})
+        self.assertEqual(result["milestone"]["total"], 2)
+        with self.assertRaisesRegex(Error, "Unknown milestone"):
+            command(*select, "missing")
+        self.assertEqual(before, self.store.read("A").events)
 
     def test_whole_issue_draft_is_frozen_at_review(self):
         doc = plan()

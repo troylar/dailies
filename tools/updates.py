@@ -23,6 +23,7 @@ def updates(handbook):
         "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),
         "Profile photos": ("Choose a photo", "web.md#profile-photos"),
         "Issue navigation": ("Explore milestones", "web.md"),
+        "Milestone details": ("Inspect one outcome", "milestones.md#follow-an-issue-to-a-milestone"),
         "Work sidebar": ("Filter work", "web.md"),
         "Priority menu": ("Choose an order", "web.md"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),

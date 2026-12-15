@@ -9,7 +9,7 @@ from itertools import islice
 from threading import Lock
 
 from . import reports
-from .milestones import Project, ProjectScope, day_scope
+from .milestones import Project, ProjectScope, day_scope, issue_memberships
 from .tracker import require
 
 MAX_ITEMS = 12
@@ -66,17 +66,7 @@ class MilestoneCache:
                 self.goals = json.loads(row[0])
                 self.plan_key = identity
             goals = self.goals
-        remaining = {t.id: t.status == "done" for t in feature.leaves()}
-        result = []
-        for goal in goals:
-            states = [remaining.pop(n) for n in goal["tasks"].get(feature.key, ()) if n in remaining]
-            if states:
-                result.append(dict(id=goal["id"], name=goal["name"], done=sum(states), total=len(states)))
-        if remaining:
-            result.append(
-                dict(id=None, name="Unassigned", done=sum(remaining.values()), total=len(remaining))
-            )
-        return result
+        return issue_memberships(feature, goals)
 
     def read(self, store, project, now, source, sequence):
         with self.lock:

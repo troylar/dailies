@@ -267,6 +267,10 @@ Start here
         op.add_argument("project", metavar="PROJECT", type=clean, nargs="?" if demoable else None)
         if demoable:
             op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
+        if operation == "show":
+            op.add_argument(
+                "--milestone", type=clean, metavar="ID", help="show one milestone or unassigned"
+            )
         if operation in ("apply", "diff", "export"):
             op.add_argument("--draft", type=clean, required=operation == "apply", metavar="vN")
         if operation == "draft":
@@ -1102,7 +1106,11 @@ def execute(store, action, key, actor, opts, as_json, argv):
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""
         generation = sharing.permit(store) if operation == "export" else None
+        milestone = opts.pop("milestone", None)
         result = view.run(operation, **opts)
+        if milestone:
+            milestone_view.selected(result, milestone, as_json)
+            return 0
         if operation == "export":
             import yaml
 
@@ -1247,6 +1255,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
         display.watch(store, **opts)
         return
     if action in ("show", "timeline", "today", "activity", "delivery", "sessions"):
+        if action == "show":
+            # A concurrent approval must not mix new assignments with old task states.
+            store.db.execute("BEGIN")
         f = store.read(key)
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
@@ -1255,6 +1266,11 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
         if action == "show":
+            from .milestones import Project
+
+            memberships = Project(store, f.project).issue_summary(f)
+            if memberships is not None:
+                data["milestones"] = memberships
             data["event_count"] = len(f.events)
             data["description"] = issue_description(f)
             data["attachments"] = artifacts.listing(store.db, key)

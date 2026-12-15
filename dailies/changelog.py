@@ -23,6 +23,7 @@ RELEASES = [
             "Background dashboard": 197,
             "Issue filters": 192,
             "Issue navigation": 244,
+            "Milestone details": 248,
             "Work sidebar": 245,
             "Priority menu": 243,
             "Project budgets": 190,
@@ -107,6 +108,11 @@ RELEASES = [
                 "Issue navigation",
                 "Follow an issue into each milestone, see its tasks and return to the project.",
                 "dailies milestones show Portal",
+            ),
+            (
+                "Milestone details",
+                "Follow an issue to a milestone in the terminal and see which other issues contribute.",
+                "dailies milestones show --demo --milestone profile",
             ),
             (
                 "Work sidebar",

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 import time
@@ -201,6 +202,14 @@ def lines(d, mode, w):
     yield title(d)
     if d.get("description"):
         yield d["description"]
+    if d.get("milestones"):
+        yield "  Milestones · tasks in this issue"
+        for group in d["milestones"]:
+            uid = group["id"] or "unassigned"
+            yield f"    {group['name']}   {group['done']} of {group['total']} done"
+            yield "    " + shlex.join(
+                ["dailies", "milestones", "show", "--milestone", uid, "--", d["project"]]
+            )
     for item in d.get("attachments", []):
         yield (
             f"  Attachment · {item['name']} · {item['bytes']} bytes · {'Unavailable' if item.get('unavailable') else item['status']} · {item['id']}"

@@ -40,6 +40,14 @@ Follow an issue into each milestone, see its tasks and return to the project.
 
 [Explore milestones](web.md) · [#244](https://github.com/troylar/dailies/issues/244)
 
+### Milestone details
+
+Follow an issue to a milestone in the terminal and see which other issues contribute.
+
+`dailies milestones show --demo --milestone profile`
+
+[Inspect one outcome](milestones.md#follow-an-issue-to-a-milestone) · [#248](https://github.com/troylar/dailies/issues/248)
+
 ### Work sidebar
 
 Workspace search, personal requests and issue filters now have separate sections.

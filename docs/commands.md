@@ -219,7 +219,7 @@ See [project milestones](milestones.md) for a working YAML example.
 Show approved milestones, task IDs and unassigned work.
 
 ```text
-dailies milestones show [-h] [--demo] [--json] [PROJECT]
+dailies milestones show [-h] [--demo] [--milestone ID] [--json] [PROJECT]
 ```
 
 #### dailies milestones watch

@@ -19,6 +19,19 @@ def load_plan(path):
         raise policy.ConfigError("Expected a UTF-8 milestone plan.") from exc
 
 
+def issue_memberships(feature, goals):
+    """Group this issue's current leaves in approved order, leaving new scope unassigned."""
+    remaining = {t.id: t.status == "done" for t in feature.leaves()}
+    result = []
+    for goal in goals:
+        states = [remaining.pop(n) for n in goal["tasks"].get(feature.key, ()) if n in remaining]
+        if states:
+            result.append(dict(id=goal["id"], name=goal["name"], done=sum(states), total=len(states)))
+    if remaining:
+        result.append(dict(id=None, name="Unassigned", done=sum(remaining.values()), total=len(remaining)))
+    return result
+
+
 def assignments(goals):
     return {
         (key, task): goal["id"] for goal in goals for key, tasks in goal["tasks"].items() for task in tasks
@@ -232,6 +245,11 @@ class Project:
                 )
             daily.update(scope.today)
         return leaves, dict(daily)
+
+    def issue_summary(self, feature):
+        """Use the caller's read transaction without replaying other issues."""
+        revision, goals = self._latest(True)
+        return issue_memberships(feature, goals) if revision else None
 
     def current(self, now):
         """Read the approved plan inside the caller's snapshot."""
