@@ -268,3 +268,118 @@ class ClientBoard(unittest.TestCase):
             client_board.screenshot(base64.b64encode(body.getvalue()).decode())
         with patch.dict(sys.modules, {"PIL": None}), self.assertRaisesRegex(ConfigError, "photos extra"):
             client_board.screenshot("YQ==")
+
+    def link_feedback(self, request, *options, output_json=True, user="Reviewer"):
+        self.input.write_text(json.dumps(self.document))
+        argv = ["client-feedback", str(self.input), str(request), "--link", "WORK-1", "--note", "1"]
+        with (
+            patch.dict(os.environ, DAILIES_DB=str(self.db), DAILIES_USER=user, DAILIES_SESSION=""),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            cli.main([*argv, *options, *(["--json"] if output_json else [])])
+        return json.loads(out.getvalue()) if output_json else out.getvalue()
+
+    def test_link_preview_binds_note_and_issue_without_opening_store(self):
+        request = self.feedback()
+        reviewed = self.link_feedback(request)
+        self.assertEqual(reviewed["issue"], "WORK-1")
+        self.assertIn("Link preview", self.link_feedback(request, output_json=False))
+        self.assertFalse(self.db.exists())
+        with self.assertRaisesRegex(Error, "digest changed"):
+            self.link_feedback(request, "--accept", "0" * 64)
+        with self.assertRaisesRegex(Error, "position"):
+            self.link_feedback(request, "--note", "2")
+        with self.assertRaisesRegex(Error, "separately"):
+            self.link_feedback(request, "--report", str(self.output))
+
+    def test_link_saves_private_thread_and_retries_without_duplication(self):
+        from contextlib import closing
+
+        from dailies import discussions
+        from dailies.storage import Store
+
+        request = self.feedback()
+        args = ("--accept", self.link_feedback(request)["digest"])
+        store = Store(self.db)
+        with closing(store.db):
+            with self.assertRaisesRegex(Error, "Unknown issue"):
+                self.link_feedback(request, *args)
+            store.write("WORK-1", "plan", "Reviewer", title="Issue under review")
+            linked = self.link_feedback(request, *args)
+            seq = store.latest_sequence()
+            again = self.link_feedback(request, *args, user="Other Reviewer")
+            self.assertTrue(again["duplicate"])
+            self.assertEqual(again["message"], linked["message"])
+            self.assertEqual(store.latest_sequence(), seq)
+            self.assertIn("Already linked", self.link_feedback(request, *args, output_json=False))
+            message = discussions.get(store.db, "WORK-1", linked["message"])
+            self.assertEqual(message["text"], "Add entrance width. Include the unit.")
+            self.assertEqual(message["author"], "Reviewer")
+
+    def test_attachment_and_thread_are_atomic(self):
+        import base64
+        import io
+        from contextlib import closing
+
+        from dailies import artifacts, discussions
+        from dailies.storage import Store
+
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        sink = io.BytesIO()
+        Image.new("RGB", (16, 8)).save(sink, "PNG")
+        note = dict(story="HB-38", text="", screenshot=base64.b64encode(sink.getvalue()).decode())
+        request = self.feedback(version=2, notes=[note])
+        self.assertIn("Includes screenshot", self.link_feedback(request, output_json=False))
+        args = ("--accept", self.link_feedback(request)["digest"])
+        store = Store(self.db)
+        with closing(store.db):
+            store.write("WORK-1", "plan", "Reviewer", title="Issue under review")
+            seq = store.latest_sequence()
+            with patch.object(discussions, "change", side_effect=Error("Test rollback")):
+                with self.assertRaisesRegex(Error, "Test rollback"):
+                    self.link_feedback(request, *args)
+            self.assertEqual(artifacts.listing(store.db, "WORK-1"), [])
+            self.assertEqual(store.latest_sequence(), seq)
+            linked = self.link_feedback(request, *args)
+            message = discussions.get(store.db, "WORK-1", linked["message"])
+            self.assertEqual(message["text"], "Client screenshot")
+            self.assertEqual(message["file"], linked["attachment"])
+            self.assertEqual(artifacts.listing(store.db, "WORK-1")[0]["id"], linked["attachment"])
+            self.assertEqual(self.link_feedback(request, *args)["attachment"], linked["attachment"])
+
+    def test_import_respects_an_active_assistant_session(self):
+        from contextlib import closing
+
+        from dailies.storage import Store
+
+        request = self.feedback()
+        reviewed = self.link_feedback(request)
+        store = Store(self.db)
+        with closing(store.db):
+            store.write("WORK-1", "plan", "Reviewer", title="Issue under review")
+            before = store.latest_sequence()
+            with patch.dict(
+                os.environ,
+                DAILIES_DB=str(self.db),
+                DAILIES_USER="Reviewer",
+                DAILIES_FEATURE="ANOTHER-ISSUE",
+                DAILIES_SESSION="existing-session",
+            ):
+                with self.assertRaisesRegex(Error, "active assistant session"):
+                    cli.main(
+                        [
+                            "client-feedback",
+                            str(self.input),
+                            str(request),
+                            "--link",
+                            "WORK-1",
+                            "--note",
+                            "1",
+                            "--accept",
+                            reviewed["digest"],
+                        ]
+                    )
+            self.assertEqual(store.latest_sequence(), before)

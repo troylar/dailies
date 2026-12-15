@@ -681,7 +681,7 @@ def main(args):
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
     if action == "client-feedback":
-        return client_board.feedback(as_json=as_json, **opts)
+        return client_board.feedback(as_json=as_json, origin=origin, **opts)
     if action == "client-priority":
         return client_board.review(as_json=as_json, **opts)
     if action == "client-board":

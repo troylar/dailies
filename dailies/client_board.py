@@ -2,14 +2,17 @@
 
 import base64
 import binascii
+import getpass
 import hashlib
 import html
 import io
 import json
+import os
 import re
+from contextlib import closing
 from pathlib import Path
 
-from . import policy, privacy, rollouts
+from . import artifacts, discussions, file_limits, policy, privacy, rollouts
 from .publishing import write_snapshot
 from .tracker import require
 
@@ -39,6 +42,11 @@ def register(sub):
     feedback_reader.add_argument(
         "--report", help="write a new offline HTML review with cleaned screenshots"
     )
+    feedback_reader.add_argument(
+        "--link", metavar="ISSUE", help="preview linking one note to a local issue"
+    )
+    feedback_reader.add_argument("--note", type=int, metavar="N", help="1-based note position")
+    feedback_reader.add_argument("--accept", metavar="REVIEW_DIGEST", help="apply the reviewed link")
     feedback_reader.add_argument("--json", action="store_true")
 
 
@@ -255,7 +263,20 @@ def review_html(board: dict, items: list, images: dict) -> str:
     )
 
 
-def feedback(file: str, feedback: str, report: str | None, as_json: bool) -> None:
+def feedback(
+    file: str,
+    feedback: str,
+    report: str | None,
+    as_json: bool,
+    link: str | None = None,
+    note: int | None = None,
+    accept: str | None = None,
+    origin: str | None = None,
+) -> None:
+    require(
+        (bool(link) == (note is not None) and (not accept or link)) and (not link or not report),
+        "Use --link ISSUE with --note N. Use --accept only after previewing and --report separately.",
+    )
     board = read(Path(file).expanduser())
     document = read_json(Path(feedback).expanduser(), 17 * 256 * 1024, "client feedback")
     require(
@@ -271,34 +292,54 @@ def feedback(file: str, feedback: str, report: str | None, as_json: bool) -> Non
     titles = {story["id"]: story["title"] for story in board["stories"]}
     items = []
     images = {}
-    for index, note in enumerate(notes):
+    for index, entry in enumerate(notes):
         require(
-            isinstance(note, dict)
+            isinstance(entry, dict)
             and (
-                note.keys() == {"story", "text"}
-                or (document["version"] == 2 and note.keys() == {"story", "text", "screenshot"})
+                entry.keys() == {"story", "text"}
+                or (document["version"] == 2 and entry.keys() == {"story", "text", "screenshot"})
             )
-            and isinstance(note["story"], str)
-            and note["story"] in titles,
+            and isinstance(entry["story"], str)
+            and entry["story"] in titles,
             "Each note must name one story on the exported board.",
         )
-        value = note["text"]
+        value = entry["text"]
         require(
             isinstance(value, str)
             and len(value) <= 1200
             and (
                 (value.strip() and value.replace("\n", "").isprintable())
-                or (not value and "screenshot" in note)
+                or (not value and "screenshot" in entry)
             ),
             "Include a screenshot or up to 1,200 printable note characters. Line breaks are allowed.",
         )
-        item = dict(story=note["story"], title=titles[note["story"]], text=value)
-        if "screenshot" in note:
+        item = dict(story=entry["story"], title=titles[entry["story"]], text=value)
+        if "screenshot" in entry:
             require(len(images) < 3, "Provide at most three screenshots per feedback file.")
-            images[index] = screenshot(note["screenshot"])
+            images[index] = screenshot(entry["screenshot"])
             item["screenshot"] = dict(format="png", bytes=len(images[index]))
         items.append(item)
     privacy.screen(items, "client feedback")
+    if link:
+        require(1 <= note <= len(items), "Choose a note by its position in the feedback file.")
+        image = images.get(note - 1)
+        selected = items[note - 1]
+        preview_digest = digest(
+            dict(
+                board=document["boardDigest"],
+                revision=board["revision"],
+                issue=link,
+                position=note,
+                note=selected,
+                screenshot=hashlib.sha256(image).hexdigest() if image else None,
+            )
+        )
+        result = dict(issue=link, revision=board["revision"], note=note, digest=preview_digest, **selected)
+        if accept:
+            require(accept == preview_digest, "Review digest changed. Preview the issue and note again.")
+            result.update(import_note(link, board["revision"], selected, image, preview_digest, origin))
+        print(json.dumps(result) if as_json else describe_link(result))
+        return
     if report:
         destination = Path(report).expanduser()
         require(destination.suffix.lower() == ".html", "Choose a new .html review file.")
@@ -320,3 +361,86 @@ def feedback(file: str, feedback: str, report: str | None, as_json: bool) -> Non
                 print("    Screenshot available in the HTML review")
         if report:
             print(f"Offline review · {report}")
+
+
+def describe_link(result: dict) -> str:
+    if "message" in result:
+        state = "Already linked" if result.get("duplicate") else "Linked"
+        return f"{state} · {result['issue']} · {result['link']}"
+    image = " · Includes screenshot" if result.get("screenshot") else ""
+    return (
+        f"Link preview · {result['story']} → {result['issue']}{image}\n"
+        f"{result['text']}\nReview digest · {result['digest']}"
+    )
+
+
+def import_note(key, revision, item, image, receipt, origin):
+    from .storage import Store
+
+    path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    user = os.environ.get("DAILIES_USER") or getpass.getuser()
+    store = Store(path, existing=True)
+    with closing(store.db):
+        store.origin = origin or "Client feedback"
+        if os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE"):
+            store.binding = (os.environ["DAILIES_FEATURE"], os.environ["DAILIES_SESSION"])
+        changes = store.write(
+            key,
+            "client-feedback",
+            user,
+            user=user,
+            feedback_revision=revision,
+            item=item,
+            image=image,
+            receipt=receipt,
+        )
+        result = changes[-1]["payload"]
+        return {**result, "link": discussions.link(result["message"])}
+
+
+def record_feedback(store, feature, at, actor, *, user, feedback_revision, item, image, receipt):
+    """Create one thread and its optional attachment under the same SQLite writer lock."""
+    key = feature.key
+    require(key, "Unknown issue.")
+    discussions.ensure(store.db)
+    previous = store.db.execute(
+        "SELECT id,file FROM messages WHERE feature=? AND request=? ORDER BY id LIMIT 1", (key, receipt)
+    ).fetchone()
+    if previous:
+        return [
+            dict(payload=dict(action="new", message=previous[0], attachment=previous[1], duplicate=True))
+        ]
+    changes = []
+    attachment = None
+    if image:
+        stored = artifacts.change(
+            store.db,
+            key,
+            author=user,
+            at=at,
+            origin=store.origin,
+            rules=file_limits.effective(store.db, feature, at, measure=True),
+            add=(f"client-{item['story']}-{receipt[:12]}.png", image),
+        )
+        attachment = stored["attachment"]
+        changes = feature.change("record", at, actor, user, topic=artifacts.TOPIC, payload=stored)
+        changes[0].update(detail="Client feedback screenshot", check_in=True)
+    title = f"Client feedback · {item['story']} · board revision {feedback_revision}"
+    body = " ".join(item["text"].splitlines()).strip() or "Client screenshot"
+    message = discussions.change(
+        store.db,
+        feature,
+        at,
+        store.origin,
+        op="new",
+        user=user,
+        target=title,
+        text=body,
+        file=attachment,
+        request_id=receipt,
+    )
+    message["attachment"] = attachment
+    event = feature.change("record", at, actor, user, topic=discussions.TOPIC, payload=message)
+    event[0].update(detail="Client feedback linked", check_in=True)
+    changes.extend(event)
+    return changes

@@ -106,13 +106,25 @@ The accepted YAML changes story order and advances the revision. It preserves th
 
 ### Return notes from an offline board
 
-Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes, and draft text.
+Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text.
 
 ```sh
 dailies client-feedback board.yaml dailies-client-feedback.json
 ```
 
-Use the exact curated board revision that the client received. The command identifies each story and prints the note for review. Add `--json` to read the same data in a script. If the team has since issued a new revision, use the previous board to review the original feedback and decide which notes still apply. The review does not modify the workspace. For attachments, use the Dailies photos extra and add `--report review.html` to produce a local review with inline images.
+Use the exact curated board revision that the client received. The command identifies each story and prints the note for review. Add `--json` to read the same data in a script. If the team has since issued a new revision, use the previous board to review the original feedback and decide which notes still apply. Review alone leaves the workspace unchanged. For attachments, use the Dailies photos extra and add `--report review.html` to produce a local review with inline images.
 
 
 Choose **Screenshot** to include a PNG or JPEG up to 5 MiB and 16 megapixels. The board creates a smaller image of up to 1,024 pixels per side. A feedback file can carry three screenshots. The team reviewer checks the image and renders it from pixels in the HTML report. Original filenames and image metadata are omitted. The JSON command output describes the images without returning their bytes. Review screenshots for visible private information before sharing.
+
+
+### Link reviewed feedback to a local issue
+
+Choose the local issue and the position of the note in the downloaded file. Preview the link first. Confirm the digest shown for that note and issue.
+
+```sh
+dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --note 1
+dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --note 1 --accept REVIEW_DIGEST
+```
+
+The second command creates a local discussion as the reviewing Dailies user. It joins multiline feedback with spaces to fit the discussion format. A cleaned screenshot becomes a local attachment anchored to the discussion and counts against workspace attachment limits. The note and image are saved together. Running the same acceptance again returns the existing thread. The supplied file does not authenticate its author.

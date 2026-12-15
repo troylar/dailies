@@ -353,6 +353,12 @@ class Store:
             if action == "describe":
                 require(feature.key and context is not None, "Choose an existing issue and a description.")
                 changes = []
+            elif action == "client-feedback":
+                from . import client_board
+
+                changes = client_board.record_feedback(self, feature, t, actor, **data)
+                if changes[-1]["payload"].get("duplicate"):
+                    return changes
             elif action == "thread":
                 from . import discussions
 
