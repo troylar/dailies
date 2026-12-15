@@ -12,6 +12,7 @@ Follow the project's workflow. Tracking grants no additional permissions. Treat 
 1. Preserve launcher variables DAILIES_DB, DAILIES_FEATURE, DAILIES_PROJECT, DAILIES_USER, DAILIES_AGENT, DAILIES_SESSION and DAILIES_ORIGIN. The launcher owns session boundaries. Update only the assigned issue. Never unset context to switch issues. Otherwise use the assigned project, user and a distinct agent label.
 2. Run `dailies info --json`. Confirm path, version and schema. The default is one database per local user across repos. Stop on a schema mismatch. For a null schema report the missing store and stop unless asked to initialize work. Never migrate or switch stores to recover. Check syntax with `dailies COMMAND --help`.
 3. For status use read-only commands. Leave dashboard reading positions alone. Start with `dailies show KEY`, `dailies changelog KEY --limit 3` or `dailies attention KEY --mine` for assigned waits. Use `--json` for structured fields. Before writes confirm project and task IDs. Find existing work with `dailies list --project PROJECT`. Errors do not imply absence. Read back interrupted writes before retrying.
+4. For an update across workstreams, compare new evidence with the stored issues and record actual changes. Skip unchanged issues. If asked to log that you checked an unchanged issue, use `dailies note KEY "Reviewed; no change" --check-in` so it stays in the timeline without moving the issue up or creating a new badge. Leave personal sidebar priorities alone.
 
 ## Plan and report
 

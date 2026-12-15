@@ -6,9 +6,15 @@
     "title": "Keep blocker labels readable",
     "issues": {
       "Attention layout": 73,
-      "Issue updates": 75
+      "Issue updates": 75,
+      "Sidebar priorities": 77
     },
     "changes": [
+      [
+        "Sidebar priorities",
+        "Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.",
+        "dailies web"
+      ],
       [
         "Issue updates",
         "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.",

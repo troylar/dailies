@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Sidebar priorities": ("Organize the issue list", "web.md#sidebar-priority"),
         "Issue updates": ("Read the handoff", "web.md#update-sources"),
         "Attention layout": ("Read requests and blockers", "web.md#waiting-on-you"),
         "Upgrade from 0.3": ("Upgrade safely", "recovery.md#upgrade-from-03"),

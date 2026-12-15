@@ -487,6 +487,18 @@ def capture(pages, sample):
         assert update.get_attribute("open") is None
         portfolio_wait_fixture = False
 
+        browser_page.goto("http://127.0.0.1/#view=work&issue=GH-52")
+        priority = browser_page.locator("#issue-priority")
+        priority.select_option("pinned")
+        sidebar = browser_page.locator("#list")
+        assert sidebar.locator("section").first.locator("h3").text_content() == "Pinned"
+        assert sidebar.locator("[data-key=GH-52]").count() == 1
+        priority.select_option("deprioritized")
+        assert sidebar.locator("section").last.locator("h3").text_content() == "Deprioritized"
+        assert sidebar.locator("section").last.locator("[data-key=GH-52] .unread").is_visible()
+        priority.select_option("normal")
+        assert not sidebar.locator("h3").count()
+
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )

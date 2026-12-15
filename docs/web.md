@@ -85,9 +85,23 @@ Choose **All projects** below search to narrow the list. Use the arrow keys and 
 
 [![Project filter open in the dark work browser](images/web-picker.png)](images/web-picker.png)
 
-The issue list starts with **Recently updated** across all projects. Each issue shows its project and the age of its latest recorded event, including tool activity. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
+The issue list starts with **Recent changes** across all projects. Each issue shows its project and the age of its latest change. A routine check-in or heartbeat leaves that age and position alone. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
+
+## Sidebar priority
+
+Open an issue or feature and choose a priority next to its details. **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
+
+Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
+
+If you ask an assistant to update several workstreams, ask it to record only changes it can verify. When you want a receipt for a review that found no changes, tell it to use:
+
+```sh
+dailies note APP-42 "Reviewed the PR and checked the test status" --check-in
+```
+
+A check-in appears in the timeline with its source and timestamp. It does not raise the issue, add a **New** badge or replace the last handoff note.
 
 ## Since you last looked
 
