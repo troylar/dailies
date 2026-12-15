@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Approval simulation": ("Try team rules", "rollouts.md#simulate-permissions"),
         "Local attachments": ("Attach evidence", "web.md#local-attachments"),
         "Issue context": ("Explain an issue", "web.md#issue-context"),
         "Issue dependencies": ("Track dependencies", "hierarchy.md#dependencies"),

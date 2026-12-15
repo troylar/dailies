@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Approval simulation": 155,
             "Local attachments": 154,
             "Issue context": 153,
             "Issue dependencies": 150,
@@ -58,6 +59,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Approval simulation",
+                "Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.",
+                "dailies permissions examples/permissions.yaml Studio skill.publish --proposer maya --reviewer jo",
+            ),
             (
                 "Local attachments",
                 "Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.",

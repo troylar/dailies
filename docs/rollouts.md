@@ -146,3 +146,38 @@ Activation saves the project state, policy events and refreshed feature summarie
 A hold prevents confirming stages. A missing review check blocks the review stage and later confirmations. Neither a locally reported pass nor a signed configuration proves that a provider ran tests, approved a change or performed a deployment. Keep independent verification in your release process.
 
 [Developer troubleshooting](help.md) · [Policy event fields](hooks.md#follow-managed-reviews) · [Command reference](commands.md#policy)
+
+## Simulate permissions
+
+A team can name its roles and choose who proposes and reviews each type of change. Try the same skill update in two projects. From a checkout with YAML support, run these examples.
+
+```sh
+dailies permissions examples/permissions.yaml Studio skill.publish --proposer maya --reviewer jo
+dailies permissions examples/permissions.yaml Payments skill.publish --proposer maya --reviewer jo
+dailies permissions examples/permissions.yaml Payments skill.publish --proposer maya --reviewer jo --reviewer ren
+```
+
+Studio needs one reviewer. Payments needs both release leads. The middle command reports one missing review and exits 1. Run with `--json` to inspect each requirement. Even when the sample passes, `authorized` stays false. The command reads a local example. It never authenticates names, grants rights, changes a project or installs anything.
+
+### Make the rules your own
+
+Copy `examples/permissions.yaml`. Use version 1 and define the following in both `baseline` and each entry in `projects`.
+
+| Field | Meaning |
+|---|---|
+| `roles` | Map team-defined role names to lists of distinct example member IDs. One person may have several roles. |
+| `rules` | Choose change names such as `skill.publish`, `hook.publish`, `settings.change` or `artifact.share`. A missing rule stops the simulation. |
+| `propose` and `review` | List eligible roles separately for each action. Role names are local to that level. |
+| `minimum` | Count distinct eligible people other than the proposer. A person eligible at both levels counts once at each level. |
+
+Both levels must pass. A team can tighten a baseline. Editing the example changes only the simulation. Store examples under version control and use synthetic member IDs.
+
+### What would make a real change authoritative?
+
+This is a design boundary for future distributed approval. Existing signed project rollouts are separate. The example file has no authority over those rollouts.
+
+1. Bootstrap the organization’s trusted policy independently of the sync folder. Use the currently trusted policy to approve changes to roles and policy itself. A proposed revision cannot grant its author new rights to approve it.
+2. Review an exact project, action, revision and content digest. Changed files require fresh approval. Keep the approval history and an explicit effective date. Treat conflicting or stale copies as pending review and keep the last accepted configuration. Require fresh membership and revocation evidence before accepting a new publication.
+3. Distribute an approved version as data. A shared drive transports copies. Writing to it grants no approval rights. Teams can distribute a reviewed skill from a separate protected repository even when it lives outside their application repos.
+4. Separate publishing from device activation. A project can require a particular version for its gates. It cannot grant itself global installation rights, overwrite local edits or run downloaded hooks. Show drift and ask the device owner or an independently authorized device policy to resolve it.
+5. Roll back with a newer approved rollout pointing at the prior contents. Preserve what each device accepted and when. A detached or offline client cannot claim that it has the latest policy.

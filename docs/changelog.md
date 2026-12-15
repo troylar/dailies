@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Approval simulation
+
+Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.
+
+`dailies permissions examples/permissions.yaml Studio skill.publish --proposer maya --reviewer jo`
+
+[Try team rules](rollouts.md#simulate-permissions) · [#155](https://github.com/troylar/dailies/issues/155)
+
 ### Local attachments
 
 Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.

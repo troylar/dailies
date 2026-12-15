@@ -25,6 +25,7 @@ from . import (
     environment,
     integrations,
     live_tools,
+    permissions,
     policy,
     policy_cli,
     roadmap,
@@ -44,7 +45,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy sharing withdraw backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions sharing withdraw backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -150,6 +151,7 @@ Start here
     operation.add_argument("--skills", action="store_true", help="refresh existing managed skills offline")
     update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
+    permissions.register(sub)
     create = sub.add_parser(
         "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
     )
@@ -608,6 +610,8 @@ def main(args):
         if not key and not opts["demo"]:
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "permissions":
+        return permissions.show(as_json=as_json, **opts)
     if action == "environment":
         return environment.show(as_json=as_json, **opts)
     if action == "integrate":
