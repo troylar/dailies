@@ -102,3 +102,24 @@ For signoff, record the candidate revision, environment, operator, each
 observed result, unresolved risks and the pilot owner’s decision. A passing
 rehearsal leaves [release qualification](releases.md#recovery-and-sustained-activity)
 open.
+
+## Rehearse records failures offline
+
+From a source checkout, run `python -m tools.records_drill`. The exercise
+opens a temporary database for one fictional stream. Folder, relay and
+direct are labels. It accepts no files or credentials and makes no connections.
+
+| Exercise | Expected observation |
+| --- | --- |
+| A direct attempt encounters folder-only policy | The attempt is denied. Nothing silently switches routes. |
+| Update 3 arrives first | Updates 1 and 2 are missing. A complete team view cannot fill an archive gap. |
+| The same update arrives by another route | The archive recognizes one duplicate and reconstructs three updates after reopening. |
+| The team receives competing versions of update 2 | The team view withholds reconstruction. The separate archive projection stays unchanged. |
+| One of two holds is released | The remaining hold still blocks disposition review. |
+
+The model assumes a known final sequence. An unseen final update cannot be
+detected without an independent expectation. Both projections live in one
+test file. This exercise cannot establish independent custody, network
+delivery, issuer identity, protected storage or deletion from backups.
+Before any enterprise pilot, obtain tenant and records-owner approval for
+the exact data, destinations, roles, retention schedule and recovery process.
