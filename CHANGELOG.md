@@ -26,7 +26,7 @@ Check which status scheme applies to a project, rehearse a move and compare revi
 
 ### Background dashboard
 
-Keep the local dashboard running after closing the terminal. Find its URL with web status and end it with web stop.
+Keep the dashboard running after closing the terminal. Reopen it from another shell with the same workspace and options, or stop it with web stop.
 
 `dailies web start`
 

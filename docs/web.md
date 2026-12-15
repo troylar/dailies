@@ -16,11 +16,11 @@ dailies web status
 dailies web stop
 ```
 
-**Start** opens a browser with a read-only issue view on a free loopback port. Repeat the command to reopen it. Use `--no-open` to print just the launch information, or `--json` on any of the three commands for scripts. For a fixed port, use `dailies web start --port 8765`. If startup fails, use `dailies web --no-open` in the foreground to see the error.
+**Start** opens a browser with a read-only issue view on a free loopback port. Repeat the command to reopen it. Use `--no-open` to print just the launch information, or `--json` on any of the three commands for scripts. For a fixed port, use `dailies web start --port 8765`. If that port is already in use, choose a different port or omit `--port`. For other startup errors, use `dailies web --no-open` in the foreground to see details.
 
 **Status** reports the managed instance for your local user and current database path. Keep the same `DAILIES_DB` when managing it from another shell. A demo also occupies this slot. Separate workspace paths can run independently. Only start with `--edit` if you want supported local edits to remain available until shutdown. As in the foreground, personal read positions and priority choices can be recorded in read-only mode. A loopback address does not authenticate other local users. Use a trusted single-user machine.
 
-**Stop** asks the matching worker to finish requests and exit. It never kills a process by port or PID. Stop before changing launch options, replacing a database, upgrading or leaving a shared device. A server started with a team folder requires an explicit stop before starting again. Use an existing trusted local state directory outside synced folders. The private controls live under `~/.local/state/dailies/web/`. Do not sync or edit them. There is no automatic restart at login. Session policies may end background processes at logout.
+**Stop** asks the matching worker to finish requests and exit. It never kills a process by port or PID. Stop before changing launch options, replacing a database, upgrading or leaving a shared device. Repeat the same team-folder launch to reopen it. Stop first to switch to another folder or change editing settings. Use an existing trusted local state directory outside synced folders. The private controls live under `~/.local/state/dailies/web/`. Do not sync or edit them. There is no automatic restart at login. Session policies may end background processes at logout.
 
 `dailies web` still runs in the foreground. Use Ctrl+C in that terminal to stop it. The background commands leave foreground servers alone. Windows service management is not supported.
 

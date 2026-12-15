@@ -1,5 +1,6 @@
 """Local dashboard lifecycle. A private file lock lives exactly as long as the worker."""
 
+import errno
 import fcntl
 import json
 import os
@@ -18,6 +19,12 @@ from .tracker import require
 
 START_FAILED = "Dashboard did not start. Check the port or run dailies web in the foreground."
 PRIVATE = "Use a private local dashboard state directory."
+PORT_BUSY = "Dashboard port is already in use. Choose another port or omit --port."
+FAILED_BIND = b"\0\0"
+
+
+def folder_identity(path):
+    return seen.digest("team-folder", path) if path else None
 
 
 def private_root(path):
@@ -64,7 +71,12 @@ def worker(root, channel):
                 while (root / "running.json").exists():
                     http.handle_request()
 
-        web.serve(path, **options, run=run)
+        try:
+            web.serve(path, **options, run=run)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE or channel.fileno() < 0:
+                raise
+            channel.sendall(FAILED_BIND)
 
 
 def spawn(root, path, options):
@@ -101,14 +113,18 @@ def spawn(root, path, options):
         parent.sendall(json.dumps([str(path), options]).encode() + b"\n")
         data = parent.recv(2, socket.MSG_WAITALL)
         require(len(data) == 2, START_FAILED)
+        require(data != FAILED_BIND, PORT_BUSY)
         state = dict(
             port=int.from_bytes(data, "big"),
             edit=options["edit"],
             demo=options["demo"],
             team=bool(options["team_folder"]),
         )
+        if state["team"]:
+            state["folder"] = folder_identity(options["team_folder"])
         write_snapshot(root / "running.json", json.dumps(state))
         parent.sendall(b"1")
+        state.pop("folder", None)
         return state
 
 
@@ -134,16 +150,22 @@ def control(root, action, path, options):
         state = None
     require(
         isinstance(state, dict)
-        and set(state) == {"port", "edit", "team", "demo"}
+        and state.keys() - {"folder"} == {"port", "edit", "team", "demo"}
         and type(state["port"]) is int
         and 1 <= state["port"] <= 65535
         and all(type(state[k]) is bool for k in ("edit", "team", "demo")),
         "Invalid dashboard state. Run dailies web stop.",
     )
+    expected = folder_identity(options["team_folder"])
+    recorded = state.pop("folder", None)
+    require(
+        recorded is None or (state["team"] and isinstance(recorded, str) and len(recorded) == 64),
+        "Invalid dashboard state. Run dailies web stop.",
+    )
     if action == "start":
         require(
-            not options["team_folder"]
-            and not state["team"]
+            state["team"] == bool(expected)
+            and recorded == expected
             and options["port"] in (0, state["port"])
             and options["edit"] == state["edit"]
             and options["demo"] == state["demo"],
@@ -158,7 +180,7 @@ def command(path, action, as_json, **options):
     require(0 <= options["port"] <= 65535, "Choose a port from 0 to 65535.")
     path = Path(path).expanduser().absolute()
     if options["team_folder"]:
-        options["team_folder"] = str(Path(options["team_folder"]).expanduser().absolute())
+        options["team_folder"] = str(Path(options["team_folder"]).expanduser().resolve())
     launch = action == "start" and not options["no_open"] and not as_json
     options["no_open"] = True
     root = private_root(path)
