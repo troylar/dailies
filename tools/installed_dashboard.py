@@ -45,7 +45,7 @@ def dashboard(root, env, *options):
 
 def exercise(root, browser):
     env = dict(
-        os.environ,
+        {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
         HOME=str(root),
         USERPROFILE=str(root),
         DAILIES_USER="Riley",

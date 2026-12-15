@@ -11,7 +11,14 @@ from pathlib import Path
 def exercise(root):
     title = "Résumé · Manila 東京"
     database = root / "Local data" / "día.db"
-    env = dict(os.environ, DAILIES_DB=str(database), DAILIES_USER="Riley", PYTHONUTF8="1")
+    env = dict(
+        {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
+        HOME=str(root),
+        USERPROFILE=str(root),
+        DAILIES_DB=str(database),
+        DAILIES_USER="Riley",
+        PYTHONUTF8="1",
+    )
 
     def run(*args, failure=False):
         process = subprocess.run(
