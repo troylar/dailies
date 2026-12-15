@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 58 commands with `dailies` or `python -m dailies`.
+Use these 59 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -380,6 +380,14 @@ Agent session history and handoffs.
 
 ```text
 dailies sessions [-h] [--json] FEATURE
+```
+
+### handoff
+
+Preview a local plan without notes or session details.
+
+```text
+dailies handoff [-h] [--json] [--pin PIN] FEATURE
 ```
 
 ## Review and deliver

@@ -1981,3 +1981,10 @@ body:has(#releases[open]) { overflow: hidden; }
 .resume-brief b { color:var(--green); font-size:14px; }
 .resume-brief small, .request-preview { color:var(--muted); font-size:13px; line-height:1.5; }
 .request-preview { display:block; margin:5px 0; overflow-wrap:anywhere; }
+
+#plan-draft { width:min(640px,94vw); max-height:85dvh; }
+#plan-draft input { display:block; background:var(--field); border:1px solid var(--field-border); border-radius:6px; padding:10px; width:100%; font:13px monospace; margin-block:6px; }
+#plan-draft pre, #plan-draft [role="status"] { white-space:pre-wrap; overflow-wrap:anywhere; }
+#plan-draft pre { background:var(--surface); padding:16px; line-height:1.7; }
+#plan-draft button { display:inline-flex; width:auto; height:auto; margin-right:14px; white-space:nowrap; }
+#plan-draft #close-plan { float:right; }

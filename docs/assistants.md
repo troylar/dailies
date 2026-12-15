@@ -239,3 +239,7 @@ A nonzero exit requests a stop. If the process disappears or work is still claim
 ### Preserve the roadmap
 
 On builds with `dailies roadmap --help`, inspect `show KEY --json` before changing the plan. Only set ranks, P0–P4 priorities, calendar dates and custom text from explicit planning decisions. A status sweep must leave these alone. Use `list --sort roadmap` to resume in planned order. Ask for explicit sharing scope before including planning metadata in a team snapshot.
+
+### Compare before taking over a plan
+
+For a local review, run `dailies handoff KEY --json`. Preserve the returned pin. Reopen it with `dailies handoff KEY --pin PIN --json` and check the delta. Verify the current checkout, task assignments and review evidence separately. A preview is never a transfer of ownership or permission to publish. [Review the fields and limitations](web.md#local-handoff-drafts).

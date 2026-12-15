@@ -36,7 +36,7 @@ GROUPS = {
     "Find work": "demo info watch web list attention show users milestones",
     "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
-    "Trace the day": "today timeline session sessions",
+    "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy backup restore",
     "Report and integrate": "publish share events hook record observe",
@@ -221,6 +221,7 @@ Start here
             "users",
             "delivery",
             "sessions",
+            "handoff",
             "attention",
         ]:
             a.add_argument(
@@ -374,6 +375,9 @@ Start here
     group.add_argument("--reopen", action="store_true", help="reset this stage and every later one")
     a.add_argument("--note", type=clean, dest="detail")
     cmd("delivery", "Delivery stages, evidence and elapsed times")
+    cmd("handoff", "Preview a local plan without notes or session details").add_argument(
+        "--pin", type=clean
+    )
     cmd("sessions", "Agent session history and handoffs")
     a = cmd("session", "Track one session per user and agent on a feature")
     a.add_argument("operation", choices=("start", "end", "pulse", "stop", "handoff"))
@@ -539,6 +543,7 @@ def main(args):
             "activity",
             "delivery",
             "sessions",
+            "handoff",
             "events",
             "gate",
             "changelog",
@@ -571,6 +576,19 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "handoff":
+        from . import handoff
+
+        store.db.execute("BEGIN")
+        draft = handoff.preview(store, key, opts["pin"])
+        if as_json:
+            print(json.dumps(draft, ensure_ascii=False))
+        else:
+            print("Local draft · review names before sharing")
+            print(handoff.render(draft))
+            print(handoff.comparison(draft))
+            print("Pin", draft["pin"])
+        return
     if action == "changelog":
         if opts["demo"]:
             sample = demo(store)

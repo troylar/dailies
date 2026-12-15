@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Pinned drafts
+
+Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.
+
+`dailies handoff KEY`
+
+[Compare handoffs](web.md#local-handoff-drafts) · [#98](https://github.com/troylar/dailies/issues/98)
+
 ### Resume summary
 
 Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.

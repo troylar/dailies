@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, display, web, web_activity, web_forecast, web_overview
+from dailies import dashboard, display, handoff, web, web_activity, web_forecast, web_overview
 from dailies.demo import forecast_demo
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -198,6 +198,13 @@ def exercise():
                     "p95",
                     round(sorted(values)[47], 2),
                 )
+            with store.db:
+                store.db.execute("BEGIN")
+                pin = handoff.preview(store, "A-0")["pin"]
+                started = time.perf_counter()
+                preview = handoff.preview(store, "A-0", pin)
+                assert len(preview["draft"]["tasks"]) == 100 and not preview["outdated"]
+                print(f"Pinned plan comparison {1000 * (time.perf_counter() - started):.1f} ms")
             with patch.dict("os.environ", DAILIES_CONTINUITY="1"):
                 resume_times = []
                 for _ in range(20):

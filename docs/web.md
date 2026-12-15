@@ -107,6 +107,25 @@ In **Work**, choose **Waiting on you** to see the oldest direct request per issu
 
 Use `show KEY --json` with the same flag to read the `resume` object. Omit the flag or restart the web viewer without it to use the previous view. No data migration or external service is involved.
 
+## Local handoff drafts
+
+![Local draft with a pin and recorded task states](images/handoff-preview.png)
+
+With [Resume summary](#resume-summary) enabled, select **Preview handoff** on an issue. Save its local pin. After work changes, paste that pin into the same issue and choose **Compare pin**. The plan below the comparison remains the old version. **Use current plan** starts a fresh preview.
+
+```sh
+dailies handoff APP-7
+dailies handoff APP-7 --pin "$SAVED_PIN" --json
+```
+
+The CLI works without the preview flag. A pin identifies the local issue, event count, approved milestone revision and a digest of the selected content. The same history must still exist. The pin cannot restore deleted data or grant access. Other devices with independent trackers cannot resolve it.
+
+- **Included** · Issue key and title, task names and hierarchy, recorded states, task counts, milestone IDs, public planning fields, recorded PR references or numbered placeholders, heads and delivery confirmation.
+- **Omitted** · Notes, reasons, session details, raw results, file attachments, arbitrary URLs and custom fields. Review the visible names before sharing anything. They may contain sensitive information.
+- **Changes** · Compare leaf IDs added, removed or changed. A task becoming a group leaves the leaf count. Milestone revisions are project-wide. A note alone leaves the plan comparison unchanged. Recheck current heads and checks before relying on an earlier approval.
+
+Drafts are read-only. They never send a message, accept ownership, start a timer or confirm delivery. Run the comparison again for fresh results.
+
 ## Roadmap order
 
 In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
@@ -178,7 +197,7 @@ Here `me` means the reporting human. To request a teammate’s input on this sto
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. In the default view, **Copy handoff** includes the full text, including notes. The opt-in resume view replaces it with **Preview handoff**, which excludes notes. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
 Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 

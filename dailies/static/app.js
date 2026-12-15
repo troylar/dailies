@@ -423,6 +423,55 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
+function previewPlan(key) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "plan-draft";
+  dialog.setAttribute("aria-labelledby", "draft-title");
+  dialog.innerHTML = `<button class="text-action" id="close-plan">Close</button>
+    <h2 id="draft-title">Local handoff draft</h2>
+    <p>Review names before sharing. Notes, session text and custom fields are omitted. No message is sent.</p>
+    <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
+    <div><button class="text-action" id="compare-plan">Compare pin</button>
+    <button class="text-action" id="latest-plan">Use current plan</button></div>
+    <p role="status"></p><pre></pre>`;
+  document.body.append(dialog);
+  const pin = dialog.querySelector("input");
+  const message = dialog.querySelector("[role=status]");
+  const plan = dialog.querySelector("pre");
+  let job;
+  async function read(value) {
+    job?.abort();
+    const request = new AbortController();
+    job = request;
+    const params = new URLSearchParams({view:"handoff",key});
+    if (value) params.set("pin",value);
+    plan.textContent = "";
+    message.textContent = "Reading local plan…";
+    try {
+      const response = await fetch("/api/work?" + params, {headers:{"X-Dailies":"1"},signal:request.signal});
+      if (!response.ok) throw new Error();
+      const preview = await response.json();
+      if (job !== request) return;
+      pin.value = preview.pin;
+      message.textContent = preview.comparison;
+      message.classList.toggle("attention",preview.outdated);
+      plan.textContent = preview.text;
+    } catch {
+      if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
+    }
+  }
+  dialog.onclose = () => { job?.abort(); dialog.remove(); };
+  dialog.querySelector("#close-plan").onclick = () => dialog.close();
+  dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  dialog.querySelector("#latest-plan").onclick = () => read("");
+  pin.oninput = () => {
+    job?.abort();
+    plan.textContent = "";
+    message.textContent = "Compare this pin to load its plan.";
+  };
+  dialog.showModal();
+  read("");
+}
 function resumeBrief(r) {
   if (!r) return "";
   const result = r.evidence;
@@ -475,9 +524,9 @@ function pickup(issue) {
     <summary>Pick up here <span>Updated ${instant(issue.resume?.changed ?? issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
     <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
-    <button class="text-action" id="copy-pickup">Copy handoff</button>
+    ${issue.resume ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
     <span id="pickup-message" role="status"></span>
-    <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>
+    <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
 }
 function summary(issue) {
@@ -1490,6 +1539,7 @@ function render() {
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}
+    ${issue.resume && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
     ${catchup(issue)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}
@@ -1916,6 +1966,7 @@ document.addEventListener("click", async (e) => {
     saveRoute();
     filter();
   }
+  if (button.id === "preview-plan") { previewPlan(data.issue.key); return; }
   if (button.id === "copy-pickup") {
     const text = $("#pickup textarea");
     const message = $("#pickup-message");

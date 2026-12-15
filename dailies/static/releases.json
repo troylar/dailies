@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Pinned drafts": 98,
       "Resume summary": 96,
       "Roadmap order": 93,
       "Assistant continuity": 92,
@@ -18,6 +19,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Pinned drafts",
+        "Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.",
+        "dailies handoff KEY"
+      ],
       [
         "Resume summary",
         "Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
