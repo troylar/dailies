@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Delivery timeline
+
+Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.
+
+`dailies withdraw --help`
+
+[Open the report](docs/web.md#withdrawing-a-note) · [#128](https://github.com/troylar/dailies/issues/128)
+
 ### Withdrawal delivery
 
 Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Delivery timeline": ("Open the report", "web.md#withdrawing-a-note"),
         "Withdrawal delivery": ("Check delivery", "hooks.md#check-withdrawal-delivery"),
         "Note receipts": ("Use the receipt", "recovery.md#withdraw-a-note"),
         "Decision recovery": ("Verify a revision", "web.md#decision-log"),

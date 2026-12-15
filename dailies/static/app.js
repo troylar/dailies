@@ -880,6 +880,65 @@ function pulls(issue) {
       .join("") || '<p class="quiet">No pull requests linked.</p>'
   );
 }
+function withdrawalStatus(key, note, trigger) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "withdrawal-report";
+  dialog.setAttribute("aria-labelledby", "withdrawal-title");
+  dialog.innerHTML = `<div class="receipt-head"><strong>${esc(key)} · Note withdrawn</strong>
+    <button class="text-action" autofocus>Close</button></div>
+    <h2 id="withdrawal-title">Withdrawal delivery</h2>
+    <p role="status">Checking named hooks…</p>
+    <ul></ul>
+    <p>Hook acceptance cannot confirm deletion. Check with each recipient. Earlier deliveries, exports and other copies may be missing.</p>`;
+  document.body.append(dialog);
+  const summary = dialog.querySelector("[role=status]");
+  const list = dialog.querySelector("ul");
+  const params = new URLSearchParams({view:"withdrawal", key, note});
+  let controller, timer;
+  async function refresh() {
+    controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch("/api/work?" + params, {
+        headers: {"X-Dailies":"1"}, signal:controller.signal, cache:"no-store"
+      });
+      if (!response.ok) throw new Error();
+      const {recipients} = await response.json();
+      const accepted = recipients.filter(r => r.status === "hook accepted").length;
+      const message = recipients.length
+        ? `${accepted} of ${recipients.length} hooks accepted the withdrawal`
+        : "No named hooks identified";
+      const rows = recipients.map(r => {
+        const filtered = r.status === "filtered";
+        const sent = r.status === "hook accepted";
+        const hint = filtered ? "Record events excluded. Contact the recipient." :
+          sent ? "Check removal with the recipient." : "Check the receiver and retry when authorized.";
+        const when = r.attempted == null ? "Earlier delivery possible" :
+          "First send attempt · " + date(r.attempted) + " · " + time(r.attempted);
+        return `<li><div><strong>${esc(r.hook)}</strong>
+          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : "Pending"}</b></div>
+          <small>${esc(when)}</small><span>${hint}</span></li>`;
+      }).join("");
+      if (summary.textContent !== message) summary.textContent = message;
+      if (list.innerHTML !== rows) list.innerHTML = rows;
+    } catch {
+      list.replaceChildren();
+      summary.textContent = "Delivery status unavailable. Retrying…";
+    }
+    clearTimeout(timeout);
+    if (dialog.open) timer = setTimeout(refresh, 5000);
+  }
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    controller.abort();
+    dialog.remove();
+    document.getElementById(trigger)?.focus({preventScroll:true});
+  };
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.showModal();
+  refresh();
+}
+
 function timeline(issue) {
   const events = issue.events
     .map((e) => {
@@ -896,7 +955,8 @@ function timeline(issue) {
         }[e.kind] || "pulse";
       const label = e.kind === "pr" ? "Pull request" : e.kind === "stage" ? "Delivery stage" : e.label;
       return `<li class="event ${shape}"><i>${icon(shape)}</i><div>
-      ${updateRow({...e,label}, "timeline-" + e.position)}</div></li>`;
+      ${updateRow({...e,label}, "timeline-" + e.position)}
+      ${e.withdrawal && !data.demo && !window.dailiesSnapshot ? `<button id="delivery-${e.position}" class="text-action" aria-haspopup="dialog" data-withdrawal="${esc(e.withdrawal)}">Check delivery</button>` : ""}</div></li>`;
     })
     .join("");
   return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
@@ -1934,6 +1994,7 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
   if(button.id==="my-waits"||button.id==="all-work") {
     mine=button.id==="my-waits" && !mine; projectName=""; $("#search").value=""; page=0;setSelection("");drawer(false);load();return;

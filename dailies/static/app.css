@@ -2008,3 +2008,21 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .note-body li { display: list-item; margin: .2em 0; }
 .note-body code { color: var(--mint); white-space: pre-wrap; }
 .note-section { display: block; margin-top: .45em; }
+
+#withdrawal-report { width:min(540px,94vw); max-height:85dvh; overflow-wrap:anywhere; }
+#withdrawal-report .receipt-head, #withdrawal-report li div {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+}
+#withdrawal-report .receipt-head { color:var(--muted); font-size:14px; }
+#withdrawal-report button { width:auto; }
+#withdrawal-report h2 { margin:14px 0 6px; font:normal 30px/1.15 Georgia,serif; }
+#withdrawal-report p { font-size:14px; line-height:1.5; }
+#withdrawal-report [role=status] { margin:4px 0 18px; color:var(--ink); }
+#withdrawal-report ul { list-style:none; padding:0; }
+#withdrawal-report li { border-top:1px solid var(--line); padding:14px 0; }
+#withdrawal-report li:last-child { border-bottom:1px solid var(--line); }
+#withdrawal-report small, #withdrawal-report span { display:block; margin-top:4px; line-height:1.4; }
+#withdrawal-report small { color:var(--muted); }
+#withdrawal-report span { font-size:14px; }
+#withdrawal-report b { font-size:13px; color:var(--tone-warn); }
+#withdrawal-report b.accepted { color:var(--tone-neutral); }

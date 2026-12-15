@@ -304,3 +304,9 @@ Aim for warm p95 below 100 ms per view. Record the median of the three p95 value
 ### Withdrawing a note
 
 Use the [local note withdrawal command](recovery.md#withdraw-a-note) to replace the body of a specific issue or task note. Refresh the timeline and **Pick up here** to confirm the marker. Review earlier handoffs separately.
+
+In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This read-only window refreshes every five seconds while open. It shows the first recorded attempt to send the original note to each named hook. A failed refresh clears the last result. Press **Escape** to return to the issue.
+
+![Withdrawal delivery showing a pending hook, a filtered subscription and an accepted withdrawal](images/web-withdrawal.png)
+
+**Filtered** needs follow-up even if the hook has processed more recent work. **Hook accepted** means the process reported success. Confirm deletion separately with the recipient. See [how the delivery report works](hooks.md#check-withdrawal-delivery) for limitations and the matching CLI command.

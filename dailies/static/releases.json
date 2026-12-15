@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Delivery timeline": 128,
       "Withdrawal delivery": 126,
       "Note receipts": 124,
       "Decision recovery": 122,
@@ -32,6 +33,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Delivery timeline",
+        "Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.",
+        "dailies withdraw --help"
+      ],
       [
         "Withdrawal delivery",
         "Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.",

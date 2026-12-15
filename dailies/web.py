@@ -19,6 +19,7 @@ from . import (
     decisions,
     handoff,
     hierarchy,
+    hook_scope,
     live_tools,
     preflight,
     priorities,
@@ -171,6 +172,11 @@ def view(
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
         return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
+    if mode == "withdrawal":
+        require(not sample and (vault.selected(path) or path.is_file()), "Delivery status unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
     if mode == "lookup":
         require(not sample and (vault.selected(path) or path.is_file()), "Local search unavailable.")
         store = Store(path, read_only=True)

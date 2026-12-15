@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dailies import cli, hook_scope, hooks
+from dailies import cli, hook_scope, hooks, web
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -76,6 +76,24 @@ class Scope(unittest.TestCase):
         self.assertIn("timeout  ·  note attempted  ·  hook accepted", self.command("--status", self.uid))
         with self.assertRaisesRegex(Error, "withdrawn"):
             hook_scope.report(self.store, "B", self.uid)
+
+    def test_web_status(self):
+        self.send("Receiver")
+        self.command("--note", self.uid)
+        query = f"view=withdrawal&key=A&note={self.uid}"
+        with self.assertRaisesRegex(Error, "unavailable"):
+            web.view(self.path, query, None, True)
+        with self.assertRaisesRegex(Error, "withdrawn"):
+            web.view(self.path, query.replace("key=A", "key=B"), None, False)
+        record = web.view(self.path, "key=A", None, False)[2]["issue"]["events"][0]
+        self.assertEqual(record["withdrawal"], self.uid)
+        self.assertEqual(record["label"], "Note withdrawn")
+        expected = json.loads(self.command("--status", self.uid, "--json"))
+        self.assertEqual(web.view(self.path, query, None, False)[2], expected)
+        self.send("Receiver")
+        self.assertEqual(
+            web.view(self.path, query, None, False)[2]["recipients"][0]["status"], "hook accepted"
+        )
 
     def test_old_and_stale(self):
         self.send("legacy")

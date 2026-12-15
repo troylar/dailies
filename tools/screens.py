@@ -253,6 +253,13 @@ def capture_readme(page):
         )
 
 
+WITHDRAWAL = [
+    dict(hook="Project journal", status="pending", attempted=1733213100),
+    dict(hook="Review queue", status="filtered", attempted=1733213100),
+    dict(hook="Team archive", status="hook accepted", attempted=1733213100),
+]
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -284,6 +291,9 @@ def capture(pages, sample):
                 return
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]
+            if mode == "withdrawal":
+                route.fulfill(json={"recipients": WITHDRAWAL})
+                return
             key = {
                 "work": {
                     "UI-92": "web-review",
@@ -499,6 +509,14 @@ def capture(pages, sample):
         priority.select_option("normal")
         assert not sidebar.locator("h3").count()
 
+        browser_page.emulate_media(color_scheme="dark")
+        browser_page.evaluate("withdrawalStatus('DOC-14','fixture','help')")
+        report = browser_page.locator("#withdrawal-report")
+        report.locator("li").first.wait_for()
+        report.screenshot(path=IMAGES / "web-withdrawal.png")
+        browser_page.keyboard.press("Escape")
+        report.wait_for(state="detached")
+
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
@@ -528,6 +546,7 @@ def main():
         "web-review",
     ):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-withdrawal"] = json.dumps([pages["web"], WITHDRAWAL, "dark"])
     pages["web-changelog"] = json.dumps({"scheme": "dark", "changelog": pages["web"]}, sort_keys=True)
     pages["web-picker"] = json.dumps({"scheme": "dark", "picker": pages["web"]}, sort_keys=True)
     pages["web-catchup"] = json.dumps({"scheme": "dark", "catchup": pages["web"]}, sort_keys=True)

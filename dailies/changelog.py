@@ -6,7 +6,7 @@ import textwrap
 from datetime import datetime
 from itertools import islice
 
-from . import display, welcome
+from . import display, welcome, withdrawals
 from .dashboard import ESC, cell, ink, row
 from .tracker import require, web_url
 
@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Delivery timeline": 128,
             "Withdrawal delivery": 126,
             "Note receipts": 124,
             "Decision recovery": 122,
@@ -44,6 +45,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Delivery timeline",
+                "Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.",
+                "dailies withdraw --help",
+            ),
             (
                 "Withdrawal delivery",
                 "Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.",
@@ -508,6 +514,10 @@ def entry(f, e):
 def web_entry(feature, event, position):
     """Expose the same history with separate display fields for the dashboard."""
     item = dict(entry(feature, event), position=position)
+    if event["kind"] == "record" and event.get("topic") == withdrawals.TOPIC:
+        payload = event.get("payload")
+        if isinstance(payload, dict) and isinstance(payload.get("note"), str):
+            item.update(label="Note withdrawn", text="Local history updated", withdrawal=payload["note"])
     if event["kind"] == "note" and event.get("markdown") is True:
         item["markdown"] = True
     task_id = item.get("task_id")
