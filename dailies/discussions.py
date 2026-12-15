@@ -22,7 +22,7 @@ def register(p, clean):
     mode.add_argument("--new", metavar="TITLE", type=clean)
     p.add_argument("--revision", type=int, help="expected message revision for a correction")
     p.add_argument("--reason", type=clean, help="why the message needs correction")
-    p.add_argument("--text", type=clean, help="local question or reply")
+    p.add_argument("--text", help="local question or reply, including line breaks")
     p.add_argument("--request-id", type=clean, help="reuse a unique ID only when retrying the same message")
     anchor = p.add_mutually_exclusive_group()
     anchor.add_argument("--task", type=int)
@@ -129,13 +129,15 @@ def change(
         )
         require(updated.rowcount, "Thread state already changed.")
         return dict(action=op, message=root)
+    if isinstance(text, str):
+        text = text.replace("\r\n", "\n").strip(" \n")
     require(
         op in ("new", "reply", "correct")
         and isinstance(text, str)
         and text.strip()
-        and text.isprintable()
+        and text.replace("\n", "").isprintable()
         and len(text) <= 2000,
-        "Enter a single-line message up to 2,000 characters.",
+        "Enter a message up to 2,000 printable characters. Line breaks are allowed.",
     )
     require(
         (task is None and file is None) or (op == "new" and (task is None or file is None)),

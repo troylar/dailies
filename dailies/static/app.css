@@ -2142,7 +2142,9 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #discussion .focused { border-inline-start:3px solid var(--green); background:var(--field); }
 #discussion small { display:block; color:var(--muted); }
 #discussion label { display:block; margin:12px 0; }
-#discussion input { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
+#discussion .discussion-body { white-space:pre-wrap; }
+#discussion textarea { resize:vertical; font:inherit; color:inherit; }
+#discussion input, #discussion textarea { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
 
 #inbox-button:not([hidden]) { display:flex; align-items:center; width:100%; gap:10px; padding:8px 0; }
 #inbox-button b { margin-left:auto; color:var(--green); font-size:13px; }

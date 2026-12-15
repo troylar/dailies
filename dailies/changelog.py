@@ -139,7 +139,7 @@ RELEASES = [
             ),
             (
                 "Discussions",
-                "Discuss an exact file revision or task. Reply, correct a message with a reason, resolve or copy a local link.",
+                "Keep local threaded discussions with multiline notes, replies and corrections. Link to a specific message or anchor a thread to an issue, task or file.",
                 "dailies thread APP-7",
             ),
             (

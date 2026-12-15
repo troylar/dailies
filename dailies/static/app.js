@@ -184,10 +184,11 @@ async function openThread(key, message="", anchor={}, page=null) {
         ${root?"":`<button class="text-action" data-open="${esc(m.id)}">${esc(m.title)}</button><small>${esc(locationLabel(m))} · ${m.closed?"Resolved":"Open"} · ${m.replies} ${m.replies===1?"reply":"replies"}</small>`}
         <small>${esc(m.author)} · ${instant(m.at)} · ${esc(m.origin||"Local")}</small>
         ${m.parent?`<button class="text-action" data-open="${esc(m.parent)}">In reply to ↗</button>`:""}
-        <p>${esc(m.text)}</p>
+        <p class="discussion-body">${esc(m.text)}</p>
         ${m.correction?`<small>v${m.revision} · Corrected by ${esc(m.correction.author)} · ${instant(m.correction.at)} · ${esc(m.correction.reason)}</small>`:""}
         ${data.editable?`<details><summary>Correct message</summary><form data-correct="${esc(m.id)}">
-          <label>Message<input name="body" maxlength="2000" value="${esc(m.text)}" required></label>
+          <label>Message<textarea name="body" maxlength="2000" rows="3" required>
+${esc(m.text)}</textarea></label>
           <label>Reason<input name="reason" maxlength="300" required></label>
           <small>Earlier versions stay in local history.</small><button type="submit">Save correction</button>
         </form></details>`:""}
@@ -198,7 +199,7 @@ async function openThread(key, message="", anchor={}, page=null) {
       ${report.more?`<button data-page="${report.page+1}">Next</button>`:""}
       ${canPost?`<form><strong>${root?"Reply to thread":"New discussion · "+esc(locationLabel(anchor))}</strong>
         ${root?"":'<label>Subject<input name="subject" required maxlength="150"></label>'}
-        <label>Message<input name="body" required maxlength="2000"></label>
+        <label>Message<textarea name="body" required maxlength="2000" rows="3"></textarea></label>
         <button type="submit">Post locally</button></form>`:""}`;
     let target=root?.id;
     const form=list.querySelector(":scope > form");

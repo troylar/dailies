@@ -161,3 +161,33 @@ class Discussions(unittest.TestCase):
                 db.execute("SELECT body FROM message_changes ORDER BY revision").fetchall(),
                 [("Two",), ("Three",)],
             )
+
+    def test_multiline_messages_and_corrections_preserve_paragraphs(self):
+        self.command("plan", "A", "Read feedback")
+        initial = "First paragraph.\r\n\r\nSecond paragraph."
+        uid = json.loads(self.command("thread", "A", "--new", "Review", "--text", initial, "--json"))[
+            "message"
+        ]
+        text = "First paragraph.\n\nSecond paragraph."
+        self.assertEqual(
+            json.loads(self.command("thread", "A", "--show", uid, "--json"))["thread"]["text"], text
+        )
+        revised = "Updated paragraph.\n\nA second point."
+        self.command(
+            "thread",
+            "A",
+            "--correct",
+            uid,
+            "--revision",
+            "1",
+            "--reason",
+            "Clarify",
+            "--text",
+            revised,
+        )
+        self.assertEqual(
+            json.loads(self.command("thread", "A", "--show", uid, "--json"))["thread"]["text"], revised
+        )
+        for invalid in (" \n ", "Control\x1b[0m", "x" * 2001):
+            with self.assertRaises(Error):
+                self.command("thread", "A", "--reply", uid, "--text", invalid)

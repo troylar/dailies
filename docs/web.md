@@ -525,6 +525,8 @@ dailies thread APP-7 --new 'Shift handoff' --task 2 --text 'Which revision did y
 dailies thread APP-7 --json
 ```
 
+The discussion editor supports paragraphs. In the CLI, quote text that contains line breaks. Messages support up to 2,000 printable characters, including line breaks in the limit.
+
 Use the returned message ID in place of ID below. For files, replace
 `--task 2` above with `--file REVISION_ID`. Use a unique request ID for
 each new message and reuse it on identical retries only.

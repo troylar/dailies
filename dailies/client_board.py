@@ -426,7 +426,7 @@ def record_feedback(store, feature, at, actor, *, user, feedback_revision, item,
         changes = feature.change("record", at, actor, user, topic=artifacts.TOPIC, payload=stored)
         changes[0].update(detail="Client feedback screenshot", check_in=True)
     title = f"Client feedback · {item['story']} · board revision {feedback_revision}"
-    body = " ".join(item["text"].splitlines()).strip() or "Client screenshot"
+    body = item["text"].strip() or "Client screenshot"
     message = discussions.change(
         store.db,
         feature,

@@ -127,4 +127,4 @@ dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --n
 dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --note 1 --accept REVIEW_DIGEST
 ```
 
-The second command creates a local discussion as the reviewing Dailies user. It joins multiline feedback with spaces to fit the discussion format. A cleaned screenshot becomes a local attachment anchored to the discussion and counts against workspace attachment limits. The note and image are saved together. Running the same acceptance again returns the existing thread. The supplied file does not authenticate its author.
+The second command creates a local discussion as the reviewing Dailies user. Paragraphs and line breaks are preserved. A cleaned screenshot becomes a local attachment anchored to the discussion and counts against workspace attachment limits. The note and image are saved together. Running the same acceptance again returns the existing thread. The supplied file does not authenticate its author.

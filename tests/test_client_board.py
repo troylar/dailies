@@ -313,7 +313,7 @@ class ClientBoard(unittest.TestCase):
             self.assertEqual(store.latest_sequence(), seq)
             self.assertIn("Already linked", self.link_feedback(request, *args, output_json=False))
             message = discussions.get(store.db, "WORK-1", linked["message"])
-            self.assertEqual(message["text"], "Add entrance width. Include the unit.")
+            self.assertEqual(message["text"], "Add entrance width.\nInclude the unit.")
             self.assertEqual(message["author"], "Reviewer")
 
     def test_attachment_and_thread_are_atomic(self):
