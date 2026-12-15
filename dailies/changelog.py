@@ -22,6 +22,9 @@ RELEASES = [
             "Workflow preview": 193,
             "Background dashboard": 197,
             "Issue filters": 192,
+            "Issue navigation": 244,
+            "Work sidebar": 245,
+            "Priority menu": 243,
             "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
@@ -99,6 +102,21 @@ RELEASES = [
                 "Background dashboard",
                 "Keep the dashboard running after closing the terminal. Reopen it from another shell with the same workspace and options, or stop it with web stop.",
                 "dailies web start",
+            ),
+            (
+                "Issue navigation",
+                "Follow an issue into each milestone, see its tasks and return to the project.",
+                "dailies milestones show Portal",
+            ),
+            (
+                "Work sidebar",
+                "Workspace search, personal requests and issue filters now have separate sections.",
+                "dailies web",
+            ),
+            (
+                "Priority menu",
+                "Read each priority option on one line, including the selected checkmark.",
+                "dailies web",
             ),
             (
                 "Issue filters",

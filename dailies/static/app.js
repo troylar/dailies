@@ -22,6 +22,8 @@ appearance.addEventListener("change", () => {
   }
 });
 const paths = {
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  sort: "M3 6h11M3 11h8M3 16h5M18 5v14m-4-4 4 4 4-4",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
   folder: "M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM3 10h18",
   down: "m6 9 6 6 6-6",
@@ -137,7 +139,8 @@ let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
 let expanded = route.get("milestone") || "";
 let taskIssue = route.get("taskIssue") || "";
-let taskPage = 0;
+let issueAnchor = route.get("issueAnchor") || "";
+let taskPage = /^\d{1,7}$/.test(route.get("taskPage")) ? Number(route.get("taskPage")) : 0;
 let activityHours = 1;
 let activityLane = "";
 let forecastHypothetical = false;
@@ -718,11 +721,12 @@ function openInbox() {
 inboxButton.onclick=openInbox;
 
 function resetMilestoneTasks() {
+  issueAnchor = "";
   taskIssue = "";
   taskPage = 0;
   milestoneFolded.clear();
 }
-function saveRoute() {
+function saveRoute(push = false) {
   const state = new URLSearchParams();
   state.set("view", view);
   if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
@@ -742,8 +746,12 @@ function saveRoute() {
   if (expanded && view === "portfolio") {
     state.set("milestone", expanded);
     if (taskIssue) state.set("taskIssue", taskIssue);
+    else if (issueAnchor) state.set("issueAnchor", issueAnchor);
+    if (taskIssue && taskPage) state.set("taskPage", taskPage);
   }
-  history.replaceState(null, "", state.size ? "#" + state : location.pathname);
+  const url = "#" + state;
+  if (push && !protectedWorkspace && location.hash !== url) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
 }
 let page = 0,
   tab = ["Delivery", "Pull requests", "Repositories", "Preflight", "Hierarchy"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
@@ -793,7 +801,7 @@ function lastUpdate(timestamp) {
   const date = stamp(timestamp);
   return `<time datetime="${date.toISOString()}" title="Updated ${esc(date.toLocaleString())}">${age}</time>`;
 }
-function setSelection(key) {
+function setSelection(key, push = false) {
   if (selected !== key) {
     firstVisit = null;
     if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
@@ -802,7 +810,7 @@ function setSelection(key) {
     folded.clear();
     selected = key;
   }
-  saveRoute();
+  saveRoute(push);
 }
 function issueState(row) {
   const status = row.mine ? "Waiting on you"
@@ -831,7 +839,7 @@ function showList() {
   $("#count").textContent = count;
   $("#my-waits").hidden = view !== "work" || !data.viewer;
   $("#my-waits").setAttribute("aria-pressed", String(mine));
-  $("#my-waits").innerHTML = icon("clock")+" Waiting on you <b>"+(data.waitingCount||0)+"</b>";
+  $("#my-waits").innerHTML = icon("clock")+" Waiting on you <b>"+(data.waitingCount||"")+"</b>";
   const project = $("#project");
   const current = projectName;
   const options =
@@ -1763,6 +1771,17 @@ function workspaceItems(items) {
     </button>`).join("")}</div>`;
 }
 
+function issueMilestones(issue) {
+  if (!issue.milestones?.length) return "";
+  return `<nav class="issue-milestones" aria-label="Milestones for this issue">
+    <span>Milestones · tasks in this issue</span>
+    ${issue.milestones.map(group => `<button class="text-action" data-journey="${esc(milestoneId(group))}"
+      data-member="${esc(issue.key)}" data-issue-project="${esc(issue.project)}">
+      <strong>${esc(group.name)}</strong><span>${group.done} of ${group.total} done</span>${icon("right")}
+    </button>`).join("")}
+  </nav>`;
+}
+
 function milestoneId(group) {
   return group.id ?? "unassigned";
 }
@@ -1804,7 +1823,8 @@ function projectEffort(f) {
 function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
-  return `<h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+  return `<button class="text-action all-milestones" data-up-milestone>↑ All milestones</button>
+    <h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
@@ -1825,7 +1845,11 @@ function milestoneDetail(groups, scope) {
         ${open ? `<div id="scoped-tasks" data-task-scope="${esc(scopeKey)}">${milestoneTaskTree(scope)}</div>` : ""}
       </div>`;
     }).join("")}</div>
-    ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
+    ${group.window ? `<nav class="issue-milestones" aria-label="Milestone issues">
+      ${group.window.previous ? `<button class="text-action" data-window-issue="${esc(group.window.previous)}">Previous issues</button>` : ""}
+      <span>${group.window.start + 1}–${group.window.start + group.issues.length} of ${group.issueCount} issues</span>
+      ${group.window.next ? `<button class="text-action" data-window-issue="${esc(group.window.next)}">Next issues</button>` : ""}
+    </nav>` : ""}
     ${group.issueCount ? "" : '<p class="quiet">No current tasks in this group.</p>'}`;
 }
 
@@ -2379,6 +2403,7 @@ function render() {
     else button.removeAttribute("aria-current");
   });
   showStatuses();
+  $("#search").placeholder = view === "team" ? "Filter contributors…" : view === "activity" ? "Filter activity…" : "Filter issues…";
   $("#issue-order").hidden = view === "team";
   $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
   if (view === "team") {
@@ -2440,7 +2465,7 @@ function render() {
     ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     <div class="meta">
       <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
-      <span>${icon("folder")}${esc(issue.project || "Unassigned")}</span>
+      ${issue.project ? `<button class="text-action" data-project="${esc(issue.project)}" aria-label="View milestones for ${esc(issue.project)}">${icon("folder")}${esc(issue.project)}</button>` : `<span>${icon("folder")}Unassigned</span>`}
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
@@ -2448,6 +2473,7 @@ function render() {
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${issueMilestones(issue)}
     ${fileHistory(issue)}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
@@ -2512,9 +2538,9 @@ async function load(force = false) {
   if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
-  if (view === "portfolio" && expanded && taskIssue) {
+  if (view === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
-    params.set("taskIssue", taskIssue);
+    params.set("taskIssue", taskIssue || issueAnchor);
     params.set("taskPage", taskPage);
   }
   if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
@@ -2837,11 +2863,33 @@ document.addEventListener("click", async (e) => {
     load();
     return;
   }
+  if (button.hasAttribute("data-up-milestone")) {
+    const parent = [...document.querySelectorAll("[data-milestone]")].find(row => row.dataset.milestone === expanded);
+    parent?.click();
+    parent?.focus();
+    parent?.scrollIntoView({block: "center"});
+    return;
+  }
+  if (d.windowIssue) {
+    resetMilestoneTasks();
+    taskIssue = d.windowIssue;
+    saveRoute(true);
+    await load();
+    if (view === "portfolio" && taskIssue === d.windowIssue) $("#milestone-title")?.focus();
+    return;
+  }
   if(d.journey) {
     view="portfolio";
     expanded=d.journey;
     resetMilestoneTasks();
-    saveRoute();
+    if (d.member) {
+      projectName = d.issueProject;
+      $("#project").value = projectName;
+      $("#search").value = "";
+      page = 0;
+      taskIssue = d.member;
+    }
+    saveRoute(true);
     await load();
     const heading = $("#milestone-title");
     if (heading && view === "portfolio" && expanded === d.journey && document.activeElement === document.body) {
@@ -2889,19 +2937,27 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.hasAttribute("data-project")) {
+    view = "portfolio";
     projectName = d.project;
     expanded = "";
     resetMilestoneTasks();
     $("#project").value = projectName;
     $("#search").value = "";
-    saveRoute();
-    filter();
-    window.scrollTo(0, 0);
+    selected = "";
+    page = 0;
+    saveRoute(true);
+    await load();
+    if (view === "portfolio" && projectName === d.project) {
+      const title = $("#detail h1");
+      if (title) { title.tabIndex = -1; title.focus(); }
+      window.scrollTo(0, 0);
+    }
+    return;
   }
   if (button.hasAttribute("data-milestone")) {
     expanded = expanded === d.milestone ? "" : d.milestone;
     resetMilestoneTasks();
-    saveRoute();
+    saveRoute(true);
     button.setAttribute("aria-expanded", String(expanded === d.milestone));
     const panel = document.getElementById("milestone-detail");
     panel.innerHTML = expanded ? milestoneDetail(data.overview.plan.groups) : "";
@@ -2922,11 +2978,13 @@ document.addEventListener("click", async (e) => {
     const open = taskIssue === d.scopeIssue;
     resetMilestoneTasks();
     if (!open) taskIssue = d.scopeIssue;
+    else if (button.closest("#milestone-detail")?.querySelector("[data-window-issue]")) issueAnchor = d.scopeIssue;
     saveRoute();
     load();
   }
   if (d.scopePage !== undefined) {
     taskPage = Number(d.scopePage);
+    saveRoute();
     milestoneFolded.clear();
     load();
   }
@@ -2950,6 +3008,8 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (d.key) {
+    const fromMilestone = button.classList.contains("open-milestone-issue");
+    if (fromMilestone) tab = "Tasks";
     if (button.hasAttribute("data-cross-project")) {
       issueStatuses=[];
       mine=false;
@@ -2963,10 +3023,14 @@ document.addEventListener("click", async (e) => {
     } else {
       view = "work";
     }
-    setSelection(d.key);
+    setSelection(d.key, fromMilestone);
     drawer(false);
     window.scrollTo(0, 0);
-    load();
+    await load();
+    if (fromMilestone && view === "work" && selected === d.key) {
+      const title = $("#detail h1");
+      if (title) { title.tabIndex = -1; title.focus({preventScroll:true}); }
+    }
   }
   if (d.page) {
     page += Number(d.page);

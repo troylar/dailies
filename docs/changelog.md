@@ -32,6 +32,30 @@ Keep the dashboard running after closing the terminal. Reopen it from another sh
 
 [Manage the server](web.md#background-dashboard) · [#197](https://github.com/troylar/dailies/issues/197)
 
+### Issue navigation
+
+Follow an issue into each milestone, see its tasks and return to the project.
+
+`dailies milestones show Portal`
+
+[Explore milestones](web.md) · [#244](https://github.com/troylar/dailies/issues/244)
+
+### Work sidebar
+
+Workspace search, personal requests and issue filters now have separate sections.
+
+`dailies web`
+
+[Filter work](web.md) · [#245](https://github.com/troylar/dailies/issues/245)
+
+### Priority menu
+
+Read each priority option on one line, including the selected checkmark.
+
+`dailies web`
+
+[Choose an order](web.md) · [#243](https://github.com/troylar/dailies/issues/243)
+
 ### Issue filters
 
 Narrow the Issues sidebar by status or combine several states across the backlog.

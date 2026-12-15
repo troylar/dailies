@@ -401,6 +401,15 @@ def capture(pages, sample):
                 graph = browser_page.locator(".dependency-list")
                 assert "Unresolved" in graph.inner_text()
                 assert graph.locator('[data-key="SEC-18"]').count() == 1
+            if name == "web":
+                picker = browser_page.locator("#issue-priority")
+                picker.press("Space")
+                browser_page.locator("#issue-priority:open").wait_for()
+                assert picker.locator("option").evaluate_all(
+                    "options => options.length === 3 && options.every(o => "
+                    "o.offsetHeight <= 44 && o.scrollWidth <= o.clientWidth)"
+                )
+                browser_page.keyboard.press("Escape")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()

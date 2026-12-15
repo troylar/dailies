@@ -370,6 +370,52 @@ class WebTests(unittest.TestCase):
             writer.write("A", "done", "Sam", id=1)
             self.assertEqual(check(now)["done"], 1)
 
+    def test_issue_links_only_current_tasks_in_approved_milestones(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        cache = web.web_overview.MilestoneCache()
+
+        def work(tag=None):
+            return web.view(
+                self.path, "view=work&key=API-24", tag, True, milestones=cache, sample_time=123456
+            )
+
+        _, tag, body = work()
+        self.assertEqual(
+            [(m["id"], m["total"]) for m in body["issue"]["milestones"]], [("access", 1), ("profile", 2)]
+        )
+        plan = Project(writer, "Portal")
+        draft = plan.run("export")
+        draft["milestones"][1]["name"] = "New name"
+        plan.run("draft", document=draft)
+        self.assertEqual(work(tag)[0], 304)
+        plan.run("apply", draft="v2")
+        self.assertEqual(work(tag)[2]["issue"]["milestones"][1]["name"], "New name")
+        writer.write("API-24", "add", "test", name="Later")
+        groups = work()[2]["issue"]["milestones"]
+        self.assertEqual(groups[-1], dict(id=None, name="Unassigned", done=0, total=1))
+
+    def test_open_later_issue_in_large_milestone(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        for n in range(26):
+            key = f"X-{n:02}"
+            writer.write(key, "plan", "test", title=key, project="Big")
+            writer.write(key, "add", "test", name="One")
+        query = "view=portfolio&project=Big&milestone=unassigned&taskIssue="
+        for key, first, prev, nxt in [
+            ("X-01", 0, None, "X-12"),
+            ("X-19", 12, "X-00", "X-24"),
+            ("X-25", 24, "X-12", None),
+        ]:
+            overview = web.view(self.path, query + key, None, True)[2]["overview"]
+            group = overview["plan"]["groups"][0]
+            self.assertEqual(group["window"], dict(start=first, previous=prev, next=nxt))
+            self.assertIn(key, [i["key"] for i in group["issues"]])
+            self.assertEqual(overview["taskScope"]["total"], 1)
+            self.assertLessEqual(len(group["issues"]), 12)
+
     def test_portfolio_uses_approved_milestones_and_current_scope(self):
         now = datetime(2026, 12, 11, 15).timestamp()
         writer = Store(self.path, clock=lambda: now)

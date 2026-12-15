@@ -381,6 +381,14 @@ def view(
                 "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
                 (project,),
             ).fetchone()[0]
+        # Approving a plan does not advance the issue event sequence. Work can
+        # select an issue from any project, including the first matching result.
+        if mode == "work":
+            plan_revision = dict(
+                store.db.execute(
+                    "SELECT project, max(revision) FROM milestone_plans WHERE approved IS NOT NULL GROUP BY project"
+                )
+            )
         viewer = "Riley" if sample else local_user()
         root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
         priority_enabled = mode == "work" and root is not None
@@ -513,6 +521,11 @@ def view(
                 if continuity.enabled():
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["description"] = description(feature)
+                if feature.project in plan_revision:
+                    cache = milestones or web_overview.MilestoneCache()
+                    detail["milestones"] = cache.memberships(
+                        store, feature, source, plan_revision[feature.project]
+                    )
                 detail["attachments"] = artifacts.listing(store.db, feature.key)
                 detail["file_limits"] = file_limits.summary(
                     file_limits.effective(store.db, feature, now, measure=False), detail["attachments"]

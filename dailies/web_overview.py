@@ -51,6 +51,33 @@ class MilestoneCache:
         self.sequence = 0
         self.scope = ProjectScope()
 
+        self.plan_key = None
+        self.goals = []
+
+    def memberships(self, store, feature, source, revision):
+        """Read one approved plan and count only current leaves of this issue."""
+        identity = (source, feature.project, revision)
+        with self.lock:
+            if identity != self.plan_key:
+                row = store.db.execute(
+                    "SELECT plan FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
+                    (feature.project, revision),
+                ).fetchone()
+                self.goals = json.loads(row[0])
+                self.plan_key = identity
+            goals = self.goals
+        remaining = {t.id: t.status == "done" for t in feature.leaves()}
+        result = []
+        for goal in goals:
+            states = [remaining.pop(n) for n in goal["tasks"].get(feature.key, ()) if n in remaining]
+            if states:
+                result.append(dict(id=goal["id"], name=goal["name"], done=sum(states), total=len(states)))
+        if remaining:
+            result.append(
+                dict(id=None, name="Unassigned", done=sum(remaining.values()), total=len(remaining))
+            )
+        return result
+
     def read(self, store, project, now, source, sequence):
         with self.lock:
             identity = (source, project)
@@ -109,7 +136,20 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
                         "owner": task["user"],
                     }
             group["issueCount"] = len(members)
-            group["issues"] = list(islice(members.values(), MAX_ITEMS))
+            # Page around the requested issue even when it is outside the first window.
+            keys = list(members)
+            current = (
+                task_scope[1] if task_scope and (group["id"] or "unassigned") == task_scope[0] else None
+            )
+            start = keys.index(current) // MAX_ITEMS * MAX_ITEMS if current in members else 0
+            end = start + MAX_ITEMS
+            group["issues"] = [members[k] for k in keys[start:end]]
+            if len(keys) > MAX_ITEMS:
+                group["window"] = dict(
+                    start=start,
+                    previous=keys[start - MAX_ITEMS] if start else None,
+                    next=keys[end] if end < len(keys) else None,
+                )
             group["scopeChanged"] = bool(group.pop("scope_changes"))
         result["plan"] = {"approved": model["approved"], "groups": groups, "forecast": model["forecast"]}
     return result

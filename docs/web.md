@@ -60,7 +60,11 @@ Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds 
 
 Select **End tour** for the full sidebar. Select **Help and appearance** to try dark mode or follow your operating system.
 
-Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. Expand **API-24** to see its milestone tasks and their parent groups in place. Only tasks assigned to this milestone appear. Choose **Open issue** for the complete task tree and timeline. Larger milestone task lists load 20 leaves at a time. Task completion and confirmed delivery have separate counts.
+Open **Portfolio** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. From an issue, select the project name to see all its milestones. Under **Milestones · tasks in this issue**, each link counts only the current tasks from that issue. Select **Profile ready** on **API-24** to open the milestone with that issue expanded. A task outside an approved plan appears under **Unassigned**. If the project has no approved plan, use the project link to see unassigned work.
+
+Choose **All milestones** to return to the release list and **All projects** to move up another level. **Next issues** and **Previous issues** move through large milestones in groups of 12. Opening an issue from a milestone shows its full scope.
+
+Expand **API-24** to see its milestone tasks and their parent groups in place. Only tasks assigned to this milestone appear. Choose **Open issue** for the complete task tree and timeline. Larger milestone task lists load 20 leaves at a time. Task completion and confirmed delivery have separate counts.
 
 [![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
 
@@ -131,6 +135,8 @@ A status filter changes only what you see. It cannot finish a task or approve a 
 Choose **All projects** below search to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.
 
 [![Project filter open in the dark work browser](images/web-picker.png)](images/web-picker.png)
+
+The sidebar separates workspace actions from personal updates. **Search local work** opens a workspace search. **Filter issues** narrows the list in place. Inbox shows notifications. **Waiting on you** counts issues needing your response. Select **Normal order**, **Pinned** or **Deprioritized** on an issue to change its position in supported sorts.
 
 The issue list starts with **Recent changes** across all projects. Each issue shows its project and the age of its latest change. A routine check-in or heartbeat leaves that age and position alone. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
 
