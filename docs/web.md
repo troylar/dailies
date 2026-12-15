@@ -126,11 +126,11 @@ dailies activity APP-42
 dailies pause APP-42 1
 ```
 
-Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. Expand a task’s wait history for each reason, recipient and duration. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
+Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. **Wait history** shows when each wait began and ended, who it was assigned to, and the reason. The current wait and total waiting time appear separately from active work time. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. **Copy handoff** puts this summary on the clipboard for you to review. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
 Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 

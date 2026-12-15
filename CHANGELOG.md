@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Keep blocker labels readable** · 2026-12-14
 
+### Issue updates
+
+Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.
+
+`dailies web`
+
+[Read the handoff](docs/web.md#update-sources) · [#75](https://github.com/troylar/dailies/issues/75)
+
 ### Attention layout
 
 The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.

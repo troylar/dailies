@@ -8,7 +8,7 @@ from itertools import islice
 
 from . import display, welcome
 from .dashboard import ESC, cell, ink, row
-from .tracker import require
+from .tracker import require, web_url
 
 RELEASES = [
     dict(
@@ -16,8 +16,13 @@ RELEASES = [
         date="2026-12-14",
         status="Preview",
         title="Keep blocker labels readable",
-        issues={"Attention layout": 73},
+        issues={"Attention layout": 73, "Issue updates": 75},
         changes=[
+            (
+                "Issue updates",
+                "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.",
+                "dailies web",
+            ),
             (
                 "Attention layout",
                 "The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.",
@@ -308,6 +313,11 @@ def release_lines(size, releases=RELEASES):
     return welcome.frame(lines, size)
 
 
+def wait_note(event):
+    label = "previous wait ended after" if event["kind"] == "wait" else "waited"
+    return f"{label} {event['wait_seconds']:.1f}s"
+
+
 def entry(f, e):
     kind = e["kind"]
     labels = {
@@ -333,7 +343,7 @@ def entry(f, e):
         if e.get("on"):
             kind = "Waiting on " + e["on"]
         if "wait_seconds" in e:
-            text += f" · waited {e['wait_seconds']:.1f}s"
+            text += " · " + wait_note(e)
     elif e.get("native") or e.get("native_gap"):
         kind, text = "Tool", e["detail"]
     elif kind == "session":
@@ -354,10 +364,47 @@ def entry(f, e):
     return item
 
 
-def history(f, limit):
+def web_entry(feature, event, position):
+    """Expose the same history with separate display fields for the dashboard."""
+    item = dict(entry(feature, event), position=position)
+    task_id = item.get("task_id")
+    if task_id:
+        detail = event.get("detail", "")
+        if "wait_seconds" in event:
+            detail = " · ".join(filter(None, (detail, wait_note(event).capitalize())))
+        item.update(
+            title=f"#{task_id} {feature.tasks[task_id].name}",
+            detail=detail,
+            outcome=event.get("outcome"),
+        )
+    elif event["kind"] in ("begin", "end"):
+        item.update(
+            title=event["name"],
+            detail=event.get("detail", ""),
+            context=event["lane"],
+            tasks=event.get("tasks", []),
+            outcome=event.get("outcome"),
+        )
+    elif event["kind"] == "pr":
+        item.update(
+            title=event["ref"],
+            url=web_url(event["ref"]),
+            detail="\n\n".join(filter(None, (event.get("title"), event.get("detail")))),
+            head=event.get("head"),
+            tasks=event.get("tasks", []),
+            outcome=event["status"],
+        )
+    return item
+
+
+def history(f, limit, *, dashboard=False):
     require(f.key, "Unknown feature. Use dailies list.")
     require(1 <= limit <= 1000, "Choose --limit from 1 to 1000.")
-    events = (e for e in reversed(f.events) if e["kind"] != "pulse" and e.get("action") != "pulse")
+    events = (
+        (i, f.events[i])
+        for i in reversed(range(len(f.events)))
+        if f.events[i]["kind"] != "pulse" and f.events[i].get("action") != "pulse"
+    )
     done, total = f.counts()
     return dict(
         key=f.key,
@@ -366,7 +413,7 @@ def history(f, limit):
         done=done,
         total=total,
         delivery=f.delivery.summary(),
-        entries=[entry(f, e) for e in islice(events, limit)],
+        entries=[web_entry(f, e, i) if dashboard else entry(f, e) for i, e in islice(events, limit)],
     )
 
 
