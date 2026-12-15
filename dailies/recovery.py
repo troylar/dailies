@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import rollouts, vault
+from . import rollouts, vault, withdrawals
 from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
@@ -53,6 +53,7 @@ def reconcile(store):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
         # SQLite integrity does not establish completeness of derived summaries.
+        withdrawals.reconcile(store)
         store.rebuild_summaries()
         for (project,) in store.db.execute("SELECT DISTINCT project FROM policy_rollouts").fetchall():
             state = rollouts.current(store.db, project)

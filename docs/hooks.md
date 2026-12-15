@@ -98,3 +98,9 @@ After [restoring a backup](recovery.md#restart-integrations-deliberately), compa
 ### Blocked event pages
 
 Dailies checks each selected page [for sensitive content](recovery.md#sensitive-content) before writing it to stdout or invoking the hook. A rejected page leaves the named consumer at its preceding checkpoint. Earlier pages may already have reached the recipient. Pause the consumer and review the source locally before resuming.
+
+### Withdrawing a previously delivered note
+
+A local withdrawal emits a `record` with topic `dailies.withdrawal.v1`. Its `data.payload.target` is the original event envelope ID and `data.payload.note` is the opaque note ID. Keep the source identity when storing events. Consumers that filter for `note` alone will miss the withdrawal. Subscribe to `record` too.
+
+For an authorized source, restrict the corresponding note, reconcile derived displays and remember the withdrawal before replaying old deliveries. A topic string alone cannot prove authority. Resolve any divergent copy or retention hold with the records owner. Dailies does not verify removal from external consumers.

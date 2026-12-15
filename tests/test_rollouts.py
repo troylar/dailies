@@ -107,7 +107,11 @@ class PolicyPilot(unittest.TestCase):
             self.ready(store)
             store.write("W", "note", "Sam", detail="Ready to ship")
             self.assertTrue(self.gate(store)["passed"])
-        original = self.a.read("W").events
+        originals = {store: store.read("W").events for store in (self.a, self.b)}
+        original = originals[self.a]
+        self.assertNotEqual(original[-1]["nonce"], originals[self.b][-1]["nonce"])
+        self.assertEqual(original[:-1], originals[self.b][:-1])
+        self.assertEqual(original[-1], dict(originals[self.b][-1], nonce=original[-1]["nonce"]))
         preview = self.apply(self.a, self.two, preview=True)
         self.assertEqual(preview["open"], 1)
         self.assertEqual(preview["passes_reset"], 1)
@@ -123,7 +127,7 @@ class PolicyPilot(unittest.TestCase):
         for store in (self.a, self.b):
             self.apply(store, self.three)
             self.assertFalse(self.gate(store)["passed"])
-            self.assertEqual(store.read("W").events[: len(original)], original)
+            self.assertEqual(store.read("W").events[: len(original)], originals[store])
             seq = store.latest_sequence()
             self.assertEqual(self.apply(store, self.three)["result"], "unchanged")
             with self.assertRaisesRegex(ConfigError, "Older"):

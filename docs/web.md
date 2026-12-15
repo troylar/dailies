@@ -300,3 +300,7 @@ The server reuses up to 2,048 decoded summaries of at most 4,096 characters each
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
 
 Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI.
+
+### Withdrawing a note
+
+Use the [local note withdrawal command](recovery.md#withdraw-a-note) to replace the body of a specific issue or task note. Refresh the timeline and **Pick up here** to confirm the marker. Review earlier handoffs separately.

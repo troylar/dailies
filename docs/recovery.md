@@ -201,3 +201,16 @@ A rejection such as **Blocked note** identifies the field and reason. Remove the
 - Checks recognize common password and API key assignments, private key headers, authorization values, some token formats and URLs containing credentials. Ordinary examples can trigger a warning. Encoded values, unfamiliar formats and personal or financial information can pass through.
 - Existing records remain readable. Backups and restores preserve original data. This check does not scrub earlier exports, scan file contents or provide comprehensive data loss prevention.
 - If sensitive material was already recorded, pause sharing, contact the authorized owner to revoke or rotate exposed credentials, and follow your incident process. Include previous recipients, backups and synced folders in the review. Replacing a report cannot recall existing copies.
+
+## Withdraw a note
+
+Stop sharing and check retention requirements first. Use this only with authority to change the local record. The command targets issue notes, including task notes, check-ins and Markdown. It cannot remove text copied into other fields.
+
+1. Run `dailies withdraw APP-42` outside an assistant session. The list shows newest first, with ID, state, local time and task number. It omits note text. Use `--json` for precise timestamps.
+2. Check the issue and time. Run `dailies withdraw APP-42 --note ID` with the exact identifier. This replaces the body with **[Note withdrawn]**, retains the original attribution and appends a withdrawal event. There is no undo command.
+3. Run the listing again and verify **withdrawn**. Refresh open dashboards and check previously shared reports separately. Consumers that already received the note must process the new withdrawal event and remove their own copies.
+4. Preserve the private receipt directory at `~/.local/share/dailies/withdrawals/` separately from the database. A receipt holds an event position and opaque identifier, including for protected workspaces. The body stays out of the receipt. A receipt write failure rolls back the database update. After an interruption, check status and retry the same ID if still available.
+
+**Before recovery**, confirm the account still has its latest receipts. Dailies checks local receipts during `restore` for both SQLite and SQLCipher before rebuilding summaries. A malformed receipt stops recovery. A missing directory or deleted receipt can be indistinguishable from no withdrawal. Keep restored work isolated until reconciled. Older clients, opening a file directly, other accounts, already open copies and external publications can still expose the original text.
+
+This is logical withdrawal. It leaves original archives unchanged and cannot guarantee erasure from disk, SQLite journals or previously exported data. Follow your incident and records procedures for those copies. Decision redactions use a separate mechanism.

@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Note withdrawal": 120,
             "Sensitive content": 118,
             "Recovery interruption": 116,
             "Offline conversion": 114,
@@ -40,6 +41,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Note withdrawal",
+                "Withdraw a specific note by ID. Local receipts reapply the marker during a restore under the same account.",
+                "dailies withdraw --help",
+            ),
             (
                 "Sensitive content",
                 "Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.",

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Note withdrawal
+
+Withdraw a specific note by ID. Local receipts reapply the marker during a restore under the same account.
+
+`dailies withdraw --help`
+
+[Withdraw a note](docs/recovery.md#withdraw-a-note) · [#120](https://github.com/troylar/dailies/issues/120)
+
 ### Sensitive content
 
 Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.

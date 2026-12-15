@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import decisions, hierarchy, privacy, roadmap, rollouts, vault
+from . import decisions, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -235,6 +235,7 @@ class Store:
             task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
 
     def write(self, key, action, actor, now=None, **data):
+        require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
         privacy.screen((key, actor, self.origin), "issue identity")
         privacy.screen(
             data,
@@ -329,6 +330,8 @@ class Store:
                 changes[0].update(planning=True, detail="Roadmap updated")
             else:
                 changes = feature.change(action, t, actor, **data)
+            if action == "note":
+                changes[0]["nonce"] = uuid.uuid4().hex
             if action == "plan" and defaults:
                 changes += feature.change("stages", t, actor, user=data.get("user", ""), names=defaults)
             if action == "plan":

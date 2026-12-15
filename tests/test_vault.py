@@ -148,6 +148,21 @@ class Vault(unittest.TestCase):
             self.command("list")
         self.assertFalse(self.root.exists())
 
+    def test_withdrawal_restore(self):
+        backup = self.root.with_name("before.backup.vault")
+        target = self.root.with_name("after.vault")
+        with patch.dict(os.environ, HOME=str(self.root.parent)):
+            self.command("plan", "A", "Example")
+            self.command("note", "A", "Synthetic private note")
+            self.command("backup", str(backup))
+            uid = json.loads(self.command("withdraw", "A", "--json"))[0]["note"]
+            self.command("withdraw", "A", "--note", uid)
+            with patch.dict(os.environ, DAILIES_DB=str(target)):
+                self.command("restore", str(backup))
+                output = self.command("timeline", "A", "--json")
+                self.assertNotIn("Synthetic private note", output)
+                self.assertIn("[Note withdrawn]", output)
+
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")

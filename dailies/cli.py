@@ -40,7 +40,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy backup restore storage-check vault-create vault-import",
+    "Manage local data": "policy withdraw backup restore storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -349,6 +349,10 @@ Start here
         a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
         a.add_argument("--active", action="store_true", help="only currently running work")
 
+    a = cmd("withdraw", "List note IDs or withdraw a note from local history")
+    a.add_argument(
+        "--note", type=clean, metavar="ID", help="replace the selected note with a withdrawal marker"
+    )
     a = cmd("search", "Find local work and decisions", False)
     a.add_argument("term", type=clean)
     a.add_argument("--project", type=clean)
@@ -613,6 +617,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
@@ -646,6 +651,10 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "withdraw":
+        from . import withdrawals
+
+        return withdrawals.command(store, key, opts["note"], actor, opts["user"], as_json)
     if action == "search":
         store.db.execute("BEGIN")
         return decisions.display(
