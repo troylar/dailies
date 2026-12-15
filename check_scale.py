@@ -173,6 +173,7 @@ def exercise():
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
+                "view=briefing&days=7": [],
                 "view=briefing&project=Project-0&watch=A-0&watch=A-20&watch=A-40&watch=A-60&watch=A-80": [],
                 "view=activity": [],
             }
@@ -211,6 +212,10 @@ def exercise():
                         assert all(item["status"] == "ready" for item in payload["rows"])
                     if "&dependencies=" in query:
                         assert payload["issue"]["hierarchy"]["dependencies"]["needs"][0]["local"] == "A-998"
+                    if "&days=7" in query:
+                        brief = payload["briefing"]
+                        assert brief["days"] == 7 and brief["counts"]["remaining"] == 10000
+                        assert len(brief["changes"]) == web_overview.MAX_ITEMS
                     if "&watch=" in query:
                         brief = payload["briefing"]
                         assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000

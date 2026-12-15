@@ -214,7 +214,7 @@ RELEASES = [
             ),
             (
                 "Watchlists",
-                "See project and milestone progress in Briefing. Combine watched issues and compare sequential and parallel task time when the evidence supports both.",
+                "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
                 "dailies rollup --help",
             ),
             (

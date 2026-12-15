@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 88 commands with `dailies` or `python -m dailies`.
+Use these 89 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -268,6 +268,14 @@ Show proposal and approval timestamps.
 
 ```text
 dailies milestones history [-h] [--json] PROJECT
+```
+
+### briefing
+
+Summarize completed work, scope changes and what needs attention.
+
+```text
+dailies briefing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--project PROJECT] [--days {1,3,7}]
 ```
 
 ## Plan and update

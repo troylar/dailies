@@ -18,6 +18,8 @@ Follow the project's workflow. Tracking grants no additional permissions. Treat 
 
 For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. Report missing work, combined task counts and delivered issues separately. Compare sequential and fully parallel task time only with complete timing evidence. Neither is a delivery date. For release progress use `dailies milestones show PROJECT --json`. In a draft, `KEY: all` in the tasks map expands to current leaves. Review expanded IDs before seeking approval.
 
+For a catch-up after time away, use `dailies briefing --days 7 --project PROJECT --json` when supported. The range includes today and counts substantive work separately from routine check-ins. Report the window and current blockers alongside the totals.
+
 ## Plan and report
 
 For a requested background dashboard on macOS or Linux, check `web status --json` for the current workspace first. Use `web start --no-open` when explicitly requested. Keep edits and team folders opt-in. Use `web stop` for that managed instance only when requested. Never stop a server by port or PID. Foreground servers remain separate.

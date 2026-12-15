@@ -38,6 +38,7 @@ from . import (
     sharing,
     shifts,
     vault,
+    web_overview,
 )
 from .demo import demo
 from .hooks import dispatch
@@ -47,7 +48,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -576,6 +577,9 @@ Start here
     a.add_argument("--project", action="append", type=clean)
     a = cmd("rollup", "Combine task progress and remaining effort for watched issues", False)
     a.add_argument("keys", nargs="+", type=clean, metavar="ISSUE")
+    a = cmd("briefing", "Summarize completed work, scope changes and what needs attention", False)
+    a.add_argument("--project", type=clean)
+    a.add_argument("--days", type=int, choices=web_overview.BRIEFING_DAYS, default=1)
     a = cmd("today", "Compare the start and end of a local calendar day")
     a.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD")
     cmd("activity", "Step timings, current work, retries and historical estimates")
@@ -776,6 +780,7 @@ def main(args):
             "attention",
             "timeline",
             "today",
+            "briefing",
             "activity",
             "delivery",
             "sessions",
@@ -855,6 +860,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         return dashboards.command(store, opts, as_json)
     if action in ("profile", "inbox"):
         return inbox.command(store, action, opts, as_json)
+    if action == "briefing":
+        return web_overview.show_briefing(store, opts["project"], opts["days"], as_json)
     if action == "rollup":
         from . import rollup
 

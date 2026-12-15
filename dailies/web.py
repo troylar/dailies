@@ -460,7 +460,9 @@ def view(
             else:
                 from . import rollup
 
-                brief = data["briefing"] = daily.read(store, rows, now, source, sequence)
+                brief = data["briefing"] = daily.read(
+                    store, rows, now, source, sequence, days=int(params.get("days", "1"))
+                )
                 brief["overall"] = rollup.progress(rows)
                 if keys := parse_qs(query).get("watch"):
                     brief["watch"] = rollup.watch(store, keys, now)

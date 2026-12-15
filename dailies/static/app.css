@@ -1231,7 +1231,7 @@ header .views button[aria-current="page"] {
 .milestone-track .blocked, .milestone-track .blocked::-webkit-progress-bar { background: var(--blocked-fill); }
 .milestone-detail:not(:empty) { margin-top: 18px; }
 .milestone-detail p { margin: 4px 0 12px; }
-.focus-list, .brief-grid { margin-top: 32px; }
+.focus-list, .brief-grid, .brief-grid + .journey { margin-top: 32px; }
 .focus-list h2, .brief-grid h2 { margin-bottom: 12px; }
 .focus-list h2, .brief-grid h2, .ledger-title h2 { font-size: 26px; }
 .brief-headline {

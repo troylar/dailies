@@ -59,7 +59,17 @@ Open **Portfolio** to see task progress across your projects and issues that nee
 
 [![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
 
-Open **Briefing** for all projects or use the project selector to narrow it. The opening count uses local midnight for existing issues and the initial plan for work started today. The briefing reports completed, added, reopened and removed open tasks. Use **Preview text** or **Copy standup**. If clipboard access is blocked, Dailies selects the text for you to copy.
+Open **Briefing** for all projects or use the project selector to narrow it. The opening
+count uses local midnight for existing issues and the initial plan for issues created
+during the selected window. The briefing reports completed, added, reopened and removed
+open tasks. When you return after time away, choose **Last 3 calendar days** or
+**Last 7 calendar days**. Both include today, show work by its last substantive update and
+keep current blockers in **Needs attention**. Routine check-ins stay in the issue's
+timeline. The overall progress and milestone cards continue to show current totals.
+
+Use **Preview text** or **Copy standup** for a shareable update. If clipboard access is
+blocked, Dailies selects the text for you to copy. Use the same window in the CLI with
+`dailies briefing --days 7 --project Portal`. Add `--json` for automation.
 
 [![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
 

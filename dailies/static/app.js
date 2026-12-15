@@ -726,6 +726,7 @@ function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
   if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
+  if (view === "briefing" && briefingDays !== 1) state.set("days", briefingDays);
   if (view === "work" && localDecision) state.set("decision",localDecision);
   const order = view === "team" ? teamOrder : sortControl.value;
   if (planOrders.includes(order)) state.set("sort",order);
@@ -755,6 +756,8 @@ let page = 0,
   request;
 const folded = new Set();
 let briefPreview = false;
+const briefingWindows = [[1, "Today"], [3, "Last 3 calendar days"], [7, "Last 7 calendar days"]];
+let briefingDays = briefingWindows.find(([days]) => String(days) === route.get("days"))?.[0] ?? 1;
 let renderedProjects;
 let renderedList;
 const planOrders = ["roadmap", "priority", "start", "due"];
@@ -1926,19 +1929,23 @@ function briefingView(brief) {
   if (!brief) return '<h1>Daily briefing</h1><p>Start tracking work to see a daily update.</p>';
   const counts = brief.counts;
   const scope = projectName || "All projects";
-  const summary = `${counts.finished} tasks finished. ${counts.remaining} remain. The opening count was ${counts.opening}.`;
+  const multiDay = (brief.days ?? 1) > 1;
+  const span = multiDay ? `${brief.start} through ${brief.day}` : brief.day;
+  const choices = briefingWindows
+    .map(([value, label]) => `<option value="${value}"${value === briefingDays ? " selected" : ""}>${label}</option>`).join("");
+  const summary = `${counts.finished} task${counts.finished === 1 ? "" : "s"} finished. ${counts.remaining} remain${counts.remaining === 1 ? "s" : ""}. The opening count was ${counts.opening}.`;
   const baseline = brief.initialPlans
-    ? "Includes starting scope for plans created today."
-    : "Opening count taken at local midnight.";
+    ? `Includes starting scope for plans created ${multiDay ? "during this window" : "today"}.`
+    : `Opening count taken at local midnight${multiDay ? " on " + brief.start : ""}.`;
   const text = [
-    `Dailies · ${scope} · ${brief.day}`,
+    `Dailies · ${scope} · ${span}`,
     summary, dayChange(counts), baseline,
+    ...(brief.focus.length ? ["", "Needs attention"] : []),
     ...brief.focus.map((item) => `${item.key} · ${item.title} — ${item.text}`),
+    ...(brief.changes.length ? ["", "Recent work"] : []),
+    ...brief.changes.map((item) => `${item.key} · ${item.title} — ${dayChange(item.counts)}`),
   ].join("\n");
-  return `<div class="overview-heading"><h1>Daily briefing</h1>
-      <p class="quiet">${esc(scope)} · ${esc(brief.day)} · Updated ${esc(time(brief.at))}</p></div>
-    ${progressView(brief)}
-    <section class="brief-lead">
+  const recap = `<section class="brief-lead">
       <p class="brief-headline">${esc(summary)}</p>
       <p>${esc(dayChange(counts))}</p>
       <p class="quiet">${baseline}</p>
@@ -1951,15 +1958,20 @@ function briefingView(brief) {
     </section>
     <div class="brief-grid">
       <section><h2>Needs attention</h2>${workspaceItems(brief.focus)}</section>
-      <section><h2>Updated today</h2>
+      <section><h2>${multiDay ? "Work in this window" : "Updated today"}</h2>
         ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
             <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
               <small>${esc(dayChange(item.counts))}</small></span>
-            <span class="quiet">${esc(time(item.updated))}</span>
-          </button>`).join("")}</div>` : '<p class="quiet">No issue updates in this view today.</p>'}
+            <span class="quiet">${esc(multiDay ? instant(item.updated) : time(item.updated))}</span>
+          </button>`).join("")}</div>` : '<p class="quiet">No substantive issue updates in this window.</p>'}
       </section>
     </div>`;
+  const progress = progressView(brief);
+  return `<div class="overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
+      <p class="quiet">${esc(scope)} · ${esc(span)} · Updated ${esc(time(brief.at))}</p></div>
+      ${window.dailiesSnapshot ? "" : `<label class="agent-range">Time window <select id="briefing-days">${choices}</select></label>`}</div>
+    ${multiDay ? recap + progress : progress + recap}`;
 }
 
 
@@ -2324,6 +2336,7 @@ function visitChapter(index, focus) {
   tab = step.tab || "Tasks";
   teamSearch = teamProject = teamPerson = activityLane = $("#search").value = "";
   activityHours = 1;
+  briefingDays = 1;
   forecastHypothetical = briefPreview = false;
   page = dependencyOffset = hierarchyOffset = 0;
   historyLimit = 8;
@@ -2490,7 +2503,10 @@ async function load(force = false) {
     if (teamOrder !== "title") params.set("sort",teamOrder);
     params.set("q",teamSearch);
   }
-  if (view==="briefing") watched.forEach(key=>params.append("watch",key));
+  if (view === "briefing") {
+    watched.forEach((key) => params.append("watch", key));
+    if (briefingDays !== 1) params.set("days", briefingDays);
+  }
   if (view === "activity") params.set("hours", activityHours);
   if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
@@ -2625,8 +2641,11 @@ $("#project").onchange = (e) => {
   filter();
 };
 document.addEventListener("change", (e) => {
-  if (e.target.id !== "activity-hours") return;
-  activityHours = Number(e.target.value);
+  if (e.target.id === "briefing-days") {
+    briefingDays = Number(e.target.value);
+    saveRoute();
+  } else if (e.target.id === "activity-hours") activityHours = Number(e.target.value);
+  else return;
   page = 0;
   load();
 });

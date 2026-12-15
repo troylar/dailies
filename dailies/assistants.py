@@ -80,6 +80,7 @@ SKILL_VERSIONS = {
     "b74e0a368e951aa7c6db9536a20d22d979268416363219efaea5c59f1c6fd096": "0.5.0",
     "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1.dev0",
     "944693c1fb301c13b1b811df3a963cab4d796e43ca2d75f7af6227fe43493e62": "0.5.1.dev1",
+    "779821cf38e81f2e943d5f44f08edb3aedafe5e754ec445479584bd31a7bca03": "0.5.1.dev1",
 }
 
 
@@ -109,7 +110,8 @@ def inspect_file(root, relative, content, *, skill=False):
     version = skill_version(installed) if skill else None
     if installed == content:
         return "ready", version
-    if version and integration_order(version) < integration_order(skill_version(content)):
+    # Successive preview builds may share a package version and carry different known digests.
+    if version and integration_order(version) <= integration_order(skill_version(content)):
         return "outdated", version
     return "conflict", version
 

@@ -527,6 +527,78 @@ class WebTests(unittest.TestCase):
             self.assertEqual(unplanned["focus"][0]["kind"], "paused")
             self.assertEqual(briefing()["focus"][0]["key"], "B")
 
+    def test_catch_up_briefing_matches_cli_and_ignores_routine_updates(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        yesterday = datetime(2026, 12, 10, 18).timestamp()
+        monday = datetime(2026, 12, 7, 9).timestamp()
+        prior = datetime(2026, 12, 1, 9).timestamp()
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        for key, project in (("A", "Portal"), ("B", "Portal"), ("C", "Dispatch"), ("D", "Portal")):
+            writer.write(key, "plan", "Sam", title=f"Work on {key}", project=project, now=prior)
+            writer.write(key, "add", "Sam", name="Work", now=prior)
+        writer.write("A", "done", "Sam", id=1, now=yesterday)
+        writer.write("B", "done", "Sam", id=1, now=monday)
+        writer.write("C", "done", "Sam", id=1, now=yesterday)
+        writer.write("B", "note", "Sam", detail="Routine check", check_in=True, now=now)
+        writer.write("D", "note", "Sam", detail="Routine check", check_in=True, now=now)
+        cache = web.web_overview.DailyCache()
+        milestones = web.web_overview.MilestoneCache()
+        with (
+            patch("dailies.storage.time.time", return_value=now),
+            patch.dict(os.environ, DAILIES_DB=str(self.path)),
+        ):
+
+            def briefing(days):
+                return web.view(
+                    self.path,
+                    f"view=briefing&project=Portal&days={days}",
+                    None,
+                    False,
+                    cache,
+                    milestones=milestones,
+                )[2]["briefing"]
+
+            today = briefing(1)
+            self.assertEqual(today["changes"], [])
+            self.assertEqual(today["counts"]["finished"], 0)
+            three = briefing(3)
+            self.assertEqual(three["start"], "2026-12-09")
+            self.assertEqual([row["key"] for row in three["changes"]], ["A"])
+            self.assertEqual((three["counts"]["opening"], three["counts"]["finished"]), (2, 1))
+            week = briefing(7)
+            self.assertEqual((week["start"], week["day"]), ("2026-12-05", "2026-12-11"))
+            self.assertEqual([row["key"] for row in week["changes"]], ["A", "B"])
+            self.assertEqual(week["changes"][1]["updated"], monday)
+            self.assertEqual((week["counts"]["opening"], week["counts"]["finished"]), (3, 2))
+            with patch.object(Store, "read", side_effect=AssertionError("Replayed an unchanged window")):
+                self.assertEqual(briefing(3)["counts"], three["counts"])
+                self.assertEqual(briefing(7)["changes"], week["changes"])
+            cache.windows[7].revision += 1
+            self.assertEqual(briefing(7)["changes"], week["changes"])
+            with self.assertRaisesRegex(Error, "briefing window"):
+                briefing(8)
+            args = ["briefing", "--project", "Portal", "--days", "7"]
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--json"])
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["counts"], week["counts"])
+            self.assertEqual(report["changes"], week["changes"])
+            writer.write("D", "suspend", "Sam", now=now)
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main(args)
+            self.assertIn("Needs attention", output.getvalue())
+            self.assertIn("Recent work", output.getvalue())
+            empty = self.path.parent / "briefing-empty.db"
+            with patch.dict(os.environ, DAILIES_DB=str(empty)), redirect_stdout(io.StringIO()) as output:
+                cli.main(["briefing", "--json"])
+            self.assertEqual(json.loads(output.getvalue())["counts"]["finished"], 0)
+            with patch.dict(os.environ, DAILIES_DB=str(empty)), redirect_stdout(io.StringIO()) as output:
+                cli.main(["briefing"])
+            self.assertIn("0 open at start · 0 finished · 0 left", output.getvalue())
+            self.assertNotIn("Needs attention", output.getvalue())
+            self.assertFalse(empty.exists())
+
     def test_loopback_refresh_and_routes(self):
         with web.server(self.path, 0, False) as http:
             self.assertEqual(http.server_address[0], "127.0.0.1")

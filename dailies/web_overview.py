@@ -2,17 +2,21 @@
 
 import json
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from heapq import nsmallest
 from itertools import islice
 from threading import Lock
 
 from . import reports
 from .milestones import Project, ProjectScope, day_scope
+from .tracker import require
 
 MAX_ITEMS = 12
 SUMMARY_CAPACITY = 12_288
 SUMMARY_BUDGET = 8 * 1024 * 1024
 MILESTONE_TASK_PAGE = 20
+BRIEFING_DAYS = (1, 3, 7)
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
 
 
@@ -152,14 +156,19 @@ def milestone_tasks(store, leaves, key, page, now):
     return {"total": total, "page": page, "pageSize": MILESTONE_TASK_PAGE, "tasks": ordered}
 
 
+@dataclass
+class BriefingWindow:
+    revision: int = 0
+    changes: dict = field(default_factory=dict)
+
+
 class DailyCache:
-    """Retain small per-issue deltas for the current local day."""
+    """Retain small per-issue deltas for the selected local calendar window."""
 
     def __init__(self):
         self.lock = Lock()
         self.identity = None
-        self.revision = 0
-        self.deltas = {}
+        self.windows = {}
         self._summaries = {}
 
     def summaries(self, store, scope):
@@ -191,56 +200,95 @@ class DailyCache:
         self._summaries = current
         return rows, revisions
 
-    def read(self, store, rows, now, source, sequence):
+    def read(self, store, rows, now, source, sequence, *, days=1):
+        require(days in BRIEFING_DAYS, "Choose a briefing window of 1, 3 or 7 days.")
         with self.lock:
-            return self._read(store, rows, now, source, sequence)
+            return self._read(store, rows, now, source, sequence, days)
 
-    def _read(self, store, rows, now, source, sequence):
+    def _read(self, store, rows, now, source, sequence, days):
         day = date.fromtimestamp(now)
+        start = day - timedelta(days=days - 1)
         identity = (source, day)
-        if self.identity != identity or sequence < self.revision:
+        if self.identity != identity:
             self.identity = identity
-            self.revision = 0
-            self.deltas.clear()
-        midnight = datetime.combine(day, datetime.min.time()).timestamp()
+            self.windows.clear()
+        window = self.windows.setdefault(days, BriefingWindow())
+        if sequence < window.revision:
+            window.changes.clear()
+            window.revision = 0
+        midnight = datetime.combine(start, datetime.min.time()).timestamp()
         changed = store.db.execute(
-            "SELECT feature,body FROM summaries WHERE revision>? ORDER BY revision", (self.revision,)
+            "SELECT feature,body FROM summaries WHERE revision>? ORDER BY revision", (window.revision,)
         )
         for key, raw in changed:
             summary = json.loads(raw)
-            if summary["updated"] < midnight:
-                remaining = summary["total"] - summary["done"]
-                counts = Counter({field: 0 for field in DELTA_FIELDS})
-                counts.update(opening=remaining, remaining=remaining)
-                initial = False
-            else:
+            if summary.get("change_at", summary["updated"]) >= midnight:
                 counts, initial, _ = day_scope(store.read(key), midnight)
-            self.deltas[key] = counts, initial
-        self.revision = sequence
+                window.changes[key] = counts, initial
+            else:
+                window.changes.pop(key, None)
+        window.revision = sequence
 
         totals = Counter({field: 0 for field in DELTA_FIELDS})
         initial_plans = 0
-        changes = []
         for row in rows:
-            delta, initial = self.deltas[row["key"]]
-            totals.update(delta)
-            initial_plans += initial
-            if row["updated"] >= midnight and len(changes) < MAX_ITEMS:
-                changes.append(
-                    {
-                        "key": row["key"],
-                        "title": row["title"],
-                        "project": row["project"],
-                        "status": row["status"],
-                        "updated": row["updated"],
-                        "counts": dict(delta),
-                    }
-                )
+            recorded = window.changes.get(row["key"])
+            if recorded is None:
+                remaining = row["total"] - row["done"]
+                totals["opening"] += remaining
+                totals["remaining"] += remaining
+            else:
+                delta, initial = recorded
+                totals.update(delta)
+                initial_plans += initial
+        recent = nsmallest(
+            MAX_ITEMS,
+            (row for row in rows if row.get("change_at", row["updated"]) >= midnight),
+            key=lambda row: (-row.get("change_at", row["updated"]), row["key"]),
+        )
         return {
             "day": str(day),
+            "start": str(start),
+            "days": days,
             "at": now,
             "counts": dict(totals),
             "initialPlans": initial_plans,
-            "changes": changes,
+            "changes": [
+                {
+                    "key": row["key"],
+                    "title": row["title"],
+                    "project": row["project"],
+                    "status": row["status"],
+                    "updated": row.get("change_at", row["updated"]),
+                    "counts": dict(window.changes[row["key"]][0]),
+                }
+                for row in recent
+            ],
             "focus": list(islice(next_items(rows, now), MAX_ITEMS)),
         }
+
+
+def show_briefing(store, project, days, as_json):
+    cache = DailyCache()
+    store.db.execute("BEGIN")
+    rows, _ = cache.summaries(store, (project,) if project else ())
+    now = store.clock()
+    chosen = reports.choose(rows, False, now)
+    result = cache.read(store, chosen, now, None, store.latest_sequence(), days=days)
+    if as_json:
+        print(json.dumps(result))
+        return
+    counts = result["counts"]
+    date_span = result["day"] if days == 1 else f"{result['start']} to {result['day']}"
+    print(f"{project or 'All projects'} · {date_span}")
+    print(f"{counts['opening']} open at start · {counts['finished']} finished · {counts['remaining']} left")
+    print(f"{counts['added']} added · {counts['removed']} removed · {counts['reopened']} reopened")
+    for title, rows in (("Needs attention", result["focus"]), ("Recent work", result["changes"])):
+        if rows:
+            print(title)
+        for row in rows:
+            detail = (
+                row.get("text")
+                or f"{row['counts']['finished']} finished · {row['counts']['remaining']} left"
+            )
+            print(f"  {row['key']} · {row['title']} · {detail}")

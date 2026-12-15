@@ -133,6 +133,11 @@ class UpdateTests(unittest.TestCase):
         with patch.dict(assistants.SKILL_VERSIONS, {hashlib.sha256(old).hexdigest(): "0.5.1.dev0"}):
             self.assertEqual(cli.main(["update", "--skills", "--skill-path", str(self.root)]), 0)
         self.assertEqual(shared.read_bytes(), Path(assistants.__file__).with_name("SKILL.md").read_bytes())
+        bundled = shared.read_bytes()
+        shared.write_bytes(old)
+        with patch.dict(assistants.SKILL_VERSIONS, {hashlib.sha256(old).hexdigest(): cli.__version__}):
+            self.assertEqual(cli.main(["update", "--skills", "--skill-path", str(self.root)]), 0)
+        self.assertEqual(shared.read_bytes(), bundled)
         self.assertLess(assistants.integration_order("0.5.0"), assistants.integration_order("0.5.1.dev0"))
         self.assertLess(assistants.integration_order("0.5.1.dev0"), assistants.integration_order("0.5.1"))
 
