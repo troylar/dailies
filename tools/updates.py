@@ -43,6 +43,7 @@ def updates(handbook):
         "Environment check": ("Compare setup", "assistants.md#compare-user-and-project-setup"),
         "Storage usage": ("Measure local storage", "recovery.md#local-storage"),
         "Watchlists": ("Follow progress", "web.md#watch-a-group-of-issues"),
+        "Signed team snapshots": ("Verify publishers", "team-dashboard.md#require-signed-snapshots"),
         "Team conflicts": ("Reconcile snapshots", "team-dashboard.md"),
         "Policy confirmation": ("Review restored rules", "recovery.md#confirm-restored-policies"),
         "Publication pause": ("Review publication", "recovery.md#pause-publication"),

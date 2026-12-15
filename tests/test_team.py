@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, team, team_view, web
+from dailies import cli, rollouts, team, team_view, web
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -243,6 +243,132 @@ class TeamTests(unittest.TestCase):
         path.mkdir()
         with self.assertRaisesRegex(Error, "regular snapshot"):
             team.read_file(path)
+
+    def test_signed_folder_enforces_scope_checkpoint_and_live_withdrawal(self):
+        key = self.base / "publisher.key"
+        key_pub = rollouts.generate(key)["public_key"]
+        args = [
+            "share",
+            "--folder",
+            str(self.path),
+            "--project",
+            "Portal",
+            "--as",
+            "Riley",
+            "--signing-key",
+            str(key),
+            "--exchange",
+            "pilot",
+            "--json",
+        ]
+        with (
+            patch.dict(os.environ, DAILIES_DB=str(self.base / "A")),
+            patch("dailies.storage.time.time", return_value=NOW),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(cli.main(args), 0)
+        first = json.loads(out.getvalue())
+        first_path = Path(first["file"])
+        first_bytes = first_path.read_bytes()
+        second = team.publish(self.a, self.path, ["Portal"], "Riley", exchange="pilot", signing_key=key)
+        second_path = Path(second["file"])
+        second_bytes = second_path.read_bytes()
+        legacy = self.share(self.b, "Sam")
+        self.assertEqual([d["owner"] for d in self.reader.read(NOW)[0]], ["Sam"])
+        source = first["source"]
+        record = dict(public_key=key_pub, owner="Riley", projects=["Portal"], minimum_revision=1)
+        trust = dict(version=1, exchange="pilot", publishers={source: record})
+        trust_path = self.base / "trust.yaml"
+
+        def configure(**changes):
+            trust_path.write_text(json.dumps(dict(trust, **changes)))
+
+        configure()
+        strict = team.Folder(self.path, trust=trust_path)
+        docs, warnings = strict.read(NOW)
+        self.assertEqual([d["revision"] for d in docs], [2])
+        self.assertIn(legacy.name, warnings[0])
+        second_path.unlink()
+        self.assertEqual([d["revision"] for d in strict.read(NOW)[0]], [2])
+        legacy.unlink()
+        configure(publishers={source: dict(record, minimum_revision=2)})
+        self.assertEqual([d["revision"] for d in strict.read(NOW)[0]], [2])
+        reports, messages = team.Folder(self.path, trust=trust_path).read(NOW)
+        self.assertEqual(reports, [])
+        self.assertIn("trusted checkpoint", messages[0])
+        second_path.write_bytes(second_bytes)
+        reports, messages = strict.read(NOW)
+        self.assertEqual([d["revision"] for d in reports], [2])
+        self.assertEqual(messages, [])
+        with patch.object(team, "read_file", side_effect=AssertionError("Re-read a cached snapshot")):
+            self.assertEqual(strict.read(NOW), (reports, []))
+        configure(publishers={source: dict(record, minimum_revision=3)})
+        self.assertEqual(strict.read(NOW)[0], [])
+        configure(publishers={source: dict(record, minimum_revision=2)})
+        self.assertEqual([doc["revision"] for doc in strict.read(NOW)[0]], [2])
+        configure(publishers={})
+        self.assertEqual(strict.read(NOW)[0], [])
+
+        for changes in (
+            dict(exchange="other-team"),
+            dict(publishers={source: dict(record, owner="Sam")}),
+            dict(publishers={source: dict(record, projects=["Other"])}),
+            dict(publishers={source: dict(record, public_key="00" * 32)}),
+        ):
+            configure(**changes)
+            self.assertEqual(team.Folder(self.path, trust=trust_path).read(NOW)[0], [])
+        configure()
+        first_path.unlink()
+        tampered = json.loads(second_bytes)
+        tampered["snapshot"]["issues"][0]["title"] = "Unapproved content"
+        tampered["sha256"] = team.digest(tampered["snapshot"])
+        second_path.write_text(json.dumps(tampered))
+        self.assertEqual(team.Folder(self.path, trust=trust_path).read(NOW)[0], [])
+        tampered.pop("signature")
+        tampered.pop("exchange")
+        second_path.write_text(json.dumps(tampered))
+        self.assertEqual(team.Folder(self.path, trust=trust_path).read(NOW)[0], [])
+        first_path.write_bytes(first_bytes)
+        with self.assertRaisesRegex(Error, "newer copy"):
+            self.a.db.execute("UPDATE metadata SET value='0' WHERE key='team_revision'")
+            self.a.db.commit()
+            team.publish(self.a, self.path, ["Portal"], "Riley", exchange="pilot", signing_key=key)
+
+        second_path.write_bytes(second_bytes)
+        self.assertEqual([d["revision"] for d in strict.read(NOW)[0]], [2])
+        trust_path.write_text("invalid: [")
+        self.assertEqual(
+            strict.read(NOW), ([], ["Team trust file unavailable or invalid. Reports withheld."])
+        )
+        configure()
+        self.assertEqual([d["revision"] for d in strict.read(NOW)[0]], [2])
+
+    def test_signed_folder_rejects_unsafe_or_incomplete_configuration(self):
+        inside = self.path / "trust.yaml"
+        inside.touch()
+        with self.assertRaisesRegex(Error, "outside"):
+            team.trust_file(inside, self.path)
+        local = self.base / "local.yaml"
+        for value, message in (
+            (b"x" * (team.MAX_TRUST + 1), "too large"),
+            (b"version: 0\nexchange: pilot\npublishers: {}\n", "Invalid team trust file"),
+            (b"version: 1\nexchange: pilot\npublishers: {unknown: 0}\n", "Invalid trusted team publisher"),
+        ):
+            local.write_bytes(value)
+            with self.assertRaisesRegex(Error, message):
+                team.trust_file(local, self.path)
+        for options, message in (
+            (dict(exchange="pilot"), "together"),
+            (dict(signing_key=local, exchange="Pilot"), "lowercase"),
+            (dict(signing_key=inside, exchange="pilot"), "outside"),
+        ):
+            with self.assertRaisesRegex(Error, message):
+                team.publish(self.a, self.path, ["Portal"], "Riley", **options)
+        with self.assertRaisesRegex(Error, "with --team-folder"):
+            cli.main(["web", "--team-trust", str(local)])
+        with patch.dict(os.environ, DAILIES_DB=str(self.base / "A")):
+            with self.assertRaisesRegex(Error, "with --team-folder"):
+                cli.main(["depends", "X", "--team-trust", str(local)])
 
     def test_cli_and_conditional_team_refresh(self):
         output = io.StringIO()

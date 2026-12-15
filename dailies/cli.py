@@ -139,6 +139,7 @@ Start here
     browser.add_argument(
         "--team-folder", type=clean, metavar="DIR", help="read team snapshots from this synced folder"
     )
+    browser.add_argument("--team-trust", type=clean, metavar="FILE", help="require signed team snapshots")
     share = sub.add_parser("share", help="Publish selected project summaries to a team folder")
     share.add_argument("--folder", type=clean, required=True)
     share.add_argument("--project", dest="projects", type=clean, required=True, action="append")
@@ -149,6 +150,8 @@ Start here
         action="store_true",
         help="include rank, priority and dates in version 2 summaries",
     )
+    share.add_argument("--exchange", type=clean, metavar="NAME", help="exchange name for signed snapshots")
+    share.add_argument("--signing-key", type=clean, metavar="FILE", help="owner-only Ed25519 signing key")
     share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
@@ -368,6 +371,7 @@ Start here
     a.add_argument(
         "--team-folder", type=clean, metavar="DIR", help="read existing team snapshots for this query"
     )
+    a.add_argument("--team-trust", type=clean, metavar="FILE", help="require signed team snapshots")
     a.add_argument("--offset", type=int, default=0, help="first blocked issue to show")
     a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
     placement = a.add_mutually_exclusive_group()

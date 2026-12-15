@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, dependencies, hierarchy, team, web
+from dailies import cli, dependencies, hierarchy, rollouts, team, web
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
@@ -100,6 +100,25 @@ class Dependencies(unittest.TestCase):
         (node,) = self.read()["needs"]
         self.assertNotIn("requirements", node)
         self.assertEqual(node["target"], "local:B")
+
+    def test_signed_dependency_evidence_requires_a_current_publisher(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        private = self.root / "key"
+        public = rollouts.generate(private)["public_key"]
+        publication = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=private)
+        trust = self.root / "trust.yaml"
+        entry = dict(owner="Sam", projects=["One"], public_key=public, minimum_revision=1)
+        config = dict(version=1, exchange="pilot", publishers={publication["source"]: entry})
+        trust.write_text(json.dumps(config))
+        options = ("--team-folder", str(self.folder), "--team-trust", str(trust))
+        signed = self.read("A", *options)["needs"][0]
+        self.assertEqual(signed["reporters"], ["Sam"])
+        config["publishers"].clear()
+        trust.write_text(json.dumps(config))
+        withheld = self.read("A", *options)["needs"][0]
+        self.assertEqual(withheld["state"], "Team evidence unavailable")
+        self.assertNotIn("reporters", withheld)
 
     def test_grouped_aliases_keep_dispute_ahead_of_stale_reports(self):
         other = "https://jira.example.org/browse/API-43"

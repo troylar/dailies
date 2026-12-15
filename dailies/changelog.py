@@ -46,6 +46,7 @@ RELEASES = [
             "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
+            "Signed team snapshots": 218,
             "Team conflicts": 134,
             "Policy confirmation": 132,
             "Publication pause": 130,
@@ -216,6 +217,11 @@ RELEASES = [
                 "Watchlists",
                 "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
                 "dailies rollup --help",
+            ),
+            (
+                "Signed team snapshots",
+                "Require a trusted publisher key, approved projects and a minimum revision for shared-folder summaries.",
+                "dailies web --help",
             ),
             (
                 "Team conflicts",

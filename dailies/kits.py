@@ -144,7 +144,7 @@ def sealing_key(file):
     require(owner_id, "Local signing needs POSIX private-key permissions.")
     owner = owner_id()
     original = path.lstat()
-    message = "Choose an owner-only regular kit signing key."
+    message = "Choose an owner-only regular signing key."
     require(
         stat.S_ISREG(original.st_mode) and original.st_uid == owner and not original.st_mode & 0o077,
         message,
@@ -160,7 +160,7 @@ def sealing_key(file):
             message,
         )
         raw = stream.read(33)
-    require(len(raw) == 32, "Invalid Ed25519 kit signing key.")
+    require(len(raw) == 32, "Invalid Ed25519 signing key.")
     return Ed25519PrivateKey.from_private_bytes(raw)
 
 

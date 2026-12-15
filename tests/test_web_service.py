@@ -94,6 +94,25 @@ class Background(unittest.TestCase):
         with self.assertRaisesRegex(Error, "already running"):
             self.call("start", "--team-folder", str(team))
 
+    def test_team_trust_is_part_of_background_server_identity(self):
+        incoming = self.home / "team"
+        incoming.mkdir()
+        trusted = self.home / "trust.yaml"
+        trusted.write_text("version: 1\nexchange: pilot\npublishers: {}\n")
+        self.addCleanup(self.call, "stop")
+        with self.assertRaisesRegex(Error, "with --team-folder"):
+            self.call("start", "--team-trust", str(trusted))
+        params = ("--team-folder", str(incoming))
+        self.call("start", *params)
+        with self.assertRaisesRegex(Error, "already running"):
+            self.call("start", *params, "--team-trust", str(trusted))
+        self.call("stop")
+        signed = self.call("start", *params, "--team-trust", str(trusted))
+        self.assertEqual(self.call("start", *params, "--team-trust", str(trusted)), signed)
+        with self.assertRaisesRegex(Error, "already running"):
+            self.call("start", *params)
+        self.assertNotIn(str(trusted), (service.private_root(self.path) / "running.json").read_text())
+
     def test_invalid_readiness(self):
         with (
             patch.object(service.socket.socket, "recv", return_value=b""),

@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Signed team snapshots
+
+Require a trusted publisher key, approved projects and a minimum revision for shared-folder summaries.
+
+`dailies web --help`
+
+[Verify publishers](team-dashboard.md#require-signed-snapshots) · [#218](https://github.com/troylar/dailies/issues/218)
+
 ### Team conflicts
 
 A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.

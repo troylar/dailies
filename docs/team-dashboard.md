@@ -64,14 +64,62 @@ Feature totals include their own tasks and their descendants. Read the top summa
 
 The folder contains readable JSON summaries with the publisher name, tracker ID, revision, timestamps for issue changes and publication, latest local PR and review check times when present, issue keys, titles, projects, status, recognized references, parent links within scope, progress, blocker counts and up to three current task names per issue. A fresh publication can still contain old PR evidence. Check those timestamps before relying on the update. The export omits notes, full timelines, repository path fields and raw test reports. Check titles and task names before publishing.
 
-A checksum detects damaged files. Display names are self-reported. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
+A checksum detects damaged files. In regular sharing mode, contributors report their own names. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
+
+## Require signed snapshots
+
+Use a dedicated exchange folder and a trust file kept on the recipient's local
+machine, outside the synced folder. Distribute trusted public keys, tracker IDs,
+and revision floors through your team's independent trusted channel. Keep
+private keys outside the shared folder. Signing with a key file requires POSIX
+owner-only file permissions.
+
+On the publisher's machine, create a dedicated key and publish a signed Portal
+summary. A signed snapshot includes readable JSON and an Ed25519 signature.
+Use a folder with permissions appropriate for its contents.
+
+```sh
+dailies policy keygen ./portal-publisher.key
+dailies share --folder ./portal-exchange --project Portal --as Riley \
+  --exchange portal-pilot --signing-key ./portal-publisher.key --json
+```
+
+The key command prints the public key. The share command prints the publisher
+`source` UUID and `revision`. Add the authenticated values to a local YAML file.
+Replace the example UUID and key with the values your team verified.
+
+```yaml
+version: 1
+exchange: portal-pilot
+publishers:
+  "00000000-0000-4000-8000-000000000000":
+    public_key: "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"
+    owner: Riley
+    projects: [Portal]
+    minimum_revision: 2
+```
+
+```sh
+dailies web --team-folder ./portal-exchange --team-trust ./portal-trust.yaml
+dailies depends PORTAL-51 --team-folder ./portal-exchange --team-trust ./portal-trust.yaml --json
+```
+
+In signed mode the receiver accepts matching source IDs and names with authorized
+projects, valid signatures and revisions at or above the configured floor.
+The dashboard shows **Signed snapshots required**. If the trust file is missing
+or invalid, the reader withholds all team reports. Remove an entry from the local
+trust file to withdraw that publisher. The running viewer reloads the trust file.
+For restart-safe replay protection, advance the local `minimum_revision` through
+your trusted channel as checkpoints are accepted. Between restarts, the viewer
+also keeps the newest usable revision it has seen in memory. A restore can carry
+the same tracker UUID, so pause the replaced publisher before reusing a key.
 
 ## If a report looks wrong
 
 - **Stale** means the last publication is over 24 hours old. Check the displayed publication time, ask the contributor to publish again and allow time for sync.
 - **Invalid snapshot** can appear while the sync client replaces a file. The viewer retries incomplete reads and preserves the last valid copy in memory. Only regular snapshot files are accepted.
 - **Missing, delayed or incomplete** means Dailies may be showing an earlier valid copy. Check local file availability and the publisher's clock. The running viewer can retain a verified copy in memory. A fresh viewer can only read files present on disk.
-- **Conflicting snapshots** means different copies claim the same publisher and revision. The reader withholds that revision and every later one from the same source while it sees the disagreement. It can still show a consistent earlier report and other contributors. Pause both publishers. Verify which tracker should continue, preserve the conflicting files for review outside the watched folder, reconcile the work and publish from one tracker. A higher revision alone cannot identify the right copy. If a sync provider silently overwrites a file or a reader loses its cache, a conflict can disappear. This folder view cannot authenticate or revoke a device.
+- **Conflicting snapshots** means different copies claim the same publisher and revision. The reader withholds that revision and every later one from the same source while it sees the disagreement. It can still show a consistent earlier report and other contributors. Pause both publishers. Verify which tracker should continue, preserve the conflicting files for review outside the watched folder, reconcile the work and publish from one tracker. A higher revision alone cannot identify the right copy. If a sync provider silently overwrites a file or a reader loses its cache, a conflict can disappear. Signed mode checks publisher keys and scope against a local trust file. Device enrollment and recovery are separate controls.
 - A snapshot is limited to 16 MiB. For a larger selection, split projects across dedicated folders. Each dashboard reads one folder.
 
 For printable updates, see [reports](reports.md). For shared development standards, see [team rules](teams.md).

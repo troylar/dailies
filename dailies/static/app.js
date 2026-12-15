@@ -2238,6 +2238,7 @@ function teamWorkspace(board) {
         `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
     </select></label>
     <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    ${data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
     ${warnings}${incomplete}

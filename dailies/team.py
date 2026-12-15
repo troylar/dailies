@@ -9,11 +9,17 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from . import policy, privacy, reports, roadmap, sharing
-from .tracker import require
+from .tracker import Error, require
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SOURCES = 500
+MAX_TRUST = 128 * 1024
+EXCHANGE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+SIGNING_DOMAIN = b"dailies.team.snapshot.v1\0"
 STALE = 24 * 3600
 SOURCE = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 GITHUB = re.compile(
@@ -134,9 +140,100 @@ def validate(doc):
     )
 
 
-def publish(store, folder, projects, owner, include_roadmap=False):
+def signed_scope(exchange, doc):
+    return SIGNING_DOMAIN + encoded([exchange, doc])
+
+
+def check_signature(bundle, exchange, public):
+    require(
+        set(bundle) == {"snapshot", "sha256", "exchange", "signature"}
+        and bundle["exchange"] == exchange
+        and isinstance(bundle["signature"], str)
+        and re.fullmatch("[0-9a-f]{128}", bundle["signature"]),
+        "Expected a signed snapshot for this exchange.",
+    )
+    try:
+        Ed25519PublicKey.from_public_bytes(public).verify(
+            bytes.fromhex(bundle["signature"]), signed_scope(exchange, bundle["snapshot"])
+        )
+    except InvalidSignature as exc:
+        raise Error("Team snapshot signature failed.") from exc
+
+
+def authorized(doc, record):
+    return (
+        record is not None
+        and doc["owner"] == record["owner"]
+        and all(row["project"] in record["projects"] for row in doc["issues"])
+    )
+
+
+def check_publisher(bundle, trust):
+    doc = bundle["snapshot"]
+    record = trust["publishers"].get(doc["source"])
+    require(authorized(doc, record), "Team snapshot is outside its trusted publisher scope.")
+    check_signature(bundle, trust["exchange"], bytes.fromhex(record["public_key"]))
+
+
+def outside_shared(path, folder, message):
+    require(
+        not path.absolute().is_relative_to(folder.absolute())
+        and not path.resolve().is_relative_to(folder.resolve()),
+        message,
+    )
+
+
+def trust_file(path, folder):
+    outside_shared(path, folder, "Keep the trust file outside the shared folder.")
+    try:
+        raw = read_regular(path, MAX_TRUST)
+        trust = policy.load_yaml(raw.decode("utf-8"))
+    except (UnicodeError, policy.ConfigError, OverflowError) as exc:
+        raise Error("Invalid team trust YAML.") from exc
+    require(
+        isinstance(trust, dict)
+        and set(trust) == {"version", "exchange", "publishers"}
+        and type(trust["version"]) is int
+        and trust["version"] == 1
+        and isinstance(trust["exchange"], str)
+        and EXCHANGE.fullmatch(trust["exchange"])
+        and isinstance(trust["publishers"], dict)
+        and len(trust["publishers"]) <= MAX_SOURCES,
+        "Invalid team trust file.",
+    )
+    for source, record in trust["publishers"].items():
+        require(
+            SOURCE.fullmatch(source)
+            and isinstance(record, dict)
+            and set(record) == {"public_key", "owner", "projects", "minimum_revision"}
+            and isinstance(record["public_key"], str)
+            and re.fullmatch("[0-9a-f]{64}", record["public_key"])
+            and label(record["owner"])
+            and policy.sequence(record["projects"])
+            and type(record["minimum_revision"]) is int
+            and 0 < record["minimum_revision"] < 2**53,
+            "Invalid trusted team publisher.",
+        )
+        record["projects"] = frozenset(record["projects"])
+    return trust
+
+
+def publish(store, folder, projects, owner, include_roadmap=False, *, exchange=None, signing_key=None):
     """Serialize publication and keep the preceding generation for incomplete syncs."""
+    from .kits import sealing_key
+
     folder = Path(folder).expanduser()
+    require(bool(exchange) == bool(signing_key), "Use --exchange and --signing-key together.")
+    require(not exchange or EXCHANGE.fullmatch(exchange), "Choose a lowercase exchange name.")
+    key = None
+    if signing_key:
+        key_path = Path(signing_key).expanduser()
+        outside_shared(key_path, folder, "Keep the signing key outside the shared folder.")
+        key = sealing_key(key_path)
+
+    def own_signature(bundle):
+        check_signature(bundle, exchange, key.public_key().public_bytes_raw())
+
     require(folder.is_dir(), "Choose an existing shared folder.")
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
@@ -146,7 +243,7 @@ def publish(store, folder, projects, owner, include_roadmap=False):
         revision = int(metadata.get("team_revision", 0)) + 1
         for existing in folder.glob(f"dailies-{source}-*.json"):
             try:
-                prior = read_file(existing)
+                prior = read_file(existing, own_signature if key else None)
             except (OSError, ValueError, RecursionError):
                 continue
             require(
@@ -173,7 +270,10 @@ def publish(store, folder, projects, owner, include_roadmap=False):
                 issue["roadmap"] = roadmap.public(rows[issue["key"]].get("roadmap", {}))
         privacy.screen(doc, "team snapshot")
         validate(doc)
-        payload = encoded(dict(snapshot=doc, sha256=digest(doc)))
+        bundle = dict(snapshot=doc, sha256=digest(doc))
+        if key:
+            bundle.update(exchange=exchange, signature=key.sign(signed_scope(exchange, doc)).hex())
+        payload = encoded(bundle)
         require(len(payload) <= MAX_BYTES, "Snapshot exceeds 16 MiB. Publish a smaller project scope.")
         target = folder / f"dailies-{source}-{revision % 2}.json"
         store.db.execute("INSERT OR REPLACE INTO metadata VALUES ('team_revision',?)", (str(revision),))
@@ -190,7 +290,7 @@ def publish(store, folder, projects, owner, include_roadmap=False):
     return dict(source=source, revision=revision, file=str(target), issues=len(rows))
 
 
-def read_file(path):
+def read_regular(path, limit):
     expected = path.lstat()
     require(stat.S_ISREG(expected.st_mode), "Expected a regular snapshot file.")
     flags = (
@@ -205,32 +305,68 @@ def read_file(path):
             stat.S_ISREG(opened.st_mode) and os.path.samestat(expected, opened),
             "Snapshot changed before it could be opened.",
         )
-        raw = stream.read(MAX_BYTES + 1)
-    require(len(raw) <= MAX_BYTES, "Team snapshot too large.")
-    bundle = json.loads(raw, object_pairs_hook=policy.unique_object)
-    require(isinstance(bundle, dict) and set(bundle) == {"snapshot", "sha256"}, "Incomplete snapshot.")
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, "Team exchange file too large.")
+    return raw
+
+
+def read_file(path, verify=None):
+    bundle = json.loads(read_regular(path, MAX_BYTES), object_pairs_hook=policy.unique_object)
+    require(isinstance(bundle, dict) and "snapshot" in bundle, "Incomplete snapshot.")
+    if verify is None:
+        require(set(bundle) == {"snapshot", "sha256"}, "Incomplete snapshot or trusted mode required.")
+    else:
+        require("sha256" in bundle, "Incomplete snapshot.")
     doc = bundle["snapshot"]
     validate(doc)
     require(
         path.name.startswith(f"dailies-{doc['source']}-") and digest(doc) == bundle["sha256"],
         "Snapshot identity or checksum mismatch.",
     )
+    if verify:
+        verify(bundle)
     return doc
 
 
 class Folder:
     """Keep the last verified revision while a sync client replaces or delays files."""
 
-    def __init__(self, path):
+    def __init__(self, path, trust=None):
         self.path = Path(path).expanduser()
+        self.trust_path = Path(trust).expanduser() if trust else None
+        self.trust = None
         self.lock = Lock()
         self.signature = None
         self.files = {}
         self.latest = {}
         self.warnings = []
 
+    def _update_trust(self):
+        trust = trust_file(self.trust_path, self.path)
+        if trust == self.trust:
+            return
+        if self.trust and self.trust["exchange"] == trust["exchange"]:
+            old, new = self.trust["publishers"], trust["publishers"]
+            self.latest = {
+                source: doc
+                for source, doc in self.latest.items()
+                if authorized(doc, new.get(source))
+                and doc["revision"] >= new[source]["minimum_revision"]
+                and old[source]["public_key"] == new[source]["public_key"]
+            }
+        else:
+            self.latest.clear()
+        self.signature = None
+        self.files.clear()
+        self.trust = trust
+
     def read(self, now):
         with self.lock:
+            if self.trust_path:
+                try:
+                    self._update_trust()
+                except (OSError, ValueError, RecursionError):
+                    return [], ["Team trust file unavailable or invalid. Reports withheld."]
             try:
                 require(self.path.is_dir(), "Folder unavailable.")
                 paths = sorted(self.path.glob("dailies-*.json"))
@@ -247,20 +383,27 @@ class Folder:
                 self.signature = signature if len(self.files) == len(paths) else None
             return list(self.latest.values()), self.warnings.copy()
 
+    def _verify(self, bundle):
+        check_publisher(bundle, self.trust)
+
     def _refresh(self, paths, signature, now):
         warnings = []
         incoming = {}
+        below_checkpoint = set()
         current = {}
         for path, stamp in zip(paths, signature, strict=True):
             try:
-                doc = self.files.get(stamp) or read_file(path)
+                doc = self.files.get(stamp) or read_file(path, self._verify if self.trust else None)
                 require(doc["published"] <= now + 300, "Check publisher clock.")
             except (OSError, ValueError, RecursionError):
                 warnings.append(f"Incomplete or invalid snapshot · {path.name}")
                 continue
             current[stamp] = doc
             source = doc["source"]
-            incoming.setdefault(source, {}).setdefault(doc["revision"], []).append(doc)
+            if self.trust and doc["revision"] < self.trust["publishers"][source]["minimum_revision"]:
+                below_checkpoint.add(source)
+            else:
+                incoming.setdefault(source, {}).setdefault(doc["revision"], []).append(doc)
         self.files = current
         for source, versions in incoming.items():
             top = max(versions)
@@ -287,6 +430,8 @@ class Folder:
                 )
             else:
                 self.latest[source] = versions[top][0]
+        for source in sorted(below_checkpoint - incoming.keys()):
+            warnings.append(f"No snapshot reaches the trusted checkpoint · {source}")
         for source in self.latest.keys() - incoming.keys():
             warnings.append(f"Missing snapshot · {self.latest[source]['owner']} · showing previous report")
         self.warnings = warnings

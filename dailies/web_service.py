@@ -23,7 +23,9 @@ PORT_BUSY = "Dashboard port is already in use. Choose another port or omit --por
 FAILED_BIND = b"\0\0"
 
 
-def folder_identity(path):
+def folder_identity(path, trust=None):
+    if trust:
+        return seen.digest("signed-team-folder", path, trust)
     return seen.digest("team-folder", path) if path else None
 
 
@@ -121,7 +123,7 @@ def spawn(root, path, options):
             team=bool(options["team_folder"]),
         )
         if state["team"]:
-            state["folder"] = folder_identity(options["team_folder"])
+            state["folder"] = folder_identity(options["team_folder"], options.get("team_trust"))
         write_snapshot(root / "running.json", json.dumps(state))
         parent.sendall(b"1")
         state.pop("folder", None)
@@ -156,7 +158,7 @@ def control(root, action, path, options):
         and all(type(state[k]) is bool for k in ("edit", "team", "demo")),
         "Invalid dashboard state. Run dailies web stop.",
     )
-    expected = folder_identity(options["team_folder"])
+    expected = folder_identity(options["team_folder"], options.get("team_trust"))
     recorded = state.pop("folder", None)
     require(
         recorded is None or (state["team"] and isinstance(recorded, str) and len(recorded) == 64),
@@ -179,8 +181,11 @@ def command(path, action, as_json, **options):
     require(not options["demo"] or not (options["edit"] or options["team_folder"]), "Use the demo alone.")
     require(0 <= options["port"] <= 65535, "Choose a port from 0 to 65535.")
     path = Path(path).expanduser().absolute()
-    if options["team_folder"]:
-        options["team_folder"] = str(Path(options["team_folder"]).expanduser().resolve())
+    require(not options.get("team_trust") or options["team_folder"], "Use --team-trust with --team-folder.")
+    for name in ("team_folder", "team_trust"):
+        if options.get(name):
+            path_option = Path(options[name]).expanduser()
+            options[name] = str(path_option.resolve() if name == "team_folder" else path_option.absolute())
     launch = action == "start" and not options["no_open"] and not as_json
     options["no_open"] = True
     root = private_root(path)
