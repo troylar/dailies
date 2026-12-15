@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Storage check": ("Inspect storage", "recovery.md#storage-check"),
         "Formatted notes": ("Format a note", "start.md#formatted-notes"),
         "Decision log": ("Find decisions", "web.md#decision-log"),
         "Revision evidence": ("Check revisions", "preflight.md#bind-a-receipt-to-a-pull-request"),

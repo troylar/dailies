@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Storage check
+
+Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Encryption remains unavailable.
+
+`dailies storage-check`
+
+[Inspect storage](docs/recovery.md#storage-check) · [#106](https://github.com/troylar/dailies/issues/106)
+
 ### Formatted notes
 
 Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.

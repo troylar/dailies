@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Storage check": 106,
             "Formatted notes": 104,
             "Decision log": 102,
             "Revision evidence": 100,
@@ -34,6 +35,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Storage check",
+                "Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Encryption remains unavailable.",
+                "dailies storage-check",
+            ),
             (
                 "Formatted notes",
                 "Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.",

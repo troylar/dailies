@@ -107,3 +107,12 @@ summaries **only in the disposable copy**, and restores into a new file. The ord
 and the complete JSON results of `list` and `show` must match the original, which is checked again
 after recovery. File paths and SQLite page layouts can differ. This fixture has no managed policy.
 For managed projects, the separate recovery hold described above still applies.
+
+## Storage check
+
+The preview command `dailies storage-check --json` reports an inventory for the selected local database. It never starts a migration. **Dailies does not encrypt the database or backups in this preview.** The command always returns `ready: false`. A successful exit means it produced a report.
+
+- The byte count includes SQLite sidecars. The free-space estimate compares space on the same volume with two additional copies for staging and backup. Changing data, filesystem quotas, encryption overhead and separate destinations can change actual requirements.
+- For a live database, the check skips SQLite inspection if it finds WAL mode or journal files. Leave these files in place. Never sync or move them independently.
+- To check an existing private offline backup, run `DAILIES_DB=/absolute/path/to/backup.db dailies storage-check`. Keep writers stopped. The preview checks for the current schema number and three core tables, then runs SQLite’s quick check on rollback-mode snapshots. This cannot verify every event, establish provenance or prove recovery.
+- An unchecked, inaccessible or unfamiliar file needs investigation. Keep the original. A protected migration still requires a supported provider, key recovery, a verified encrypted backup, a writer lock and tested recovery from interrupted cutover.

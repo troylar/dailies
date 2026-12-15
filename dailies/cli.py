@@ -39,7 +39,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy backup restore",
+    "Manage local data": "policy backup restore storage-check",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -144,6 +144,8 @@ Start here
     operation.add_argument("--skills", action="store_true", help="refresh existing managed skills offline")
     update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
+    storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
+    storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -544,6 +546,10 @@ def main(args):
         from .web import serve
 
         return serve(path, **opts)
+    if action == "storage-check":
+        from . import readiness
+
+        return readiness.show(path, as_json)
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):

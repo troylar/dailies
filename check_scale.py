@@ -8,7 +8,18 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, decisions, display, handoff, web, web_activity, web_forecast, web_overview
+from dailies import (
+    dashboard,
+    decisions,
+    display,
+    handoff,
+    readiness,
+    recovery,
+    web,
+    web_activity,
+    web_forecast,
+    web_overview,
+)
 from dailies.demo import forecast_demo
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -244,6 +255,12 @@ def exercise():
             assert [row["key"] for row in match["items"]] == ["A-999"]
             print(f"Search 10000 decisions and 1000 issues {(time.perf_counter() - started) * 1000:.1f} ms")
             print("Events", store.db.execute("SELECT count(*) FROM events").fetchone()[0])
+        offline = Path(folder) / "offline.db"
+        recovery.snapshot(path, offline)
+        started = time.perf_counter()
+        report = readiness.inspect(offline)
+        assert report["integrity"] == "quick-check passed" and not report["ready"]
+        print(f"Offline storage check {(time.perf_counter() - started) * 1000:.1f} ms")
 
 
 if __name__ == "__main__":
