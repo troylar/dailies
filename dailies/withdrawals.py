@@ -5,7 +5,7 @@ import os
 import uuid
 from pathlib import Path
 
-from . import privacy, rollouts
+from . import decisions, privacy, rollouts
 from .display import clock
 from .tracker import require
 
@@ -43,6 +43,7 @@ def notes(db, key):
 
 
 def receipt(db, seq, uid):
+    require(len(uid) == 32 and all(c in "0123456789abcdef" for c in uid), INVALID)
     folder = directory(db)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, INVALID)
@@ -76,10 +77,16 @@ def audit(store, key, targets, actor, user):
     at = max(store.clock(), feature.events[-1]["at"])
     changes = []
     for seq, uid in targets:
-        [entry] = feature.change(
-            "record", at, actor, user, topic=TOPIC, payload={"note": uid, "target": f"{lineage}:{seq}"}
-        )
-        entry.update(detail="Note withdrawn", check_in=True)
+        if seq == "decision":
+            topic, payload, detail = (
+                decisions.TOPIC,
+                {"action": "redacted", "decision": uid},
+                "Decision redacted",
+            )
+        else:
+            topic, payload, detail = TOPIC, {"note": uid, "target": f"{lineage}:{seq}"}, "Note withdrawn"
+        [entry] = feature.change("record", at, actor, user, topic=topic, payload=payload)
+        entry.update(detail=detail, check_in=True)
         changes.append(entry)
     store.append(feature, changes)
 
@@ -135,8 +142,7 @@ def reconcile(store):
         require(path.name.endswith(".receipt") and path.is_file(), INVALID)
         seq, _, uid = path.stem.partition("-")
         require(
-            seq.isdecimal()
-            and 0 < int(seq) < 2**63
+            (seq == "decision" or (seq.isdecimal() and 0 < int(seq) < 2**63))
             and len(uid) == 32
             and all(c in "0123456789abcdef" for c in uid)
             and not path.is_symlink()
@@ -144,6 +150,15 @@ def reconcile(store):
             and path.read_bytes() == uid.encode(),
             INVALID,
         )
+        if seq == "decision":
+            if decisions.available(store.db):
+                decision = store.db.execute(
+                    "UPDATE decisions SET body=NULL WHERE id=? AND body IS NOT NULL RETURNING feature",
+                    (uid,),
+                ).fetchone()
+                if decision:
+                    pending.setdefault(decision[0], []).append((seq, uid))
+            continue
         row = store.db.execute("SELECT feature,event FROM events WHERE seq=?", (int(seq),)).fetchone()
         if row:
             key, raw = row

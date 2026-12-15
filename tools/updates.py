@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Decision recovery": ("Verify a revision", "web.md#decision-log"),
         "Note withdrawal": ("Withdraw a note", "recovery.md#withdraw-a-note"),
         "Sensitive content": ("Review screening limits", "recovery.md#sensitive-content"),
         "Recovery interruption": ("Check a restore", "recovery.md#encrypted-backup"),

@@ -109,7 +109,7 @@ Use the returned decision ID for `ID`. Append the returned fragment to the same 
 
 **Withdrawal is irreversible in the current store.** Inspect the exact issue and decision first. Only when authorized, run `dailies decision APP-42 --redact "$ID"`. The stable reference and attribution remain. The text is removed from the active decision table and search. An open finder refreshes every two seconds while visible. The generic event trail and handoff previews never include the decision body.
 
-This is logical withdrawal. It cannot erase older database copies, SQLite storage remnants, clipboard contents, command histories or prior exports. Restoring an older backup can restore the text. Follow your organization's incident process for sensitive material. Never enter credentials.
+This is logical withdrawal. It cannot erase older database copies, SQLite storage remnants, clipboard contents, command histories or prior exports. For new redactions, [local receipts](recovery.md#withdraw-a-note) let the same account reapply the withdrawal during restore. Verify the original ID shows **Withdrawn** and the replacement link still works. Without the receipt, an older backup can restore the text. Follow your organization's incident process for sensitive material. Never enter credentials.
 
 ## Resume summary
 

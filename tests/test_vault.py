@@ -154,12 +154,17 @@ class Vault(unittest.TestCase):
         with patch.dict(os.environ, HOME=str(self.root.parent)):
             self.command("plan", "A", "Example")
             self.command("note", "A", "Synthetic private note")
+            decision = json.loads(self.command("decision", "A", "--add", "Private decision", "--json"))[
+                "decision"
+            ]
             self.command("backup", str(backup))
+            self.command("decision", "A", "--redact", decision)
             uid = json.loads(self.command("withdraw", "A", "--json"))[0]["note"]
             self.command("withdraw", "A", "--note", uid)
             with patch.dict(os.environ, DAILIES_DB=str(target)):
                 self.command("restore", str(backup))
                 output = self.command("timeline", "A", "--json")
+                self.assertIn("Withdrawn", self.command("decision", "A", "--show", decision))
                 self.assertNotIn("Synthetic private note", output)
                 self.assertIn("[Note withdrawn]", output)
 

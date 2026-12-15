@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Decision recovery": 122,
       "Note withdrawal": 120,
       "Sensitive content": 118,
       "Recovery interruption": 116,
@@ -29,6 +30,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Decision recovery",
+        "New decision redactions leave local receipts so restoring an older backup can preserve the withdrawal and replacement link.",
+        "dailies decision --help"
+      ],
       [
         "Note withdrawal",
         "Withdraw a specific note by ID. Local receipts reapply the marker during a restore under the same account.",

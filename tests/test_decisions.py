@@ -22,6 +22,7 @@ class Decisions(unittest.TestCase):
         self.enterContext(
             patch.dict(
                 os.environ,
+                HOME=temp.name,
                 DAILIES_DB=str(self.path),
                 DAILIES_USER="Sam",
                 DAILIES_FEATURE="",
@@ -79,6 +80,31 @@ class Decisions(unittest.TestCase):
         self.assertEqual(lookup, self.decision("--show", first))
         self.assertEqual(web.view(restore, "view=lookup&q=caf%C3%A9", None, False)[2]["items"], [])
         self.assertIn("Choose a library", self.command("search", "library"))
+
+    def test_older_backups(self):
+        before = self.path.with_name("before.db")
+        recovery.snapshot(self.path, before)
+        first = self.decision("--add", "Original text")["decision"]
+        current = self.decision("--add", "New text", "--supersede", first)["decision"]
+        archive = self.path.with_name("archive.db")
+        recovery.snapshot(self.path, archive)
+        seq = self.store.latest_sequence()
+        with patch("dailies.withdrawals.receipt", side_effect=OSError), self.assertRaises(OSError):
+            self.decision("--redact", first)
+        self.assertEqual(self.store.latest_sequence(), seq)
+        self.assertIn("Original text", self.command("search", "Original"))
+        self.decision("--redact", first)
+        for i, src in enumerate((before, archive, self.path)):
+            dest = self.path.with_name(f"out{i}.db")
+            recovery.snapshot(src, dest, restore=True)
+            self.assertFalse(web.view(dest, "view=lookup&q=Original", None, False)[2]["items"])
+            if src != before:
+                row = web.view(dest, f"view=lookup&key=A&decision={first}", None, False)[2]["items"][0]
+                self.assertIsNone(row["text"])
+                self.assertEqual(row["replacement"], current)
+                with patch.dict(os.environ, DAILIES_DB=str(dest)):
+                    self.assertIn("New text", self.command("search", "New"))
+                    self.assertEqual(self.command("timeline", "A", "--json").count("Decision redacted"), 1)
 
     def test_order_and_rollback(self):
         with patch.object(self.store, "append", side_effect=Error("stop")), self.assertRaises(Error):

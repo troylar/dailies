@@ -349,6 +349,8 @@ class Store:
                 if binding:
                     changes.append(rollouts.transition(feature, binding, t))
             self.append(feature, changes)
+            if action == "decision" and data.get("redact"):
+                withdrawals.receipt(self.db, "decision", data["redact"])
             return changes
 
     def append(self, feature, changes):
