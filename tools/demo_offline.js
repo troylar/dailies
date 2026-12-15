@@ -109,7 +109,10 @@
       const taskScope = demo.scopes[project]?.[params.get("milestone")]?.[params.get("taskIssue")];
       response.overview = {...(demo.overview[project] || demo.overview[""]), taskScope};
     }
-    if (mode === "briefing") response.briefing = demo.briefing[project] || demo.briefing[""];
+    if (mode === "briefing") {
+      const windows = demo.briefing[project] || demo.briefing[""];
+      response.briefing = windows[Number(params.get("days"))] || windows[1];
+    }
     if (mode === "activity") {
       response.activity = activityWindow(Number(params.get("hours")), page, new Set(matches.map(row => row.key)));
     }

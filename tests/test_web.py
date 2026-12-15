@@ -599,6 +599,26 @@ class WebTests(unittest.TestCase):
             self.assertNotIn("Needs attention", output.getvalue())
             self.assertFalse(empty.exists())
 
+    def test_offline_demo_has_real_calendar_windows(self):
+        from tools.demo_html import snapshot
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = snapshot(Path(folder))
+        windows = data["briefing"]["Portal"]
+        self.assertEqual(set(windows), {1, 3, 7})
+        for days, stats in ((1, (0, 0)), (3, (1, 0)), (7, (1, 1))):
+            with self.subTest(days=days):
+                briefing = windows[days]
+                changes = {entry["key"]: entry for entry in briefing["changes"]}
+                self.assertNotIn("PORTAL-52", changes)
+                counts = changes["PORTAL-51"]["counts"]
+                self.assertEqual((counts["added"], counts["finished"]), stats)
+                waiting = next(entry for entry in briefing["focus"] if entry["key"] == "PORTAL-51")
+                self.assertIn("Support to approve", waiting["text"])
+        self.assertEqual(windows[1]["overall"], windows[7]["overall"])
+        self.assertEqual(data["briefing"][""][7]["days"], 7)
+        self.assertIn("PORTAL-52", data["issues"])
+
     def test_loopback_refresh_and_routes(self):
         with web.server(self.path, 0, False) as http:
             self.assertEqual(http.server_address[0], "127.0.0.1")

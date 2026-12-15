@@ -49,6 +49,11 @@ To make a copy for another machine, build the standalone demo from the repositor
 python -m tools.demo_html Dailies-Demo.html
 ```
 
+Open **Briefing** in the standalone demo and select **Portal**. The three-day window
+includes an extra verification task for the profile recovery rollout. The seven-day
+window also includes the browser verification that finished earlier in the week.
+The billing guide received a check-in and stays out of the recap.
+
 Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, all six views and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
 
 ### Explore freely

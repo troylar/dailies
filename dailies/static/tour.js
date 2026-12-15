@@ -108,10 +108,10 @@ const chapters = [
   },
   {
     id: "briefing", label: "Daily briefing", view: "briefing", project: "Portal",
-    title: "What changed today?",
-    story: "The briefing compares the opening plan with the latest work. Completed tasks and newly added scope are counted separately.",
-    try: "Preview the standup text. Use the copy button if you want to keep this sample.",
-    cli: "dailies today API-24 --json\ndailies publish GH-52 --demo -o update.html\ndailies publish GH-52 --demo -o update.md",
+    title: "What happened while I was away?",
+    story: "The briefing compares the opening plan with the latest work. Change the time window to catch up on finished tasks, added scope and outstanding decisions.",
+    try: "Switch to the last seven days, then preview the standup text for that window.",
+    cli: "dailies briefing --project Portal --days 7 --json\ndailies publish GH-52 --demo -o update.html\ndailies publish GH-52 --demo -o update.md",
     detail: "You can use a template to publish an issue as HTML or Markdown. Choose an output folder and audience explicitly. The demo report command creates a sample file when run in your own terminal."
   },
   {

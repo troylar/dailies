@@ -1970,7 +1970,7 @@ function briefingView(brief) {
   const progress = progressView(brief);
   return `<div class="overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
       <p class="quiet">${esc(scope)} · ${esc(span)} · Updated ${esc(time(brief.at))}</p></div>
-      ${window.dailiesSnapshot ? "" : `<label class="agent-range">Time window <select id="briefing-days">${choices}</select></label>`}</div>
+      <label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
     ${multiDay ? recap + progress : progress + recap}`;
 }
 

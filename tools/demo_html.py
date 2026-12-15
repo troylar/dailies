@@ -12,9 +12,52 @@ from urllib.parse import urlencode
 from dailies import web
 from dailies.storage import Store
 from dailies.web_activity import WINDOWS
+from dailies.web_overview import BRIEFING_DAYS
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_TIME = 1780412400  # Fixed sample day for repeatable builds.
+
+
+def seed_catchup(store):
+    """Give the offline briefing real changes at each calendar boundary."""
+    old = SAMPLE_TIME - 10 * 86400
+    last_week = SAMPLE_TIME - 5 * 86400
+    two_days_ago = SAMPLE_TIME - 2 * 86400
+    key = "PORTAL-51"
+    store.write(
+        key,
+        "plan",
+        "Riley",
+        title="Roll out profile recovery to customer support",
+        project="Portal",
+        now=old,
+    )
+    store.write(key, "add", "Riley", name="Verify recovery with a second browser", now=old)
+    store.write(key, "add", "Riley", name="Review the release instructions", now=old)
+    store.write(key, "start", "Riley", id=1, now=last_week - 1800)
+    store.write(key, "done", "Riley", id=1, detail="Recovery passed in Safari and Chromium.", now=last_week)
+    store.write(key, "add", "Sam", name="Check the expired-link copy", now=two_days_ago)
+    store.write(
+        key,
+        "wait",
+        "Riley",
+        id=2,
+        user="Riley",
+        detail="Support to approve the release instructions.",
+        now=SAMPLE_TIME - 3600,
+    )
+
+    key = "PORTAL-52"
+    store.write(key, "plan", "Sam", title="Refresh the billing guide", project="Portal", now=old)
+    store.write(key, "add", "Sam", name="Confirm new invoice fields", now=old)
+    store.write(
+        key,
+        "note",
+        "Sam",
+        detail="Checked in. Still parked until the billing review.",
+        check_in=True,
+        now=SAMPLE_TIME - 60,
+    )
 
 
 def snapshot(folder):
@@ -22,6 +65,7 @@ def snapshot(folder):
     store = Store(path, clock=lambda: SAMPLE_TIME)
     with closing(store.db):
         web.populate_demo(store)
+        seed_catchup(store)
     web.team_demo(folder, SAMPLE_TIME)
     shared = web.team.Folder(folder)
 
@@ -60,7 +104,10 @@ def snapshot(folder):
         "issues": issues,
         "overview": overview,
         "scopes": scopes,
-        "briefing": {p: read(view="briefing", project=p)["briefing"] for p in ["", *projects]},
+        "briefing": {
+            p: {days: read(view="briefing", project=p, days=days)["briefing"] for days in BRIEFING_DAYS}
+            for p in ["", *projects]
+        },
         "activity": activity,
         "activityPageSize": web.web_activity.ISSUES_PER_PAGE,
         "forecast": {
