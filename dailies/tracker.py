@@ -189,6 +189,13 @@ class Delivery:
     def finished(self):
         return bool(self.stages) and self.index == len(self.stages)
 
+    def replay(self, e):
+        """Project delivery events, including a policy's first stage assignment."""
+        if e["kind"] in ("stages", "stage"):
+            self.apply(e)
+        elif e["kind"] == "policy" and not self.stages:
+            self.apply(dict(kind="stages", names=e["profile"]["stages"], at=e["at"]))
+
     def apply(self, e):
         t = e["at"]
         if e["kind"] == "stages":
@@ -313,8 +320,7 @@ class Feature:
         if kind == "resume":
             for sid in self.live_sessions.values():
                 self.sessions[sid]["last"] = e["at"]
-        if kind in ("stages", "stage"):
-            self.delivery.apply(e)
+        self.delivery.replay(e)
         if kind == "correct":
             if e["id"] is None:
                 self.title = e["title"]
@@ -324,8 +330,6 @@ class Feature:
             self.parent = e["parent"]
         if kind == "policy":
             self.profile = e["profile"]
-            if not self.delivery.stages:
-                self.delivery.apply(dict(kind="stages", names=self.profile["stages"], at=e["at"]))
             for lane, names in self.profile.get("workflows", {}).items():
                 if lane not in self.flows and not self.profile["managed"]["hold"]:
                     self.flows[lane] = Flow()

@@ -90,6 +90,14 @@ class PolicyPilot(unittest.TestCase):
     def apply(self, store, path, **kw):
         return rollouts.activate(store, "Portal", path, **kw)
 
+    def test_workflow_inspection_after_policy_supplies_stages(self):
+        self.a.write("A", "plan", "Sam", title="Demo", project="Portal")
+        self.apply(self.a, self.one, **self.first)
+        self.a.write("A", "stage", "Sam", name="build")
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["workflow", "A", "--json"])
+        self.assertIsNone(json.loads(out.getvalue())["state"])
+
     def test_project_budget_across_issues(self):
         cap = dict(rules(), attachments={"max_project_mib": 2})
         self.apply(self.a, self.bundle(41, cap, file="cap"), **self.first)

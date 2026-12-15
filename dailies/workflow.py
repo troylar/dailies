@@ -73,8 +73,7 @@ def history(feature, source):
     revisions = set()
     delivery = Delivery()
     for index, event in enumerate(feature.events):
-        if event["kind"] in ("stage", "stages"):
-            delivery.apply(event)
+        delivery.replay(event)
         if not event.get("workflow_receipt"):
             receipts.clear()
             continue
