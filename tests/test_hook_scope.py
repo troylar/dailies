@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dailies import cli, hook_scope, hooks, web
+from dailies import changelog, cli, hook_scope, hooks, web, withdrawals
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -76,6 +76,14 @@ class Scope(unittest.TestCase):
         self.assertIn("timeout  ·  note attempted  ·  hook accepted", self.command("--status", self.uid))
         with self.assertRaisesRegex(Error, "withdrawn"):
             hook_scope.report(self.store, "B", self.uid)
+
+    def test_legacy_records_do_not_offer_unusable_delivery_links(self):
+        feature = self.store.read("A")
+        for payload in [None, [], {}, {"note": False}, {"note": "invalid"}]:
+            event = dict(at=1000, kind="record", actor="demo", topic=withdrawals.TOPIC, payload=payload)
+            entry = changelog.web_entry(feature, event, 2)
+            self.assertNotIn("withdrawal", entry)
+            self.assertNotEqual(entry["label"], "Note withdrawn")
 
     def test_web_status(self):
         self.send("Receiver")

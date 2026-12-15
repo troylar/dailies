@@ -1,6 +1,7 @@
 """Offline release notes and a short, human-readable issue history."""
 
 import json
+import re
 import sys
 import textwrap
 from datetime import datetime
@@ -516,8 +517,9 @@ def web_entry(feature, event, position):
     item = dict(entry(feature, event), position=position)
     if event["kind"] == "record" and event.get("topic") == withdrawals.TOPIC:
         payload = event.get("payload")
-        if isinstance(payload, dict) and isinstance(payload.get("note"), str):
-            item.update(label="Note withdrawn", text="Local history updated", withdrawal=payload["note"])
+        uid = payload.get("note") if isinstance(payload, dict) else None
+        if isinstance(uid, str) and re.fullmatch("[0-9a-f]{32}", uid):
+            item.update(label="Note withdrawn", text="Local history updated", withdrawal=uid)
     if event["kind"] == "note" and event.get("markdown") is True:
         item["markdown"] = True
     task_id = item.get("task_id")
