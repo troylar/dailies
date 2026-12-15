@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Background dashboard": 197,
             "Issue filters": 192,
             "Project budgets": 190,
             "Storage breakdown": 188,
@@ -74,6 +75,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Background dashboard",
+                "Keep the local dashboard running after closing the terminal. Find its URL with web status and end it with web stop.",
+                "dailies web start",
+            ),
             (
                 "Issue filters",
                 "Narrow the Issues sidebar by status or combine several states across the backlog.",

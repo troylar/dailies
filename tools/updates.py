@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Background dashboard": ("Manage the server", "web.md#background-dashboard"),
         "Issue filters": ("Filter by status", "web.md#filter-issues-by-status"),
         "Project budgets": ("Set a project limit", "web.md#project-attachment-budgets"),
         "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),

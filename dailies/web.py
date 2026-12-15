@@ -566,6 +566,8 @@ def edit_task(path, payload):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 5
+
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
         personal = (
@@ -738,7 +740,7 @@ def populate_demo(store):
     review_demo(store)
 
 
-def serve(path, *, demo, port, no_open, team_folder=None, edit=False):
+def serve(path, *, demo, port, no_open, team_folder=None, edit=False, run=None):
     require(not (demo and edit), "The demo is read-only.")
     require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
     with TemporaryDirectory() as folder:
@@ -752,6 +754,9 @@ def serve(path, *, demo, port, no_open, team_folder=None, edit=False):
             team_demo(folder, started)
         shared = team.Folder(team_folder) if team_folder else None
         with server(path, port, demo, shared, sample_time=started if demo else None, edit=edit) as http:
+            if run:
+                run(http)
+                return 0
             url = f"http://127.0.0.1:{http.server_port}/"
             if demo:
                 url += "#view=team&tour=team"

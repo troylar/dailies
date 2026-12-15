@@ -20,6 +20,8 @@ For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. Report
 
 ## Plan and report
 
+For a requested background dashboard on macOS or Linux, check `web status --json` for the current workspace first. Use `web start --no-open` when explicitly requested. Keep edits and team folders opt-in. Use `web stop` for that managed instance only when requested. Never stop a server by port or PID. Foreground servers remain separate.
+
 Use `list --status open` for undelivered work. Repeat `--status` to combine filters. `in-progress` includes active work and pending workflow or delivery steps. `done` requires recorded delivery. Report `tasks-done` separately. A filtered list cannot establish overall completion.
 
 Use `dailies storage --json` for filesystem totals. Only request `--breakdown` when inspecting database contents is appropriate. It can unlock a vault. Reusable pages remain inside the database. Keep unknown categories explicit and never add logical payload sizes to allocated bytes.

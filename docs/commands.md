@@ -89,7 +89,7 @@ dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [-
 Open the local, live dashboard (read-only by default).
 
 ```text
-dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
+dailies web [-h] [--edit] [--json] [--demo] [--port PORT] [--no-open] [--team-folder DIR] [{start,status,stop}]
 ```
 
 ### list

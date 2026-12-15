@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Background dashboard
+
+Keep the local dashboard running after closing the terminal. Find its URL with web status and end it with web stop.
+
+`dailies web start`
+
+[Manage the server](web.md#background-dashboard) · [#197](https://github.com/troylar/dailies/issues/197)
+
 ### Issue filters
 
 Narrow the Issues sidebar by status or combine several states across the backlog.

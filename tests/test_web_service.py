@@ -1,0 +1,115 @@
+"""A background service belongs to one local workspace and never signals arbitrary processes."""
+
+import io
+import json
+import os
+import socket
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, web
+from dailies import web_service as service
+from dailies.tracker import Error
+
+
+class Background(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.home / "work.db"
+        self.enterContext(patch.dict(os.environ, HOME=str(self.home), DAILIES_DB=str(self.path)))
+
+    def call(self, *args):
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["web", *args, "--json"]), 0)
+            return json.loads(out.getvalue())
+
+    def test_lifecycle(self):
+        with self.assertRaises(Error):
+            self.call()
+        self.assertEqual(self.call("status"), dict(running=False))
+        self.addCleanup(self.call, "stop")
+        state = self.call("start")
+        self.assertFalse(state["edit"])
+        self.assertEqual(self.call("start"), state)
+        self.assertEqual(self.call("status"), state)
+        with self.assertRaisesRegex(Error, "already running"):
+            self.call("start", "--edit")
+        with patch.object(service.webbrowser, "open") as launch, redirect_stdout(io.StringIO()):
+            cli.main(["web", "start"])
+            launch.assert_called_once_with(state["url"])
+        client = HTTPConnection("127.0.0.1", state["port"], timeout=5)
+        client.request("GET", "/")
+        response = client.getresponse()
+        self.assertEqual(response.status, 200)
+        response.read()
+        client.close()
+        with patch.dict(os.environ, DAILIES_DB=str(self.home / "other.db")):
+            try:
+                other = self.call("start", "--edit", "--team-folder", str(self.home))
+                self.assertTrue(other["edit"])
+                self.assertTrue(other["url"].endswith("#view=team"))
+                self.assertNotEqual(other["port"], state["port"])
+            finally:
+                self.call("stop")
+        self.assertEqual(self.call("status"), state)
+        self.assertFalse(self.call("stop")["running"])
+        self.assertFalse(self.call("stop")["running"])
+        self.assertTrue(self.call("start", "--demo")["demo"])
+
+    def test_busy_port_and_stale_state(self):
+        root = service.private_root(self.path)
+        marker = root / "running.json"
+        marker.write_text("stale")
+        with web.server(self.path, 0, False) as foreground:
+            with self.assertRaisesRegex(Error, "did not start"):
+                self.call("start", "--port", str(foreground.server_port))
+            self.assertFalse(self.call("stop")["running"])
+            self.assertTrue(foreground.socket.fileno() >= 0)
+        with patch.object(service, "running", return_value=True):
+            with self.assertRaisesRegex(Error, "Invalid dashboard"):
+                self.call("status")
+            with (
+                patch.object(service.time, "monotonic", side_effect=[0, 12]),
+                self.assertRaisesRegex(Error, "pending"),
+            ):
+                self.call("stop")
+        root.chmod(0o755)
+        with self.assertRaisesRegex(Error, "private"):
+            self.call("status")
+
+    def test_redirected_state_stays_untouched(self):
+        other = self.home / "elsewhere"
+        other.mkdir()
+        (self.home / ".local").symlink_to(other, target_is_directory=True)
+        with self.assertRaisesRegex(Error, "private"):
+            self.call("start")
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_launch_handshake(self):
+        root = service.private_root(self.path)
+        opts = dict(demo=False, edit=False, no_open=True, port=0, team_folder=None)
+        for ack in (b"", b"1"):
+            parent, child = socket.socketpair()
+            marker = root / "running.json"
+            marker.touch()
+            with (
+                ThreadPoolExecutor(1) as pool,
+                parent,
+                child,
+                patch.object(
+                    web.ThreadingHTTPServer, "handle_request", side_effect=marker.unlink
+                ) as request,
+            ):
+                parent.settimeout(5)
+                future = pool.submit(service.worker, root, child)
+                parent.sendall(json.dumps([str(self.path), opts]).encode() + b"\n")
+                self.assertEqual(len(parent.recv(2)), 2)
+                parent.sendall(ack)
+                parent.shutdown(socket.SHUT_WR)
+                future.result(5)
+                self.assertEqual(request.call_count, int(bool(ack)))

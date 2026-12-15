@@ -120,6 +120,15 @@ Start here
     browser.add_argument(
         "--edit", action="store_true", help="enable local links, task timers and wait requests"
     )
+    browser.add_argument(
+        "operation",
+        nargs="?",
+        choices=("start", "status", "stop"),
+        help="manage the background dashboard for this workspace",
+    )
+    browser.add_argument(
+        "--json", action="store_true", help="print background status without opening a browser"
+    )
     browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
     browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
     browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
@@ -703,6 +712,11 @@ def main(args):
 
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
     if action == "web":
+        if operation := opts.pop("operation"):
+            from . import web_service
+
+            return web_service.command(path, operation, as_json, **opts)
+        require(not as_json, "Use --json with web start, status or stop.")
         from .web import serve
 
         return serve(path, **opts)
