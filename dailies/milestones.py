@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from . import policy
+from . import policy, privacy
 from .tracker import IDLE, Feature, require
 
 
@@ -312,6 +312,7 @@ class Project:
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
             latest, _ = self._latest(False)
             if operation == "draft":
+                privacy.screen((self.project, user, agent, document), "milestone draft")
                 goals = validate(document, self.project, leaves)
                 # A handwritten first plan may omit both fields. Exported plans
                 # are tied to the original database, even before any approval.
@@ -349,6 +350,7 @@ class Project:
                 goals = json.loads(raw)
                 stale = base != draft_base
                 if operation == "apply":
+                    privacy.screen((user, goals), "milestone approval")
                     require(approved is None, "This plan was already applied.")
                     require(
                         not stale and revision == latest,

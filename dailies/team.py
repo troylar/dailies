@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
-from . import policy, reports, roadmap
+from . import policy, privacy, reports, roadmap
 from .tracker import require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -169,6 +169,7 @@ def publish(store, folder, projects, owner, include_roadmap=False):
         if include_roadmap:
             for issue in doc["issues"]:
                 issue["roadmap"] = roadmap.public(rows[issue["key"]].get("roadmap", {}))
+        privacy.screen(doc, "team snapshot")
         validate(doc)
         payload = encoded(dict(snapshot=doc, sha256=digest(doc)))
         require(len(payload) <= MAX_BYTES, "Snapshot exceeds 16 MiB. Publish a smaller project scope.")

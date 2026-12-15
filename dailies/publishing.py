@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from string import Template
 
+from . import privacy
 from .display import clock, duration, percent, remaining
 from .reports import snapshot
 from .tracker import Error, require
@@ -102,7 +103,10 @@ def publish(store, key, output, template=None, watch=False, interval=None):
             now = store.clock()
             report = snapshot(feature, "show", now, store.history(feature))
             report["stages"] = feature.delivery.report(now)
-            body = render(report, source.read_text(encoding="utf-8"), suffix == ".html")
+            template_body = source.read_text(encoding="utf-8")
+            privacy.screen((report, template_body), "report")
+            body = render(report, template_body, suffix == ".html")
+            privacy.screen(body, "rendered report")
             write_snapshot(path, body)
             print(f"{clock(now)}  {key}  →  {path}", flush=True)
             revision = latest

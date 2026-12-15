@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Sensitive content
+
+Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.
+
+`dailies note --help`
+
+[Review screening limits](recovery.md#sensitive-content) · [#118](https://github.com/troylar/dailies/issues/118)
+
 ### Recovery interruption
 
 Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.

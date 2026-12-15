@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Sensitive content": 118,
             "Recovery interruption": 116,
             "Offline conversion": 114,
             "Encrypted backup": 112,
@@ -39,6 +40,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Sensitive content",
+                "Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.",
+                "dailies note --help",
+            ),
             (
                 "Recovery interruption",
                 "Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.",

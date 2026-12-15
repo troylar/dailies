@@ -94,3 +94,7 @@ A rollout can create many feature events or none when there is no open work. For
 After [restoring a backup](recovery.md#restart-integrations-deliberately), compare the recovered cursor and event IDs with the downstream system before restarting the worker.
 
 [All commands](commands.md) · [Troubleshooting](help.md)
+
+### Blocked event pages
+
+Dailies checks each selected page [for sensitive content](recovery.md#sensitive-content) before writing it to stdout or invoking the hook. A rejected page leaves the named consumer at its preceding checkpoint. Earlier pages may already have reached the recipient. Pause the consumer and review the source locally before resuming.

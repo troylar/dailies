@@ -191,3 +191,13 @@ There is no in-place replacement. No old client, hook or running process is swit
 ### Interrupted restore
 
 Only the final rename publishes the verified file in the new directory. If a process stops before reporting success, run `dailies info --json` with `DAILIES_DB` set to the new destination. A locked or incomplete destination must stay unused. Check key access and retry from the original archive into another unused directory. If the workspace opens, verify its history and holds before use. The process-interruption rehearsal does not establish power-loss durability.
+
+## Sensitive content
+
+The preview checks issue updates locally before saving. This includes Markdown notes, decisions, links, planning fields, structured observations and task edits from the dashboard. Checks also run on milestone drafts and approvals, assistant branch activity, outgoing hook pages, team snapshots and status reports.
+
+A rejection such as **Blocked note** identifies the field and reason. Remove the value and describe the work instead, for example “Rotated the staging credential.” Use a reference to an approved internal record if needed. Avoid pasting sensitive data into a command, since shell history can retain it even if the write fails.
+
+- Checks recognize common password and API key assignments, private key headers, authorization values, some token formats and URLs containing credentials. Ordinary examples can trigger a warning. Encoded values, unfamiliar formats and personal or financial information can pass through.
+- Existing records remain readable. Backups and restores preserve original data. This check does not scrub earlier exports, scan file contents or provide comprehensive data loss prevention.
+- If sensitive material was already recorded, pause sharing, contact the authorized owner to revoke or rotate exposed credentials, and follow your incident process. Include previous recipients, backups and synced folders in the review. Replacing a report cannot recall existing copies.

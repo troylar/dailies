@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import decisions, hierarchy, roadmap, rollouts, vault
+from . import decisions, hierarchy, privacy, roadmap, rollouts, vault
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -132,6 +132,7 @@ class Store:
 
     def stage_defaults(self, project, names=(), clear=False):
         """Return effective stages and the managed rollout, if any."""
+        privacy.screen((project, names), "stage defaults")
         require(not (clear and names), "Use either stage names or --clear.")
         require(len(names) == len(set(names)), "Delivery stages must be distinct.")
         with self.db:
@@ -234,6 +235,17 @@ class Store:
             task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
 
     def write(self, key, action, actor, now=None, **data):
+        privacy.screen((key, actor, self.origin), "issue identity")
+        privacy.screen(
+            data,
+            {
+                "note": "note",
+                "decision": "decision",
+                "link": "link",
+                "record": "observation",
+                "roadmap": "planning fields",
+            }.get(action, "issue update"),
+        )
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             feature = self.read(key)
@@ -338,6 +350,7 @@ class Store:
 
     def append(self, feature, changes):
         """Append inside the caller's transaction and update the same projection."""
+        privacy.screen(changes, "event")
         self.db.executemany(
             "INSERT INTO events(feature,event) VALUES (?,?)",
             [(feature.key, json.dumps(e)) for e in changes],

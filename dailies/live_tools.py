@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
-from . import github_evidence, vault
+from . import github_evidence, privacy, vault
 from .tracker import IDLE, Error
 
 MAX_ROWS = 100
@@ -168,7 +168,9 @@ def ensure_tables(db):
 
 def record(db, item, directory, scope, provider, now):
     starting = item["outcome"] == "running"
-    refs = json.dumps(branch_refs(directory)) if starting else "[]"
+    branches = branch_refs(directory) if starting else []
+    privacy.screen((branches, item, scope, provider), "assistant activity")
+    refs = json.dumps(branches)
     with db:
         db.execute("BEGIN IMMEDIATE")
         ensure_tables(db)
@@ -246,6 +248,7 @@ def verify_pr(db, attempt):
     branch = github_branch(row[0]) if row else None
     if not branch:
         return
+    privacy.screen(branch, "assistant branch")
     pull = pull_on_branch(*branch)
     if pull:
         with db:

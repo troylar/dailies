@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 
+from . import privacy
 from .storage import Store
 from .tracker import Error, require
 
@@ -34,6 +35,7 @@ def dispatch(
     if name:
         require(argv, "Supply a trusted hook command after --.")
         selection = json.dumps([project, feature, kinds])
+        privacy.screen((name, project, feature, kinds), "hook selection")
         after = store.checkpoint(name, selection)
     # Bound one-shot runs even when a consumer appends a new observation.
     end = store.latest_sequence() if not follow else None
@@ -50,6 +52,7 @@ def dispatch(
             and (not kinds or e["kind"] in kinds)
         ]
         if entries:
+            privacy.screen(entries, "outbound events")
             payload = "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in entries)
             if name:
                 try:

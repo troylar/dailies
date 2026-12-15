@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Sensitive content": ("Review screening limits", "recovery.md#sensitive-content"),
         "Recovery interruption": ("Check a restore", "recovery.md#encrypted-backup"),
         "Offline conversion": ("Convert an offline copy", "recovery.md#offline-conversion"),
         "Encrypted backup": ("Restore a protected copy", "recovery.md#encrypted-backup"),
