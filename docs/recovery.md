@@ -110,7 +110,7 @@ For managed projects, the separate recovery hold described above still applies.
 
 ## Storage check
 
-The preview command `dailies storage-check --json` reports an inventory for the selected local database. It never starts a migration. **Dailies does not encrypt the database or backups in this preview.** The command always returns `ready: false`. A successful exit means it produced a report.
+The preview command `dailies storage-check --json` reports an inventory for the selected local database. It never starts a migration. **Existing databases and ordinary backups remain unencrypted by Dailies.** The command always returns `ready: false`. A successful exit means it produced a report.
 
 - The byte count includes SQLite sidecars. The free-space estimate compares space on the same volume with two additional copies for staging and backup. Changing data, filesystem quotas, encryption overhead and separate destinations can change actual requirements.
 - For a live database, the check skips SQLite inspection if it finds WAL mode or journal files. Leave these files in place. Never sync or move them independently.
@@ -128,4 +128,27 @@ python -B -m tools.storage_drill
 
 The rehearsal creates synthetic issues in a temporary directory and exports two revisions. It sets the schema version explicitly, compares every table after reopening in a child process and checks a restored copy with an independent temporary key. It also checks competing writers, memory temp mode, the absence of a known text marker in journal and WAL files, and rejection of a wrong key or ordinary SQLite reader.
 
-An exiting child tests the moments before and after replacement of a closed encrypted file. This does not simulate a power failure or establish durable recovery. A marker check cannot establish confidentiality. There is no production key custody, user data migration or protected mode in this preview. Never point rehearsal code at real records.
+An exiting child tests the moments before and after replacement of a closed encrypted file. This does not simulate a power failure or establish durable recovery. A marker check cannot establish confidentiality. The rehearsal is separate from the opt-in workspace below. It does not migrate user data. Never point rehearsal code at real records.
+
+## Protected workspaces
+
+**Preview for synthetic data only.** The optional provider encrypts the SQLite database of a new workspace. It does not upgrade your default database, encrypt earlier exports, or provide a recovery key. Loss of the OS key or workspace can mean permanent data loss. Use a disposable OS account for evaluation.
+
+From the preview checkout, in an isolated Python 3.13 environment, install the optional dependencies with `python -m pip install '.[protected]'`. Use macOS Keychain or a Linux desktop with an unlocked Secret Service in the same login session. Creating a workspace adds an entry to that service. No alternative credential backend is selected automatically.
+
+In a fresh shell, pick an unused absolute directory under a private local parent. Do not use a synced folder. These commands create a real workspace and an OS key entry.
+
+```text
+dailies vault-create "$HOME/Practice.vault"
+export DAILIES_DB="$HOME/Practice.vault"
+dailies info --json
+dailies plan EX-1 "Try a private plan" --project Practice
+dailies list
+dailies web --no-open
+```
+
+Check for `"protected": true` and schema 6 before entering sample work. Select the **directory** in every client, including the environment that launches your assistant. Use a matching preview CLI throughout. A shell without that setting continues to use the ordinary store. An older SQLite client cannot open the directory as a database.
+
+The workspace uses a random 256-bit key kept in the OS key service, an encrypted SQLCipher database and in-memory SQLite temp storage. The client checks the key and schema on open. Missing keys, missing data, unavailable providers and unexpected schemas stop access. Keep the original directory and account intact. Do not remove journals or initialize a replacement. A failed creation can leave a directory or key entry. Do not reuse that path.
+
+Ordinary CLI backups, restores, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or migration support.

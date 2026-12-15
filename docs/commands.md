@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 62 commands with `dailies` or `python -m dailies`.
+Use these 63 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -584,6 +584,14 @@ Inspect local storage without applying a migration.
 
 ```text
 dailies storage-check [-h] [--json]
+```
+
+### vault-create
+
+Create a new private SQLCipher workspace using the OS key service.
+
+```text
+dailies vault-create [-h] DIR.vault
 ```
 
 ## Report and integrate

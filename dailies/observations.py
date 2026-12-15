@@ -187,7 +187,7 @@ class Observations:
 
 
 def receive(provider, phase):
-    from . import live_tools
+    from . import live_tools, vault
     from .assistants import PROVIDERS
     from .storage import Store
 
@@ -209,7 +209,7 @@ def receive(provider, phase):
             require(Path(path).is_absolute(), "Missing launcher path")
         else:
             path = Path(env.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db").expanduser()
-            if not path.is_absolute() or not path.is_file():
+            if not path.is_absolute() or not (vault.selected(path) or path.is_file()):
                 return 0
         store = Store(path, existing=True)
         store.origin = PROVIDERS[provider].name + " · hook"
@@ -240,6 +240,15 @@ def receive(provider, phase):
                 )
                 if finished:
                     live_tools.schedule_pr(path, finished)
-    except (KeyError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, OSError):
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+        sqlite3.Error,
+        vault.driver().Error,
+        OSError,
+    ):
         print("Dailies skipped a callback. Check session context and dailies info.", file=sys.stderr)
     return 0

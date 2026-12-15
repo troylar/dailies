@@ -1,0 +1,149 @@
+"""Real SQLCipher with in-memory test key custody. Never contact an OS credential service."""
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from importlib.util import find_spec
+from pathlib import Path
+from threading import Thread
+from unittest.mock import Mock, patch
+from urllib.request import urlopen
+
+from dailies import assistants, cli, vault, web
+from dailies.storage import Store
+from dailies.tracker import Error
+
+
+class ProviderSelection(unittest.TestCase):
+    def test_backend(self):
+        for platform, module in (("linux", "SecretService"), ("darwin", "macOS")):
+            with (
+                patch.object(vault.sys, "platform", platform),
+                patch.object(vault.importlib, "import_module") as load,
+            ):
+                self.assertIs(vault.backend(), load.return_value.Keyring.return_value)
+                load.assert_called_once_with("keyring.backends." + module)
+
+
+@unittest.skipUnless(find_spec("sqlcipher3"), "Install the SQLCipher test provider on CPython 3.13")
+class Vault(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "private.vault"
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                DAILIES_DB=str(self.root),
+                DAILIES_USER="Sam",
+                DAILIES_SESSION="",
+                DAILIES_FEATURE="",
+            )
+        )
+        self.keys = {}
+        ring = self.enterContext(patch.object(vault, "backend")).return_value
+        ring.get_password.side_effect = lambda service, name: self.keys.get(name)
+        ring.set_password.side_effect = lambda service, name, secret: self.keys.update({name: secret})
+        self.command("vault-create", str(self.root))
+        (self.file,) = self.root.glob("*.cipher")
+
+    def command(self, *args):
+        with redirect_stdout(io.StringIO()) as output:
+            cli.main(list(args))
+        return output.getvalue()
+
+    def test_round_trip(self):
+        self.assertTrue(json.loads(self.command("info", "--json"))["protected"])
+        self.assertIn("SQLCipher", self.command("info"))
+        self.command("plan", "P-5", "Synthetic example", "--project", "Demo")
+        self.command("roadmap", "P-5", "--rank", "200")
+        self.command("add", "P-5", "Verify the example")
+        self.command("note", "P-5", "**Review**", "--markdown")
+        self.assertIn("Synthetic example", self.command("list"))
+        with closing(Store(self.root, existing=True).db) as db:
+            self.assertEqual(db.execute("PRAGMA temp_store").fetchone(), (2,))
+            self.assertEqual(db.execute("PRAGMA cipher_status").fetchone(), ("1",))
+            db.execute("BEGIN IMMEDIATE")
+            with (
+                closing(Store(self.root, existing=True).db) as other,
+                self.assertRaisesRegex(vault.driver().OperationalError, "locked"),
+            ):
+                other.execute("BEGIN IMMEDIATE")
+            db.rollback()
+            status, _, data = web.view(self.root, "view=work&key=P-5", None, False)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["issue"]["roadmap"]["rank"], 200)
+            self.assertIsNone(data["issue"]["catchup"])
+            for file in self.root.iterdir():
+                self.assertNotIn(b"Synthetic example", file.read_bytes())
+        with closing(sqlite3.connect(self.file)) as plain, self.assertRaises(sqlite3.DatabaseError):
+            plain.execute("SELECT * FROM events")
+        with self.assertRaisesRegex(Error, "directory itself"):
+            Store(self.file)
+        with self.assertRaisesRegex(Error, "unavailable"):
+            self.command("publish", "P-5", "--output", str(self.root / "report.html"))
+        self.assertFalse((self.root / "report.html").exists())
+        with self.assertRaisesRegex(Error, "unused"):
+            self.command("vault-create", str(self.root))
+
+    def test_launcher_and_unavailable_provider(self):
+        self.command("plan", "P", "Synthetic")
+        proc = Mock(return_value=Mock(wait=Mock(return_value=0)))
+        store = Store(self.root)
+        with closing(store.db), patch("shutil.which", return_value="codex"):
+            self.assertEqual(
+                assistants.launch(store, "P", "codex", "Sam", None, None, None, [], spawn=proc), 0
+            )
+        env = proc.call_args.kwargs["env"]
+        self.assertEqual(env["DAILIES_DB"], str(self.root))
+        self.assertNotIn(self.file.name, str(env))
+        self.assertNotIn(self.keys[self.file.stem], str(env))
+        with patch.object(vault, "backend", side_effect=RuntimeError("provider private detail")):
+            with self.assertRaisesRegex(Error, "locked") as caught:
+                Store(self.root, existing=True)
+            self.assertNotIn("private detail", str(caught.exception))
+        with patch.object(vault.importlib, "import_module", side_effect=ImportError):
+            with self.assertRaisesRegex(Error, "locked"):
+                Store(self.root, read_only=True)
+
+    def test_protected_page(self):
+        with web.server(self.root, 0, False) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=5) as response:
+                    self.assertIn(b"<html data-protected ", response.read())
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_locked(self):
+        before = self.file.read_bytes()
+        original = self.keys.pop(self.file.stem)
+        for args in [("list",), ("info",), ("plan", "B", "No fallback")]:
+            with self.assertRaisesRegex(Error, "locked"):
+                self.command(*args)
+        with self.assertRaisesRegex(Error, "locked"):
+            web.view(self.root, "view=work", None, False)
+        self.keys[self.file.stem] = "1" * 64
+        with self.assertRaisesRegex(Error, "locked") as caught:
+            self.command("list")
+        self.assertNotIn(original, str(caught.exception))
+        self.assertEqual(self.file.read_bytes(), before)
+        self.keys[self.file.stem] = original
+        with closing(Store(self.root).db) as db:
+            db.execute("PRAGMA user_version=99")
+        with self.assertRaisesRegex(Error, "locked"):
+            self.command("list")
+        self.file.unlink()
+        with self.assertRaisesRegex(Error, "locked"):
+            self.command("plan", "B", "Missing")
+        self.root.rename(self.root.with_name("retired.vault"))
+        with self.assertRaisesRegex(Error, "locked"):
+            self.command("list")
+        self.assertFalse(self.root.exists())

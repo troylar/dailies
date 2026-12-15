@@ -28,6 +28,7 @@ from . import (
     seen,
     team,
     team_view,
+    vault,
     web_activity,
     web_forecast,
     web_overview,
@@ -48,6 +49,7 @@ from .tracker import Error, is_routine, require, web_url
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
@@ -170,7 +172,7 @@ def view(
         board = team_view.dashboard(snapshots, warnings, now, params)
         return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
     if mode == "lookup":
-        require(not sample and path.is_file(), "Local search unavailable.")
+        require(not sample and (vault.selected(path) or path.is_file()), "Local search unavailable.")
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
@@ -187,7 +189,10 @@ def view(
                 ),
             )
     if mode == "handoff":
-        require(continuity.enabled() and not sample and path.is_file(), "Handoff preview unavailable.")
+        require(
+            continuity.enabled() and not sample and (vault.selected(path) or path.is_file()),
+            "Handoff preview unavailable.",
+        )
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
@@ -203,7 +208,7 @@ def view(
                 ),
             )
     require(mode in ("work", "portfolio", "briefing", "activity", "forecast"), "Unknown view.")
-    if not path.exists():
+    if not vault.selected(path) and not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
     store = Store(path, read_only=True)
     with closing(store.db):
@@ -218,7 +223,7 @@ def view(
                 (project,),
             ).fetchone()[0]
         viewer = "Riley" if sample else local_user()
-        root = None if sample else seen.folder(path, source, viewer)
+        root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
         priority_enabled = mode == "work" and root is not None
         saved_priorities = {}
         if priority_enabled:
@@ -307,7 +312,9 @@ def view(
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
-                detail["catchup"] = seen.details(store.db, root, feature, now)
+                detail["catchup"] = (
+                    None if vault.selected(path) else seen.details(store.db, root, feature, now)
+                )
                 detail["pickup"] = pickup(feature, detail["sessions"])
                 detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
                 if live_revision is not None:
@@ -383,7 +390,11 @@ def edit_task(path, payload):
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
-        personal = self.path in ("/api/seen", "/api/priority") and not self.server.sample
+        personal = (
+            self.path in ("/api/seen", "/api/priority")
+            and not self.server.sample
+            and not vault.selected(self.server.database)
+        )
         if not personal and (not self.server.edit or self.path != "/api/task"):
             self.send_error(404)
             return
@@ -405,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
                 priorities.save(self.server.database, local_user(), payload)
             else:
                 edit_task(self.server.database, payload)
-        except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:
+        except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:
             self.send_response(409)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -435,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
+            if route.path == "/" and vault.selected(self.server.database):
+                body = body.replace(b"<html ", b"<html data-protected ", 1)
         elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
             from . import updates
 
@@ -459,7 +472,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.shared,
                     sample_time=self.server.sample_time,
                 )
-            except (ValueError, sqlite3.Error, OSError):
+            except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
             if result is not None and self.server.edit:
                 result["editable"] = True

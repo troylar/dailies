@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Protected workspaces": 110,
             "Storage check": 106,
             "Formatted notes": 104,
             "Decision log": 102,
@@ -36,8 +37,13 @@ RELEASES = [
         },
         changes=[
             (
+                "Protected workspaces",
+                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Backup and migration remain unavailable.",
+                "dailies vault-create --help",
+            ),
+            (
                 "Storage check",
-                "Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Encryption remains unavailable.",
+                "Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Legacy databases stay unchanged.",
                 "dailies storage-check",
             ),
             (

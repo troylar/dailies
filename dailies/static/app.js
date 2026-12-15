@@ -1,5 +1,6 @@
 "use strict";
 const $ = (selector) => document.querySelector(selector);
+const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const appearance = $("#appearance");
 const themes = ["system", "light", "dark"];
 function setTheme(value) {
@@ -1581,7 +1582,7 @@ function render() {
     button.setAttribute("aria-pressed", String(active));
   });
   $("#workspace").classList.toggle("demo", data.demo);
-  $("#workspace").textContent = data.demo ? "Demo workspace" : "Local workspace";
+  $("#workspace").textContent = data.demo ? "Demo workspace" : protectedWorkspace ? "Protected workspace" : "Local workspace";
   $("#mode").textContent = data.editable ? "Local editing enabled for links, timers and wait requests." : data.demo
     ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
@@ -1765,6 +1766,12 @@ async function load(force = false) {
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;
+    if (protectedWorkspace) {
+      document.title = "Dailies · Workspace unavailable";
+      document.body.replaceChildren();
+      location.replace("/locked.html");
+      return;
+    }
     $("#connection").textContent = "Offline";
     $("#connection").className = "connection";
 

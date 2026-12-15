@@ -8,9 +8,17 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Protected workspaces
+
+Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Backup and migration remain unavailable.
+
+`dailies vault-create --help`
+
+[Try an encrypted workspace](docs/recovery.md#protected-workspaces) · [#110](https://github.com/troylar/dailies/issues/110)
+
 ### Storage check
 
-Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Encryption remains unavailable.
+Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Legacy databases stay unchanged.
 
 `dailies storage-check`
 

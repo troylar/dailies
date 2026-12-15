@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import welcome
+from . import vault, welcome
 from .publishing import write_snapshot
 from .rollouts import private_file
 from .tracker import Error, require
@@ -219,7 +219,7 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=s
     provider = PROVIDERS[assistant]
     executable = shutil.which(provider.command[0])
     require(executable, f"Cannot find {provider.command[0]} on PATH. Install the local CLI first.")
-    database = store.db.execute("PRAGMA database_list").fetchone()[2]
+    database = store.workspace or store.db.execute("PRAGMA database_list").fetchone()[2]
     require(database, "Assistant sessions need a local database file.")
     feature = store.read(key)
     require(feature.key, "Unknown feature. Create it with dailies plan first.")
@@ -259,7 +259,7 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=s
         try:
             store.write(key, "session", actor, operation=operation, detail=note, **identity)
             print(f"Dailies · {session} · {operation}", file=sys.stderr)
-        except (Error, sqlite3.Error) as exc:
+        except (Error, sqlite3.Error, vault.driver().Error) as exc:
             print(
                 f"dailies: Could not close {session}. {exc} Inspect dailies sessions {key}.",
                 file=sys.stderr,

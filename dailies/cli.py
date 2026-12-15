@@ -26,6 +26,7 @@ from . import (
     policy,
     policy_cli,
     roadmap,
+    vault,
 )
 from .demo import demo
 from .hooks import dispatch
@@ -39,7 +40,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy backup restore storage-check",
+    "Manage local data": "policy backup restore storage-check vault-create",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -144,6 +145,10 @@ Start here
     operation.add_argument("--skills", action="store_true", help="refresh existing managed skills offline")
     update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
+    create = sub.add_parser(
+        "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
+    )
+    create.add_argument("directory", type=clean, metavar="DIR.vault")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -481,18 +486,33 @@ def database_info(path, as_json):
     """Inspect the selected file without running any Store migrations."""
     schema = None
     if path != ":memory:":
-        file = Path(path).expanduser().resolve()
+        file = (
+            Path(path).expanduser().absolute()
+            if vault.selected(path)
+            else Path(path).expanduser().resolve()
+        )
         path = str(file)
-        if file.exists():
+        if vault.selected(path):
+            with closing(Store(path, read_only=True).db) as db:
+                schema = db.execute("PRAGMA user_version").fetchone()[0]
+        elif file.exists():
             with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
                 schema = db.execute("PRAGMA user_version").fetchone()[0]
     if as_json:
         print(
             json.dumps(
-                dict(version=__version__, database=path, schema=schema, supported_schema=SCHEMA_VERSION)
+                dict(
+                    version=__version__,
+                    database=path,
+                    schema=schema,
+                    supported_schema=SCHEMA_VERSION,
+                    **({"protected": True} if vault.selected(path) else {}),
+                )
             )
         )
         return
+    if vault.selected(path):
+        print("Protected workspace · SQLCipher")
     print(f"Dailies {__version__}  ·  supports schema {SCHEMA_VERSION}")
     print("Database", path)
     if schema is None:
@@ -538,6 +558,15 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "vault-create":
+        return vault.create(opts["directory"])
+    if vault.selected(path):
+        require(
+            action not in ("backup", "restore", "publish", "share", "events", "hook")
+            and not (action == "milestones" and opts["operation"] == "export")
+            and not (action == "update" and opts["apply"]),
+            "This operation is unavailable for protected workspaces.",
+        )
     if action == "update":
         from . import updates
 
@@ -583,7 +612,11 @@ def main(args):
     )
     # An empty installation can still show the onboarding hints. Never create
     # or silently migrate the user's database for an inspection.
-    memory = sample or path == ":memory:" or (query and not Path(path).expanduser().exists())
+    memory = (
+        sample
+        or path == ":memory:"
+        or (query and not vault.selected(path) and not Path(path).expanduser().exists())
+    )
     require(
         not (action == "events" and opts["follow"] and memory),
         "Create a plan in a persistent database before using dailies events --follow.",
@@ -843,7 +876,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
 def entrypoint():
     try:
         sys.exit(main(sys.argv[1:]))
-    except (Error, policy.ConfigError, sqlite3.Error, OSError) as e:
+    except (Error, policy.ConfigError, sqlite3.Error, vault.driver().Error, OSError) as e:
         sys.exit(f"dailies: {e}")
     except KeyboardInterrupt:
         sys.exit(130)

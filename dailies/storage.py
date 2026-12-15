@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import decisions, hierarchy, roadmap, rollouts
+from . import decisions, hierarchy, roadmap, rollouts, vault
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -16,10 +16,24 @@ SCHEMA_VERSION = 6
 
 
 class Store:
-    def __init__(self, path, *, clock=None, read_only=False, existing=False):
+    def __init__(self, path, *, clock=None, read_only=False, existing=False, _create_vault=False):
         self.clock = clock or time.time
         self.origin = "Python"
         self.binding = None
+        self.workspace = None
+        if vault.selected(path):
+            self.workspace = str(Path(path).expanduser().absolute())
+            self.db = vault.connect(
+                path,
+                read_only=read_only,
+                timeout=2 if read_only else 0.25 if existing else 8,
+                create=_create_vault,
+                schema=SCHEMA_VERSION,
+            )
+            if _create_vault:
+                self._initialize()
+            return
+        require(not vault.selected(Path(path).parent), "Select the .vault directory itself.")
         if read_only or existing:
             mode = "ro" if read_only else "rw"
             uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
@@ -34,6 +48,9 @@ class Store:
             if not path.exists():
                 path.touch(exist_ok=True, mode=0o600)
         self.db = sqlite3.connect(path, timeout=8)
+        self._initialize()
+
+    def _initialize(self):
         schema = self.db.execute("PRAGMA user_version").fetchone()[0]
         if schema > SCHEMA_VERSION:
             self.db.close()

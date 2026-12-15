@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
-from . import github_evidence
+from . import github_evidence, vault
 from .tracker import IDLE, Error
 
 MAX_ROWS = 100
@@ -256,7 +256,7 @@ def worker(path, attempt):
     try:
         with closing(Store(path, existing=True).db) as db:
             verify_pr(db, attempt)
-    except (Error, OSError, sqlite3.Error, KeyError, AttributeError, TypeError):
+    except (Error, OSError, sqlite3.Error, vault.driver().Error, KeyError, AttributeError, TypeError):
         # Offline, unauthenticated or incomplete responses leave the tool observation intact.
         return
 
@@ -264,7 +264,7 @@ def worker(path, attempt):
 def revision(db):
     try:
         return db.execute("SELECT max(revision) FROM live_tools").fetchone()[0]
-    except sqlite3.OperationalError as error:
+    except (sqlite3.OperationalError, vault.driver().OperationalError) as error:
         if str(error) != "no such table: live_tools":
             raise
         return None
