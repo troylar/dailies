@@ -56,7 +56,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-send team-receive events hook receipt record observe",
 }
 
@@ -246,6 +246,10 @@ Start here
         help="open the current workspace read-only to inspect database pages",
     )
     usage.add_argument("--json", action="store_true")
+    checkpoint = sub.add_parser(
+        "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
+    )
+    checkpoint.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -896,6 +900,12 @@ def main(args):
             imported=opts["import_day"],
             details=opts["breakdown"],
         )
+    if action == "withdrawal-checkpoint":
+        from . import withdrawals
+
+        with closing(Store(path, read_only=True).db) as db:
+            db.execute("BEGIN")
+            return policy_cli.show(withdrawals.checkpoint(db, list(withdrawals.receipts(db))), as_json)
     if action == "storage-check":
         from . import readiness
 

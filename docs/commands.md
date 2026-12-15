@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 93 commands with `dailies` or `python -m dailies`.
+Use these 94 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -710,6 +710,14 @@ List note IDs or withdraw a note from local history.
 dailies withdraw [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--status ID | --note ID] FEATURE
 ```
 
+### withdrawal-checkpoint
+
+Check local withdrawal receipts and print their recovery digest.
+
+```text
+dailies withdrawal-checkpoint [-h] [--json]
+```
+
 ### backup
 
 Back up to a new file or a .backup.vault directory for protected workspaces.
@@ -725,7 +733,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--json] file
+dailies restore [-h] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
