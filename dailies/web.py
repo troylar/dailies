@@ -18,6 +18,7 @@ from . import (
     changelog,
     continuity,
     decisions,
+    discussions,
     file_limits,
     handoff,
     hierarchy,
@@ -187,6 +188,19 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
+    if mode == "thread":
+        require(not sample and (vault.selected(path) or path.is_file()), discussions.UNAVAILABLE)
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            report = discussions.read(
+                store.db,
+                params.get("key"),
+                local_user(),
+                params.get("message"),
+                int(params["page"]) if "page" in params else None,
+            )
+            return 200, "", report
     if mode == "lookup":
         require(not sample and (vault.selected(path) or path.is_file()), "Local search unavailable.")
         store = Store(path, read_only=True)
@@ -425,6 +439,30 @@ def pickup(feature, sessions):
     return dict(sessions=sessions, highlights=list(latest.values()))
 
 
+def edit_thread(path, payload):
+    require(
+        isinstance(payload, dict)
+        and isinstance(payload.get("key"), str)
+        and payload["key"]
+        and isinstance(payload.get("op"), str),
+        "Choose a local thread.",
+    )
+    store = Store(path, existing=True)
+    store.origin = "Web"
+    with closing(store.db):
+        user = local_user()
+        return store.write(
+            payload["key"],
+            "thread",
+            user,
+            user=user,
+            **{
+                k: payload.get(k)
+                for k in ("op", "target", "text", "request_id", "task", "file", "revision", "reason")
+            },
+        )[0]["payload"]
+
+
 def edit_task(path, payload):
     """Only accept the issue and task operations exposed by the local form."""
     require(isinstance(payload, dict), "Expected a JSON object.")
@@ -472,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
             and not self.server.sample
             and not vault.selected(self.server.database)
         )
-        if not personal and (not self.server.edit or self.path != "/api/task"):
+        if not personal and (not self.server.edit or self.path not in ("/api/task", "/api/thread")):
             self.send_error(404)
             return
         if (
@@ -487,6 +525,14 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             require(0 < length <= 32768, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
+            if self.path == "/api/thread":
+                entry = edit_thread(self.server.database, payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(json.dumps(entry).encode())
+                return
             if self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
             elif self.path == "/api/priority":

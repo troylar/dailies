@@ -20,6 +20,8 @@ For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. Report
 
 ## Plan and report
 
+Read local discussions with `dailies thread KEY --json`. When asked to post, use `--new TITLE --text BODY` with an optional `--task ID` or `--file REVISION`, or `--reply ID --text BODY`. Reuse a request ID only on an identical retry. To correct a message, read its revision and use `--correct ID --revision N --reason WHY --text BODY`. Earlier versions remain local. Posting locally does not contact a teammate.
+
 For a title error, read the current event_count with `dailies show KEY --json`. Use `dailies correct KEY --title TITLE --reason WHY --revision N` with optional `--task ID`. Recheck competing changes before retrying. Earlier text remains in history. Never use corrections to remove sensitive data.
 
 For an explicit local shift rehearsal, read `shift KEY --json` and preview `handoff KEY` first. Distinguish verification from ownership transfer. Use only the supplied participant label, latest receipt and reviewed plan pin. Stop on drift. Never claim a remote delivery, approval or another person’s acceptance.

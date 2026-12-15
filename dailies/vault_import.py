@@ -5,7 +5,17 @@ import shutil
 from contextlib import closing
 from pathlib import Path
 
-from . import artifacts, decisions, hook_scope, live_tools, protected_copy, readiness, sharing, vault
+from . import (
+    artifacts,
+    decisions,
+    discussions,
+    hook_scope,
+    live_tools,
+    protected_copy,
+    readiness,
+    sharing,
+    vault,
+)
 from .storage import SCHEMA_VERSION, Store
 from .tracker import Error, require
 
@@ -23,6 +33,8 @@ def tables(db):
         hook_scope.ensure_table(db)
     if "file_blobs" in names:
         artifacts.ensure_blobs(db)
+    if "messages" in names:
+        discussions.ensure(db)
     if "file_versions" in names:
         artifacts.ensure_versions(db)
     if "attachments" in names:

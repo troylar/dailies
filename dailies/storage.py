@@ -351,6 +351,16 @@ class Store:
             if action == "describe":
                 require(feature.key and context is not None, "Choose an existing issue and a description.")
                 changes = []
+            elif action == "thread":
+                from . import discussions
+
+                entry = discussions.change(self.db, feature, t, self.origin, **data)
+                if entry.get("duplicate") or entry.get("private"):
+                    return [dict(payload=entry)]
+                changes = feature.change(
+                    "record", t, actor, data["user"], topic=discussions.TOPIC, payload=entry
+                )
+                changes[0].update(detail="Discussion · " + entry["action"], check_in=True)
             elif action == "attach":
                 require(feature.key, "Unknown issue.")
                 item = artifacts.change(

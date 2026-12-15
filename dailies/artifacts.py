@@ -230,6 +230,13 @@ def change(
             and not any(remove in i["parents"] for i in items.values()),
             "Retained evidence. Pinned or versioned files cannot be removed.",
         )
+        from . import discussions
+
+        require(
+            not discussions.available(db)
+            or not db.execute("SELECT 1 FROM messages WHERE file=?", (remove,)).fetchone(),
+            "A discussion cites this revision.",
+        )
         db.execute("DELETE FROM file_versions WHERE id=?", (remove,))
         db.execute("DELETE FROM attachments WHERE id=? AND feature=?", (remove, key))
         db.execute(

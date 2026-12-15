@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Discussions
+
+Discuss an exact file revision or task. Reply, correct a message with a reason, resolve or copy a local link.
+
+`dailies thread APP-7`
+
+[Discuss local work](docs/web.md#discussions) · [#161](https://github.com/troylar/dailies/issues/161)
+
 ### Title corrections
 
 Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.

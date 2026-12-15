@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Discussions": 161,
             "Title corrections": 163,
             "Attachment limits": 165,
             "Evidence storage": 164,
@@ -64,6 +65,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Discussions",
+                "Discuss an exact file revision or task. Reply, correct a message with a reason, resolve or copy a local link.",
+                "dailies thread APP-7",
+            ),
             (
                 "Title corrections",
                 "Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.",

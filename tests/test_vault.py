@@ -258,6 +258,16 @@ class Vault(unittest.TestCase):
             sample = self.root / "sample.txt"
             sample.write_text("Example evidence")
             original = old.write("X", "attach", "Sam", add=str(sample))[0]["payload"]["attachment"]
+            old.write(
+                "X",
+                "thread",
+                "Sam",
+                user="Sam",
+                op="new",
+                target="Review",
+                text="Verify evidence",
+                file=original,
+            )
             old.write("X", "attach", "Sam", pin=original, reason="Reviewed")
             sample.write_text("Updated evidence")
             old.write("X", "attach", "Sam", add=str(sample), base=original)
@@ -281,6 +291,7 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
+            self.assertIn("Verify evidence", self.command("thread", "X"))
             item, previous = json.loads(self.command("attach", "X", "--json"))
             self.assertEqual(item["parents"], [original])
             self.assertEqual(previous["pin"]["reason"], "Reviewed")

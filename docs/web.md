@@ -462,3 +462,44 @@ Corrections leave task IDs, timing, status, test results, external records
 and approvals alone. Original text stays in history. For sensitive content,
 stop sharing and use the withdrawal process where supported. A title correction
 cannot erase exposed data.
+
+## Discussions
+
+Select **Discussions** on a local issue, **Discuss** on a task, or **Discuss
+revision** beside an attachment. Start the server with `dailies web --edit`
+to post. A discussion on an older file continues to reference that exact
+revision. You cannot remove a cited file through ordinary cleanup.
+
+```sh
+dailies thread APP-7 --new 'Shift handoff' --task 2 --text 'Which revision did you check?' --request-id handoff-7
+dailies thread APP-7 --json
+```
+
+Use the returned message ID in place of ID below. For files, replace
+`--task 2` above with `--file REVISION_ID`. Use a unique request ID for
+each new message and reuse it on identical retries only.
+
+```sh
+dailies thread APP-7 --reply ID --text 'I verified revision 3.'
+dailies thread APP-7 --show ID
+dailies thread APP-7 --resolve ID
+```
+
+**Copy local link** opens the page containing the selected reply on the same
+local server. Use **In reply to** to see the parent. Read up to 20 entries
+per page with `--page 2` and reply up to eight levels deep. Use `--reopen`
+before replying to a resolved thread. Subject and body limits are 150 and
+2,000 printable characters on one line, respectively.
+
+Messages live in the local database and its backups. Only the operation
+and reference enter the event feed. Treat user labels as self-reported.
+Follow, mute and reset save local preferences for each viewer. They do
+not send notifications or share the thread. Keep sensitive material out
+of messages.
+
+To fix a message, choose **Correct message** and explain why. In the CLI,
+read its current revision with `dailies thread APP-7 --show ID --json`,
+then use `dailies thread APP-7 --correct ID --revision 1 --text 'I checked revision 4.' --reason 'Wrong version number'`
+if the message is still at version 1. A concurrent correction stops the
+save. The link stays the same. Original and intermediate versions remain
+in the database. Anyone with local edit access can correct a message.

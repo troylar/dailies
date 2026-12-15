@@ -97,6 +97,110 @@ const finder = document.createElement("dialog");
 finder.id = "finder";
 finder.setAttribute("aria-labelledby","find-title");
 document.body.append(finder);
+async function openThread(key, message="", anchor={}, page=null) {
+  if (window.dailiesSnapshot || !data || data.demo || $("dialog[open]")) return;
+  const dialog=document.createElement("dialog");
+  dialog.id="discussion";
+  dialog.setAttribute("aria-labelledby","discussion-title");
+  document.body.append(dialog);
+  dialog.innerHTML='<button class="text-action" data-close>Close</button><h2 id="discussion-title">Discussions</h2><div role="status">Loading…</div><section></section>';
+  const notice=dialog.querySelector("[role=status]");
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.showModal();
+  const params=new URLSearchParams({view:"thread"});
+  if(key) params.set("key",key);
+  if(message) params.set("message",message);
+  if(page) params.set("page",page);
+  try {
+    const response=await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"}});
+    if(!response.ok) throw new Error();
+    const report=await response.json();
+    if(!dialog.open) return;
+    key=report.key;
+    const root=report.thread;
+    const canPost=data.editable && !root?.closed;
+    const action=(op,label)=>`<button class="text-action" data-op="${op}">${label}</button>`;
+    const locationLabel=item=>item.task?"Task #"+item.task:item.file?"File revision "+item.file:"Issue";
+    const list=dialog.querySelector("section");
+    dialog.querySelector("h2").textContent=root?.title||"Discussions · "+key;
+    notice.textContent="";
+    list.innerHTML=`
+      ${root?`<button data-open="" class="text-action">← All discussions</button>
+        <p>${esc(key)} · ${esc(locationLabel(root))} · ${root.closed?"Resolved":"Open"} · ${root.replies} ${root.replies===1?"reply":"replies"} · ${esc(root.subscription==="reset"?"Default":root.subscription)}</p>
+        ${data.editable?(root.closed?action("reopen","Reopen"):action("resolve","Resolve"))+action("follow","Follow")+action("mute","Mute")+action("reset","Reset"):""}`:""}
+      ${!data.editable?"<p>Read only · Start <code>dailies web --edit</code> to post locally.</p>":""}
+      ${report.items.map(m=>`<article ${m.id===message?'class="focused"':""}>
+        ${root?"":`<button class="text-action" data-open="${esc(m.id)}">${esc(m.title)}</button><small>${esc(locationLabel(m))} · ${m.closed?"Resolved":"Open"} · ${m.replies} ${m.replies===1?"reply":"replies"}</small>`}
+        <small>${esc(m.author)} · ${instant(m.at)} · ${esc(m.origin||"Local")}</small>
+        ${m.parent?`<button class="text-action" data-open="${esc(m.parent)}">In reply to ↗</button>`:""}
+        <p>${esc(m.text)}</p>
+        ${m.correction?`<small>v${m.revision} · Corrected by ${esc(m.correction.author)} · ${instant(m.correction.at)} · ${esc(m.correction.reason)}</small>`:""}
+        ${data.editable?`<details><summary>Correct message</summary><form data-correct="${esc(m.id)}">
+          <label>Message<input name="body" maxlength="2000" value="${esc(m.text)}" required></label>
+          <label>Reason<input name="reason" maxlength="300" required></label>
+          <small>Earlier versions stay in local history.</small><button type="submit">Save correction</button>
+        </form></details>`:""}
+        <button class="text-action" data-copy="${esc(m.link)}">Copy local link</button>
+        ${root && canPost?`<button class="text-action" data-reply="${esc(m.id)}">Reply</button>`:""}
+      </article>`).join("") || "<p>No discussions yet.</p>"}
+      ${report.page>1?`<button data-page="${report.page-1}">Previous</button>`:""}
+      ${report.more?`<button data-page="${report.page+1}">Next</button>`:""}
+      ${canPost?`<form><strong>${root?"Reply to thread":"New discussion · "+esc(locationLabel(anchor))}</strong>
+        ${root?"":'<label>Subject<input name="subject" required maxlength="150"></label>'}
+        <label>Message<input name="body" required maxlength="2000"></label>
+        <button type="submit">Post locally</button></form>`:""}`;
+    let target=root?.id;
+    const form=list.querySelector(":scope > form");
+    for(const revisionForm of list.querySelectorAll("[data-correct]")) {
+      revisionForm.onsubmit=event=>{
+        event.preventDefault();
+        const m=report.items.find(item=>item.id===revisionForm.dataset.correct);
+        send({op:"correct",target:m.id,revision:m.revision,text:revisionForm.elements.body.value,reason:revisionForm.elements.reason.value});
+      };
+    }
+    const reload=(id,p=null)=>{dialog.close();openThread(key,id,{},p);};
+    async function send(payload) {
+      if(dialog.hasAttribute("aria-busy")) return;
+      dialog.setAttribute("aria-busy","true");
+      try {
+        const res=await fetch("/api/thread",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},body:JSON.stringify({key,...payload})});
+        const result=await res.json();
+        if(!res.ok) throw new Error(result.error);
+        if(dialog.open) reload(result.message);
+      } catch(error) {
+        notice.textContent=error.message;
+        notice.scrollIntoView();
+      } finally { dialog.removeAttribute("aria-busy"); }
+    }
+    list.onclick=async event=>{
+      const d=event.target.closest("button")?.dataset;
+      if(!d) return;
+      if(d.open!==undefined) reload(d.open);
+      if(d.page) reload(message,Number(d.page));
+      if(d.op) send({op:d.op,target:root.id});
+      if(d.reply) {
+        target=d.reply;
+        form.querySelector("strong").textContent="Reply to "+report.items.find(m=>m.id===target).text.slice(0,90);
+        form.elements.body.focus();
+      }
+      if(d.copy) {
+        const url=new URL(d.copy,location.origin+location.pathname).href;
+        try { await navigator.clipboard.writeText(url); event.target.textContent="Copied"; }
+        catch { notice.textContent=url; }
+      }
+    };
+    if(form) {
+      const request_id=crypto.randomUUID();
+      form.onsubmit=event=>{
+        event.preventDefault();
+        send({op:root?"reply":"new",target:target||form.elements.subject.value,text:form.elements.body.value,request_id,...anchor});
+      };
+    }
+    list.querySelector(".focused")?.scrollIntoView({block:"center"});
+  } catch { notice.textContent="Discussion unavailable on this device."; }
+}
+
 function openFinder(key="", decision="") {
   if (window.dailiesSnapshot || !data || data.demo || $("dialog[open]")) return;
   const scope = key || view === "team" ? "" : projectName;
@@ -768,6 +872,7 @@ function fileHistory(issue) {
         ${file.reason?`<p>${esc(file.reason)}</p>`:""}
         ${file.pin?`<p class="file-pin">Pinned · ${esc(file.pin.reason)} · ${esc(file.pin.author)} · ${instant(file.pin.at)}</p>`:""}
         <code>${esc(file.id)}</code>
+        ${!data.demo && !window.dailiesSnapshot?`<button class="text-action" data-discuss-file="${esc(file.id)}">Discuss revision</button>`:""}
         ${file.parents?.length?`<small>Based on ${file.parents.map(id=>esc(id.slice(0,8))).join(" + ")}${file.copied_from?" · Copied from "+esc(file.copied_from.slice(0,8)):""}</small>`:""}
       </div>`).join("")}</section>`).join("")}
     <p>Use <code>dailies attach</code> with the issue key and <code>--compare ID ID</code> to compare two revisions. Use <code>--get ID --output FILE</code> to save a copy outside protected workspaces.</p>
@@ -815,6 +920,7 @@ function taskRow(t, scoped, indent) {
   if (t.finished != null) clock.push("Finished "+instant(t.finished));
   const actions = [];
   if (!scoped && !data.demo) {
+    if (!window.dailiesSnapshot) actions.push(`<button class="task-action" data-discuss-task="${t.id}">Discuss</button>`);
     if (!window.dailiesSnapshot) actions.push(actionButton("correct",t.id,"Correct title"));
     actions.push(actionButton("link",t.id,icon("plus")+" Link"));
     const otherOwner = t.actor !== data.viewer || (t.user && t.user !== data.viewer);
@@ -1787,7 +1893,7 @@ function render() {
   });
   $("#workspace").classList.toggle("demo", data.demo);
   $("#workspace").textContent = data.demo ? "Demo workspace" : protectedWorkspace ? "Protected workspace" : "Local workspace";
-  $("#mode").textContent = data.editable ? "Local editing enabled for links, timers and wait requests." : data.demo
+  $("#mode").textContent = data.editable ? "Local editing enabled for discussions, issue details, links, timers and waits." : data.demo
     ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
   document.querySelectorAll("[data-view]").forEach((button) => {
@@ -1861,7 +1967,7 @@ function render() {
       ${!data.demo && !window.dailiesSnapshot ? actionButton("correct",null,"Correct title")+actionButton("describe",null,issue.description?"Edit description":"+ Description") : ""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
-    ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
     ${fileHistory(issue)}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
@@ -2391,6 +2497,10 @@ document.addEventListener("click", async (e) => {
     saveRoute();
     filter();
   }
+  if (button.id === "issue-discussions" || d.discussTask || d.discussFile) {
+    openThread(data.issue.key,"",d.discussTask?{task:Number(d.discussTask)}:d.discussFile?{file:d.discussFile}:{});
+    return;
+  }
   if (button.id === "issue-decisions") { openFinder(data.issue.key); return; }
   if (button.id === "preview-plan") { previewPlan(data.issue.key); return; }
   if (button.id === "copy-pickup") {
@@ -2436,7 +2546,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => location.reload());
-load().then(()=>{if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
+load().then(()=>{if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
   setInterval(() => {

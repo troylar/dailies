@@ -21,6 +21,7 @@ from . import (
     changelog,
     continuity,
     decisions,
+    discussions,
     display,
     environment,
     integrations,
@@ -41,7 +42,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -434,6 +435,7 @@ Start here
     a.add_argument("term", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--page", type=int, default=1)
+    discussions.register(cmd("thread", "Read or update local issue discussions"), clean)
     a = cmd("decision", "Record, compare or withdraw issue decisions")
     ops = a.add_mutually_exclusive_group()
     ops.add_argument("--add", type=clean, metavar="TEXT", help="use - to read one line from stdin")
@@ -715,6 +717,10 @@ def main(args):
         or (action == "shift" and opts["operation"] == "status")
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
+        or (
+            action == "thread"
+            and not any(opts[k] for k in ("new", "reply", "correct", *discussions.ACTIONS))
+        )
         or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
         or (action == "depends" and not (opts["add"] or opts["remove"]))
@@ -804,6 +810,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
                 )
             require(not opts["get"] or not store.workspace, "Cannot export from a protected workspace.")
             return artifacts.read(store.db, key, opts["get"], opts["output"], as_json)
+    if action == "thread":
+        return discussions.command(store, key, actor, as_json, **opts)
     if action == "decision":
         require(not opts["supersede"] or opts["add"], "--supersede requires --add.")
         if not (opts["add"] or opts["redact"]):

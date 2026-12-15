@@ -2113,3 +2113,12 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .file-version p { margin:.4rem 0; }
 .file-version b,.file-pin { color:var(--green); font-size:.9em; }
 .issue-files .file-pending { color:light-dark(#994116,#ffb588); }
+
+#discussion { width:min(650px,94vw); max-height:85dvh; overflow-wrap:anywhere; }
+#discussion [data-close] { float:right; }
+#discussion button { display:inline-flex; width:auto; height:auto; padding:7px 10px; white-space:normal; text-align:left; }
+#discussion article, #discussion form { padding:16px 12px; border-top:1px solid var(--surface-border); }
+#discussion .focused { border-inline-start:3px solid var(--green); background:var(--field); }
+#discussion small { display:block; color:var(--muted); }
+#discussion label { display:block; margin:12px 0; }
+#discussion input { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
