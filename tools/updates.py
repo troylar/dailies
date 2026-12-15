@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Decision log": ("Find decisions", "web.md#decision-log"),
         "Revision evidence": ("Check revisions", "preflight.md#bind-a-receipt-to-a-pull-request"),
         "Pinned drafts": ("Compare handoffs", "web.md#local-handoff-drafts"),
         "Resume summary": ("Return to an issue", "web.md#resume-summary"),

@@ -89,6 +89,28 @@ The issue list starts with **Recent changes** across all projects. Each issue sh
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
 
+## Decision log
+
+Open **Search local work** or press **Ctrl+K** (**⌘K** on Mac). Search issue keys, titles, projects, contributors, references, PR titles and decision text. Exact issue keys and decision IDs sort first. Set a project to limit results. From Team this opens a local search across your projects. Search does not inspect other people's shared files.
+
+On an issue, choose **Decision log**. Open a result to get a local link in the address bar. **Earlier decision** and **Replacement decision** follow the chain. A superseded entry stays readable until explicitly withdrawn.
+
+![An earlier decision with a link to the replacement](images/decision-log.png)
+
+```sh
+dailies decision APP-42 --add "Expire invitations after 48 hours" --json
+dailies decision APP-42
+dailies search "invitations" --project Portal
+dailies decision APP-42 --show "$ID"
+dailies decision APP-42 --add "Expire invitations after 24 hours" --supersede "$ID"
+```
+
+Use the returned decision ID for `ID`. Append the returned fragment to the same workspace's current dashboard URL. Use `--page 2` for the next 30 results. Pass `--add -` to read a single line from standard input instead of putting the text in shell history. The limit is 2,000 printable characters.
+
+**Withdrawal is irreversible in the current store.** Inspect the exact issue and decision first. Only when authorized, run `dailies decision APP-42 --redact "$ID"`. The stable reference and attribution remain. The text is removed from the active decision table and search. An open finder refreshes every two seconds while visible. The generic event trail and handoff previews never include the decision body.
+
+This is logical withdrawal. It cannot erase older database copies, SQLite storage remnants, clipboard contents, command histories or prior exports. Restoring an older backup can restore the text. Follow your organization's incident process for sensitive material. Never enter credentials.
+
 ## Resume summary
 
 Returning after time away? Enable this local preview for one command in a POSIX shell. Substitute an existing key.

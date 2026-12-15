@@ -19,6 +19,7 @@ from . import (
     assistants,
     changelog,
     continuity,
+    decisions,
     display,
     integrations,
     live_tools,
@@ -33,7 +34,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate run changelog update",
-    "Find work": "demo info watch web list attention show users milestones",
+    "Find work": "demo info watch web list search decision attention show users milestones",
     "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
@@ -214,6 +215,7 @@ Start here
             "watch",
             "show",
             "list",
+            "search",
             "today",
             "timeline",
             "activity",
@@ -331,6 +333,17 @@ Start here
         a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
         a.add_argument("--active", action="store_true", help="only currently running work")
 
+    a = cmd("search", "Find local work and decisions", False)
+    a.add_argument("term", type=clean)
+    a.add_argument("--project", type=clean)
+    a.add_argument("--page", type=int, default=1)
+    a = cmd("decision", "Record, compare or withdraw issue decisions")
+    ops = a.add_mutually_exclusive_group()
+    ops.add_argument("--add", type=clean, metavar="TEXT", help="use - to read one line from stdin")
+    ops.add_argument("--show", type=clean, metavar="ID")
+    ops.add_argument("--redact", type=clean, metavar="ID")
+    a.add_argument("--supersede", type=clean, metavar="ID")
+    a.add_argument("--page", type=int, default=1)
     a = cmd("list", "Show all features", False)
     filters(a)
     a.add_argument("--sort", choices=roadmap.SORTS)
@@ -535,6 +548,7 @@ def main(args):
         action
         in {
             "list",
+            "search",
             "show",
             "prs",
             "users",
@@ -549,6 +563,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
         or (action == "preflight" and not opts.get("source"))
@@ -577,6 +592,26 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "search":
+        store.db.execute("BEGIN")
+        return decisions.display(
+            decisions.search(store.db, opts["term"], project=opts["project"] or "", page=opts["page"] - 1),
+            as_json,
+        )
+    if action == "decision":
+        require(not opts["supersede"] or opts["add"], "--supersede requires --add.")
+        if not (opts["add"] or opts["redact"]):
+            store.db.execute("BEGIN")
+            report = decisions.search(store.db, key=key, uid=opts["show"] or "", page=opts["page"] - 1)
+            require(not opts["show"] or report["items"], "Unknown decision on this issue.")
+            return decisions.display(report, as_json)
+        require(opts["page"] == 1, "Page only applies to reads.")
+        if opts["add"] == "-":
+            opts["add"] = sys.stdin.readline(2002).rstrip("\r\n")
+        result = store.write(key, action, actor, **opts)[0]["payload"]
+        result["link"] = decisions.link(key, result["decision"])
+        print(json.dumps(result) if as_json else "Decision " + result["action"] + " · " + result["link"])
+        return
     if action == "handoff":
         from . import handoff
 

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Decision log
+
+Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.
+
+`dailies search TERM`
+
+[Find decisions](docs/web.md#decision-log) · [#102](https://github.com/troylar/dailies/issues/102)
+
 ### Revision evidence
 
 Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.

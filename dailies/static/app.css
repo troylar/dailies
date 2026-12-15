@@ -1988,3 +1988,15 @@ body:has(#releases[open]) { overflow: hidden; }
 #plan-draft pre { background:var(--surface); padding:16px; line-height:1.7; }
 #plan-draft button { display:inline-flex; width:auto; height:auto; margin-right:14px; white-space:nowrap; }
 #plan-draft #close-plan { float:right; }
+
+#global-find { color:var(--green); text-decoration:none; }
+#global-find kbd { color:var(--muted); font-size:11px; margin-left:8px; }
+#finder { width:min(680px,94vw); max-height:84dvh; }
+#finder h2 { overflow-wrap:anywhere; }
+#finder button { width:auto; height:auto; display:inline-flex; padding:6px 10px; }
+#close-finder { float:right; }
+#finder input { width:100%; padding:12px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
+#finder article { padding:14px 0; border-top:1px solid var(--surface-border); overflow-wrap:anywhere; }
+#finder small { display:block; color:var(--muted); font-size:13px; }
+#finder a { display:inline-block; margin-right:16px; color:var(--green); font-size:14px; }
+#finder article a:first-of-type { display:block; margin:5px 0; color:var(--ink); font-size:16px; font-weight:600; }

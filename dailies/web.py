@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import (
     changelog,
     continuity,
+    decisions,
     handoff,
     hierarchy,
     live_tools,
@@ -168,6 +169,23 @@ def view(
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
         return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
+    if mode == "lookup":
+        require(not sample and path.is_file(), "Local search unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            return (
+                200,
+                "",
+                decisions.search(
+                    store.db,
+                    params.get("q", ""),
+                    project=params.get("project", ""),
+                    key=params.get("key", ""),
+                    uid=params.get("decision", ""),
+                    page=int(params.get("page", 0)),
+                ),
+            )
     if mode == "handoff":
         require(continuity.enabled() and not sample and path.is_file(), "Handoff preview unavailable.")
         store = Store(path, read_only=True)

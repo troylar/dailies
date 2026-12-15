@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Decision log": 102,
             "Revision evidence": 100,
             "Pinned drafts": 98,
             "Resume summary": 96,
@@ -32,6 +33,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Decision log",
+                "Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.",
+                "dailies search TERM",
+            ),
             (
                 "Revision evidence",
                 "Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.",

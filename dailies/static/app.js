@@ -90,6 +90,98 @@ let activityHours = 1;
 let activityLane = "";
 let forecastHypothetical = false;
 const milestoneFolded = new Set();
+let localDecision = route.get("decision") || "";
+const finder = document.createElement("dialog");
+finder.id = "finder";
+finder.setAttribute("aria-labelledby","find-title");
+document.body.append(finder);
+function openFinder(key="", decision="") {
+  if (window.dailiesSnapshot || !data || data.demo || $("dialog[open]")) return;
+  const scope = key || view === "team" ? "" : projectName;
+  finder.innerHTML = `<button class="text-action" id="close-finder">Close</button>
+    <h2 id="find-title">${key ? "Decisions · "+esc(key) : "Search local work"}</h2>
+    ${key ? "" : '<input type="search" aria-label="Search local work" autocomplete="off" placeholder="Issue, person, reference or decision…">'}
+    <p role="status"></p><section></section>
+    <div class="pager"><button id="earlier-results">Previous</button><button id="later-results">Next</button></div>`;
+  const input = finder.querySelector("input"), results = finder.querySelector("section");
+  const status = finder.querySelector("[role=status]");
+  const earlier = $("#earlier-results"), later = $("#later-results");
+  let job, delay, index=0;
+  function clear() {
+    job?.abort();
+    clearTimeout(delay);
+    results.replaceChildren();
+    earlier.disabled = later.disabled = true;
+  }
+  async function lookup() {
+    const term = input?.value.trim() || "";
+    if (!key && !term) {
+      clear();
+      status.textContent = scope ? "Searching within "+scope : "Search all local projects";
+      return;
+    }
+    job?.abort();
+    const current = job = new AbortController();
+    const params = new URLSearchParams({view:"lookup",key,decision,q:term,project:scope,page:index});
+    try {
+      const r = await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"},signal:current.signal});
+      if (!r.ok) throw new Error();
+      const {items,more} = await r.json();
+      if (current.signal.aborted || !finder.open) return;
+      status.textContent = (scope ? scope+" · " : "") + (items.length ? "Page "+(index+1) : "No matching local records");
+      const html = items.map(row => {
+        const ref = id => "#" + new URLSearchParams({view:"work",issue:row.key,decision:id});
+        const state = !row.id ? "Issue" : row.text === null ? "Withdrawn" : row.replacement ? "Superseded" : "Decision";
+        return `<article>
+          <small>${esc(row.project)} / ${esc(row.key)} · ${state} · ${esc(when(row.at))}</small>
+          <a href="${esc(row.link)}">${esc(row.text ?? "Decision text withdrawn")}</a>
+          ${row.id ? `<small>${esc(row.actor)} · ${esc(row.origin || "Unknown source")}</small>` : ""}
+          ${row.previous ? `<a href="${esc(ref(row.previous))}">Earlier decision</a>` : ""}
+          ${row.replacement ? `<a href="${esc(ref(row.replacement))}">Replacement decision</a>` : ""}
+          ${row.id ? `<a href="${esc(ref(""))}">Open issue</a>` : ""}
+        </article>`;
+      }).join("");
+      const candidate = document.createElement("template");
+      candidate.innerHTML = html;
+      if (results.innerHTML !== candidate.innerHTML) results.replaceChildren(candidate.content);
+      earlier.disabled = index === 0;
+      later.disabled = !more;
+    } catch {
+      if (current.signal.aborted) return;
+      clear();
+      status.textContent = "Local search unavailable. Retrying…";
+    }
+  }
+  if (input) input.oninput = () => {
+    clear();
+    index=0;
+    delay=setTimeout(lookup,170);
+  };
+  earlier.onclick = () => {index--;clear();lookup();};
+  later.onclick = () => {index++;clear();lookup();};
+  $("#close-finder").onclick = () => finder.close();
+  const refresh = () => document.hidden ? clear() : lookup();
+  const timer=setInterval(refresh,2000);
+  document.addEventListener("visibilitychange",refresh);
+  finder.onclose=()=>{
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange",refresh);
+    clear();
+    finder.replaceChildren();
+    localDecision="";
+    saveRoute();
+  };
+  finder.showModal();
+  input?.focus();
+  lookup();
+}
+$("#global-find").onclick=()=>openFinder();
+document.addEventListener("keydown",e=>{
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k" && !window.dailiesSnapshot && data && !data.demo) {
+    e.preventDefault();
+    openFinder();
+  }
+});
 function resetMilestoneTasks() {
   taskIssue = "";
   taskPage = 0;
@@ -98,6 +190,7 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
+  if (view === "work" && localDecision) state.set("decision",localDecision);
   const order = view === "team" ? teamOrder : sortControl.value;
   if (planOrders.includes(order)) state.set("sort",order);
   if (mine && view==="work") state.set("mine","1");
@@ -1457,6 +1550,7 @@ $("#tour-toggle").onclick = () => visitChapter(tourIndex < 0 ? 0 : -1, "tour-nex
 
 function render() {
   const issue = data.issue;
+  $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
   renderTour();
   document.querySelectorAll(".tour-options button").forEach((button) => {
@@ -1538,6 +1632,7 @@ function render() {
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
+    ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-decisions" class="text-action">Decision log</button>' : ""}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}
@@ -1968,6 +2063,7 @@ document.addEventListener("click", async (e) => {
     saveRoute();
     filter();
   }
+  if (button.id === "issue-decisions") { openFinder(data.issue.key); return; }
   if (button.id === "preview-plan") { previewPlan(data.issue.key); return; }
   if (button.id === "copy-pickup") {
     const text = $("#pickup textarea");
@@ -2012,7 +2108,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => location.reload());
-load();
+load().then(()=>{if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
   setInterval(() => {
