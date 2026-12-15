@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Recovery interruption": 116,
             "Offline conversion": 114,
             "Encrypted backup": 112,
             "Protected workspaces": 110,
@@ -38,6 +39,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Recovery interruption",
+                "Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.",
+                "dailies restore --help",
+            ),
             (
                 "Offline conversion",
                 "Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.",

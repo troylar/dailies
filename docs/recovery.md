@@ -187,3 +187,7 @@ DAILIES_DB="$HOME/After.vault" dailies list --json
 ```
 
 There is no in-place replacement. No old client, hook or running process is switched by this command. A writer still using the original could create divergent history. Keep sharing disabled, retain the original files under your organization’s retention policy and check every client before considering a switch. The archive depends on its original OS key service. If conversion is interrupted, leave the incomplete directory alone and retry with a new name. If restoration is interrupted, restore again from the verified archive to another unused directory.
+
+### Interrupted restore
+
+Only the final rename publishes the verified file in the new directory. If a process stops before reporting success, run `dailies info --json` with `DAILIES_DB` set to the new destination. A locked or incomplete destination must stay unused. Check key access and retry from the original archive into another unused directory. If the workspace opens, verify its history and holds before use. The process-interruption rehearsal does not establish power-loss durability.

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Recovery interruption
+
+Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.
+
+`dailies restore --help`
+
+[Check a restore](recovery.md#encrypted-backup) · [#116](https://github.com/troylar/dailies/issues/116)
+
 ### Offline conversion
 
 Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.

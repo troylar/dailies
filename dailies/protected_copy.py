@@ -58,9 +58,16 @@ def finish(destination, expected, restore):
     with closing(Store(destination, _staged=True).db) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], vault.LOCKED)
     (staged,) = destination.glob("*.staged")
-    # Never replace a previous copy. SQLite has closed the rollback journal.
-    os.link(staged, staged.with_suffix(".cipher" if restore else ".snapshot"))
-    staged.unlink()
+    publish(staged, staged.with_suffix(".cipher" if restore else ".snapshot"))
+
+
+def publish(staged, final):
+    # Both names use the same random ID in the private directory created
+    # exclusively for this attempt. Never leave two links to one SQLite file.
+    require(not os.path.lexists(final) and staged.stat().st_nlink == 1, vault.LOCKED)
+    with staged.open("rb") as data:
+        os.fsync(data.fileno())
+    os.rename(staged, final)
 
 
 def transfer(source, destination, restore):

@@ -3,10 +3,55 @@
 import os
 import subprocess
 import sys
+from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from dailies import vault
+from dailies import protected_copy, recovery, vault
+
+
+def interrupted_restore(archive, target, after):
+    publish = protected_copy.publish
+
+    def interrupt(staged, final):
+        if after:
+            publish(staged, final)
+        os._exit(78)
+
+    with patch.object(protected_copy, "publish", interrupt):
+        recovery.snapshot(archive, target, restore=True)
+
+
+def interruption_drill(backup, run):
+    (archive,) = backup.glob("*.snapshot")
+    original = archive.read_bytes()
+    for after in (False, True):
+        target = backup.parent / f"cutover-{after}.vault"
+        process = get_context("spawn").Process(target=interrupted_restore, args=(backup, target, after))
+        process.start()
+        process.join(30)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        assert process.exitcode == 78
+        (file,) = target.iterdir()
+        try:
+            if after:
+                assert file.suffix == ".cipher" and file.stat().st_nlink == 1
+                assert "Synthetic activity" in run("list", "--json", workspace=target)
+            else:
+                assert file.suffix == ".staged"
+                try:
+                    run("list", workspace=target)
+                except subprocess.CalledProcessError as error:
+                    assert "Protected workspace locked" in error.stderr
+                else:
+                    raise AssertionError("Opened incomplete restore")
+            assert archive.read_bytes() == original
+        finally:
+            vault.backend().delete_password(vault.SERVICE, file.stem)
+    print("Interrupted before and after atomic restore publication. Archive unchanged.")
 
 
 def exercise():
@@ -44,6 +89,7 @@ def exercise():
             raise AssertionError("Unexpected access after synthetic key removal.")
         (archive,) = backup.glob("*.snapshot")
         try:
+            interruption_drill(backup, run)
             run("restore", str(backup), workspace=target)
         finally:
             vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)

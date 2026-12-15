@@ -194,7 +194,7 @@ class Vault(unittest.TestCase):
         self.command("plan", "A", "Before write")
         backup = self.root.with_name("first.backup.vault")
         with (
-            patch.object(protected_copy.os, "link", side_effect=OSError("disk full")),
+            patch.object(protected_copy.os, "rename", side_effect=OSError("disk full")),
             self.assertRaisesRegex(Error, "copy failed"),
         ):
             self.command("backup", str(backup))
@@ -272,3 +272,28 @@ class Vault(unittest.TestCase):
             with self.assertRaisesRegex(Error, "Conversion stopped"):
                 vault_import.convert(source, archive)
         vault_import.convert(source, archive)
+
+    def test_publication_boundary(self):
+        from dailies import protected_copy, recovery
+
+        backup = self.root.with_name("day.backup.vault")
+        self.command("plan", "EXAMPLE", "Known state")
+        self.command("backup", str(backup))
+        (archive,) = backup.glob("*.snapshot")
+        before = archive.read_bytes()
+        destination = self.root.with_name("fresh.vault")
+        publish = protected_copy.publish
+
+        def interrupt(staged, final):
+            publish(staged, final)
+            raise KeyboardInterrupt
+
+        with patch.object(protected_copy, "publish", interrupt), self.assertRaises(KeyboardInterrupt):
+            recovery.snapshot(backup, destination, restore=True)
+        (final,) = destination.iterdir()
+        self.assertEqual(final.stat().st_nlink, 1)
+        with patch.dict(os.environ, DAILIES_DB=str(destination)):
+            self.assertIn("Known state", self.command("list"))
+        with self.assertRaisesRegex(Error, "locked"):
+            publish(final, archive)
+        self.assertEqual(archive.read_bytes(), before)
