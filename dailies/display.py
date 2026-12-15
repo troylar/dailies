@@ -262,7 +262,12 @@ def lines(d, mode, w):
             for item in d["observations"]:
                 elapsed = "unknown" if item["seconds"] is None else duration(item["seconds"])
                 yield f"  {clock(item['at'])}  {item['name']}  {item['outcome']}  {elapsed}  @{identity(item)} · {item.get('origin') or 'Source unknown'}"
-        elif not d["flows"] and not d["waits"]:
+        if d.get("live"):
+            yield "  LIVE TOOLS   /   last hour · observations only"
+            for item in d["live"]:
+                elapsed = "timing unavailable" if item["seconds"] is None else duration(item["seconds"])
+                yield f"  {clock(item['started'])}  {item['name']}  {item['outcome']}  {elapsed}  {item['provider']} · {item['scope']}"
+        elif not d["flows"] and not d["waits"] and not d.get("observations"):
             yield "  Start with dailies begin " + d["key"] + " planning"
         for f in d["flows"]:
             yield ribbon(f)

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Assistant continuity
+
+Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.
+
+`dailies activity KEY`
+
+[Inspect tool activity](docs/assistants.md#track-regular-assistant-sessions) · [#92](https://github.com/troylar/dailies/issues/92)
+
 ### Private defaults
 
 Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.

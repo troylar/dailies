@@ -14,7 +14,7 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, assistants, changelog, display, integrations, policy, policy_cli
+from . import __version__, assistants, changelog, display, integrations, live_tools, policy, policy_cli
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
@@ -708,7 +708,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         f = store.read(key)
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
-        data = display.snapshot(f, action, store.clock(), hist, opts.get("date"))
+        now = store.clock()
+        data = display.snapshot(f, action, now, hist, opts.get("date"))
+        if action == "activity" and live_tools.revision(store.db) is not None:
+            data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
         if action == "show" and as_json:
             store.identify(data)
         if action == "timeline" and opts.get("user"):

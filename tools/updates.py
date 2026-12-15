@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Assistant continuity": ("Inspect tool activity", "assistants.md#track-regular-assistant-sessions"),
         "Private defaults": ("Local identity", "web.md#local-identity"),
         "Delivery planning": ("Define done", "assistants.md#define-done-before-work-starts"),
         "Dashboard refresh": ("Measure web performance", "web.md#web-performance"),

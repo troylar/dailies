@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Assistant continuity": 92,
             "Private defaults": 90,
             "Delivery planning": 88,
             "Attention layout": 73,
@@ -27,6 +28,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Assistant continuity",
+                "Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.",
+                "dailies activity KEY",
+            ),
             (
                 "Private defaults",
                 "Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.",
