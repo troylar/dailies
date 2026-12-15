@@ -13,7 +13,7 @@ from threading import Lock
 from . import changelog, preflight, repository_evidence
 from .publishing import write_snapshot
 from .storage import Store
-from .tracker import require
+from .tracker import is_routine, require
 
 _lock = Lock()
 DEMO_ISSUE = "GH-52"
@@ -23,9 +23,9 @@ def digest(*items):
     return sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
 
 
-def folder(path, source, viewer):
+def folder(path, source, viewer, *, area="seen"):
     scope = digest(str(path.resolve()), source, viewer.casefold())
-    return Path.home() / ".local" / "state" / "dailies" / "seen" / scope
+    return Path.home() / ".local" / "state" / "dailies" / area / scope
 
 
 def version(root):
@@ -104,7 +104,7 @@ def summarize(feature, offset, at):
     for index in range(len(feature.events) - 1, offset - 1, -1):
         e = feature.events[index]
         kind = e["kind"]
-        if kind == "pulse" or e.get("action") == "pulse":
+        if is_routine(e):
             continue
         group = {
             "done": "Completed",
@@ -131,7 +131,7 @@ def summarize(feature, offset, at):
             group = "Tool events"
         counts[group] += 1
         if group not in examples:
-            item = changelog.entry(feature, e)
+            item = changelog.web_entry(feature, e, index)
             if kind == "pr":
                 item.update(label="Pull request", text=f"{e['ref']} · {e['status']}")
             if group == "Repository updates":

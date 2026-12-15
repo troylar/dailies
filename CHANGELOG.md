@@ -2,7 +2,51 @@
 
 Open **What’s new** in the dashboard or run `dailies changelog --latest` for this build. Search offline with `dailies changelog --search wait`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+
+## 0.5.1.dev0 · Preview
+
+**Keep blocker labels readable** · 2026-12-14
+
+### Live assistant activity
+
+Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.
+
+`dailies integrate --user --check`
+
+[Follow regular sessions](docs/assistants.md#track-regular-assistant-sessions) · [#81](https://github.com/troylar/dailies/issues/81)
+
+### Skill updates
+
+Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.
+
+`dailies update --skills`
+
+[Upgrade assistant skills](docs/assistants.md#upgrade-assistant-skills) · [#79](https://github.com/troylar/dailies/issues/79)
+
+### Sidebar priorities
+
+Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.
+
+`dailies web`
+
+[Organize the issue list](docs/web.md#sidebar-priority) · [#77](https://github.com/troylar/dailies/issues/77)
+
+### Issue updates
+
+Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.
+
+`dailies web`
+
+[Read the handoff](docs/web.md#update-sources) · [#75](https://github.com/troylar/dailies/issues/75)
+
+### Attention layout
+
+The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.
+
+`dailies web`
+
+[Read requests and blockers](docs/web.md#waiting-on-you) · [#73](https://github.com/troylar/dailies/issues/73)
 
 ## 0.5.0 · Released
 

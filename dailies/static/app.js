@@ -31,6 +31,7 @@ const paths = {
   help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4 3q-1 .4-1 2M12 17v.1",
   people: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 20a8 6 0 0 1 16 0M17 5a4 4 0 0 1 0 7m2 3q3 1 3 5",
   link: "M9 15l6-6m-5-1 3-3a4.25 4.25 0 0 1 6 6l-3 3m-2 2-3 3a4.25 4.25 0 0 1-6-6l3-3",
+  pin: "M8 4h8l-2 5 3 4v2H7v-2l3-4-2-5Zm4 11v6",
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2",
   check: "m5 12 5 5L20 7",
   play: "M7 4v16l12-8Z",
@@ -161,6 +162,21 @@ function issueState(row) {
     ? '<span class="running-label"><i class="live-ring" aria-hidden="true"></i>Running</span>' : "";
   return running + (status ? `<span class="rail-status ${row.mine ? "warning" : tone(row.status)}">${esc(status)}</span>` : "");
 }
+const sidebarPriorities = {normal:"Normal order", pinned:"Pinned", deprioritized:"Deprioritized"};
+const demoPriorities = new Map();
+let savingPriority = false;
+function issuePriority(issue) {
+  return (data.demo ? demoPriorities.get(issue.key) : issue.priority) || "normal";
+}
+function priorityPicker(issue) {
+  const current = issuePriority(issue);
+  return `<label class="project priority-picker" title="Set this issue’s position in your sidebar">
+    <i>${icon("pin")}</i>
+    <select id="issue-priority" aria-label="Sidebar priority" aria-busy="${savingPriority}">
+      ${Object.entries(sidebarPriorities).map(([value, label]) =>
+        `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`).join("")}
+    </select><i>${icon("down")}</i></label>`;
+}
 function showList() {
   const { rows, projects, count, pageSize } = data;
   $("#count").textContent = count;
@@ -177,17 +193,25 @@ function showList() {
     renderedProjects = options;
   }
   project.value = current;
+
   const grouped = new Map();
+  const pinned = [], deprioritized = [];
   const byProject = sortControl.value === "project";
   for (const row of rows) {
-    const group = byProject ? row.project : "";
-    if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group).push(row);
+    const priority = view === "work" ? issuePriority(row) : "normal";
+    if (priority === "pinned") pinned.push(row);
+    else if (priority === "deprioritized") deprioritized.push(row);
+    else {
+      const group = byProject ? row.project || "Unassigned" : "";
+      if (!grouped.has(group)) grouped.set(group, []);
+      grouped.get(group).push(row);
+    }
   }
-  const groups = [...grouped]
+  const sections = [["Pinned", pinned], ...grouped, ["Deprioritized", deprioritized]];
+  const groups = sections.filter(([, members]) => members.length)
     .map(
       ([name, members]) => `
-    <section>${byProject ? "<h3>" + esc(name || "Unassigned") + "</h3>" : ""}
+    <section>${name ? "<h3>" + esc(name) + "</h3>" : ""}
     ${members
       .map(
         (
@@ -273,6 +297,49 @@ function attribution(event) {
   const actor = agent && origin.startsWith(agent + " ") ? user : event.actor;
   return esc(actor === origin ? origin : actor + " · " + origin);
 }
+const updateOutcomes = {
+  pass: ["Passed", "success"], ok: ["Passed", "success"],
+  fail: ["Failed", "warning"], failed: ["Failed", "warning"],
+  stopped: ["Stopped", ""], draft: ["Draft", ""], open: ["Open", ""],
+  review: ["In review", ""], changes: ["Changes requested", "warning"],
+  approved: ["Approved", "success"], merged: ["Merged", "success"], closed: ["Closed", ""],
+};
+
+function updateEvidence(body, key) {
+  if (!body) return "";
+  const lines = body.trim().split(/\r?\n/);
+  const first = lines[0];
+  if (lines.length <= 2 && body.length <= 180) return `<p class="update-evidence">${esc(body)}</p>`;
+  const excerpt = first.length > 180 ? first.slice(0, 177).replace(/\s+\S*$/, "") : first;
+  const id = esc(key);
+  return `<details class="update-more" data-evidence="${id}">
+    <summary data-evidence-toggle="${id}"><span class="update-excerpt">${esc(excerpt)}…</span>
+      <span class="text-action update-expand">Read full update</span>
+      <span class="text-action update-collapse">Hide full update</span></summary>
+    <p class="update-evidence">${esc(body)}</p></details>`;
+}
+
+function updateRow(event, key) {
+  const outcome = Object.hasOwn(updateOutcomes, event.outcome) && updateOutcomes[event.outcome];
+  const label = event.kind === "end" && outcome ? "Workflow step" : event.label;
+  const title = event.title
+    ? event.url
+      ? `<a class="update-title" href="${esc(event.url)}" target="_blank" rel="noopener noreferrer">${esc(event.title)} ↗</a>`
+      : `<strong class="update-title">${esc(event.title)}</strong>`
+    : "";
+  const meta = [event.context && esc(event.context), event.actor && attribution(event)].filter(Boolean);
+  return `<div class="update-heading"><span class="update-label">${esc(label)}</span>
+    ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}
+    ${instant(event.at)}</div>
+    ${title}
+    ${event.head || event.tasks?.length ? `<div class="update-references">
+      ${event.head ? `<span>Commit <code>${esc(event.head)}</code></span>` : ""}
+      ${event.tasks?.length ? `<span>${event.tasks.length === 1 ? "Task" : "Tasks"} ${event.tasks.map(id => "#" + esc(id)).join(", ")}</span>` : ""}
+      </div>` : ""}
+    ${updateEvidence(event.detail ?? event.text, key)}
+    ${meta.length ? `<small class="update-meta">${meta.join(" · ")}</small>` : ""}`;
+}
+
 function catchup(issue) {
   const change = issue.catchup;
   if (!change || (data.demo && demoSeen.has(issue.key))) return "";
@@ -287,10 +354,10 @@ function catchup(issue) {
   const open = prior?.dataset.issue === issue.key ? prior.open : !data.demo;
   const updates = change.total === 1 ? "1 update" : change.total + " updates";
   const categories = Object.entries(change.counts).map(([label,n])=>esc(label) + " (" + n + ")");
-  const entries = change.highlights.map(event => `<li>
-    <span class="catchup-kind">${event.label.toLowerCase() === "waiting on " + data.viewer.toLowerCase() ? "Waiting on you" : esc(event.label)}</span>
-    <span>${esc(event.text)}<small>${attribution(event)} · ${instant(event.at)}</small></span>
-  </li>`).join("");
+  const entries = change.highlights.map(event => {
+    const label = event.label.toLowerCase() === "waiting on " + data.viewer.toLowerCase() ? "Waiting on you" : event.label;
+    return `<li>${updateRow({...event, label}, "catchup-" + event.position)}</li>`;
+  }).join("");
   return `<section class="catchup" aria-label="Since you last looked">
     <details id="catchup" data-issue="${esc(issue.key)}" ${open ? "open" : ""}>
       <summary>Since you last looked <b>${updates}</b></summary>
@@ -349,19 +416,27 @@ function pickup(issue) {
   ].filter(Boolean);
   const prior = $("#pickup");
   const open = prior?.dataset.key === issue.key ? prior.open : flags.length > 0;
+  const rows = [];
   const lines = sessions.map(s => {
     const label = {handoff:"Handoff", stale:"No recent heartbeat", running:"Session open", paused:"Paused"}[s.status];
+    rows.push(updateRow({label, title:s.actor, detail:s.reason, context:s.session, at:s.last}, "session-" + s.session));
     return [label, s.actor, s.reason, s.session, "last report " + when(s.last)].filter(Boolean).join(" · ");
   });
   for (const t of issue.tasks) {
     if (t.status === "waiting") {
       const w = t.waits.at(-1);
+      const label = w.on ? "Waiting on " + w.on : "Needs attention";
+      rows.push(updateRow({label, title:"#"+t.id+" "+t.name, detail:w.reason, actor:w.actor, origin:w.origin, at:w.start},
+        "pickup-wait-"+t.id+"-"+w.start));
       lines.push(["Waiting on " + (w.on || "unassigned"), "#" + t.id, w.reason, "since " + when(w.start)].join(" · "));
     } else if (t.status === "stale") {
+      rows.push(updateRow({label:"Confirm before resuming", title:"#"+t.id+" "+t.name, actor:t.actor,
+        origin:t.origin, at:t.started ?? issue.updated}, "pickup-task-"+t.id));
       lines.push("Confirm before resuming · #" + t.id + " " + t.name + " · " + t.actor);
     }
   }
   for (const event of highlights) {
+    rows.push(updateRow(event, "pickup-" + event.position));
     lines.push([event.label, event.text, event.actor, event.origin || "Source unknown", when(event.at)].join(" · "));
   }
   if (!lines.length) return "";
@@ -369,7 +444,7 @@ function pickup(issue) {
   return `<details id="pickup" data-key="${esc(issue.key)}" ${open ? "open" : ""}>
     <summary>Pick up here <span>Updated ${instant(issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
-    <ul>${lines.map(line => "<li>" + esc(line) + "</li>").join("")}</ul>
+    <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
     <button class="text-action" id="copy-pickup">Copy handoff</button>
     <span id="pickup-message" role="status"></span>
     <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>
@@ -433,6 +508,9 @@ function stopwatch(seconds, live = false, cap = Infinity) {
   return `<span class="stopwatch"${attrs}>${esc(timerText(seconds + elapsed))}</span>`;
 }
 function tickClocks() {
+  document.querySelectorAll("[data-live-start]:not([data-live-end])").forEach((clock) => {
+    clock.textContent = toolTime(Math.max(0, Date.now() / 1000 - Number(clock.dataset.liveStart)));
+  });
   if (document.hidden) return;
   const tick = performance.now();
   document.querySelectorAll("[data-clock]").forEach((node) => {
@@ -450,19 +528,42 @@ function attachment(item) {
 function actionButton(action, task, text) {
   return `<button class="task-action" data-action="${action}" data-task="${task || ""}">${text}</button>`;
 }
+function waitHistory(task) {
+  const waits = task.waits || [];
+  const latest = waits.at(-1);
+  if (!latest) return "";
+  const current = latest.end == null;
+  const currentLabel = latest.on?.toLowerCase() === data.viewer?.toLowerCase() && latest.on
+    ? "Waiting on you" : latest.on ? "Waiting on " + latest.on : "Waiting";
+  const total = waits.reduce((seconds, wait) => seconds + wait.seconds, 0);
+  const rows = waits.map(wait => {
+    const open = wait.end == null;
+    const title = wait.on ? "Assigned to " + wait.on : "Unassigned";
+    const dates = `Began ${instant(wait.start)}${open ? " · Still waiting" : " · Ended " + instant(wait.end)}`;
+    return `<li><div class="wait-title"><strong>${open ? "Current wait" : "Earlier wait"}</strong>
+      <span>${stopwatch(wait.seconds,open)}</span></div>
+      <div class="wait-person">${esc(title)}</div>
+      <div class="wait-dates">${dates}</div>
+      ${updateEvidence(wait.reason, "wait-"+task.id+"-"+wait.start)}
+      <small>${esc([wait.actor, wait.origin || "Source unknown"].filter(Boolean).join(" · "))}</small></li>`;
+  }).join("");
+  return `<div class="wait-status">
+    ${current ? `<span>${esc(currentLabel)} · ${stopwatch(latest.seconds,true)} this wait</span>` : ""}
+    <span>${stopwatch(total,current)} total waiting</span></div>
+    <details class="wait-history" data-wait="${task.id}">
+      <summary data-wait-toggle="${task.id}">Wait history <span>${waits.length} ${waits.length===1 ? "wait" : "waits"}</span></summary>
+      <ol>${rows}</ol></details>`;
+}
 function taskRow(t, scoped, indent) {
   const active = t.status === "active", waiting = t.status === "waiting";
   const paused = t.paused_at != null;
   const state = paused ? "Paused" : {todo:"To do", active:"Running", stale:"Stale", suspended:"Suspended",
       done:"Done", waiting:"Waiting", dropped:"Dropped", failed:"Failed"}[t.status];
   const clock = [];
-  if (t.started != null) clock.push("Started "+instant(t.started));
+  if (t.started != null) clock.push("Task started "+instant(t.started));
   else if (t.finished != null) clock.push("Start not recorded");
   if (paused) clock.push("Paused "+instant(t.paused_at));
   if (t.finished != null) clock.push("Finished "+instant(t.finished));
-  const waits = t.waits || [];
-  const wait = waits.at(-1);
-  const totalWait = waits.reduce((s,w)=>s+w.seconds,0);
   const actions = [];
   if (!scoped && !data.demo) {
     actions.push(actionButton("link",t.id,icon("plus")+" Link"));
@@ -480,12 +581,11 @@ function taskRow(t, scoped, indent) {
   return `<div class="task tracked ${tone(t.status)}">${indent}${statusMark(t.status)}
     <div class="task-body">
       <div class="task-first"><span title="Task #${t.id}">${esc(t.name)}</span>
-        <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now))) : ""}</strong>
+        <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
       </div>
       ${t.detail ? "<small>"+esc(t.detail)+"</small>" : ""}
       ${clock.length ? '<small class="task-dates">'+clock.join(" · ")+"</small>" : ""}
-      ${wait ? `<details class="wait-history" data-wait="${t.id}"><summary>${waiting ? "Waiting"+(wait.on?" on "+esc(wait.on):"")+" · "+stopwatch(wait.seconds,true) : "Waited "+stopwatch(totalWait)}${waiting && waits.length>1 ? " · "+stopwatch(totalWait,true)+" total" : ""} · ${waits.length} ${waits.length===1?"interval":"intervals"}</summary>
-      ${waits.map(w=>`<small>${instant(w.start)} → ${w.end!=null?instant(w.end):"now"} · ${stopwatch(w.seconds,w.end==null)} · ${esc([w.on,w.reason,w.actor,w.origin || "Source unknown"].filter(Boolean).join(" · "))}</small>`).join("")}</details>` : ""}
+      ${waitHistory(t)}
       <div class="task-tools">${(t.links||[]).map(attachment).join("")}
         <small class="task-source">${esc([...new Set([t.user,t.actor,t.origin || "Source unknown"].filter(Boolean))].join(" · "))}</small>
         <div class="actions">${actions.join("")}</div></div>
@@ -495,7 +595,7 @@ function issueOpen() { return !data.issue.delivery.finished && data.issue.status
 function attentionBar(issue) {
   const waits = issue.tasks.filter(t=>t.status==="waiting").map(t=>t.waits.at(-1));
   const reasons = issue.blocked.filter(b=>!waits.some(w=>(w.reason||w.name)===b));
-  const other = [...reasons,issue.delivery.waiting?.reason,issue.gate?.hold].filter(Boolean);
+  const other = [...new Set([...reasons,issue.delivery.waiting?.reason,issue.gate?.hold].filter(Boolean))];
   return waits.map(w=>{
     const mine = w.on && w.on.toLowerCase()===data.viewer.toLowerCase();
     const title = mine ? "Waiting on you" : w.on ? "Waiting on "+esc(w.on) : "Needs attention";
@@ -503,7 +603,9 @@ function attentionBar(issue) {
        <span>${esc(w.reason)}<small>#${w.task} · ${esc(w.actor)} · ${esc(w.origin || "Source unknown")} · since ${instant(w.start)}</small></span>
        ${stopwatch(w.seconds,true)}
        ${!data.demo && issueOpen() ? actionButton(mine?"pause":"wait",w.task,mine?"End wait":"Assign"):""}</div>`;
-  }).join("") + (other.length ? `<div class="now blocked">${icon("alert")}<strong>Needs attention</strong><span>${other.map(esc).join(" · ")}</span></div>`:"");
+  }).join("") + (other.length ? `<div class="now blocked">${icon("alert")}<strong>Needs attention</strong>
+    <ul class="attention-evidence">${other.map(reason => `<li>${updateEvidence(reason, "attention-" + reason)}</li>`).join("")}</ul>
+    </div>`:"");
 }
 function tasksView(issue, scoped = false) {
   const closed = scoped ? milestoneFolded : folded;
@@ -598,8 +700,7 @@ function timeline(issue) {
         }[e.kind] || "pulse";
       const label = e.kind === "pr" ? "Pull request" : e.kind === "stage" ? "Delivery stage" : e.label;
       return `<li class="event ${shape}"><i>${icon(shape)}</i><div>
-      <div class="event-top"><strong>${esc(label)}</strong><time title="${esc(stamp(e.at).toLocaleString())}">${date(e.at) === date(issue.at) ? time(e.at) : date(e.at)}</time></div>
-      <div class="event-text">${esc(e.text)}</div><small>${attribution(e)}</small></div></li>`;
+      ${updateRow({...e,label}, "timeline-" + e.position)}</div></li>`;
     })
     .join("");
   return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
@@ -785,6 +886,8 @@ function milestoneDetail(groups, scope) {
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
+      const scopeKey = scope?.issue === issue.key && scope.milestone === expanded
+        ? JSON.stringify([projectName, scope.milestone, scope.issue, scope.page]) : "";
       return `<div class="milestone-issue">
         <button class="workspace-line milestone-issue-toggle" data-scope-issue="${esc(issue.key)}"
           aria-label="${open ? "Hide" : "Show"} milestone tasks for ${esc(issue.key)}" aria-expanded="${open}"
@@ -797,7 +900,7 @@ function milestoneDetail(groups, scope) {
         </button>
         <button class="text-action open-milestone-issue" data-cross-project data-issue-project="${esc(projectName)}"
           data-key="${esc(issue.key)}" aria-label="Open issue ${esc(issue.key)}">Open issue</button>
-        ${open ? `<div id="scoped-tasks">${milestoneTaskTree(scope)}</div>` : ""}
+        ${open ? `<div id="scoped-tasks" data-task-scope="${esc(scopeKey)}">${milestoneTaskTree(scope)}</div>` : ""}
       </div>`;
     }).join("")}</div>
     ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
@@ -938,6 +1041,29 @@ function attemptHistory(lane) {
   </section>`;
 }
 
+function liveTools(rows, inIssue = false) {
+  if (!rows?.length) return "";
+  const labels = {
+    running:"Running", finished:"Finished", failed:"Failed",
+    stale:"Completion missing", uncertain:"Timing unavailable",
+  };
+  return `<section class="live-tools" aria-label="Live tool activity">
+    <h2>Live tool activity</h2>
+    <ul>${rows.map(row => {
+      const state = row.outcome;
+      const elapsed = state === "running" || state === "finished" || state === "failed";
+      const issue = row.issue
+        ? `<a href="#view=work&issue=${encodeURIComponent(row.issue)}">${esc(row.issue)}</a>`
+        : '<span>Unlinked activity</span>';
+      return `<li><strong>${esc(row.name)}</strong><span>${esc(row.provider)} · ${esc(row.scope)}</span>
+        ${inIssue ? "" : issue}
+        <span>${state === "running" ? liveMark : ""}${labels[state]}</span>
+        ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
+        ${elapsed ? `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>` : ""}
+      </li>`;
+    }).join("")}</ul></section>`;
+}
+
 function activityView(window) {
   const choices = [1, 4, 8, 24].map((hours) =>
     `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
@@ -979,7 +1105,7 @@ function activityView(window) {
       <p class="quiet">${hasTools ? "Tool time includes omitted history on this page and counts overlapping intervals once. It stays separate from workflow totals and test results." : "Totals include all intervals on this page, including omitted history. Overlapping attempts add to step time and count once toward elapsed activity. Gaps have no plotted step."}</p>
       ${window.omittedLanes ? `<p class="quiet">${window.omittedLanes} additional lanes omitted. Open the issue for their history.</p>` : ""}
     </section>` : '<p>No recorded workflow attempts on this page in the selected window.</p>';
-  return header + chart + pagination + attemptHistory(selectedLane);
+  return header + liveTools(window.live) + chart + pagination + attemptHistory(selectedLane);
 }
 
 
@@ -1317,9 +1443,12 @@ function render() {
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
+      ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
+    <div id="priority-message" role="status"></div>
     ${catchup(issue)}
     ${pickup(issue)}
+    ${liveTools(issue.live, true)}
     ${summary(issue)}
     <div class="lower">
       <section class="work"><div class="tabs">${tabs
@@ -1344,6 +1473,11 @@ function render() {
   }
   showPanel();
 }
+function taskViewKey() {
+  const issue = $("#detail").dataset.issue;
+  return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
+}
+
 async function load(force = false) {
   request?.abort();
 
@@ -1388,16 +1522,21 @@ async function load(force = false) {
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const focusAttribute = ["data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
+      const focusAttribute = [...disclosureFocus, "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
-      const expandedWaits = [...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait);
-      const oldKey = $("#detail").dataset.issue;
+      const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
+      const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
+      const oldScope = taskViewKey();
       render();
-      if (oldKey && oldKey === next.issue?.key)
-        for (const n of document.querySelectorAll("[data-wait]")) n.open = expandedWaits.includes(n.dataset.wait);
-      if (focusAttribute) {
+      const sameScope = oldScope && oldScope === taskViewKey();
+      if (sameScope) {
+        for (const n of document.querySelectorAll("[data-wait]")) n.open = expandedWaits.has(n.dataset.wait);
+        for (const n of document.querySelectorAll("[data-evidence]")) n.open = expandedEvidence.has(n.dataset.evidence);
+      }
+      if (focusAttribute && (sameScope || !disclosureFocus.includes(focusAttribute))) {
         [...document.querySelectorAll("[" + focusAttribute + "]")]
           .find((b) => b.getAttribute(focusAttribute) === restore)
           ?.focus({ preventScroll: true });
@@ -1422,6 +1561,42 @@ async function load(force = false) {
     if (request === controller) request = null;
   }
 }
+document.addEventListener("change", async (event) => {
+  const picker = event.target;
+  if (picker.id !== "issue-priority" || !data.issue) return;
+  const issue = data.issue;
+  if (savingPriority) {
+    picker.value = issuePriority(issue);
+    return;
+  }
+  const priority = picker.value;
+  if (data.demo) {
+    demoPriorities.set(issue.key, priority);
+    showList();
+    return;
+  }
+  savingPriority = true;
+  picker.setAttribute("aria-busy", "true");
+  try {
+    const reply = await fetch("/api/priority", {
+      method:"POST", headers:{"Content-Type":"application/json","X-Dailies":"1"},
+      body:JSON.stringify({key:issue.key, priority}),
+    });
+    if (!reply.ok) throw new Error();
+    if (priority === "pinned" && selected === issue.key) page = 0;
+    await load(true);
+  } catch {
+    if (selected === issue.key) {
+      const current = $("#issue-priority");
+      if (current) current.value = issuePriority(issue);
+      const message = $("#priority-message");
+      if (message) message.textContent = "Could not save sidebar priority. Try again.";
+    }
+  } finally {
+    savingPriority = false;
+    $("#issue-priority")?.setAttribute("aria-busy", "false");
+  }
+});
 function drawer(open) {
   document.body.classList.toggle("browse", open);
   if (open) $("#search").focus();

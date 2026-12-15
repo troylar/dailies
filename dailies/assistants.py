@@ -1,6 +1,7 @@
 """Project skills and local assistant sessions. Never collect chat or command output."""
 
 import getpass
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import welcome
+from .publishing import write_snapshot
 from .rollouts import private_file
 from .tracker import Error, require
 
@@ -70,19 +72,53 @@ def register(sub, clean):
     run.add_argument("--handoff", type=clean, metavar="NOTE", help="leave a handoff on successful exit")
 
 
-def inspect_skill(root, relative, content):
+# First package release containing each byte-identical skill. Keep historical
+# digests so upgrades can skip releases without trusting editable front matter.
+SKILL_VERSIONS = {
+    "92693fa72c9213c13410c5f6aa259bc1e65aa2742133ff582949eccb28958739": "0.3.0",
+    "c029367524cc53e81e1fd6cfea911db5361909ac355d5073fc331d3a1cd70d60": "0.4.0",
+    "b74e0a368e951aa7c6db9536a20d22d979268416363219efaea5c59f1c6fd096": "0.5.0",
+    "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1",
+}
+
+
+def skill_version(content):
+    return SKILL_VERSIONS.get(hashlib.sha256(content).hexdigest())
+
+
+def inspect_file(root, relative, content, *, skill=False):
     path = root
     for part in relative.parts:
         path = path / part
         if path.is_symlink():
-            return "symlink"
+            return "symlink", None
         if not path.exists():
-            return "missing"
+            return "missing", None
         if path != root / relative and not path.is_dir():
-            return "conflict"
-    if path.is_file() and path.read_bytes() == content:
-        return "ready"
-    return "conflict"
+            return "conflict", None
+    if not path.is_file():
+        return "conflict", None
+    installed = path.read_bytes()
+    version = skill_version(installed) if skill else None
+    if installed == content:
+        return "ready", version
+    if version and tuple(map(int, version.split("."))) < tuple(map(int, skill_version(content).split("."))):
+        return "outdated", version
+    return "conflict", version
+
+
+def skill_report(root, paths, *, refresh=False):
+    content = Path(__file__).with_name("SKILL.md").read_bytes()
+    bundled = skill_version(content)
+    require(bundled, "Unrecognized bundled Dailies skill. Check the installation.")
+    report = {}
+    for relative in paths:
+        status, version = inspect_file(root, relative, content, skill=True)
+        if refresh and status == "outdated":
+            write_snapshot(root / relative, content.decode("utf-8"))
+            status = "updated"
+        report[relative] = dict(skill=str(relative), status=status, installed=version, bundled=bundled)
+    return report
 
 
 def setup(assistants, path, dry_run, check, as_json, all_assistants):
@@ -94,9 +130,9 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
         require(name in PROVIDERS, f"Unknown assistant {name}. Run dailies init --help.")
     preview = dry_run or not (assistants or all_assistants)
     require(str(root).isprintable(), "Choose a project with a printable path.")
-    content = Path(__file__).with_name("SKILL.md").read_bytes()
     paths = dict.fromkeys(PROVIDERS[name].skill for name in selected)
-    states = {p: inspect_skill(root, p, content) for p in paths}
+    report = skill_report(root, paths)
+    states = {p: item["status"] for p, item in report.items()}
     rows = []
     for name in selected:
         provider = PROVIDERS[name]
@@ -104,8 +140,7 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
             dict(
                 id=name,
                 name=provider.name,
-                skill=str(provider.skill),
-                status=states[provider.skill],
+                **report[provider.skill],
                 executable=shutil.which(provider.command[0]),
             )
         )
@@ -117,8 +152,9 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
         rows = [item for item in rows if item["id"] in selection]
         states = {PROVIDERS[name].skill: states[PROVIDERS[name].skill] for name in selection}
         preview = False
-    conflict = any(s in ("symlink", "conflict") for s in states.values())
+    conflict = any(s in ("symlink", "conflict", "outdated") for s in states.values())
     if not (check or preview or conflict):
+        content = Path(__file__).with_name("SKILL.md").read_bytes()
         for p, state in states.items():
             if state == "missing":
                 dest = root / p
@@ -127,6 +163,8 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
                 states[p] = "installed"
         for item in rows:
             item["status"] = states[Path(item["skill"])]
+            if item["status"] == "installed":
+                item["installed"] = item["bundled"]
 
     mode = "check" if check else "preview" if preview else "install"
     if as_json:
@@ -137,10 +175,12 @@ def setup(assistants, path, dry_run, check, as_json, all_assistants):
         print(f"Dailies · {mode} · {root}")
         for row in rows:
             print(
-                f"  {row['name']:<16} {row['status']:<10} {row['skill']}  ·  {row['executable'] or 'CLI not on PATH'}"
+                f"  {row['name']:<16} {row['status']:<10} {row['skill']}  ·  installed {row['installed'] or '—'} · bundled {row['bundled']}  ·  {row['executable'] or 'CLI not on PATH'}"
             )
         if conflict:
-            print("No files written. Resolve conflicting paths or links and retry.")
+            print(
+                "No files written. Refresh older skills with dailies update --skills --skill-path DIR. Resolve custom files or links manually."
+            )
         elif mode == "preview":
             print("Install with dailies init --all or select names, e.g. dailies init claude codex")
     return int(conflict or (check and "missing" in states.values()))

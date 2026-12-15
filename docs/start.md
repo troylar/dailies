@@ -50,14 +50,14 @@ dailies changelog --search wait
 dailies update
 ```
 
-For scripts, `dailies update --json` returns `installed`, `latest`, `checked` (Unix seconds) and `status`. Expect `current`, `ahead` or `available`. An unavailable check returns `unavailable` and exit 1. These checks leave the tracker untouched.
+For scripts, `dailies update --json` returns `installed`, `latest`, `checked` (Unix seconds) `status` and `skills` (one entry per skill path with installed and bundled versions and status). Expect `current`, `ahead` or `available`. An unavailable check returns `unavailable` and exit 1. These checks leave the tracker untouched.
 
 ### Install a newer stable build
 
 1. Verify `command -v dailies` and `dailies info --json` in a terminal outside the assistant. Stop dashboards, agents, hooks and other writers. If several stores are in use, [back each one up](recovery.md#before-an-upgrade).
 2. Only when an update is available, run `dailies update --apply VERSION` with the **exact version** shown. It checks PyPI again, rejects stale choices and snapshots an existing selected database beside it as `NAME.before-VERSION-TIMESTAMP.bak`. A failed backup stops installation.
 3. Dailies invokes the matching uv tool installation or the active virtual environment's pip. For pipx use `pipx upgrade dailies-tracker`. For system packages, custom pins or a source checkout use the original installer. Back up manually before those paths.
-4. Verify the version and schema again. [Check skill copies and native hooks](assistants.md#use-the-skill-across-projects), then restart the dashboard and clients. If you need to recover, [rehearse on a separate path](recovery.md#rehearse-on-a-new-path). Keep older clients away from upgraded stores.
+4. The new updater checks and refreshes recognized older personal skills. For the first upgrade from 0.5.0 or earlier, external installers or a retry, run `dailies update --skills` after installation. [Refresh project copies separately](assistants.md#upgrade-assistant-skills). Verify the version and schema again. [Check skill copies and native hooks](assistants.md#use-the-skill-across-projects), then restart the dashboard and clients. If you need to recover, [rehearse on a separate path](recovery.md#rehearse-on-a-new-path). Keep older clients away from upgraded stores.
 
 ## Try the demo without writing data
 

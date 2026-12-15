@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -12,7 +13,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, web
+from dailies import cli, priorities, seen, web
 from dailies.milestones import Project
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -85,6 +86,89 @@ class WebTests(unittest.TestCase):
             self.assertEqual(web.view(self.path, "key=C", None, False)[2]["issue"]["key"], "C")
             with self.assertRaisesRegex(Error, "Unknown issue order"):
                 keys("sort=invalid")
+
+    def test_personal_priorities_apply_before_filtering_and_paging(self):
+        store = Store(self.path)
+        with closing(store.db), patch.object(Path, "home", return_value=self.path.parent):
+            for key, project, at in [("OLD", "Portal", 10), ("WORK", "Portal", 20), ("LATER", "Tools", 30)]:
+                store.write(key, "plan", "Riley", title=key + " change", project=project, now=at)
+            seq = store.latest_sequence()
+
+            def sidebar(query="", tag=None):
+                return web.view(self.path, query, tag, False)
+
+            def keys(data):
+                return [(row["key"], row["priority"]) for row in data["rows"]]
+
+            with patch.dict(os.environ, DAILIES_USER="Riley"), patch.object(web, "PAGE_SIZE", 2):
+                _, initial_tag, current = sidebar()
+                self.assertEqual(keys(current), [("LATER", "normal"), ("WORK", "normal")])
+                priorities.save(self.path, "Riley", {"key": "OLD", "priority": "pinned"})
+                priorities.save(self.path, "Riley", {"key": "LATER", "priority": "deprioritized"})
+                status, tag, current = sidebar(tag=initial_tag)
+                self.assertEqual(status, 200)
+                self.assertNotEqual(tag, initial_tag)
+                self.assertEqual(keys(current), [("OLD", "pinned"), ("WORK", "normal")])
+                self.assertEqual(current["issue"]["priority"], "pinned")
+                self.assertEqual(keys(sidebar("page=1")[2]), [("LATER", "deprioritized")])
+                self.assertEqual(
+                    keys(sidebar("project=Tools&sort=project")[2]), [("LATER", "deprioritized")]
+                )
+                self.assertEqual(keys(sidebar("q=WORK")[2]), [("WORK", "normal")])
+                self.assertEqual(keys(sidebar("sort=oldest")[2]), keys(current))
+                self.assertEqual(store.latest_sequence(), seq)
+                store.write("LATER", "add", "Riley", name="Review", now=40)
+                store.write("LATER", "wait", "Riley", id=1, user="Riley", detail="Decide", on="me", now=41)
+                self.assertEqual(keys(sidebar("mine=1&key=OLD")[2]), [("LATER", "deprioritized")])
+                self.assertEqual(keys(sidebar()[2]), keys(current))
+                with patch.dict(os.environ, DAILIES_USER="Someone else"):
+                    self.assertEqual(keys(sidebar()[2]), [("LATER", "normal"), ("WORK", "normal")])
+                priorities.save(self.path, "riley", {"key": "LATER", "priority": "normal"})
+                self.assertEqual(keys(sidebar()[2]), [("OLD", "pinned"), ("LATER", "normal")])
+
+    def test_agent_check_ins_keep_old_work_in_place(self):
+        store = Store(self.path)
+        with closing(store.db), patch.object(Path, "home", return_value=self.path.parent):
+            with patch.dict(os.environ, DAILIES_USER="Riley", DAILIES_DB=str(self.path)):
+                store.write("OLD", "plan", "Riley", title="Old work", now=100)
+                store.write("OLD", "note", "Riley", detail="Actual handoff", now=101)
+                store.write("NEW", "plan", "Riley", title="New work", now=200)
+
+                def data():
+                    return web.view(self.path, "key=OLD", None, False)[2]
+
+                seen.acknowledge(self.path, "Riley", {"key": "OLD", **data()["issue"]["catchup"]})
+                with (
+                    patch("dailies.storage.time.time", return_value=2000000),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    cli.main(["note", "OLD", "Reviewed. No change.", "--check-in"])
+                    cli.main(["note", "OLD", "Rechecked. No change.", "--check-in"])
+                    cli.main(["note", "NEW", "Reviewed. No change.", "--check-in"])
+                result = data()
+                self.assertEqual([row["key"] for row in result["rows"]], ["NEW", "OLD"])
+                self.assertEqual(result["rows"][1]["updated"], 101)
+                self.assertFalse(result["rows"][1]["unread"])
+                issue = result["issue"]
+                self.assertEqual(issue["catchup"]["total"], 0)
+                self.assertEqual(issue["events"][0]["label"], "Check-in")
+                self.assertIn("Actual handoff", issue["pickup"]["highlights"][0]["text"])
+                store.write("OLD", "add", "Riley", name="Actual new work", now=2000001)
+                result = data()
+                self.assertEqual(result["rows"][0]["key"], "OLD")
+                self.assertTrue(result["rows"][0]["unread"])
+                self.assertEqual(result["issue"]["catchup"]["total"], 1)
+
+    def test_invalid_priority_file_keeps_work_available(self):
+        store = Store(self.path)
+        with closing(store.db), patch.object(Path, "home", return_value=self.path.parent):
+            store.write("A", "plan", "Riley", title="Review")
+            with patch.dict(os.environ, DAILIES_USER="Riley"):
+                priorities.save(self.path, "Riley", {"key": "A", "priority": "pinned"})
+                (next(self.path.parent.rglob("issues.json"))).write_text('{"A":"wrong"}')
+                data = web.view(self.path, "", None, False)[2]
+                self.assertFalse(data["priorityEnabled"])
+                self.assertEqual(data["issue"]["key"], "A")
 
     def test_read_only_and_results(self):
         self.assertEqual(web.view(self.path, "", None, False)[2]["rows"], [])
@@ -301,6 +385,32 @@ class WebTests(unittest.TestCase):
                 writer = Store(self.path)
                 self.addCleanup(writer.db.close)
                 writer.write("ABC-1", "plan", "Riley", title="Web", project="Demo")
+
+                host = f"http://127.0.0.1:{http.server_port}"
+
+                def set_priority(payload, origin=host):
+                    with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
+                        client.request(
+                            "POST",
+                            "/api/priority",
+                            json.dumps(payload),
+                            {"Origin": origin, "X-Dailies": "1", "Content-Type": "application/json"},
+                        )
+                        return client.getresponse().status
+
+                with patch.object(Path, "home", return_value=self.path.parent):
+                    self.assertEqual(set_priority(None), 409)
+                    self.assertEqual(set_priority({"key": "ABC-1", "priority": "future"}), 409)
+                    self.assertEqual(set_priority({"key": "MISSING", "priority": "pinned"}), 409)
+                    self.assertEqual(
+                        set_priority({"key": "ABC-1", "priority": "pinned"}, "http://other"), 403
+                    )
+                    latest = writer.latest_sequence()
+                    self.assertEqual(set_priority({"key": "ABC-1", "priority": "pinned"}), 204)
+                    self.assertEqual(writer.latest_sequence(), latest)
+                    self.assertEqual(
+                        json.loads(get("/api/work", **headers)[2])["issue"]["priority"], "pinned"
+                    )
                 with patch("dailies.storage.time.time", return_value=writer.clock()):
                     status, tag, raw = get("/api/work", **headers)
                     self.assertEqual(status, 200)

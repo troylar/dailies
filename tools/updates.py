@@ -15,6 +15,14 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Live assistant activity": (
+            "Follow regular sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
+        "Skill updates": ("Upgrade assistant skills", "assistants.md#upgrade-assistant-skills"),
+        "Sidebar priorities": ("Organize the issue list", "web.md#sidebar-priority"),
+        "Issue updates": ("Read the handoff", "web.md#update-sources"),
+        "Attention layout": ("Read requests and blockers", "web.md#waiting-on-you"),
         "Upgrade from 0.3": ("Upgrade safely", "recovery.md#upgrade-from-03"),
         "Changelog": ("Browse releases", "web.md#whats-new"),
         "Updates": ("Check for updates", "start.md#check-for-updates"),

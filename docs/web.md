@@ -85,9 +85,23 @@ Choose **All projects** below search to narrow the list. Use the arrow keys and 
 
 [![Project filter open in the dark work browser](images/web-picker.png)](images/web-picker.png)
 
-The issue list starts with **Recently updated** across all projects. Each issue shows its project and the age of its latest recorded event, including tool activity. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
+The issue list starts with **Recent changes** across all projects. Each issue shows its project and the age of its latest change. A routine check-in or heartbeat leaves that age and position alone. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Waiting on you** when independent tasks overlap.
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
+
+## Sidebar priority
+
+Open an issue or feature and choose a priority next to its details. **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
+
+Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
+
+If you ask an assistant to update several workstreams, ask it to record only changes it can verify. When you want a receipt for a review that found no changes, tell it to use:
+
+```sh
+dailies note APP-42 "Reviewed the PR and checked the test status" --check-in
+```
+
+A check-in appears in the timeline with its source and timestamp. It does not raise the issue, add a **New** badge or replace the last handoff note.
 
 ## Since you last looked
 
@@ -126,11 +140,11 @@ dailies activity APP-42
 dailies pause APP-42 1
 ```
 
-Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. Expand a task’s wait history for each reason, recipient and duration. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
+Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. **Wait history** shows when each wait began and ended, who it was assigned to, and the reason. The current wait and total waiting time appear separately from active work time. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. **Copy handoff** puts this summary on the clipboard for you to review. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
 Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 

@@ -273,6 +273,8 @@ def capture(pages, sample):
             reduced_motion="reduce",
         )
 
+        portfolio_wait_fixture = False
+
         def respond(route):
             from urllib.parse import parse_qs, urlsplit
 
@@ -294,7 +296,28 @@ def capture(pages, sample):
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
-            route.fulfill(content_type="application/json", body=sample[key])
+            body = sample[key]
+            if mode == "portfolio" and portfolio_wait_fixture:
+                payload = json.loads(body)
+                scope = payload["overview"]["taskScope"]
+                scope["issue"] = query.get("taskIssue", [scope["issue"]])[0]
+                started = payload["now"] - 60
+                scope["tasks"][0].update(
+                    status="waiting",
+                    waits=[
+                        dict(
+                            start=started,
+                            end=None,
+                            actor="Riley",
+                            origin="CLI",
+                            seconds=60,
+                            on="Sam",
+                            reason="Confirm the revised test results. " * 12,
+                        )
+                    ],
+                )
+                body = json.dumps(payload)
+            route.fulfill(content_type="application/json", body=body)
 
         browser_page.route("**/*", respond)
         for name, fragment, ready, scheme in (
@@ -390,6 +413,92 @@ def capture(pages, sample):
         browser_page.locator(".now").first.wait_for()
         assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser_page.screenshot(path=IMAGES / "web-mobile.png")
+        for width in (320, 768, 1440):
+            browser_page.set_viewport_size({"width": width, "height": 844})
+            assert browser_page.evaluate("""() => {
+                const reason = "Review is blocked until the failing checks pass. ".repeat(18);
+                const issue = {tasks: [], blocked: [reason, "f".repeat(256)], delivery: {}};
+                const progress = document.querySelector(".progress");
+                progress.insertAdjacentHTML("beforeend", attentionBar(issue));
+                const notice = progress.lastElementChild;
+                const [, label, evidence] = notice.children;
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                const labelBox = label.getBoundingClientRect();
+                const evidenceBox = evidence.getBoundingClientRect();
+                const separated = innerWidth <= 700
+                    ? evidenceBox.top >= labelBox.bottom : evidenceBox.left >= labelBox.right;
+                const fits = text.getClientRects().length === 1 && separated &&
+                    evidence.scrollWidth <= evidence.clientWidth + 1;
+                notice.remove();
+                return fits;
+            }"""), f"Attention callout at {width}px"
+        for width in (390, 1440):
+            browser_page.set_viewport_size({"width": width, "height": 844})
+            browser_page.evaluate("""() => {
+                const notes = "Two checks remain open. ".repeat(12) + "\\n<em>original evidence</em>";
+                const event = {label:"Test", title:"#19 Intake", outcome:"fail", detail:notes, at:data.now};
+                const waits = [
+                    {start:data.now-460, end:data.now-60, seconds:400, actor:"Riley", reason:"Review pending"},
+                    {start:data.now-60, end:null, seconds:60, actor:"Riley", on:"Sam", reason:notes}
+                ];
+                const test = document.createElement("section");
+                test.id = "update-layout-fixture";
+                const pr = {label:"Pull request", title:"example/project#19", outcome:"open",
+                    detail:"Recheck the keyboard order.", head:"1234567890abcdef", tasks:[19,20], at:data.now};
+                test.innerHTML = updateRow(event, "test-update") + updateRow(pr, "test-pr")
+                    + waitHistory({id:19, waits});
+                document.querySelector("main").append(test);
+            }""")
+            fixture = browser_page.locator("#update-layout-fixture")
+            assert fixture.get_by_text("Failed", exact=True).is_visible()
+            assert fixture.get_by_text("1234567890abcdef", exact=True).is_visible()
+            assert fixture.get_by_text("Tasks #19, #20", exact=True).is_visible()
+            assert fixture.get_by_text("Recheck the keyboard order.", exact=True).is_visible()
+            update = fixture.locator('[data-evidence="test-update"]')
+            assert not update.locator("p").is_visible()
+            update.locator("summary").click()
+            assert update.locator("p").inner_text().endswith("<em>original evidence</em>")
+            assert not update.locator("em").count()
+            fixture.locator(".wait-history > summary").click()
+            assert "2 waits" in fixture.inner_text()
+            assert "Began" in fixture.inner_text() and "Ended" in fixture.inner_text()
+            assert "Current wait" in fixture.inner_text() and "Still waiting" in fixture.inner_text()
+            assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            fixture.evaluate("(el) => el.remove()")
+        portfolio_wait_fixture = True
+        browser_page.goto(
+            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+        )
+        history = browser_page.locator("#scoped-tasks .wait-history").first
+        history.locator(":scope > summary").click()
+        update = history.locator(".update-more")
+        disclosure = update.locator("summary")
+        disclosure.click()
+        node = update.element_handle()
+        browser_page.locator("#refresh").evaluate("(button) => button.click()")
+        browser_page.wait_for_function("(old) => !old.isConnected", arg=node)
+        assert update.locator("p").is_visible()
+        assert disclosure.evaluate("(el) => el === document.activeElement")
+
+        browser_page.locator('[data-scope-issue="QA-12"]').click()
+        browser_page.locator('[data-scope-issue="QA-12"][aria-expanded="true"]').wait_for()
+        assert history.get_attribute("open") is None
+        assert update.get_attribute("open") is None
+        portfolio_wait_fixture = False
+
+        browser_page.goto("http://127.0.0.1/#view=work&issue=GH-52")
+        priority = browser_page.locator("#issue-priority")
+        priority.select_option("pinned")
+        sidebar = browser_page.locator("#list")
+        assert sidebar.locator("section").first.locator("h3").text_content() == "Pinned"
+        assert sidebar.locator("[data-key=GH-52]").count() == 1
+        priority.select_option("deprioritized")
+        assert sidebar.locator("section").last.locator("h3").text_content() == "Deprioritized"
+        assert sidebar.locator("section").last.locator("[data-key=GH-52] .unread").is_visible()
+        priority.select_option("normal")
+        assert not sidebar.locator("h3").count()
+
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )

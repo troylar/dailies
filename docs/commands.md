@@ -2,7 +2,7 @@
 
 Use these 57 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -47,7 +47,7 @@ dailies changelog [-h] [--demo] [--limit LIMIT] [--latest] [--search SEARCH] [--
 Check PyPI for a newer stable release or install an exact update.
 
 ```text
-dailies update [-h] [--apply VERSION | --json]
+dailies update [-h] [--apply VERSION | --json | --skills] [--skill-path SKILL_PATH]
 ```
 
 ## Find work
@@ -231,7 +231,7 @@ dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEAT
 Add a timeline comment.
 
 ```text
-dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] FEATURE detail
+dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--check-in] FEATURE detail
 ```
 
 ### wait
@@ -590,7 +590,7 @@ dailies record [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEA
 
 ### observe
 
-Receive one native hook on stdin inside dailies run.
+Receive one native hook on stdin for local activity.
 
 ```text
 dailies observe [-h] {claude,opencode,codex,kiro,copilot} {before,after,failure}

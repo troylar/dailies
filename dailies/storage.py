@@ -10,7 +10,7 @@ from pathlib import Path
 from . import hierarchy, rollouts
 from .observations import Observations
 from .reports import overview
-from .tracker import IDLE, Error, Feature, historical, require
+from .tracker import IDLE, Error, Feature, historical, is_routine, require
 
 SCHEMA_VERSION = 6
 
@@ -130,14 +130,15 @@ class Store:
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
-        # Heartbeats keep timers fresh without lighting up the unread indicator.
-        last = f.events[-1]
-        if last["kind"] == "pulse" or last.get("action") == "pulse":
-            body["change_seq"] = self.db.execute(
-                """SELECT seq FROM events WHERE feature=? AND json_extract(event, '$.kind') != 'pulse'
-                   AND json_extract(event, '$.action') IS NOT 'pulse' ORDER BY seq DESC LIMIT 1""",
+        # Routine reports belong in the timeline without changing the sidebar's recency.
+        if is_routine(f.events[-1]):
+            body["change_seq"], body["change_at"] = self.db.execute(
+                """SELECT seq,json_extract(event, '$.at') FROM events
+                   WHERE feature=? AND json_extract(event, '$.kind') != 'pulse'
+                   AND json_extract(event, '$.action') IS NOT 'pulse'
+                   AND json_extract(event, '$.check_in') IS NOT 1 ORDER BY seq DESC LIMIT 1""",
                 (f.key,),
-            ).fetchone()[0]
+            ).fetchone()
         recent = []
         for flow in f.flows.values():
             if flow.attempts:

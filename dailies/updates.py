@@ -10,7 +10,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
 
-from . import __version__, recovery
+from . import __version__, assistants, recovery
 from .publishing import write_snapshot
 from .seen import locked_folder
 from .tracker import Error, require
@@ -99,13 +99,46 @@ def install_command(version):
     return [sys.executable, "-m", "pip", "install", "--upgrade", package]
 
 
-def command(path, apply, as_json):
+def skills(root, *, refresh=False):
+    paths = dict.fromkeys(provider.skill for provider in assistants.PROVIDERS.values())
+    return list(assistants.skill_report(root, paths, refresh=refresh).values())
+
+
+def print_skills(root, rows):
+    print(f"Skills · {root} · bundled {rows[0]['bundled']}")
+    for row in rows:
+        version = row["installed"] or "—"
+        if row["status"] == "updated":
+            version += " → " + row["bundled"]
+        print(f"  {row['skill']} · {version} · {row['status']}")
+
+
+def refresh_skills(root):
+    rows = skills(root, refresh=True)
+    print_skills(root, rows)
+    if any(row["status"] in ("conflict", "symlink") for row in rows):
+        print("Review customized skills or linked paths manually.")
+        return 1
+    return 0
+
+
+def command(path, apply, as_json, refresh, skill_path):
+    root = Path(skill_path).expanduser().resolve() if skill_path else Path.home()
+    require(root.is_dir(), "Choose an existing skill directory with --skill-path.")
+    if refresh:
+        require(
+            not (os.getenv("DAILIES_SESSION") or os.getenv("DAILIES_FEATURE")),
+            "Refresh skills outside the assistant session.",
+        )
+        return refresh_skills(root)
     result = check()
+    result["skills"] = skills(root)
     latest = result["latest"]
     status = result["status"]
     if as_json:
         print(json.dumps(result))
         return int(status == "unavailable")
+    print_skills(root, result["skills"])
     require(latest, "Could not check PyPI. Check your connection and retry with dailies update.")
     print(f"Dailies {__version__}  ·  Latest stable on PyPI {latest}")
     if apply:
@@ -127,7 +160,20 @@ def command(path, apply, as_json):
             subprocess.run(args).returncode == 0,
             "Update failed. Check the installer output and dailies --version.",
         )
-        print("Restart the dashboard, verify dailies --version and recheck installed skills.")
+        # Start the newly installed package in isolation. The updater still has
+        # its previous modules in memory and the working tree may shadow imports.
+        script = (
+            "import sys, pathlib, dailies\n"
+            "if dailies.__version__ != sys.argv[1]: sys.exit('Unexpected Dailies version')\n"
+            "from dailies.updates import refresh_skills\n"
+            "sys.exit(refresh_skills(pathlib.Path(sys.argv[2])))"
+        )
+        refreshed = subprocess.run([sys.executable, "-I", "-c", script, latest, str(root)])
+        require(
+            refreshed.returncode == 0,
+            "Installer finished. Verify dailies --version, review skill files and retry dailies update --skills with the same skill path.",
+        )
+        print("Restart the dashboard and assistant clients.")
     elif status == "available":
         print(f"Stop running Dailies processes, then run dailies update --apply {latest}")
     elif status == "ahead":

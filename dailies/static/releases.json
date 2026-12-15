@@ -1,5 +1,45 @@
 [
   {
+    "version": "0.5.1.dev0",
+    "date": "2026-12-14",
+    "status": "Preview",
+    "title": "Keep blocker labels readable",
+    "issues": {
+      "Attention layout": 73,
+      "Issue updates": 75,
+      "Sidebar priorities": 77,
+      "Skill updates": 79,
+      "Live assistant activity": 81
+    },
+    "changes": [
+      [
+        "Live assistant activity",
+        "Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.",
+        "dailies integrate --user --check"
+      ],
+      [
+        "Skill updates",
+        "Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.",
+        "dailies update --skills"
+      ],
+      [
+        "Sidebar priorities",
+        "Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.",
+        "dailies web"
+      ],
+      [
+        "Issue updates",
+        "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.",
+        "dailies web"
+      ],
+      [
+        "Attention layout",
+        "The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.",
+        "dailies web"
+      ]
+    ]
+  },
+  {
     "version": "0.5.0",
     "date": "2026-12-14",
     "status": "Released",
