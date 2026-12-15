@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
+from . import roadmap
 from .observations import Observations
 from .policy import evaluate, fresh
 from .tracker import (
@@ -119,6 +120,7 @@ def overview(f, t):
     )
     return {
         "key": f.key,
+        **({"roadmap": plan} if (plan := roadmap.current(f.events)) else {}),
         "title": f.title,
         "project": f.project,
         "team": f.profile.get("team"),

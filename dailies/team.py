@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
-from . import policy, reports
+from . import policy, reports, roadmap
 from .tracker import require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -94,7 +94,7 @@ def validate(doc):
         isinstance(doc, dict)
         and set(doc) == {"version", "source", "owner", "revision", "published", "issues"}
         and type(doc["version"]) is int
-        and doc["version"] == 1
+        and doc["version"] in (1, 2)
         and label(doc["source"])
         and SOURCE.fullmatch(doc["source"])
         and label(doc["owner"])
@@ -108,7 +108,11 @@ def validate(doc):
     for row in doc["issues"]:
         require(
             isinstance(row, dict)
-            and set(row) == FIELDS
+            and (
+                set(row) == FIELDS
+                if doc["version"] == 1
+                else set(row) == FIELDS | {"roadmap"} and roadmap.valid(row["roadmap"])
+            )
             and all(label(row[k]) for k in ("key", "title", "project", "status"))
             and (row["parent"] is None or label(row["parent"]))
             and valid_time(row["updated"])
@@ -129,7 +133,7 @@ def validate(doc):
     )
 
 
-def publish(store, folder, projects, owner):
+def publish(store, folder, projects, owner, include_roadmap=False):
     """Serialize publication and keep the preceding generation for incomplete syncs."""
     folder = Path(folder).expanduser()
     require(folder.is_dir(), "Choose an existing shared folder.")
@@ -155,13 +159,16 @@ def publish(store, folder, projects, owner):
         )
         now = store.clock()
         doc = dict(
-            version=1,
+            version=2 if include_roadmap else 1,
             source=source,
             owner=owner,
             revision=revision,
             published=now,
             issues=[summary(row, rows) for row in reports.choose(rows, False, now)],
         )
+        if include_roadmap:
+            for issue in doc["issues"]:
+                issue["roadmap"] = roadmap.public(rows[issue["key"]].get("roadmap", {}))
         validate(doc)
         payload = encoded(dict(snapshot=doc, sha256=digest(doc)))
         require(len(payload) <= MAX_BYTES, "Snapshot exceeds 16 MiB. Publish a smaller project scope.")

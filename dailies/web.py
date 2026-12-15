@@ -21,6 +21,7 @@ from . import (
     priorities,
     reports,
     repository_evidence,
+    roadmap,
     seen,
     team,
     team_view,
@@ -91,11 +92,15 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         "oldest": f"{updated} ASC, {sequence} ASC",
         "project": f"project COLLATE NOCASE, project, {updated} DESC, {sequence} DESC",
     }
+    # Only fixed identifiers from the shared ordering contract reach SQL.
+    for name, field in roadmap.SORTS.items():
+        value = f"json_extract(body, '$.roadmap.{field}')"
+        ordering[name] = f"{value} ASC NULLS LAST, feature"
     sort = params.get("sort", "recent")
     require(sort in ordering, "Unknown issue order.")
     filter_values = values.copy()
     rank = ""
-    if priorities_by_issue:
+    if priorities_by_issue and sort not in roadmap.SORTS:
         rank = """CASE WHEN feature IN (SELECT value FROM json_each(?)) THEN 0
                       WHEN feature IN (SELECT value FROM json_each(?)) THEN 2 ELSE 1 END, """
         for state in priorities.STATES:
@@ -123,6 +128,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         "rows": [
             dict(
                 {name: row[name] for name in fields},
+                **({"roadmap": roadmap.public(row["roadmap"])} if row.get("roadmap") else {}),
                 updated=row.get("change_at", row["updated"]),
                 priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Roadmap order
+
+Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.
+
+`dailies list --sort roadmap`
+
+[Plan work](docs/web.md#roadmap-order) · [#93](https://github.com/troylar/dailies/issues/93)
+
 ### Assistant continuity
 
 Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.

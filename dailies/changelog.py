@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Roadmap order": 93,
             "Assistant continuity": 92,
             "Private defaults": 90,
             "Delivery planning": 88,
@@ -28,6 +29,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Roadmap order",
+                "Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.",
+                "dailies list --sort roadmap",
+            ),
             (
                 "Assistant continuity",
                 "Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.",

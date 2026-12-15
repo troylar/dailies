@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import hierarchy, rollouts
+from . import hierarchy, roadmap, rollouts
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -279,7 +279,14 @@ class Store:
                 self.append(feature, changes)
                 return changes
             was_finished = feature.delivery.finished
-            changes = feature.change(action, t, actor, **data)
+            if action == "roadmap":
+                plan = roadmap.revise(feature.events, data)
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=roadmap.TOPIC, payload=plan
+                )
+                changes[0].update(planning=True, detail="Roadmap updated")
+            else:
+                changes = feature.change(action, t, actor, **data)
             if action == "plan" and defaults:
                 changes += feature.change("stages", t, actor, user=data.get("user", ""), names=defaults)
             if action == "plan":

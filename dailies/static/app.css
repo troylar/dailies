@@ -1774,6 +1774,16 @@ main .update-evidence { color: var(--reading-ink); margin: 2px 0 0; }
 }
 #pickup textarea { width:100%; height:140px; background:var(--field); color:inherit; }
 #pickup .text-action { font-size:13px; }
+.plan-line {
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 12px;
+  margin-block:6px;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.plan-line b { color:var(--green); }
 #issue-order[hidden] { display:none; }
 #issue-order { color:var(--green); font-size:13px; }
 #issue-order select { padding-block:6px; }

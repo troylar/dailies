@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 
+from . import roadmap
 from .team import STALE
 from .tracker import require
 
@@ -55,6 +56,7 @@ def group_issues(snapshots, now):
             title=records[0]["title"],
             records=records,
             parent=next(iter(parents)) if len(parents) == 1 else None,
+            roadmap=roadmap.consensus(records, issues),
             problems=issues,
             done=done,
             total=total,
@@ -64,7 +66,7 @@ def group_issues(snapshots, now):
     return nodes
 
 
-def forest(nodes):
+def forest(nodes, sort="title"):
     """Merged source trees can introduce cycles. Keep all disputed edges visible for review."""
     visited = set()
     for key in nodes:
@@ -80,7 +82,13 @@ def forest(nodes):
             current = nodes[current]["parent"]
         visited.update(trail)
     roots = []
-    for key in sorted(nodes, key=lambda k: (nodes[k]["title"].casefold(), k)):
+
+    def position(key):
+        if sort == "title":
+            return nodes[key]["title"].casefold(), key
+        return roadmap.order(nodes[key]["roadmap"], sort, key)
+
+    for key in sorted(nodes, key=position):
         parent = nodes[key]["parent"]
         if parent:
             nodes[parent]["children"].append(key)
@@ -115,7 +123,9 @@ def dashboard(snapshots, warnings, now, params):
     project = params.get("project", "")
     search = params.get("q", "").strip().casefold()
     nodes = group_issues(snapshots, now)
-    order = forest(nodes)
+    sort = params.get("sort", "title")
+    require(sort == "title" or sort in roadmap.SORTS, "Unknown team order.")
+    order = forest(nodes, sort)
     projects = set()
     visible = set()
     selected = set()

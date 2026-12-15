@@ -235,3 +235,7 @@ The launcher records the start and exit of the local process. It passes the abso
 Ctrl+C reaches the assistant. If it handles the interrupt and keeps running, Dailies keeps the session open. If the operating system cannot start the assistant, Dailies records the failed attempt and releases its handoff for retry. Once an assistant starts, it owns that handoff even if it exits with an error.
 
 A nonzero exit requests a stop. If the process disappears or work is still claimed, inspect `dailies sessions APP-42` and `dailies activity APP-42`. Release your own claims, end outstanding timers and close the session under its original user and agent. [Review what changed](changelog.md#what-changed-on-one-issue).
+
+### Preserve the roadmap
+
+On builds with `dailies roadmap --help`, inspect `show KEY --json` before changing the plan. Only set ranks, P0–P4 priorities, calendar dates and custom text from explicit planning decisions. A status sweep must leave these alone. Use `list --sort roadmap` to resume in planned order. Ask for explicit sharing scope before including planning metadata in a team snapshot.

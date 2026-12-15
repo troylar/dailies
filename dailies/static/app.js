@@ -98,6 +98,8 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
+  const order = view === "team" ? teamOrder : sortControl.value;
+  if (planOrders.includes(order)) state.set("sort",order);
   if (mine && view==="work") state.set("mine","1");
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
@@ -124,13 +126,26 @@ const folded = new Set();
 let briefPreview = false;
 let renderedProjects;
 let renderedList;
+const planOrders = ["roadmap", "priority", "start", "due"];
+function planLine(plan) {
+  if (!plan) return "";
+  const parts = [
+    plan.rank && `Rank ${esc(plan.rank)}`,
+    plan.priority && `<b>${esc(plan.priority)}</b>`,
+    plan.start && `Start ${esc(plan.start)}`,
+    plan.due && `Due ${esc(plan.due)}`,
+    ...Object.entries(plan.fields || {}).map(([k,v]) => `${esc(k)} · ${esc(v)}`),
+  ].filter(Boolean);
+  return parts.length ? `<span class="plan-line">${parts.map(v => `<span>${v}</span>`).join("")}</span>` : "";
+}
 const sortControl = $("#sort");
 try {
   const saved = localStorage.getItem("dailies.issueOrder");
-  if (["oldest", "project"].includes(saved)) sortControl.value = saved;
+  if (["oldest", "project", ...planOrders].includes(saved)) sortControl.value = saved;
 } catch (_) {
   // The selector still works when preferences can't be stored.
 }
+if (view !== "team" && planOrders.includes(route.get("sort"))) sortControl.value = route.get("sort");
 sortControl.onchange = () => {
   try { localStorage.setItem("dailies.issueOrder", sortControl.value); } catch (_) {}
   page = 0;
@@ -198,7 +213,7 @@ function showList() {
   const pinned = [], deprioritized = [];
   const byProject = sortControl.value === "project";
   for (const row of rows) {
-    const priority = view === "work" ? issuePriority(row) : "normal";
+    const priority = view === "work" && !planOrders.includes(sortControl.value) ? issuePriority(row) : "normal";
     if (priority === "pinned") pinned.push(row);
     else if (priority === "deprioritized") deprioritized.push(row);
     else {
@@ -222,6 +237,7 @@ function showList() {
         ${row.unread && !demoSeen.has(row.key) ? '<span class="unread">New</span>' : ""}
         <span class="mini">${row.total ? '<progress max="100" value="' + pct(row) + '"></progress>' + pct(row) + "%" : ""}</span>
       </span><strong>${esc(row.title)}</strong>
+      ${planLine(row.roadmap)}
       <span class="issue-state">${issueState(row)}</span>
       <span class="issue-updated"><span>${byProject ? "Updated" : esc(row.project || "Unassigned")}</span>${lastUpdate(row.updated)}</span>
     </button>`,
@@ -1181,6 +1197,7 @@ function forecastView(model, evidenceOpen) {
 }
 
 
+let teamOrder = view === "team" && planOrders.includes(route.get("sort")) ? route.get("sort") : "title";
 let teamPerson = route.get("person") || "";
 let teamProject = view === "team" ? projectName : "";
 let teamSearch = "";
@@ -1212,6 +1229,7 @@ function teamReport(record) {
     <small>Updated ${esc(date(record.updated))} ${esc(time(record.updated))} · Published ${esc(date(record.published))} ${esc(time(record.published))} · Revision ${record.revision}</small>
     ${record.pr_updated != null ? `<small>Last PR update ${esc(date(record.pr_updated))} ${esc(time(record.pr_updated))}</small>` : ""}
     ${record.review_updated != null ? `<small>Last review check ${esc(date(record.review_updated))} ${esc(time(record.review_updated))}</small>` : ""}
+    ${planLine(record.roadmap)}
     <small>Source ${esc(record.source)}</small></div>
     <div>${record.refs.map((ref) => ref.startsWith("https://")
       ? `<a rel="noopener noreferrer" target="_blank" href="${esc(ref)}">${esc(ref)}</a>`
@@ -1232,6 +1250,7 @@ function teamItem(item) {
   return `<details class="team-item level-${Math.min(4,item.depth)}" data-report="${esc(item.id)}" ${openReports.has(item.id) ? "open" : ""}>
     <summary>
       <div class="team-name">${parent}<strong>${esc(item.title)}</strong>
+        ${planLine(item.roadmap)}
         ${item.context ? "<small>Parent context</small>" : ""}
         ${current ? `<small>${esc(current)}</small>` : ""}
         ${item.problems.length ? `<small class="attention">${item.problems.join(" · ")}</small>` : ""}
@@ -1255,6 +1274,10 @@ function teamWorkspace(board) {
     "Open a shared folder with dailies web --team-folder DIR.";
   $("#detail").innerHTML = `<section class="team-board">
     <div class="overview-heading"><h1>Team progress</h1>
+    <label>Order within features <select id="team-order"><option value="title">Title</option>
+      ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
+        `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
+    </select></label>
     <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
@@ -1269,6 +1292,11 @@ function teamWorkspace(board) {
     ${board.more || board.page ? `<div class="pager"><button data-page="-1" ${board.page ? "" : "disabled"}>Previous</button>
        <span>Page ${board.page + 1}</span><button data-page="1" ${board.more ? "" : "disabled"}>Next</button></div>` : ""}
   </section>`;
+  $("#team-order").onchange = (event) => {
+    teamOrder = event.target.value;
+    page = 0;
+    load();
+  };
   document.querySelectorAll("[data-report]").forEach((el) => {
     el.ontoggle = () => {
       if (!el.isConnected) return;
@@ -1445,6 +1473,7 @@ function render() {
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
+    ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${catchup(issue)}
     ${pickup(issue)}
@@ -1494,6 +1523,7 @@ async function load(force = false) {
   if (view === "team") {
     params.set("project",teamProject);
     params.set("person",teamPerson);
+    if (teamOrder !== "title") params.set("sort",teamOrder);
     params.set("q",teamSearch);
   }
   if (view === "activity") params.set("hours", activityHours);

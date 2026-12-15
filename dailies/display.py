@@ -8,6 +8,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 
+from . import roadmap
 from .reports import attention_items, choose, identity, pulls, snapshot
 from .reports import daily as daily
 from .reports import overview as overview
@@ -198,6 +199,8 @@ def lines(d, mode, w):
             yield "  " + event_text(e)
         return
     yield title(d)
+    if d.get("roadmap"):
+        yield "  " + roadmap.describe(d["roadmap"])
     if d.get("team"):
         yield f"  Team     {d['team']} · revision {d['revision']}"
     if d["refs"]:
@@ -372,6 +375,8 @@ def board(projects, t, skip=0):
             + ("  /  " + ", ".join(d["users"]) if d["users"] else "")
             + ("  ·  " + str(len(d["prs"])) + " PRs" if d["prs"] else "")
         )
+        if d.get("roadmap"):
+            yield "  " + roadmap.describe(d["roadmap"])
         a, b = d["done"], d["total"]
         yield f"  {meter(a, b)}   {percent(a, b)} done  ·  {b - a}/{b} left  ·  {clock(d['updated'], '%b %d %H:%M')}"
         for s in d["steps"]:
@@ -391,7 +396,10 @@ def board_window(projects, t, offset, height):
     if not projects:
         return list(board(projects, t)), 0, 2
     header = 2 if any(d["total"] for d in projects) else 1
-    sizes = [3 + len(d["steps"]) + len(d["running"]) + bool(d["blocked"]) for d in projects]
+    sizes = [
+        3 + bool(d.get("roadmap")) + len(d["steps"]) + len(d["running"]) + bool(d["blocked"])
+        for d in projects
+    ]
     count = header + sum(sizes)
     offset = max(0, min(count - height, offset))
     skip = 0

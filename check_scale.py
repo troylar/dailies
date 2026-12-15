@@ -109,8 +109,10 @@ def exercise():
             for i in range(12):
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
+            store.write("A-999", "roadmap", "test", rank=100, due="2029-01-01")
             revision = store.refresh(all_rows, revision)
             view_latencies = {
+                "view=work&sort=roadmap": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
@@ -144,6 +146,8 @@ def exercise():
                         )
                         if compare:
                             assert web.view(path, query, None, False) == (status, tag, payload)
+                    if query == "view=work&sort=roadmap":
+                        assert payload["rows"][0]["key"] == "A-999"
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE

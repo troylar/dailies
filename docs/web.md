@@ -89,9 +89,25 @@ The issue list starts with **Recent changes** across all projects. Each issue sh
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
 
+## Roadmap order
+
+In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
+
+```sh
+dailies roadmap APP-7 --rank 100 --priority P1 --start 2027-02-01 --due 2027-02-12
+dailies roadmap APP-7 --field release=0.6 --field squad=mobile
+dailies list --sort roadmap
+dailies show APP-7
+dailies roadmap APP-7 --clear due --clear squad
+```
+
+Use existing issues. Leave gaps between ranks so 150 can follow 100 and precede 200. Ranks range from 1 to 1,000,000,000. P0 comes first and P4 last. Calendar dates use YYYY-MM-DD and never start a timer. The due date cannot precede the start. Omitted values stay unchanged.
+
+Custom fields are text in this preview. Use up to 16 names starting with a lowercase letter and containing lowercase letters, digits, underscores or hyphens (32 characters max). Values allow 1–128 printable characters. Changes remain in event history even after clearing. Custom values can appear in local views, JSON and event exports. Keep sensitive data out. [Team roadmap sharing](team-dashboard.md#share-roadmap-order) excludes custom fields.
+
 ## Sidebar priority
 
-Open an issue or feature and choose a priority next to its details. **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
+Open an issue or feature and choose a priority next to its details. For recent, oldest and project orders, **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
 
 Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
 

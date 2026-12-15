@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Roadmap order": ("Plan work", "web.md#roadmap-order"),
         "Assistant continuity": ("Inspect tool activity", "assistants.md#track-regular-assistant-sessions"),
         "Private defaults": ("Local identity", "web.md#local-identity"),
         "Delivery planning": ("Define done", "assistants.md#define-done-before-work-starts"),

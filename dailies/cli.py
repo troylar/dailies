@@ -14,7 +14,17 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, assistants, changelog, display, integrations, live_tools, policy, policy_cli
+from . import (
+    __version__,
+    assistants,
+    changelog,
+    display,
+    integrations,
+    live_tools,
+    policy,
+    policy_cli,
+    roadmap,
+)
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
@@ -23,7 +33,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate run changelog update",
     "Find work": "demo info watch web list attention show users milestones",
-    "Plan and update": "plan link hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -108,6 +118,12 @@ Start here
     share.add_argument("--folder", type=clean, required=True)
     share.add_argument("--project", dest="projects", type=clean, required=True, action="append")
     share.add_argument("--as", dest="owner", type=clean, required=True, help="your team display name")
+    share.add_argument(
+        "--roadmap",
+        dest="include_roadmap",
+        action="store_true",
+        help="include rank, priority and dates in version 2 summaries",
+    )
     share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
@@ -313,7 +329,10 @@ Start here
         a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
         a.add_argument("--active", action="store_true", help="only currently running work")
 
-    filters(cmd("list", "Show all features", False))
+    a = cmd("list", "Show all features", False)
+    filters(a)
+    a.add_argument("--sort", choices=roadmap.SORTS)
+    roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
     a = cmd("repo", "Read or import revision-specific repository evidence")
     source = a.add_mutually_exclusive_group()
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
@@ -683,6 +702,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
             require(key in cache, "Unknown feature in this selection: " + key)
         now = store.clock()
         projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
+        if opts.get("sort"):
+            projects.sort(key=lambda row: roadmap.order(row.get("roadmap", {}), opts["sort"], row["key"]))
         if action == "attention":
             return display.print_attention(
                 projects,

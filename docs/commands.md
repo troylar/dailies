@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 57 commands with `dailies` or `python -m dailies`.
+Use these 58 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -89,7 +89,7 @@ dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 Show all features.
 
 ```text
-dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active]
+dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--sort {roadmap,priority,start,due}]
 ```
 
 ### attention
@@ -190,6 +190,14 @@ Create a feature with optional issue links.
 
 ```text
 dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] FEATURE title
+```
+
+### roadmap
+
+Set planning dates, shared priority, rank and local custom fields.
+
+```text
+dailies roadmap [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--rank RANK] [--priority {P0,P1,P2,P3,P4}] [--start YYYY-MM-DD] [--due YYYY-MM-DD] [--field NAME=TEXT] [--clear NAME] FEATURE
 ```
 
 ### link
@@ -561,7 +569,7 @@ dailies publish [-h] --output OUTPUT [--template TEMPLATE] [--watch] [--interval
 Publish selected project summaries to a team folder.
 
 ```text
-dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--json]
+dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--roadmap] [--json]
 ```
 
 ### events
