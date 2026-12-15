@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Encrypted backup": 112,
             "Protected workspaces": 110,
             "Storage check": 106,
             "Formatted notes": 104,
@@ -37,8 +38,13 @@ RELEASES = [
         },
         changes=[
             (
+                "Encrypted backup",
+                "Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.",
+                "dailies backup --help",
+            ),
+            (
                 "Protected workspaces",
-                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Backup and migration remain unavailable.",
+                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Migration remains unavailable.",
                 "dailies vault-create --help",
             ),
             (

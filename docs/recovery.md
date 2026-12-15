@@ -132,7 +132,7 @@ An exiting child tests the moments before and after replacement of a closed encr
 
 ## Protected workspaces
 
-**Preview for synthetic data only.** The optional provider encrypts the SQLite database of a new workspace. It does not upgrade your default database, encrypt earlier exports, or provide a recovery key. Loss of the OS key or workspace can mean permanent data loss. Use a disposable OS account for evaluation.
+**Preview for synthetic data only.** The optional provider encrypts the SQLite database of a new workspace. It does not upgrade your default database, encrypt earlier exports, or provide a recovery key. Loss of access to the original OS key service can mean permanent data loss. Use a disposable OS account for evaluation.
 
 From the preview checkout, in an isolated Python 3.13 environment, install the optional dependencies with `python -m pip install '.[protected]'`. Use macOS Keychain or a Linux desktop with an unlocked Secret Service in the same login session. Creating a workspace adds an entry to that service. No alternative credential backend is selected automatically.
 
@@ -151,4 +151,21 @@ Check for `"protected": true` and schema 6 before entering sample work. Select t
 
 The workspace uses a random 256-bit key kept in the OS key service, an encrypted SQLCipher database and in-memory SQLite temp storage. The client checks the key and schema on open. Missing keys, missing data, unavailable providers and unexpected schemas stop access. Keep the original directory and account intact. Do not remove journals or initialize a replacement. A failed creation can leave a directory or key entry. Do not reuse that path.
 
-Ordinary CLI backups, restores, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or migration support.
+Plaintext backup and restore, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or migration support.
+
+## Encrypted backup
+
+For a new protected workspace, keep a separate encrypted backup under the same OS account. Each backup and restored workspace has a different random key. This can recover a damaged database when the backup and its OS key remain available. It cannot recover a lost keychain. Test with synthetic data only.
+
+Use absolute paths in a private local directory. The example assumes the practice workspace above exists. Each destination must be unused.
+
+```text
+DAILIES_DB="$HOME/Practice.vault" dailies backup "$HOME/Day1.backup.vault" --json
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Day1.backup.vault" --json
+DAILIES_DB="$HOME/Recovered.vault" dailies info --json
+DAILIES_DB="$HOME/Recovered.vault" dailies list
+```
+
+The backup reads a consistent transaction, creates a separately keyed copy, reopens it, checks SQLite and SQLCipher integrity and compares every table. Only the verified copy gets a finished filename. Restoration repeats these checks, rebuilds issue summaries and applies the same policy recovery holds used for ordinary restores. The archive stays separate from active workspaces.
+
+Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.

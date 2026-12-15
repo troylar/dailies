@@ -31,45 +31,55 @@ def backend():
     return importlib.import_module("keyring.backends." + module).Keyring()
 
 
-def connect(path, *, read_only, timeout, create, schema):
+def material(root, create, suffix):
+    service = SERVICE + ".backup" if archive(root) else SERVICE
+    if create:
+        root.mkdir(mode=0o700)
+    require(
+        root.is_dir()
+        and not root.is_symlink()
+        and not root.stat().st_mode & 0o077
+        and root.stat().st_uid == os.getuid(),
+        LOCKED,
+    )
+    if create:
+        file = root / (secrets.token_hex(16) + suffix)
+        file.touch(mode=0o600, exist_ok=False)
+    else:
+        (file,) = root.glob("*" + suffix)
+    require(
+        re.fullmatch("[0-9a-f]{32}" + re.escape(suffix), file.name)
+        and file.is_file()
+        and not file.is_symlink()
+        and file.stat().st_nlink == 1
+        and (create or file.stat().st_size > 0),
+        LOCKED,
+    )
+    ring = backend()
+    if create:
+        generated = secrets.token_hex(32)
+        require(ring.get_password(service, file.stem) is None, LOCKED)
+        ring.set_password(service, file.stem, generated)
+    key = ring.get_password(service, file.stem)
+    require(
+        key
+        and re.fullmatch("[0-9a-f]{64}", key)
+        and (not create or secrets.compare_digest(key, generated)),
+        LOCKED,
+    )
+    return file, key
+
+
+def archive(path):
+    return str(path).lower().endswith(".backup.vault")
+
+
+def connect(path, *, read_only, timeout, create, schema, suffix=".cipher"):
     root = Path(path).expanduser()
     db = None
     try:
         driver = importlib.import_module("sqlcipher3")
-        if create:
-            root.mkdir(mode=0o700)
-        require(
-            root.is_dir()
-            and not root.is_symlink()
-            and not root.stat().st_mode & 0o077
-            and root.stat().st_uid == os.getuid(),
-            LOCKED,
-        )
-        if create:
-            file = root / (secrets.token_hex(16) + ".cipher")
-            file.touch(mode=0o600, exist_ok=False)
-        else:
-            (file,) = root.glob("*.cipher")
-        require(
-            re.fullmatch("[0-9a-f]{32}[.]cipher", file.name)
-            and file.is_file()
-            and not file.is_symlink()
-            and file.stat().st_nlink == 1
-            and (create or file.stat().st_size > 0),
-            LOCKED,
-        )
-        ring = backend()
-        if create:
-            generated = secrets.token_hex(32)
-            require(ring.get_password(SERVICE, file.stem) is None, LOCKED)
-            ring.set_password(SERVICE, file.stem, generated)
-        key = ring.get_password(SERVICE, file.stem)
-        require(
-            key
-            and re.fullmatch("[0-9a-f]{64}", key)
-            and (not create or secrets.compare_digest(key, generated)),
-            LOCKED,
-        )
+        file, key = material(root, create, suffix)
         uri = file.absolute().as_uri() + ("?mode=ro" if read_only else "?mode=rw")
         db = driver.connect(uri, uri=True, timeout=timeout)
         db.set_key(("x'" + key + "'").encode("ascii"))
@@ -96,11 +106,11 @@ def create(path):
 
     root = Path(path).expanduser()
     require(
-        root.is_absolute() and selected(root) and not root.exists(),
+        root.is_absolute() and selected(root) and not archive(root) and not root.exists(),
         "Choose an unused absolute directory ending in .vault.",
     )
     with closing(Store(root, _create_vault=True).db):
         pass
     with closing(Store(root, read_only=True).db) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], LOCKED)
-    print("Protected workspace created. Keep access to the original OS account. Recovery is unavailable.")
+    print("Protected workspace created. Keep access to the original OS account. Back up before use.")

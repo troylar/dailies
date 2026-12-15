@@ -15,10 +15,13 @@ def exercise():
     with TemporaryDirectory() as folder:
         root = Path(folder) / "test.vault"
 
-        def run(*args):
+        backup = Path(folder) / "daily.backup.vault"
+        target = Path(folder) / "restored.vault"
+
+        def run(*args, workspace=root):
             return subprocess.run(
                 [sys.executable, "-m", "dailies", *args],
-                env=dict(os.environ, DAILIES_DB=str(root)),
+                env=dict(os.environ, DAILIES_DB=str(workspace)),
                 check=True,
                 capture_output=True,
                 text=True,
@@ -30,6 +33,7 @@ def exercise():
         try:
             run("plan", "TEST-1", "Synthetic activity")
             assert "Synthetic activity" in run("list", "--json")
+            run("backup", str(backup))
         finally:
             vault.backend().delete_password(vault.SERVICE, file.stem)
         try:
@@ -38,7 +42,17 @@ def exercise():
             assert "Protected workspace locked" in error.stderr
         else:
             raise AssertionError("Unexpected access after synthetic key removal.")
-        print("Native service creation, reopen and locked state passed.")
+        (archive,) = backup.glob("*.snapshot")
+        try:
+            run("restore", str(backup), workspace=target)
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)
+        (restored,) = target.glob("*.cipher")
+        try:
+            assert "Synthetic activity" in run("list", "--json", workspace=target)
+        finally:
+            vault.backend().delete_password(vault.SERVICE, restored.stem)
+        print("Native service creation, reopen, locked state and independent backup recovery passed.")
 
 
 if __name__ == "__main__":

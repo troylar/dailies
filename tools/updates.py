@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Encrypted backup": ("Restore a protected copy", "recovery.md#encrypted-backup"),
         "Protected workspaces": ("Try an encrypted workspace", "recovery.md#protected-workspaces"),
         "Storage check": ("Inspect storage", "recovery.md#storage-check"),
         "Formatted notes": ("Format a note", "start.md#formatted-notes"),

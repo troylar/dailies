@@ -16,12 +16,18 @@ SCHEMA_VERSION = 6
 
 
 class Store:
-    def __init__(self, path, *, clock=None, read_only=False, existing=False, _create_vault=False):
+    def __init__(
+        self, path, *, clock=None, read_only=False, existing=False, _create_vault=False, _staged=False
+    ):
         self.clock = clock or time.time
         self.origin = "Python"
         self.binding = None
         self.workspace = None
         if vault.selected(path):
+            require(
+                _staged or not vault.archive(Path(path)),
+                "Restore an encrypted backup to a new workspace before opening it.",
+            )
             self.workspace = str(Path(path).expanduser().absolute())
             self.db = vault.connect(
                 path,
@@ -29,6 +35,7 @@ class Store:
                 timeout=2 if read_only else 0.25 if existing else 8,
                 create=_create_vault,
                 schema=SCHEMA_VERSION,
+                suffix=".staged" if _staged else ".cipher",
             )
             if _create_vault:
                 self._initialize()

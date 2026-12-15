@@ -1,0 +1,82 @@
+"""Create or restore a verified encrypted snapshot inside an unused private directory."""
+
+import hashlib
+import os
+from contextlib import closing
+
+from . import recovery, vault
+from .storage import SCHEMA_VERSION, Store
+from .tracker import Error, require
+
+
+def fingerprint(db, schema):
+    """Stream the logical tables, independent of page layout or SQLCipher keys."""
+    digest = hashlib.sha256()
+    for (table,) in db.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type='table' ORDER BY name"):
+        digest.update(repr(table).encode())
+        name = table.replace('"', '""')
+        for row in db.execute(f'SELECT * FROM {schema}."{name}" ORDER BY rowid'):
+            digest.update(repr(row).encode())
+    return digest.digest()
+
+
+def copy(source, destination, restore):
+    source_file, key = vault.material(source, False, ".snapshot" if restore else ".cipher")
+    with closing(
+        vault.connect(
+            destination, read_only=False, timeout=8, create=True, schema=SCHEMA_VERSION, suffix=".staged"
+        )
+    ) as db:
+        db.execute(
+            "ATTACH DATABASE ? AS original KEY ?",
+            (source_file.absolute().as_uri() + "?mode=ro", "x'" + key + "'"),
+        )
+        with db:
+            db.execute("BEGIN")
+            require(
+                db.execute("PRAGMA original.user_version").fetchone() == (SCHEMA_VERSION,), vault.LOCKED
+            )
+            require(db.execute("PRAGMA original.integrity_check").fetchall() == [("ok",)], vault.LOCKED)
+            expected = fingerprint(db, "original")
+            db.execute("SELECT sqlcipher_export('main','original')").fetchall()
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        db.execute("DETACH DATABASE original")
+    store = Store(destination, _staged=True)
+    with closing(store.db) as db:
+        require(
+            not db.execute("PRAGMA cipher_integrity_check").fetchall()
+            and db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            and fingerprint(db, "main") == expected,
+            vault.LOCKED,
+        )
+    if restore:
+        recovery.reconcile(Store(destination, _staged=True))
+    with closing(Store(destination, _staged=True).db) as db:
+        require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], vault.LOCKED)
+    (staged,) = destination.glob("*.staged")
+    # Never replace a previous copy. SQLite has closed the rollback journal.
+    os.link(staged, staged.with_suffix(".cipher" if restore else ".snapshot"))
+    staged.unlink()
+
+
+def transfer(source, destination, restore):
+    require(
+        vault.selected(source)
+        and vault.selected(destination)
+        and vault.archive(source) == restore
+        and vault.archive(destination) != restore,
+        "Use a .vault workspace and a separate .backup.vault backup. Plaintext conversion is disabled.",
+    )
+    require(
+        destination.is_absolute()
+        and not destination.exists()
+        and source.resolve() not in destination.resolve().parents,
+        "Choose an unused absolute destination outside the source.",
+    )
+    try:
+        copy(source, destination, restore)
+    except Exception:
+        raise Error(
+            "Encrypted copy failed. Keep the original. Check key access, schema, integrity and space."
+        ) from None
+    return {"file": str(destination), "result": "restored" if restore else "backed up", "protected": True}

@@ -57,7 +57,7 @@ def register(sub, clean):
                 "--baseline", type=clean, metavar="FILE", help="pin one organization profile on first use"
             )
     for name, description in (
-        ("backup", "Back up the local database into a new file"),
+        ("backup", "Back up to a new file or a .backup.vault directory for protected workspaces"),
         ("restore", "Restore a backup to an unused DAILIES_DB path"),
     ):
         cmd = sub.add_parser(name, help=description, description=description)

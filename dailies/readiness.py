@@ -27,7 +27,7 @@ def inspect(path):
         integrity="unchecked",
         schema=None,
         supported_schema=SCHEMA_VERSION,
-        blockers=["Protected migration, key recovery and verified encrypted backup are unavailable."],
+        blockers=["Protected migration and recovery across OS accounts are unavailable."],
     )
     blocks = report["blockers"]
     file = Path(path).expanduser()

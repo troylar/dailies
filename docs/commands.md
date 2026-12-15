@@ -560,7 +560,7 @@ dailies policy history [-h] [--json] PROJECT
 
 ### backup
 
-Back up the local database into a new file.
+Back up to a new file or a .backup.vault directory for protected workspaces.
 
 ```text
 dailies backup [-h] [--json] file

@@ -9,13 +9,14 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stdout
 from datetime import date
+from importlib.util import find_spec
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
 import yaml
 
-from dailies import cli, dashboard, policy, recovery, reports, rollouts
+from dailies import cli, dashboard, policy, recovery, reports, rollouts, vault
 from dailies.policy import ConfigError
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -408,6 +409,31 @@ class PolicyPilot(unittest.TestCase):
         with self.assertRaisesRegex(Error, "out of sync"):
             self.a.write("W", "stage", "Sam", name="release")
         self.assertFalse(self.a.read("W").delivery.finished)
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires the SQLCipher test provider")
+    def test_protected_restore_rebuilds_reviews(self):
+        keys = {}
+        ring = self.enterContext(patch.object(vault, "backend")).return_value
+        ring.get_password.side_effect = lambda s, n: keys.get((s, n))
+        ring.set_password.side_effect = lambda s, n, v: keys.update({(s, n): v})
+        path = self.path / "work.vault"
+        backup = self.path / "daily.backup.vault"
+        restored = self.path / "new.vault"
+        with redirect_stdout(io.StringIO()):
+            vault.create(path)
+        original = self.open(path)
+        self.apply(original, self.one, **self.first)
+        self.ready(original, "W")
+        with original.db:
+            original.db.execute("DELETE FROM summaries")
+        recovery.snapshot(path, backup)
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(backup, restored, restore=True)
+        result = self.open(restored)
+        self.assertTrue(self.gate(original, "W")["passed"])
+        self.assertFalse(self.gate(result, "W")["passed"])
+        self.assertEqual(self.apply(result, self.one, checkpoint=41)["open"], 1)
+        self.assertFalse(self.gate(result, "W")["passed"])
 
     def test_restore_uses_history_instead_of_incomplete_summaries(self):
         self.apply(self.a, self.one, **self.first)

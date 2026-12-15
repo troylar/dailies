@@ -147,3 +147,79 @@ class Vault(unittest.TestCase):
         with self.assertRaisesRegex(Error, "locked"):
             self.command("list")
         self.assertFalse(self.root.exists())
+
+    def test_encrypted_backup(self):
+        backup = self.root.with_name("daily.backup.vault")
+        target = self.root.with_name("restored.vault")
+        self.command("plan", "A", "Synthetic marker", "--project", "Example")
+        self.command("roadmap", "A", "--rank", "150")
+        self.command("decision", "A", "--add", "Original decision")
+        with closing(Store(self.root).db) as writer:
+            writer.execute("DELETE FROM summaries")
+            writer.commit()
+            result = json.loads(self.command("backup", str(backup), "--json"))
+            self.assertTrue(result["protected"])
+            self.assertEqual(writer.execute("SELECT count(*) FROM summaries").fetchone(), (0,))
+        (archive,) = backup.glob("*.snapshot")
+        saved = archive.read_bytes()
+        self.assertNotIn(b"Synthetic marker", saved)
+        with self.assertRaisesRegex(Error, "before opening"):
+            Store(backup)
+        with self.assertRaisesRegex(Error, "unused"):
+            self.command("backup", str(backup))
+        with self.assertRaisesRegex(Error, "Plaintext"):
+            self.command("backup", str(self.root.with_name("file.db")))
+        self.keys.pop(self.file.stem)
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            self.command("restore", str(backup))
+            self.assertIn("Synthetic marker", self.command("list"))
+            self.assertIn("Original decision", self.command("decision", "A"))
+            self.assertIn("150", self.command("show", "A", "--json"))
+            self.assertEqual(len(set(self.keys.values())), 2)
+            with self.assertRaisesRegex(Error, "unused"):
+                self.command("restore", str(backup))
+        self.assertEqual(archive.read_bytes(), saved)
+        self.keys[archive.stem] = "0" * 64
+        bad = self.root.with_name("failed.vault")
+        with patch.dict(os.environ, DAILIES_DB=str(bad)):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(backup))
+            self.assertEqual(list(bad.glob("*.cipher")), [])
+            with self.assertRaisesRegex(Error, "locked"):
+                self.command("list")
+
+    def test_interrupted_copy_and_concurrent_writer(self):
+        from dailies import protected_copy
+
+        self.command("plan", "A", "Before write")
+        backup = self.root.with_name("first.backup.vault")
+        with (
+            patch.object(protected_copy.os, "link", side_effect=OSError("disk full")),
+            self.assertRaisesRegex(Error, "copy failed"),
+        ):
+            self.command("backup", str(backup))
+        self.assertFalse(list(backup.glob("*.snapshot")))
+        self.assertIn("Before write", self.command("list"))
+        snapshot = self.root.with_name("second.backup.vault")
+        actual = protected_copy.fingerprint
+
+        def capture(db, schema):
+            digest = actual(db, schema)
+            if schema == "original":
+                self.command("plan", "B", "Concurrent write")
+            return digest
+
+        with patch.object(protected_copy, "fingerprint", capture):
+            self.command("backup", str(snapshot))
+        self.assertIn("Concurrent write", self.command("list"))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("snapshot.vault"))):
+            self.command("restore", str(snapshot))
+            self.assertIn("Before write", self.command("list"))
+            self.assertNotIn("Concurrent write", self.command("list"))
+        (archive,) = snapshot.glob("*.snapshot")
+        data = bytearray(archive.read_bytes())
+        data[100] ^= 1
+        archive.write_bytes(data)
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("tampered.vault"))):
+            with self.assertRaisesRegex(Error, "copy failed"):
+                self.command("restore", str(snapshot))

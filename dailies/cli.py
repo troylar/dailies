@@ -562,7 +562,7 @@ def main(args):
         return vault.create(opts["directory"])
     if vault.selected(path):
         require(
-            action not in ("backup", "restore", "publish", "share", "events", "hook")
+            action not in ("publish", "share", "events", "hook")
             and not (action == "milestones" and opts["operation"] == "export")
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",

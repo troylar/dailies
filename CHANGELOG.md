@@ -8,9 +8,17 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Encrypted backup
+
+Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.
+
+`dailies backup --help`
+
+[Restore a protected copy](docs/recovery.md#encrypted-backup) · [#112](https://github.com/troylar/dailies/issues/112)
+
 ### Protected workspaces
 
-Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Backup and migration remain unavailable.
+Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Migration remains unavailable.
 
 `dailies vault-create --help`
 
