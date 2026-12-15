@@ -240,6 +240,14 @@ A normal termination request stops the timed child and releases its lane for a r
 
 [Recover a timer](docs/help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
 
+### Folder watcher
+
+Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.
+
+`dailies team-receive --help`
+
+[Follow a folder](docs/team-dashboard.md#follow-a-progress-folder) · [#230](https://github.com/troylar/dailies/issues/230)
+
 ### Folder receipt
 
 Receive progress from a shared folder in one pass. See which batches advanced, which need review and which position to request next.

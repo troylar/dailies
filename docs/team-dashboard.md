@@ -320,3 +320,25 @@ and explicit replay. Offline devices learn changes when their local grant is
 updated. Restoring a database requires obtaining the latest grant separately.
 Device enrollment, automatic acknowledgements, verified compaction, independent
 protocol review and cross-platform qualification remain open.
+
+### Follow a progress folder
+
+Run this in the receiving terminal with the same protected workspace and local
+grant as the one-pass example. Keep your vault, grant and key outside the exchange.
+
+```bash
+dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./exchange --follow --interval 10 --json
+```
+
+The first line is a receipt. Each subsequent JSON line reports a change.
+Omit `--json` for readable output. Press **Ctrl+C** to stop. A missing folder
+reports **offline** once. Restore the folder at the same path to resume.
+A late batch can close a gap without restarting the command.
+
+Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
+It verifies the whole folder on changes and at the first poll after five
+minutes. Unchanged receipts stay quiet. A conflict or suspension ends the
+watch. If the local grant changes, review it and restart explicitly. To record
+a revocation, run the receiver once with the new grant without a folder.
+Expiry is checked even while offline. This foreground command neither starts
+a service nor sends a reply. Treat receipt output as private project data.

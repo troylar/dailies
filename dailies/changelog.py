@@ -47,6 +47,7 @@ RELEASES = [
             "Storage usage": 138,
             "Watchlists": 135,
             "Interrupted timers": 226,
+            "Folder watcher": 230,
             "Folder receipt": 228,
             "Progress batches": 224,
             "Team checkpoints": 222,
@@ -227,6 +228,11 @@ RELEASES = [
                 "Interrupted timers",
                 "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
                 "dailies time --help",
+            ),
+            (
+                "Folder watcher",
+                "Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.",
+                "dailies team-receive --help",
             ),
             (
                 "Folder receipt",

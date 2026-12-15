@@ -192,33 +192,63 @@ def advance(db, scope, cursor, dispute):
     return cursor, dispute
 
 
-def scan(folder, grant, recipient):
-    """Read a bounded set before acquiring the workspace writer lock."""
-    require(folder.is_dir() and not folder.is_symlink(), "Select a local exchange directory.")
-    documents = []
-    skipped = 0
-    remaining = MAX_SCAN_BYTES
-    with os.scandir(folder) as entries:
+class FolderMissing(Error):
+    """The selected directory disappeared before enumeration."""
+
+
+def candidates(folder):
+    require(not folder.is_symlink(), "Select a local exchange directory.")
+    try:
+        listing = os.scandir(folder)
+    except FileNotFoundError as exc:
+        raise FolderMissing("Exchange folder unavailable.") from exc
+    with listing as entries:
         for index, entry in enumerate(entries, start=1):
-            path = Path(entry.path)
             require(
                 index <= 2 * MAX_BATCHES, "Too many directory entries. Select a smaller exchange folder."
             )
-            if not path.name.startswith("progress-") or not path.name.endswith(".json"):
-                continue
-            try:
-                raw = team.read_regular(path, MAX_BATCH)
-            except (OSError, ValueError):
-                remaining -= MAX_BATCH
-                require(remaining >= 0, "Too many unreadable files in exchange folder.")
-                skipped += 1
-                continue
-            remaining -= len(raw)
-            require(remaining >= 0, "Folder exceeds 64 MiB. Select a smaller exchange folder.")
-            try:
-                documents.append(open_batch(raw, grant, recipient))
-            except (ValueError, RecursionError):
-                skipped += 1
+            if entry.name.startswith("progress-") and entry.name.endswith(".json"):
+                yield entry
+
+
+def signature(folder):
+    files = {}
+    for entry in candidates(folder):
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        files[entry.name] = (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mode,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+    return files
+
+
+def scan(folder, grant, recipient):
+    """Read a bounded set before acquiring the workspace writer lock."""
+    documents = []
+    skipped = 0
+    remaining = MAX_SCAN_BYTES
+    for entry in candidates(folder):
+        path = Path(entry.path)
+        try:
+            raw = team.read_regular(path, MAX_BATCH)
+        except (OSError, ValueError):
+            remaining -= MAX_BATCH
+            require(remaining >= 0, "Too many unreadable files in exchange folder.")
+            skipped += 1
+            continue
+        remaining -= len(raw)
+        require(remaining >= 0, "Folder exceeds 64 MiB. Select a smaller exchange folder.")
+        try:
+            documents.append(open_batch(raw, grant, recipient))
+        except (ValueError, RecursionError):
+            skipped += 1
     documents.sort(key=lambda doc: doc["revision"])
     return documents, skipped
 
@@ -288,7 +318,7 @@ def receive(db, grant, recipient, raw=None, *, folder=None, authority=None):
         return result
 
 
-def command(path, grant, recipient_key, file=None, folder=None):
+def command(path, grant, recipient_key, file=None, folder=None, *, expected=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
     directory = Path(folder).expanduser() if folder else None
@@ -298,10 +328,56 @@ def command(path, grant, recipient_key, file=None, folder=None):
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     raw = team.read_regular(Path(file).expanduser(), MAX_BATCH) if file else None
     trusted = team.read_regular(authority, team.MAX_TRUST)
+    require(expected is None or trusted == expected, "Grant changed. Review and restart the receiver.")
     local = policy.load_yaml(trusted.decode())
     recipient = team_crypto.recipient_key(key)
     with closing(Store(workspace, existing=True).db) as db:
         return receive(db, local, recipient, raw, folder=directory, authority=(authority, trusted))
+
+
+def follow(path, grant, recipient_key, folder, interval):
+    """Use metadata for scheduling only. Every delivery goes through command()."""
+    require(folder, "--follow requires --folder.")
+    require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
+    directory = Path(folder).expanduser()
+    authority = Path(grant).expanduser()
+    key = Path(recipient_key).expanduser()
+    require(vault.selected(path), "Select an existing protected receiving workspace.")
+    for private in (Path(path).expanduser(), authority, key):
+        team.outside_shared(private, directory, "Keep receiver state outside the batch folder.")
+    trusted = team.read_regular(authority, team.MAX_TRUST)
+    local = policy.load_yaml(trusted.decode())
+    contract(local)
+    previous = last = None
+    refresh = 0
+    while True:
+        require(
+            team.read_regular(authority, team.MAX_TRUST) == trusted,
+            "Grant changed. Review and restart the receiver.",
+        )
+        require(
+            team_crypto.recipient_key(key)[2] == local["recipient"], "Select the granted recipient key."
+        )
+        suspended = not local["enabled"] or local["expires"] <= time.time()
+        try:
+            current = None if suspended else signature(directory)
+            if suspended or current != previous or time.monotonic() >= refresh:
+                result = command(path, grant, recipient_key, folder=folder, expected=trusted)
+                previous = current
+                refresh = time.monotonic() + 300
+            else:
+                result = None
+        except FolderMissing:
+            previous = None
+            result = {"status": "offline"}
+        if result is not None:
+            snapshot = {k: v for k, v in result.items() if k != "advanced"}
+            if snapshot != last:
+                last = snapshot
+                yield result
+            if result["status"] in ("suspended", "conflict"):
+                return
+        time.sleep(min(interval, max(0, local["expires"] - time.time())))
 
 
 def observations(db, project, issues):

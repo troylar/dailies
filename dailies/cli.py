@@ -180,6 +180,10 @@ Start here
     delivery = receive.add_mutually_exclusive_group()
     delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
     delivery.add_argument("--folder", type=clean, help="Scan completed progress batches in one folder")
+    receive.add_argument(
+        "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
+    )
+    receive.add_argument("--interval", type=int, help="Seconds between folder polls (1–3600, default 10)")
     receive.add_argument("--json", action="store_true")
     checkpoint = sub.add_parser(
         "team-checkpoint", help="Record verified folder revisions in this workspace"
@@ -811,16 +815,21 @@ def main(args):
     if action == "team-receive":
         from . import team_batches
 
-        result = team_batches.command(
-            path, opts["grant"], opts["recipient_key"], opts["file"], opts["folder"]
-        )
-        if as_json:
-            print(json.dumps(result))
+        args = (path, opts["grant"], opts["recipient_key"])
+        interval = opts["interval"]
+        if opts["follow"]:
+            receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
         else:
-            recent = result.pop("recent", [])
-            policy_cli.show(result, False)
-            for item in recent:
-                print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
+            require(interval is None, "--interval requires --follow.")
+            receipts = (team_batches.command(*args, opts["file"], opts["folder"]),)
+        for result in receipts:
+            if as_json:
+                print(json.dumps(result))
+            else:
+                policy_cli.show({k: v for k, v in result.items() if k != "recent"}, False)
+                for item in result.get("recent", []):
+                    print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
+            sys.stdout.flush()
         return 0
     if action == "team-checkpoint":
         from .team import Folder

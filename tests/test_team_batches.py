@@ -188,6 +188,70 @@ class Batches(unittest.TestCase):
             receipt = json.loads(result.getvalue())
             self.assertEqual((receipt["verified"], receipt["advanced"], receipt["cursor"]), (1, 1, 2))
 
+            watch = [*args, "--folder", str(folder), "--follow"]
+            with self.assertRaisesRegex(Error, "requires --folder"):
+                cli.main([*args, "--follow"])
+            with self.assertRaisesRegex(Error, "requires --follow"):
+                cli.main([*args, "--interval", "1"])
+            with self.assertRaisesRegex(Error, "interval"):
+                cli.main([*watch, "--interval", "0"])
+            hidden = self.root / "hidden"
+            folder.rename(hidden)
+
+            def tick(seconds):
+                self.assertEqual(seconds, 10)
+                if sleep.call_count == 2:
+                    hidden.rename(folder)
+                if sleep.call_count == 4:
+                    grant.write_text(json.dumps(dict(self.grant, enabled=False, epoch=2)))
+                self.assertLessEqual(sleep.call_count, 4)
+
+            with patch("time.sleep", side_effect=tick) as sleep, redirect_stdout(io.StringIO()) as lines:
+                with self.assertRaisesRegex(Error, "Grant changed"):
+                    cli.main(watch)
+            self.assertEqual(
+                [json.loads(line)["status"] for line in lines.getvalue().splitlines()],
+                ["offline", "current"],
+            )
+            self.assertEqual(cli.main([*watch, "--interval", "1"]), 0)
+
+    def test_follow_metadata_and_expiry(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        grant = self.root / "grant.yaml"
+        grant.write_text(json.dumps(self.grant))
+        watcher = team_batches.follow("test", grant, self.private, folder, 1)
+        (folder / "progress-3.json").write_bytes(self.seal(self.three))
+        (folder / "progress-1.json").write_bytes(self.seal(self.one))
+
+        def deliver(*args, **kw):
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        def tick(delay):
+            self.assertLessEqual(sleep.call_count, 4)
+            if sleep.call_count == 2:
+                clock.return_value += 301
+            if sleep.call_count == 3:
+                (folder / "progress-2.json").write_bytes(self.seal(self.two))
+            if sleep.call_count == 4:
+                now.return_value = self.grant["expires"]
+
+        with (
+            patch.object(vault, "selected", return_value=True),
+            patch.object(team_batches, "command", side_effect=deliver) as scans,
+            patch("time.sleep", side_effect=tick) as sleep,
+            patch("time.monotonic", return_value=100) as clock,
+            patch("time.time", return_value=1800000000) as now,
+        ):
+            self.assertEqual(next(watcher)["missing"], 2)
+            self.assertEqual(next(watcher)["cursor"], 3)
+            self.assertEqual(scans.call_count, 3)
+            self.assertEqual(next(watcher)["status"], "suspended")
+            self.assertEqual(list(watcher), [])
+        with patch.object(team_batches, "candidates", return_value=[next(folder.iterdir())]) as listing:
+            listing.return_value[0].unlink()
+            self.assertEqual(team_batches.signature(folder), {})
+
     def test_cli_outbox_replay_and_revocation(self):
         from dailies.storage import Store
 
