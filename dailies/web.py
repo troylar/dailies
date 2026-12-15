@@ -99,13 +99,15 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
     if filters:
         statuses = reports.status_selection(filters.split(","))
         # Mirror reports.choose before pagination. An expired timer can
-        # change status without another event arriving.
+        # change status without another event arriving. Skip table-valued
+        # JSON scans for idle issues and expand only the timers when present.
         where += (
             (" AND " if where else " WHERE ")
             + """
-            CASE WHEN json_extract(body,'$.status') != 'paused' AND (
-                EXISTS(SELECT 1 FROM json_each(body,'$.running') WHERE json_extract(value,'$.expires') < ?)
-                OR EXISTS(SELECT 1 FROM json_each(body,'$.steps') WHERE json_extract(value,'$.expires') < ?)
+            CASE WHEN json_extract(body,'$.status') != 'paused' AND
+                (json_array_length(body,'$.running') OR json_array_length(body,'$.steps')) AND (
+                EXISTS(SELECT 1 FROM json_each(json_extract(body,'$.running')) WHERE json_extract(value,'$.expires') < ?)
+                OR EXISTS(SELECT 1 FROM json_each(json_extract(body,'$.steps')) WHERE json_extract(value,'$.expires') < ?)
             ) THEN 'stale' ELSE json_extract(body,'$.status') END IN (SELECT value FROM json_each(?))"""
         )
         values.extend([now, now, json.dumps(sorted(statuses))])

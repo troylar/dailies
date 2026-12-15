@@ -125,6 +125,7 @@ def exercise():
             revision = store.refresh(all_rows, revision)
             view_latencies = {
                 "view=work&sort=roadmap": [],
+                "view=work&status=ready,blocked&page=4": [],
                 "view=work&key=A-999&dependencies=0": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
@@ -142,7 +143,7 @@ def exercise():
                     samples.append(1000 * (time.perf_counter() - started))
                     assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
 
-            def check_web_views(*, compare=False):
+            def check_web_views(*, active=0, compare=False):
                 for query, timings in view_latencies.items():
                     with patch("dailies.storage.time.time", return_value=time.time()):
                         started = time.perf_counter()
@@ -162,6 +163,10 @@ def exercise():
                             assert web.view(path, query, None, False) == (status, tag, payload)
                     if query == "view=work&sort=roadmap":
                         assert payload["rows"][0]["key"] == "A-999"
+                    if "&status=" in query:
+                        assert payload["count"] == 1000 - active
+                        assert payload["page"] == 4
+                        assert all(item["status"] == "ready" for item in payload["rows"])
                     if "&dependencies=" in query:
                         assert payload["issue"]["hierarchy"]["dependencies"]["needs"][0]["local"] == "A-998"
                     if "&watch=" in query:
@@ -198,7 +203,7 @@ def exercise():
                 )
                 assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
                 reads.append(1000 * (time.perf_counter() - start))
-                check_web_views(compare=i in (0, 49))
+                check_web_views(active=i + 1, compare=i in (0, 49))
             for query, timings in view_latencies.items():
                 warm_p95 = statistics.quantiles(timings[1:], n=20)[18]
                 samples = cold[query]

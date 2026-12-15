@@ -61,6 +61,20 @@ class WebTests(unittest.TestCase):
             self.assertEqual(issue["status"], "active")
             self.assertEqual(issue["at"], started)
 
+    def test_status_filter_checks_silent_workflow_steps(self):
+        store = Store(self.path)
+        with closing(store.db):
+            store.write("S", "plan", "Sam", title="Prepare")
+            store.write("S", "begin", "Sam", name="check", lane="build")
+
+            def visible(status):
+                return web.view(self.path, "status=" + status, None, False)[2]["count"]
+
+            self.assertEqual(visible("in-progress"), 1)
+            with patch.object(web.time, "time", return_value=store.clock() + 86400):
+                self.assertEqual(visible("stale"), 1)
+                self.assertEqual(visible("in-progress"), 0)
+
     def test_status_filter_before_paging_and_live_expiry(self):
         store = Store(self.path)
         with closing(store.db), patch.object(web, "PAGE_SIZE", 1):
