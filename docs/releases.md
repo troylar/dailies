@@ -68,3 +68,30 @@ Use your actual release version and its approved manifest. Keep the manifest wit
 ## Historical baseline
 
 [Version 0.2.0](https://github.com/troylar/dailies/tree/v0.2.0) predates this workflow. Its annotated tag points to commit `2af54655110137446597f6b3c5672bdb700bcc8c` on the original milestones branch. Both rebuilt files matched [the published distribution](https://pypi.org/project/dailies-tracker/0.2.0/#files). The tag records their SHA-256 digests. No package was republished.
+
+## Recovery and sustained activity
+
+From the candidate checkout, run `python -m tools.soak` for a disposable
+200-event smoke check. The tool uses a temporary local database, a second
+read connection and a separate restored copy. It checks each visible revision,
+the count, order and content of acknowledged events, rebuilt summaries and
+the publication hold on the restored database. Existing work stays untouched.
+
+For the full exercise, use a dedicated awake runner with ample free temporary
+space. Record the candidate commit, Python version, platform and runner
+configuration with the output of `python -m tools.soak --soak`. This writes
+one event per second for 72 hours, creating an issue every 100 events and
+cycling through task creation, start and completion. Collect the hourly JSON
+and final result. A ten-second scheduling tolerance allows brief jitter.
+Discard interrupted runs. Short runs cannot qualify a release.
+
+Compare read and write p95, final bytes per event, sampled WAL peak,
+checkpoint time and backup plus restore time across comparable runners.
+The growth figure includes the initial schema. A summary lookup measures
+database visibility only. Keep the web scale exercise as a separate gate.
+
+Before launch, also exercise upgrades from supported versions, clean installs,
+mixed clients, offline recovery, lost devices, key rotation, managed desktops
+and policy rollback. Track outstanding reviews and rerun failed gates on the
+candidate. The local exercise covers a single SQLite workload. It cannot
+establish encrypted storage recovery, sync correctness or pilot acceptance.
