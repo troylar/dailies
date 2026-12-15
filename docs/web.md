@@ -669,3 +669,49 @@ the last 3–10 comparable tasks completed before its start on the same issue.
 Test tasks have their own history. Mean absolute error measures the average
 distance between these retrospective estimates and observed times.
 It cannot tell you what forecast someone actually saw.
+
+## Local kits
+
+Keep a guide and checklist together on a dedicated issue. Use **Local files**
+to review revision IDs. The preview CLI checks a pinned YAML manifest against
+the same issue in one local snapshot. This rehearsal uses local IDs. Copying
+the YAML to a different database does not transfer the underlying files.
+
+1. Add a small UTF-8 `.md` or `.txt` file with `dailies attach KIT-1 --add guide.md`.
+2. Run `dailies attach KIT-1 --json`. Copy the revision's `id` and `sha256`.
+   Pin the exact revision with `dailies attach KIT-1 --pin ID --reason "Review candidate"`.
+   Pinned evidence cannot be removed through ordinary attachment removal.
+3. Create `kit.yaml` with the actual project name, expiry date and copied values.
+
+```yaml
+version: 1
+project: Store
+expires: 2028-01-01
+resources:
+  onboarding:
+    type: guide
+    revision: "REPLACE_WITH_REVISION_ID"
+    sha256: "REPLACE_WITH_DIGEST"
+```
+
+4. Attach and pin the manifest itself. Use its attachment ID for MANIFEST.
+
+```sh
+dailies kit KIT-1 MANIFEST
+dailies kit KIT-1 MANIFEST --preview onboarding
+dailies kit KIT-1 MANIFEST --json
+dailies kit KIT-1 MANIFEST --withdrawn SHA256
+```
+
+The default output is metadata. An explicit preview quotes untrusted text.
+Treat it as reading material. The command never installs files or runs code.
+It accepts 1–16 named guides or checklists, each up to 32 KiB, with the same
+size limit for the manifest. The unquoted date expires at midnight UTC.
+A previous pinned revision remains selectable by its exact ID. Two revisions
+of the same document cannot occupy different slots in one kit.
+
+Repeat `--withdrawn` for known withdrawn digests, including a manifest digest.
+These exclusions apply to that invocation only. A restored workspace blocks
+inspection until publication holds are reviewed. A match says nothing about
+the publisher or whether a newer withdrawal exists. Keep executable kits
+disabled. Inspect assistant files separately with `dailies environment`.

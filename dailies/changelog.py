@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Local kits": 180,
             "Dashboard reports": 173,
             "Saved dashboards": 172,
             "Personal inbox": 170,
@@ -68,6 +69,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Local kits",
+                "Compare pinned guides and checklists against a local manifest without installing files.",
+                "dailies kit --help",
+            ),
             (
                 "Dashboard reports",
                 "Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.",

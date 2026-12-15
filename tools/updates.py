@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Local kits": ("Inspect a kit", "web.md#local-kits"),
         "Dashboard reports": ("Capture a report", "web.md#dashboard-reports"),
         "Saved dashboards": ("Build a dashboard", "web.md#saved-dashboards"),
         "Personal inbox": ("Set quiet hours", "web.md#personal-inbox"),

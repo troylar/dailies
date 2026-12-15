@@ -44,7 +44,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -441,6 +441,10 @@ Start here
     report.add_argument("view_id")
     report.add_argument("--revision", type=int, required=True)
     report.add_argument("--output", type=clean, required=True)
+    kit = cmd("kit", "Inspect pinned local guides and checklists")
+    kit.add_argument("manifest", type=clean, help="pinned YAML attachment ID")
+    kit.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
+    kit.add_argument("--preview", type=clean, metavar="SLOT")
     dashboards.register(cmd("views", "Save, inspect or reuse local dashboards", False))
     inbox.register(
         cmd("profile", "Set local display name, role and quiet hours", False),
@@ -708,6 +712,7 @@ def main(args):
     query = (
         action
         in {
+            "kit",
             "list",
             "rollup",
             "search",
@@ -774,6 +779,10 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "kit":
+        from . import kits
+
+        return kits.command(store, key, opts, as_json)
     if action == "report":
         from . import dashboard_reports
 

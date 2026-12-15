@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Local kits
+
+Compare pinned guides and checklists against a local manifest without installing files.
+
+`dailies kit --help`
+
+[Inspect a kit](docs/web.md#local-kits) · [#180](https://github.com/troylar/dailies/issues/180)
+
 ### Dashboard reports
 
 Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.

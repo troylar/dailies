@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 80 commands with `dailies` or `python -m dailies`.
+Use these 81 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -154,6 +154,14 @@ Save, inspect or reuse local dashboards.
 
 ```text
 dailies views [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--save YAML | --validate YAML | --restore N | --pin N | --unpin | --share | --diff N N] [--base BASE] [--revision REVISION] [--title TITLE] [--project PROJECT | --issue ISSUE] [--page PAGE] [view_id]
+```
+
+### kit
+
+Inspect pinned local guides and checklists.
+
+```text
+dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
 ```
 
 ### attention
