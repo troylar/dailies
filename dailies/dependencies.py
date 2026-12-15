@@ -193,9 +193,22 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
 
 
 def command(
-    store, key, actor, user, as_json, *, add, remove, condition, team_folder, offset, team_trust=None
+    store,
+    key,
+    actor,
+    user,
+    as_json,
+    *,
+    add,
+    remove,
+    condition,
+    team_folder,
+    offset,
+    team_trust=None,
+    recipient_key=None,
 ):
     require(0 <= offset <= 10**7, "Invalid dependency offset.")
+    require(not recipient_key or team_trust, "Use --recipient-key with --team-trust.")
     require(not team_trust or team_folder, "Use --team-trust with --team-folder.")
     if add or remove:
         require(not team_folder and not offset, "Read team evidence and pages separately from changes.")
@@ -203,7 +216,11 @@ def command(
     else:
         require(not condition, "Use --condition with --add.")
     now = store.clock()
-    snapshots, warnings = team.Folder(team_folder, trust=team_trust).read(now) if team_folder else ([], [])
+    snapshots, warnings = (
+        team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key).read(now)
+        if team_folder
+        else ([], [])
+    )
     with store.db:
         store.db.execute("BEGIN")
         report = read(store.db, key, now, snapshots, warnings, offset)

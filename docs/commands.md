@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 89 commands with `dailies` or `python -m dailies`.
+Use these 90 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -89,7 +89,7 @@ dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [-
 Open the local, live dashboard (read-only by default).
 
 ```text
-dailies web [-h] [--edit] [--json] [--demo] [--port PORT] [--no-open] [--team-folder DIR] [--team-trust FILE] [{start,status,stop}]
+dailies web [-h] [--edit] [--json] [--demo] [--port PORT] [--no-open] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [{start,status,stop}]
 ```
 
 ### list
@@ -333,7 +333,7 @@ dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--ta
 Show upstream conditions and blocked issues, or change a private dependency.
 
 ```text
-dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE] [--condition CONDITION] [--team-folder DIR] [--team-trust FILE] [--offset OFFSET] FEATURE
+dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE] [--condition CONDITION] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [--offset OFFSET] FEATURE
 ```
 
 ### hierarchy
@@ -809,7 +809,15 @@ dailies publish [-h] --output OUTPUT [--template TEMPLATE] [--watch] [--interval
 Publish selected project summaries to a team folder.
 
 ```text
-dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--roadmap] [--exchange NAME] [--signing-key FILE] [--json]
+dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--roadmap] [--exchange NAME] [--signing-key FILE] [--recipients FILE] [--json]
+```
+
+### team-keygen
+
+Create an owner-only encrypted-folder recipient key.
+
+```text
+dailies team-keygen [-h] [--json] file
 ```
 
 ### events

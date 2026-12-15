@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Encrypted team summaries
+
+Publish a signed summary encrypted for selected recipients using hybrid ML-KEM-768 and X25519.
+
+`dailies team-keygen --help`
+
+[Encrypt summaries](team-dashboard.md#encrypt-summaries-for-selected-recipients) · [#220](https://github.com/troylar/dailies/issues/220)
+
 ### Signed team snapshots
 
 Require a trusted publisher key, approved projects and a minimum revision for shared-folder summaries.

@@ -114,6 +114,58 @@ your trusted channel as checkpoints are accepted. Between restarts, the viewer
 also keeps the newest usable revision it has seen in memory. A restore can carry
 the same tracker UUID, so pause the replaced publisher before reusing a key.
 
+## Encrypt summaries for selected recipients
+
+Install the preview with the `encrypted-team` extra and a provider that supports
+ML-KEM. Use a separate shared folder for encrypted summaries. Keep the publisher
+signing key, recipient private keys, local recipient list and trust file outside
+that folder. The key-file commands require POSIX owner-only file permissions.
+
+Each recipient creates their own key and shares the printed public key through
+the team's trusted channel. Keep access to the private key limited to that
+recipient.
+
+```sh
+dailies team-keygen ./maya-recipient.key --json
+```
+
+On the publishing machine, list the approved recipient public keys in a local
+YAML file. Each item is the full `public_key` value printed for that recipient.
+
+```yaml
+- "MAYA_PUBLIC_KEY"
+- "SAM_PUBLIC_KEY"
+```
+
+```sh
+dailies share --folder ./portal-encrypted --project Portal --as Riley \
+  --exchange portal-pilot --signing-key ./portal-publisher.key --recipients ./recipients.yaml
+```
+
+A recipient uses the publisher trust file from [the signed setup](#require-signed-snapshots)
+and their own private key:
+
+```sh
+dailies web --team-folder ./portal-encrypted --team-trust ./portal-trust.yaml \
+  --recipient-key ./maya-recipient.key
+dailies depends PORTAL-51 --team-folder ./portal-encrypted --team-trust ./portal-trust.yaml \
+  --recipient-key ./maya-recipient.key --json
+```
+
+The dashboard shows **Encrypted snapshots required**. Only named recipients can
+open the report content. The file exposes the exchange, source, revision and key
+fingerprints. The preview uses the library's hybrid ML-KEM-768/X25519 HPKE suite
+to wrap an AES-256-GCM content key per recipient. The existing Ed25519 publisher
+signature authenticates the envelope. [Cryptography HPKE reference](https://cryptography.io/en/51.0.1/hazmat/primitives/hpke/)
+
+To remove access to future summaries, update the local recipient list and
+publish a new encrypted revision. Previous files remain readable with the old
+recipient key. When a reader sees an authenticated newer revision that omits its
+key, it withholds the superseded report in that session. Advance the receiver's
+trusted revision floor through the independent channel before relying on it after
+a restart or rollback. Use a new key and restart the dashboard when rotating its
+recipient identity.
+
 ## If a report looks wrong
 
 - **Stale** means the last publication is over 24 hours old. Check the displayed publication time, ask the contributor to publish again and allow time for sync.

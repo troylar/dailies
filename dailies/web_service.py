@@ -23,7 +23,9 @@ PORT_BUSY = "Dashboard port is already in use. Choose another port or omit --por
 FAILED_BIND = b"\0\0"
 
 
-def folder_identity(path, trust=None):
+def folder_identity(path, trust=None, recipient=None):
+    if recipient:
+        return seen.digest("encrypted-team-folder", path, trust, recipient)
     if trust:
         return seen.digest("signed-team-folder", path, trust)
     return seen.digest("team-folder", path) if path else None
@@ -123,7 +125,9 @@ def spawn(root, path, options):
             team=bool(options["team_folder"]),
         )
         if state["team"]:
-            state["folder"] = folder_identity(options["team_folder"], options.get("team_trust"))
+            state["folder"] = folder_identity(
+                options["team_folder"], options.get("team_trust"), options.get("recipient_key")
+            )
         write_snapshot(root / "running.json", json.dumps(state))
         parent.sendall(b"1")
         state.pop("folder", None)
@@ -158,7 +162,9 @@ def control(root, action, path, options):
         and all(type(state[k]) is bool for k in ("edit", "team", "demo")),
         "Invalid dashboard state. Run dailies web stop.",
     )
-    expected = folder_identity(options["team_folder"], options.get("team_trust"))
+    expected = folder_identity(
+        options["team_folder"], options.get("team_trust"), options.get("recipient_key")
+    )
     recorded = state.pop("folder", None)
     require(
         recorded is None or (state["team"] and isinstance(recorded, str) and len(recorded) == 64),
@@ -182,7 +188,11 @@ def command(path, action, as_json, **options):
     require(0 <= options["port"] <= 65535, "Choose a port from 0 to 65535.")
     path = Path(path).expanduser().absolute()
     require(not options.get("team_trust") or options["team_folder"], "Use --team-trust with --team-folder.")
-    for name in ("team_folder", "team_trust"):
+    require(
+        not options.get("recipient_key") or options.get("team_trust"),
+        "Use --recipient-key with --team-trust.",
+    )
+    for name in ("team_folder", "team_trust", "recipient_key"):
         if options.get(name):
             path_option = Path(options[name]).expanduser()
             options[name] = str(path_option.resolve() if name == "team_folder" else path_option.absolute())

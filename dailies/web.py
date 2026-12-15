@@ -246,12 +246,17 @@ def view(
         snapshots, warnings = shared.read(now) if shared else ([], [])
         revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
         signed = bool(shared and shared.trust_path)
-        revision = (query, revisions, warnings, signed, int(now // 30))
+        encrypted = bool(shared and shared.recipient)
+        revision = (query, revisions, warnings, signed, encrypted, int(now // 30))
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
-        return 200, tag, dict(team=board, configured=bool(shared), signed=signed, demo=sample)
+        return (
+            200,
+            tag,
+            dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample),
+        )
     if mode == "attachment-budget":
         require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
         store = Store(path, read_only=True)
@@ -815,9 +820,21 @@ def populate_demo(store):
     review_demo(store)
 
 
-def serve(path, *, demo, port, no_open, team_folder=None, edit=False, run=None, team_trust=None):
+def serve(
+    path,
+    *,
+    demo,
+    port,
+    no_open,
+    team_folder=None,
+    edit=False,
+    run=None,
+    team_trust=None,
+    recipient_key=None,
+):
     require(not (demo and edit), "The demo is read-only.")
     require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
+    require(not recipient_key or team_trust, "Use --recipient-key with --team-trust.")
     require(not team_trust or team_folder, "Use --team-trust with --team-folder.")
     with TemporaryDirectory() as folder:
         if demo:
@@ -828,7 +845,9 @@ def serve(path, *, demo, port, no_open, team_folder=None, edit=False, run=None, 
                 populate_demo(sample)
             team_folder = folder
             team_demo(folder, started)
-        shared = team.Folder(team_folder, trust=team_trust) if team_folder else None
+        shared = (
+            team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key) if team_folder else None
+        )
         with server(path, port, demo, shared, sample_time=started if demo else None, edit=edit) as http:
             if run:
                 run(http)

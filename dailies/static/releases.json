@@ -33,6 +33,7 @@
       "Environment check": 140,
       "Storage usage": 138,
       "Watchlists": 135,
+      "Encrypted team summaries": 220,
       "Signed team snapshots": 218,
       "Team conflicts": 134,
       "Policy confirmation": 132,
@@ -204,6 +205,11 @@
         "Watchlists",
         "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
         "dailies rollup --help"
+      ],
+      [
+        "Encrypted team summaries",
+        "Publish a signed summary encrypted for selected recipients using hybrid ML-KEM-768 and X25519.",
+        "dailies team-keygen --help"
       ],
       [
         "Signed team snapshots",

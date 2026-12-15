@@ -12,7 +12,7 @@ from threading import Lock
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import policy, privacy, reports, roadmap, sharing
+from . import policy, privacy, reports, roadmap, sharing, team_crypto
 from .tracker import Error, require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -220,14 +220,30 @@ def trust_file(path, folder, cached=(None, None)):
     return raw, trust
 
 
-def publish(store, folder, projects, owner, include_roadmap=False, *, exchange=None, signing_key=None):
+def publish(
+    store,
+    folder,
+    projects,
+    owner,
+    include_roadmap=False,
+    *,
+    exchange=None,
+    signing_key=None,
+    recipients=None,
+):
     """Serialize publication and keep the preceding generation for incomplete syncs."""
     from .kits import sealing_key
 
     folder = Path(folder).expanduser()
     require(bool(exchange) == bool(signing_key), "Use --exchange and --signing-key together.")
     require(not exchange or EXCHANGE.fullmatch(exchange), "Choose a lowercase exchange name.")
+    require(not recipients or signing_key, "Encrypted snapshots require --exchange and --signing-key.")
     key = None
+    encryption = None
+    if recipients:
+        recipient_path = Path(recipients).expanduser()
+        outside_shared(recipient_path, folder, "Keep the recipient list outside the shared folder.")
+        encryption = team_crypto.recipient_list(recipient_path)
     if signing_key:
         key_path = Path(signing_key).expanduser()
         outside_shared(key_path, folder, "Keep the signing key outside the shared folder.")
@@ -243,13 +259,28 @@ def publish(store, folder, projects, owner, include_roadmap=False, *, exchange=N
         metadata = dict(store.db.execute("SELECT key,value FROM metadata"))
         source = metadata["source"]
         revision = int(metadata.get("team_revision", 0)) + 1
+        encryption_marker = "team_encrypted:" + digest(str(folder.resolve()))
+        require(
+            encryption or encryption_marker not in metadata, "Use --recipients in this encrypted folder."
+        )
         for existing in folder.glob(f"dailies-{source}-*.json"):
             try:
-                prior = read_file(existing, own_signature if key else None)
+                prior = read_bundle(existing)
             except (OSError, ValueError, RecursionError):
                 continue
+            if isinstance(prior, dict) and prior.get("format") == team_crypto.FORMAT:
+                require(encryption, "Use --recipients in this encrypted folder.")
+                header = team_crypto.verify(prior, exchange, {source: key.public_key().public_bytes_raw()})
+                prior_revision = header.revision
+            else:
+                try:
+                    prior_revision = verify_bundle(existing, prior, own_signature if key else None)[
+                        "revision"
+                    ]
+                except (ValueError, RecursionError):
+                    continue
             require(
-                prior["revision"] < revision,
+                prior_revision < revision,
                 "A newer copy of this tracker has published here. Check the original database.",
             )
         rows = {}
@@ -275,10 +306,12 @@ def publish(store, folder, projects, owner, include_roadmap=False, *, exchange=N
         bundle = dict(snapshot=doc, sha256=digest(doc))
         if key:
             bundle.update(exchange=exchange, signature=key.sign(signed_scope(exchange, doc)).hex())
-        payload = encoded(bundle)
+        payload = encoded(team_crypto.seal(bundle, key, encryption) if encryption else bundle)
         require(len(payload) <= MAX_BYTES, "Snapshot exceeds 16 MiB. Publish a smaller project scope.")
         target = folder / f"dailies-{source}-{revision % 2}.json"
         store.db.execute("INSERT OR REPLACE INTO metadata VALUES ('team_revision',?)", (str(revision),))
+        if encryption:
+            store.db.execute("INSERT OR IGNORE INTO metadata VALUES (?, '1')", (encryption_marker,))
         with tempfile.NamedTemporaryFile(dir=folder, suffix=".part", delete=False) as stream:
             temporary = Path(stream.name)
             try:
@@ -312,8 +345,15 @@ def read_regular(path, limit):
     return raw
 
 
+def read_bundle(path):
+    return json.loads(read_regular(path, MAX_BYTES), object_pairs_hook=policy.unique_object)
+
+
 def read_file(path, verify=None):
-    bundle = json.loads(read_regular(path, MAX_BYTES), object_pairs_hook=policy.unique_object)
+    return verify_bundle(path, read_bundle(path), verify)
+
+
+def verify_bundle(path, bundle, verify):
     require(isinstance(bundle, dict) and "snapshot" in bundle, "Incomplete snapshot.")
     if verify is None:
         require(set(bundle) == {"snapshot", "sha256"}, "Incomplete snapshot or trusted mode required.")
@@ -333,9 +373,17 @@ def read_file(path, verify=None):
 class Folder:
     """Keep the last verified revision while a sync client replaces or delays files."""
 
-    def __init__(self, path, trust=None):
+    def __init__(self, path, trust=None, recipient_key=None):
         self.path = Path(path).expanduser()
         self.trust_path = Path(trust).expanduser() if trust else None
+        self.recipient = None
+        if recipient_key:
+            require(trust, "Use --recipient-key with --team-trust.")
+            key_path = Path(recipient_key).expanduser()
+            outside_shared(key_path, self.path, "Keep the recipient key outside the shared folder.")
+            self.recipient = team_crypto.recipient_key(key_path)
+        self.publisher_keys = {}
+        self.excluded = {}
         self.trust = None
         self.trust_bytes = None
         self.lock = Lock()
@@ -349,6 +397,9 @@ class Folder:
         self.trust_bytes = raw
         if trust == self.trust:
             return
+        publisher_keys = {
+            source: bytes.fromhex(record["public_key"]) for source, record in trust["publishers"].items()
+        }
         if self.trust and self.trust["exchange"] == trust["exchange"]:
             old, new = self.trust["publishers"], trust["publishers"]
             self.latest = {
@@ -358,8 +409,15 @@ class Folder:
                 and doc["revision"] >= new[source]["minimum_revision"]
                 and old[source]["public_key"] == new[source]["public_key"]
             }
+            self.excluded = {
+                source: revision
+                for source, revision in self.excluded.items()
+                if self.publisher_keys[source] == publisher_keys.get(source)
+            }
         else:
             self.latest.clear()
+            self.excluded.clear()
+        self.publisher_keys = publisher_keys
         self.signature = None
         self.files.clear()
         self.trust = trust
@@ -390,6 +448,17 @@ class Folder:
     def _verify(self, bundle):
         check_publisher(bundle, self.trust)
 
+    def _read_encrypted(self, path):
+        envelope = read_bundle(path)
+        header = team_crypto.verify(envelope, self.trust["exchange"], self.publisher_keys)
+        require(
+            path.name.startswith(f"dailies-{header.source}-"), "Encrypted team snapshot filename mismatch."
+        )
+        opened = team_crypto.open_bundle(envelope, header, self.recipient, MAX_BYTES)
+        if opened is None:
+            return header
+        return verify_bundle(path, opened, self._verify)
+
     def _refresh(self, paths, signature, now):
         warnings = []
         incoming = {}
@@ -397,7 +466,17 @@ class Folder:
         current = {}
         for path, stamp in zip(paths, signature, strict=True):
             try:
-                doc = self.files.get(stamp) or read_file(path, self._verify if self.trust else None)
+                doc = self.files.get(stamp)
+                if doc is None:
+                    doc = (
+                        self._read_encrypted(path)
+                        if self.recipient
+                        else read_file(path, self._verify if self.trust else None)
+                    )
+                if isinstance(doc, team_crypto.PublisherHeader):
+                    current[stamp] = doc
+                    self.excluded[doc.source] = max(self.excluded.get(doc.source, 0), doc.revision)
+                    continue
                 require(doc["published"] <= now + 300, "Check publisher clock.")
             except (OSError, ValueError, RecursionError):
                 warnings.append(f"Incomplete or invalid snapshot · {path.name}")
@@ -409,6 +488,16 @@ class Folder:
             else:
                 incoming.setdefault(source, {}).setdefault(doc["revision"], []).append(doc)
         self.files = current
+        for source, cutoff in self.excluded.items():
+            if source in self.latest and self.latest[source]["revision"] <= cutoff:
+                del self.latest[source]
+            versions = incoming.get(source, {})
+            retained = {revision: doc for revision, doc in versions.items() if revision > cutoff}
+            if retained:
+                incoming[source] = retained
+            else:
+                incoming.pop(source, None)
+                warnings.append(f"Current encrypted snapshot is unavailable to this recipient · {source}")
         for source, versions in incoming.items():
             top = max(versions)
             previous = self.latest.get(source)

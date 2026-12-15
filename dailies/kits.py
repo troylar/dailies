@@ -138,13 +138,13 @@ def inspect(store, key, manifest, withdrawn, preview, *, collect=None):
         return report
 
 
-def sealing_key(file):
+def private_key_bytes(file, size):
     path = Path(file).expanduser()
     owner_id = getattr(os, "getuid", None)
-    require(owner_id, "Local signing needs POSIX private-key permissions.")
+    require(owner_id, "Local key files need POSIX private-key permissions.")
     owner = owner_id()
     original = path.lstat()
-    message = "Choose an owner-only regular signing key."
+    message = "Choose an owner-only regular private key."
     require(
         stat.S_ISREG(original.st_mode) and original.st_uid == owner and not original.st_mode & 0o077,
         message,
@@ -159,7 +159,11 @@ def sealing_key(file):
             and not opened.st_mode & 0o077,
             message,
         )
-        raw = stream.read(33)
+        return stream.read(size + 1)
+
+
+def sealing_key(file):
+    raw = private_key_bytes(file, 32)
     require(len(raw) == 32, "Invalid Ed25519 signing key.")
     return Ed25519PrivateKey.from_private_bytes(raw)
 

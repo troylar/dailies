@@ -13,7 +13,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, web
+from dailies import cli, team_crypto, web
 from dailies import web_service as service
 from dailies.tracker import Error
 
@@ -112,6 +112,17 @@ class Background(unittest.TestCase):
         with self.assertRaisesRegex(Error, "already running"):
             self.call("start", *params)
         self.assertNotIn(str(trusted), (service.private_root(self.path) / "running.json").read_text())
+        recipient = self.home / "recipient.key"
+        team_crypto.keygen(recipient)
+        signed_opts = (*params, "--team-trust", str(trusted))
+        encrypted_opts = (*signed_opts, "--recipient-key", str(recipient))
+        with self.assertRaisesRegex(Error, "already running"):
+            self.call("start", *encrypted_opts)
+        self.call("stop")
+        encrypted = self.call("start", *encrypted_opts)
+        self.assertEqual(self.call("start", *encrypted_opts), encrypted)
+        with self.assertRaisesRegex(Error, "already running"):
+            self.call("start", *signed_opts)
 
     def test_invalid_readiness(self):
         with (
