@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Local attachments": 154,
             "Issue context": 153,
             "Issue dependencies": 150,
             "Storage trends": 148,
@@ -57,6 +58,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Local attachments",
+                "Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.",
+                "dailies attach APP-7 --add screenshot.png",
+            ),
             (
                 "Issue context",
                 "Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.",

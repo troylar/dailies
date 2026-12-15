@@ -5,7 +5,7 @@ import shutil
 from contextlib import closing
 from pathlib import Path
 
-from . import decisions, hook_scope, live_tools, protected_copy, readiness, sharing, vault
+from . import artifacts, decisions, hook_scope, live_tools, protected_copy, readiness, sharing, vault
 from .storage import SCHEMA_VERSION, Store
 from .tracker import Error, require
 
@@ -21,6 +21,8 @@ def tables(db):
         sharing.ensure_table(db)
     if "hook_notes" in names:
         hook_scope.ensure_table(db)
+    if "attachments" in names:
+        artifacts.ensure_table(db)
     if "decisions" in names:
         decisions.ensure_table(db)
     if "live_tools" in names:

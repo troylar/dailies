@@ -2102,3 +2102,8 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
   border-radius: .5rem;
   resize: vertical;
 }
+
+.issue-files { margin-block: 1rem; overflow-wrap: anywhere; }
+.issue-files summary { cursor: pointer; font-weight: 600; color: var(--green); }
+.issue-files div { padding-block: .4rem; }
+.issue-files code { font-size: .85em; }

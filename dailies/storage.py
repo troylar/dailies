@@ -7,7 +7,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import decisions, dependencies, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
+from . import artifacts, decisions, dependencies, hierarchy, privacy, roadmap, rollouts, vault, withdrawals
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -263,6 +263,8 @@ class Store:
                 "roadmap": "planning fields",
             }.get(action, "issue update"),
         )
+        if action == "attach" and data.get("add"):
+            data["add"] = artifacts.prepare(data["add"])
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             feature = self.read(key)
@@ -336,6 +338,13 @@ class Store:
             if action == "describe":
                 require(feature.key and context is not None, "Choose an existing issue and a description.")
                 changes = []
+            elif action == "attach":
+                require(feature.key, "Unknown issue.")
+                item = artifacts.change(self.db, key, **data)
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=artifacts.TOPIC, payload=item
+                )
+                changes[0].update(detail="Local attachment " + item["action"], check_in=True)
             elif action == "decision":
                 metadata = decisions.change(self.db, key, t, actor, self.origin, **data)
                 changes = feature.change(

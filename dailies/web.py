@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
 from . import (
+    artifacts,
     changelog,
     continuity,
     decisions,
@@ -360,6 +361,7 @@ def view(
                 if continuity.enabled():
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["description"] = description(feature)
+                detail["attachments"] = artifacts.listing(store.db, feature.key)
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = (

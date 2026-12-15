@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Local attachments
+
+Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.
+
+`dailies attach APP-7 --add screenshot.png`
+
+[Attach evidence](web.md#local-attachments) · [#154](https://github.com/troylar/dailies/issues/154)
+
 ### Issue context
 
 Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.

@@ -343,3 +343,18 @@ dailies show SHIFT-1 --json
 Choose **+ Description** or **Edit description**. The default browser copies a terminal command. With `dailies web --edit`, saving checks that the issue hasn't changed. Use up to 2,000 characters across 32 lines. Keep short-lived progress in notes. Description revisions are routine issue notes, so they do not promote an issue in the work list. A legacy issue note starting with `Issue context · ` also supplies context.
 
 Clear the field or run `dailies describe SHIFT-1 --clear` to remove it from the heading. Earlier text stays in history and may appear in event exports or backups. Withdraw sensitive notes individually. Keep private data out of descriptions.
+
+## Local attachments
+
+Save a screenshot, test report or design file alongside the issue. Inspect its contents and filename first. Dailies stores a copy inside the database. It does not inspect binary files for personal data or remove image metadata.
+
+```sh
+dailies attach SHIFT-1 --add screenshot.png
+dailies attach SHIFT-1 --json
+dailies attach SHIFT-1 --get ID --output review.png
+dailies attach SHIFT-1 --remove ID
+```
+
+Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+
+Keep up to 50 regular files per issue, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.

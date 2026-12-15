@@ -1812,6 +1812,9 @@ function render() {
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${issue.attachments?.length ? `<details class="issue-files"><summary>Local files · ${issue.attachments.length}</summary>
+      <p>Use <code>dailies attach</code> with the issue key, <code>--get ID</code> and <code>--output FILE</code> to save a copy in an unprotected workspace.</p>
+      ${issue.attachments.map(file=>`<div><strong>${esc(file.name)}</strong> · ${file.bytes.toLocaleString()} bytes <code>${esc(file.id)}</code></div>`).join("")}</details>` : ""}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}

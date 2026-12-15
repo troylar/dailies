@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import (
     __version__,
+    artifacts,
     assistants,
     changelog,
     continuity,
@@ -39,7 +40,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
-    "Plan and update": "plan describe roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan describe attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -296,6 +297,12 @@ Start here
     group = a.add_mutually_exclusive_group(required=True)
     group.add_argument("description", nargs="?", default=argparse.SUPPRESS)
     group.add_argument("--clear", action="store_const", const="", dest="description")
+    a = cmd("attach", "List, add, save or remove local issue files")
+    update = a.add_mutually_exclusive_group()
+    update.add_argument("--add", metavar="FILE", type=clean)
+    update.add_argument("--remove", metavar="ID", type=clean)
+    update.add_argument("--get", metavar="ID", type=clean)
+    a.add_argument("--output", metavar="FILE", type=clean, help="new file for --get")
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
@@ -678,6 +685,7 @@ def main(args):
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
+        or (action == "attach" and not (opts["add"] or opts["remove"]))
         or (action == "depends" and not (opts["add"] or opts["remove"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
@@ -733,6 +741,13 @@ def execute(store, action, key, actor, opts, as_json, argv):
             decisions.search(store.db, opts["term"], project=opts["project"] or "", page=opts["page"] - 1),
             as_json,
         )
+    if action == "attach":
+        if opts["add"] or opts["remove"]:
+            require(not opts["output"], "Use --output only with --get.")
+        else:
+            require(store.read(key).key, "Unknown issue.")
+            require(not opts["get"] or not store.workspace, "Cannot export from a protected workspace.")
+            return artifacts.read(store.db, key, opts["get"], opts["output"], as_json)
     if action == "decision":
         require(not opts["supersede"] or opts["add"], "--supersede requires --add.")
         if not (opts["add"] or opts["redact"]):
@@ -936,6 +951,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
         if action == "show":
             data["description"] = issue_description(f)
+            data["attachments"] = artifacts.listing(store.db, key)
         if action == "show" and continuity.enabled():
             viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
             data["resume"] = continuity.summary(f, data, viewer, now)

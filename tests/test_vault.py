@@ -255,6 +255,9 @@ class Vault(unittest.TestCase):
         with closing(old.db):
             old.write("X", "plan", "Sam", title="Legacy synthetic", project="Example", refs=["demo/app#1"])
             old.write("X", "decision", "Sam", add="Example decision")
+            sample = self.root / "sample.txt"
+            sample.write_text("Example evidence")
+            old.write("X", "attach", "Sam", add=str(sample))
             old.write("X", "add", "Sam", name="Review")
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
             with old.db:
@@ -275,6 +278,10 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
+            (item,) = json.loads(self.command("attach", "X", "--json"))
+            self.assertEqual(item["name"], "sample.txt")
+            with self.assertRaisesRegex(Error, "protected workspace"):
+                self.command("attach", "X", "--get", item["id"], "--output", str(sample))
             self.assertIn("demo/app#1", self.command("show", "X", "--json"))
         self.assertEqual(source.read_bytes(), before)
         with self.assertRaisesRegex(Error, "unused"):
