@@ -726,8 +726,7 @@ It cannot tell you what forecast someone actually saw.
 
 Keep a guide and checklist together on a dedicated issue. Use **Local files**
 to review revision IDs. The preview CLI checks a pinned YAML manifest against
-the same issue in one local snapshot. This rehearsal uses local IDs. Copying
-the YAML to a different database does not transfer the underlying files.
+the same issue in one local snapshot. The YAML references local IDs. Use a portable kit bundle to share the reviewed text with a developer on another machine.
 
 1. Add a small UTF-8 `.md` or `.txt` file with `dailies attach KIT-1 --add guide.md`.
 2. Run `dailies attach KIT-1 --json`. Copy the revision's `id` and `sha256`.
@@ -767,6 +766,18 @@ These exclusions apply to that invocation only. A restored workspace blocks
 inspection until publication holds are reviewed. A match says nothing about
 the publisher or whether a newer withdrawal exists. Keep executable kits
 disabled. Inspect assistant files separately with `dailies environment`.
+
+### Review a portable kit
+
+After attaching and pinning the manifest and its guides, export a new JSON file. Send the digest separately through the team's established channel.
+
+```sh
+dailies kit KIT-1 MANIFEST --export review-kit.json
+dailies kit-review review-kit.json --project Store --expect SHA256
+dailies kit-review review-kit.json --project Store --preview onboarding --expect SHA256
+```
+
+Replace `SHA256` with the bundle digest from the first command. The bundle carries the pinned text, original content digests, manifest digest, project and expiry. It excludes issue-local revision IDs and paths. Review compares the exact bundle digest when provided, verifies each resource and enforces the UTC expiry. Use `--withdrawn` to reject a known withdrawn bundle, manifest or resource digest. The receiver can review it without creating or opening a Dailies database. Only guides and checklists are supported, and nothing is installed.
 
 ## Profile photos
 

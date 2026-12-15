@@ -28,6 +28,7 @@ from . import (
     environment,
     inbox,
     integrations,
+    kits,
     live_tools,
     permissions,
     policy,
@@ -46,7 +47,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -168,6 +169,7 @@ Start here
     policy_cli.register(sub, clean)
     permissions.register(sub)
     schemes.register(sub)
+    kits.register(sub)
     client_board.register(sub)
     create = sub.add_parser(
         "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
@@ -464,6 +466,9 @@ Start here
         "name", type=clean
     )
     kit = cmd("kit", "Inspect pinned local guides and checklists")
+    kit.add_argument(
+        "--export", help="write a new portable JSON bundle of the pinned guides and checklists"
+    )
     kit.add_argument("manifest", type=clean, help="pinned YAML attachment ID")
     kit.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
     kit.add_argument("--preview", type=clean, metavar="SLOT")
@@ -686,6 +691,8 @@ def main(args):
         return client_board.review(as_json=as_json, **opts)
     if action == "client-board":
         return client_board.export(as_json=as_json, **opts)
+    if action == "kit-review":
+        return kits.review(as_json=as_json, **opts)
     if action == "scheme":
         return schemes.show(as_json=as_json, **opts)
     if action == "permissions":
@@ -828,8 +835,6 @@ def execute(store, action, key, actor, opts, as_json, argv):
 
         return receipt(store, opts["name"], as_json)
     if action == "kit":
-        from . import kits
-
         return kits.command(store, key, opts, as_json)
     if action == "report":
         from . import dashboard_reports

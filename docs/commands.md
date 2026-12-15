@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 86 commands with `dailies` or `python -m dailies`.
+Use these 87 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -161,7 +161,15 @@ dailies views [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--s
 Inspect pinned local guides and checklists.
 
 ```text
-dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
+dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--export EXPORT] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
+```
+
+### kit-review
+
+Verify a portable passive kit without opening a workspace.
+
+```text
+dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--expect SHA256] [--json] file
 ```
 
 ### attention

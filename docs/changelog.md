@@ -74,7 +74,7 @@ Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for 
 
 ### Local kits
 
-Compare pinned guides and checklists against a local manifest without installing files.
+Export and verify pinned guides and checklists in a portable offline kit.
 
 `dailies kit --help`
 
