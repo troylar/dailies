@@ -5,7 +5,7 @@ import shutil
 from contextlib import closing
 from pathlib import Path
 
-from . import decisions, live_tools, protected_copy, readiness, vault
+from . import decisions, hook_scope, live_tools, protected_copy, readiness, vault
 from .storage import SCHEMA_VERSION, Store
 from .tracker import Error, require
 
@@ -17,6 +17,8 @@ def tables(db):
     require(all(row[2] == "table" for row in rows), INVALID)
     require(not db.execute("SELECT 1 FROM original.sqlite_master WHERE type='trigger'").fetchone(), INVALID)
     names = {row[1] for row in rows} - {"sqlite_schema"}
+    if "hook_notes" in names:
+        hook_scope.ensure_table(db)
     if "decisions" in names:
         decisions.ensure_table(db)
     if "live_tools" in names:

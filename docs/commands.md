@@ -563,7 +563,7 @@ dailies policy history [-h] [--json] PROJECT
 List note IDs or withdraw a note from local history.
 
 ```text
-dailies withdraw [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--note ID] FEATURE
+dailies withdraw [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--status ID | --note ID] FEATURE
 ```
 
 ### backup

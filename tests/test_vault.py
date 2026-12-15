@@ -245,7 +245,7 @@ class Vault(unittest.TestCase):
                 self.command("restore", str(snapshot))
 
     def test_import(self):
-        from dailies import live_tools, recovery, vault_import
+        from dailies import hook_scope, live_tools, recovery, vault_import
 
         path = self.root.with_name("old.db")
         source = self.root.with_name("legacy.db")
@@ -257,6 +257,7 @@ class Vault(unittest.TestCase):
             old.write("X", "decision", "Sam", add="Example decision")
             old.write("X", "add", "Sam", name="Review")
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
+            hook_scope.ensure_table(old.db)
             live_tools.ensure_tables(old.db)
             live_tools.ensure_receipts(old.db)
             with self.assertRaisesRegex(Error, "offline"):

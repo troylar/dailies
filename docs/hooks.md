@@ -104,3 +104,19 @@ Dailies checks each selected page [for sensitive content](recovery.md#sensitive-
 A local withdrawal emits a `record` with topic `dailies.withdrawal.v1`. Its `data.payload.target` is the original event envelope ID and `data.payload.note` is the opaque note ID. Keep the source identity when storing events. Consumers that filter for `note` alone will miss the withdrawal. Subscribe to `record` too.
 
 For an authorized source, restrict the corresponding note, reconcile derived displays and remember the withdrawal before replaying old deliveries. A topic string alone cannot prove authority. Resolve any divergent copy or retention hold with the records owner. Dailies does not verify removal from external consumers.
+
+## Check withdrawal delivery
+
+After [withdrawing a note](recovery.md#withdraw-a-note), run `dailies withdraw APP-42 --status ID` using its original note ID. Add `--json` for the same read-only report. This command neither sends events nor advances a checkpoint.
+
+| Status | Meaning | Follow-up |
+| --- | --- | --- |
+| Pending | The hook could have received the body. Its checkpoint has not reached the withdrawal. | Check whether the receiver is offline or failed. Resume the existing subscription when authorized. |
+| Filtered | The subscription includes notes and excludes records. Even a current checkpoint can skip the withdrawal. | Contact the recipient through an authorized channel. Resolve the existing copy before starting a corrected subscription. |
+| Hook accepted | A matching hook exited successfully and advanced through the withdrawal. | Confirm the recipient handled the specific withdrawal and any downstream copies. |
+
+The local tracker records an attempted note delivery before running a named hook, even if the process later times out. It retains the first attempt time, event position, hook name and whether the note was already a marker. No additional note body is stored. Hooks first sent only a withdrawal marker are omitted. An older checkpoint with no attempt record can indicate possible prior delivery. Older failures may be missing.
+
+Use a distinct name per destination and one worker per name. Changing a command behind an existing name makes its history ambiguous. Pause publishers and wait for running processes to stop before incident handling. An in-flight delivery may already contain the body. A restored database can only report delivery history present in that backup.
+
+An empty list cannot establish that all copies are gone. The report excludes unnamed streams, copied text, files, backups and any untracked distribution. The JSON field `removal_verified` stays false for all hook statuses.

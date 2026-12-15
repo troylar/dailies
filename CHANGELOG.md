@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Withdrawal delivery
+
+Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.
+
+`dailies withdraw --help`
+
+[Check delivery](docs/hooks.md#check-withdrawal-delivery) · [#126](https://github.com/troylar/dailies/issues/126)
+
 ### Note receipts
 
 Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.

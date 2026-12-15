@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import privacy
+from . import hook_scope, privacy
 from .storage import Store
 from .tracker import Error, require
 
@@ -55,6 +55,7 @@ def dispatch(
             privacy.screen(entries, "outbound events")
             payload = "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in entries)
             if name:
+                hook_scope.prepare(store, name, entries)
                 try:
                     result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
                 except subprocess.TimeoutExpired as exc:

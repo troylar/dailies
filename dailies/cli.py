@@ -350,7 +350,11 @@ Start here
         a.add_argument("--active", action="store_true", help="only currently running work")
 
     a = cmd("withdraw", "List note IDs or withdraw a note from local history")
-    a.add_argument(
+    choice = a.add_mutually_exclusive_group()
+    choice.add_argument(
+        "--status", type=clean, metavar="ID", help="inspect named hook delivery for a withdrawn note"
+    )
+    choice.add_argument(
         "--note", type=clean, metavar="ID", help="replace the selected note with a withdrawal marker"
     )
     a = cmd("search", "Find local work and decisions", False)
@@ -652,7 +656,10 @@ def main(args):
 
 def execute(store, action, key, actor, opts, as_json, argv):
     if action == "withdraw":
-        from . import withdrawals
+        from . import hook_scope, withdrawals
+
+        if opts["status"]:
+            return hook_scope.show(store, key, opts["status"], as_json)
 
         return withdrawals.command(store, key, opts["note"], actor, opts["user"], as_json)
     if action == "search":

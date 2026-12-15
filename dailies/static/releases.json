@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Withdrawal delivery": 126,
       "Note receipts": 124,
       "Decision recovery": 122,
       "Note withdrawal": 120,
@@ -31,6 +32,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Withdrawal delivery",
+        "Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.",
+        "dailies withdraw --help"
+      ],
       [
         "Note receipts",
         "Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.",
