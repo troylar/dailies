@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Formatted notes
+
+Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.
+
+`dailies note APP-42 "**Next** Review the invite" --markdown`
+
+[Format a note](docs/start.md#formatted-notes) · [#104](https://github.com/troylar/dailies/issues/104)
+
 ### Decision log
 
 Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.

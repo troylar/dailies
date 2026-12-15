@@ -552,6 +552,16 @@ class Feature:
             if data.get("id") is not None:
                 self.task(data["id"])
             fields = {"check_in": True} if data.get("check_in") else {}
+            if data.get("markdown"):
+                body = data["detail"]
+                require(
+                    0 < len(body) <= 8192
+                    and body.count("\n") < 128
+                    and body.strip()
+                    and body.replace("\n", "").isprintable(),
+                    "Use printable Markdown up to 8192 characters and 128 lines.",
+                )
+                fields["markdown"] = True
             emit(id=data.get("id"), detail=data["detail"], **fields)
         if kind == "add":
             self._add(data, emit)

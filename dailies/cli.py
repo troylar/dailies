@@ -294,6 +294,9 @@ Start here
         if verb == "wait":
             a.add_argument("--on", type=clean, help="who needs to respond, or me for the reporting user")
         if verb == "note":
+            a.add_argument(
+                "--markdown", action="store_true", help="format this note in the web view. Use - for stdin"
+            )
             a.add_argument("--task", dest="id", type=int)
             a.add_argument(
                 "--check-in",
@@ -514,6 +517,8 @@ def main(args):
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "note" and opts["markdown"] and opts["detail"] == "-":
+        opts["detail"] = sys.stdin.read(8193)
     if action == "changelog":
         latest, search = opts.pop("latest"), opts.pop("search")
         if not key and not opts["demo"]:

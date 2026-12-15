@@ -2000,3 +2000,11 @@ body:has(#releases[open]) { overflow: hidden; }
 #finder small { display:block; color:var(--muted); font-size:13px; }
 #finder a { display:inline-block; margin-right:16px; color:var(--green); font-size:14px; }
 #finder article a:first-of-type { display:block; margin:5px 0; color:var(--ink); font-size:16px; font-weight:600; }
+
+.first-session pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0 1rem; }
+main .note-body { white-space: normal; overflow-wrap: anywhere; }
+.note-body p, .note-body ul { margin: .35em 0; color: inherit; }
+.note-body ul { list-style: disc; padding-left: 1.35em; }
+.note-body li { display: list-item; margin: .2em 0; }
+.note-body code { color: var(--mint); white-space: pre-wrap; }
+.note-section { display: block; margin-top: .45em; }

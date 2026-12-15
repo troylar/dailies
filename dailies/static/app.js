@@ -415,18 +415,40 @@ const updateOutcomes = {
   approved: ["Approved", "success"], merged: ["Merged", "success"], closed: ["Closed", ""],
 };
 
-function updateEvidence(body, key) {
+// Only fixed markup is emitted. Each captured value is escaped exactly once.
+function formattedNote(body) {
+  const inline = text => text.split(/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/).map((part,i) => {
+    if (!(i % 2)) return esc(part);
+    return part.startsWith("*") ? `<strong>${esc(part.slice(2,-2))}</strong>` : `<code>${esc(part.slice(1,-1))}</code>`;
+  }).join("");
+  const blocks = [];
+  let list = false;
+  for (const line of body.split("\n")) {
+    const bullet = /^[-*] /.test(line);
+    if (list !== bullet) blocks.push(bullet ? "<ul>" : "</ul>");
+    list = bullet;
+    if (bullet) blocks.push(`<li>${inline(line.slice(2))}</li>`);
+    else if (line.startsWith("## ")) blocks.push(`<strong class="note-section">${inline(line.slice(3))}</strong>`);
+    else if (line.trim()) blocks.push(`<p>${inline(line)}</p>`);
+  }
+  if (list) blocks.push("</ul>");
+  return `<div class="update-evidence note-body">${blocks.join("")}</div>`;
+}
+
+function updateEvidence(body, key, markdown = false) {
   if (!body) return "";
   const lines = body.trim().split(/\r?\n/);
   const first = lines[0];
-  if (lines.length <= 2 && body.length <= 180) return `<p class="update-evidence">${esc(body)}</p>`;
+  const content = markdown && body.length <= 8192 && lines.length <= 128
+    ? formattedNote(body.trim()) : `<p class="update-evidence">${esc(body)}</p>`;
+  if (lines.length <= 2 && body.length <= 180) return content;
   const excerpt = first.length > 180 ? first.slice(0, 177).replace(/\s+\S*$/, "") : first;
   const id = esc(key);
   return `<details class="update-more" data-evidence="${id}">
     <summary data-evidence-toggle="${id}"><span class="update-excerpt">${esc(excerpt)}…</span>
       <span class="text-action update-expand">Read full update</span>
       <span class="text-action update-collapse">Hide full update</span></summary>
-    <p class="update-evidence">${esc(body)}</p></details>`;
+    ${content}</details>`;
 }
 
 function updateRow(event, key) {
@@ -446,7 +468,7 @@ function updateRow(event, key) {
       ${event.head ? `<span>Commit <code>${esc(event.head)}</code></span>` : ""}
       ${event.tasks?.length ? `<span>${event.tasks.length === 1 ? "Task" : "Tasks"} ${event.tasks.map(id => "#" + esc(id)).join(", ")}</span>` : ""}
       </div>` : ""}
-    ${updateEvidence(event.detail ?? event.text, key)}
+    ${updateEvidence(event.detail ?? event.text, key, event.kind === "note" && event.markdown === true)}
     ${meta.length ? `<small class="update-meta">${meta.join(" · ")}</small>` : ""}`;
 }
 
@@ -1611,7 +1633,7 @@ function render() {
     $("#detail").innerHTML = mine ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
       $("#search").value || $("#project").value
         ? '<h1>No matching work</h1><button id="clear">Clear filters</button>'
-        : '<h1>Start your first issue</h1><p>In a terminal, create a plan. It will appear here automatically.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre><p>Explore sample work with <code>dailies web --demo</code>.</p>';
+        : '<h1>Start your first issue</h1><p>Work stays on this machine by default. Use your own issue key and title in a second terminal.</p><ol class="first-session"><li>Plan one issue<pre>dailies plan APP-42 "Invite a user" --project Portal</pre></li><li>Add the first task<pre>dailies add APP-42 "Draft invitation"</pre></li><li>Start its timer<pre>dailies start APP-42 1</pre></li></ol><p>Watch the task appear here. Record progress with <code>dailies note APP-42 "Draft ready"</code>.</p><p>Explore sample work with <code>dailies web --demo</code>.</p>';
     return;
   }
   const tabs = [

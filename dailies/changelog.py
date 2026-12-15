@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Formatted notes": 104,
             "Decision log": 102,
             "Revision evidence": 100,
             "Pinned drafts": 98,
@@ -33,6 +34,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Formatted notes",
+                "Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.",
+                'dailies note APP-42 "**Next** Review the invite" --markdown',
+            ),
             (
                 "Decision log",
                 "Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.",
@@ -442,6 +448,8 @@ def entry(f, e):
 def web_entry(feature, event, position):
     """Expose the same history with separate display fields for the dashboard."""
     item = dict(entry(feature, event), position=position)
+    if event["kind"] == "note" and event.get("markdown") is True:
+        item["markdown"] = True
     task_id = item.get("task_id")
     if task_id:
         detail = event.get("detail", "")

@@ -255,7 +255,7 @@ dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEAT
 Add a timeline comment.
 
 ```text
-dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--check-in] FEATURE detail
+dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--markdown] [--task ID] [--check-in] FEATURE detail
 ```
 
 ### wait
