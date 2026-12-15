@@ -1274,7 +1274,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             data["event_count"] = len(f.events)
             data["description"] = issue_description(f)
             data["attachments"] = artifacts.listing(store.db, key)
-        if action == "show" and continuity.enabled():
+        if action == "show" and continuity.visible():
             viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
             data["resume"] = continuity.summary(f, data, viewer, now)
         if action == "show" and as_json:

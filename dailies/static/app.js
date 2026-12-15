@@ -1157,14 +1157,20 @@ function previewPlan(key) {
 function resumeBrief(r) {
   if (!r) return "";
   const result = r.evidence;
+  const outcome = result && Object.hasOwn(updateOutcomes, result.outcome) && updateOutcomes[result.outcome];
+  const request = r.inbox;
+  const more = request.count > 1 ? " · " + (request.count - 1) + " more" : "";
   return `<section class="resume-brief" aria-label="Resume summary">
-    <div><b>${esc(r.label)}</b><strong>${esc(r.action)}</strong>
-    ${r.inbox.count ? `<small>${r.inbox.count} for you · oldest since ${esc(when(r.inbox.oldest))}</small>` : ""}
+    <div><b>${esc(r.label)}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
+    ${request.count ? `<small>${esc(request.task)} · ${esc(request.sender)} · since ${esc(when(request.oldest))}</small>` : ""}
     <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
-    <div><b>Last recorded result</b>
-      ${result ? `<strong>${esc(result.subject)} · ${esc(result.outcome)}</strong><small>${esc(when(result.at))} · ${esc(result.by)}</small>`
+    <div><b>Last recorded result ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}</b>
+      ${result ? `${updateEvidence(outcome ? result.subject : result.outcome + " · " + result.subject, "resume-outcome")}<small>${esc(when(result.at))} · ${esc(result.by)}</small>`
         : "<span>No recorded test, workflow or review result</span>"}
-      ${r.heads.map(p => `<small>Recorded head · ${esc(p.ref)} @ ${esc(p.head.slice(0,12))}</small>`).join("")}
+      ${r.heads.length ? `<details data-evidence="resume-heads">
+        <summary data-evidence-toggle="resume-heads">Recorded PR revisions (${r.heads.length})</summary>
+        ${r.heads.map(p => `<small>${esc(p.ref)} @ <code>${esc(p.head.slice(0,12))}</code></small>`).join("")}
+      </details>` : ""}
     </div></section>`;
 }
 function pickup(issue) {
@@ -1206,7 +1212,7 @@ function pickup(issue) {
     <summary>Pick up here <span>Updated ${instant(issue.resume?.changed ?? issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
     <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
-    ${issue.resume ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
+    ${issue.handoffPreview ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
     <span id="pickup-message" role="status"></span>
     <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
@@ -2478,7 +2484,7 @@ function render() {
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}
-    ${issue.resume && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
+    ${issue.handoffPreview && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
     ${catchup(issue)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}

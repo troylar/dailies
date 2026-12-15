@@ -63,7 +63,7 @@
       "Decision log": 102,
       "Revision evidence": 100,
       "Pinned drafts": 98,
-      "Resume summary": 96,
+      "Resume summary": 254,
       "Roadmap order": 93,
       "Assistant continuity": 92,
       "Private defaults": 90,
@@ -368,8 +368,8 @@
       ],
       [
         "Resume summary",
-        "Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
-        "DAILIES_CONTINUITY=1 dailies show KEY"
+        "Open a local issue to see the next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
+        "dailies show KEY"
       ],
       [
         "Roadmap order",

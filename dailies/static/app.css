@@ -2006,6 +2006,9 @@ body:has(#releases[open]) { overflow: hidden; }
   overflow-wrap:anywhere;
 }
 .resume-brief div { display:grid; align-content:start; gap:5px; min-width:0; }
+.resume-brief .update-evidence { margin:0; color:var(--ink); font-size:15px; line-height:1.5; }
+.resume-brief summary { cursor:pointer; color:var(--green); font-size:13px; }
+.resume-brief details small { display:block; margin-top:4px; }
 .resume-brief b { color:var(--green); font-size:14px; }
 .resume-brief small, .request-preview { color:var(--muted); font-size:13px; line-height:1.5; }
 .request-preview { display:block; margin:5px 0; overflow-wrap:anywhere; }

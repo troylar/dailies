@@ -72,7 +72,7 @@ def local_user():
     return os.environ.get("DAILIES_USER") or getpass.getuser()
 
 
-def portfolio(store, params, now, viewer, root, priorities_by_issue):
+def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=False):
     """Page through summaries. Only replay events for the selected issue."""
     project = params.get("project", "")
     search = params.get("q", "").casefold().strip()
@@ -158,7 +158,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         count=count,
         selected=selected,
         priorities_by_issue=priorities_by_issue,
-        mine=mine,
+        mine=mine and continuity.visible(sample),
     )
 
 
@@ -213,7 +213,7 @@ def issue_page(
             dict(
                 {name: row[name] for name in fields},
                 **({"roadmap": roadmap.public(row["roadmap"])} if row.get("roadmap") else {}),
-                **({"inbox": continuity.inbox(row, viewer, now)} if mine and continuity.enabled() else {}),
+                **({"inbox": continuity.inbox(row, viewer)} if mine else {}),
                 updated=row.get("change_at", row["updated"]),
                 priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
@@ -346,7 +346,7 @@ def view(
             )
     if mode == "handoff":
         require(
-            continuity.enabled() and not sample and (vault.selected(path) or path.is_file()),
+            continuity.handoff_enabled() and not sample and (vault.selected(path) or path.is_file()),
             "Handoff preview unavailable.",
         )
         store = Store(path, read_only=True)
@@ -415,7 +415,8 @@ def view(
             viewer,
             seen.version(root) if root else None,
             priority_enabled,
-            continuity.enabled(),
+            continuity.visible(sample),
+            continuity.handoff_enabled(),
             saved_priorities,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
@@ -433,7 +434,7 @@ def view(
         ):
             data = overview_page(rows, revisions, params, viewer, root, now)
         else:
-            data = portfolio(store, params, now, viewer, root, saved_priorities)
+            data = portfolio(store, params, now, viewer, root, saved_priorities, sample=sample)
         if pauses:
             data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
@@ -518,7 +519,9 @@ def view(
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
                 if not sample:
                     store.identify(detail)
-                if continuity.enabled():
+                if continuity.handoff_enabled() and not sample:
+                    detail["handoffPreview"] = True
+                if continuity.visible(sample):
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["description"] = description(feature)
                 if feature.project in plan_revision:

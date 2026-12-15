@@ -474,11 +474,11 @@ Preview an issue plan locally. Compare a saved pin with changes to tasks, milest
 
 ### Resume summary
 
-Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.
+Open a local issue to see the next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.
 
-`DAILIES_CONTINUITY=1 dailies show KEY`
+`dailies show KEY`
 
-[Return to an issue](web.md#resume-summary) · [#96](https://github.com/troylar/dailies/issues/96)
+[Return to an issue](web.md#resume-summary) · [#254](https://github.com/troylar/dailies/issues/254)
 
 ### Roadmap order
 

@@ -69,6 +69,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(summary["changed"], meaningful)
         self.assertEqual(summary["inbox"]["count"], 2)
         self.assertIn("Confirm branch", summary["action"])
+        self.assertEqual(summary["inbox"]["reason"], "Confirm branch")
         self.assertEqual(summary["evidence"]["outcome"], "pass")
         self.assertNotIn("No new facts", str(summary))
         _, tag, data = web.view(self.path, "mine=1", None, False)
@@ -83,6 +84,32 @@ class ResumeTests(unittest.TestCase):
         restored = self.path.with_name("restored.db")
         recovery.snapshot(self.path, restored, restore=True)
         self.assertEqual(web.view(restored, "key=X", None, False)[2]["issue"]["resume"], summary)
+
+    def test_local_default_and_explicit_handoff_are_distinct(self):
+        del os.environ["DAILIES_CONTINUITY"]
+        self.enterContext(patch("time.time", return_value=time.time()))
+        self.write("add", name="Check draft")
+        self.write("wait", id=1, on="Riley", detail="Approve copy")
+        changed = self.then
+        self.write("note", detail="Background check", check_in=True)
+        before = self.store.read("X").events
+        summary = self.read()
+        self.assertEqual(summary["changed"], changed)
+        self.assertIn("Approve copy", summary["action"])
+        full = json.loads(self.show("--json"))
+        self.assertEqual(full.pop("resume"), summary)
+        _, tag, data = web.view(self.path, "mine=1", None, False)
+        self.assertEqual(data["rows"][0]["inbox"], summary["inbox"])
+        self.assertNotIn("handoffPreview", data["issue"])
+        self.assertNotIn("resume", web.view(self.path, "key=X", None, True)[2]["issue"])
+        with patch.dict(os.environ, DAILIES_CONTINUITY="1"):
+            _, preview, data = web.view(self.path, "mine=1", tag, False)
+            self.assertTrue(data["issue"]["handoffPreview"])
+            self.assertEqual(data["issue"]["resume"], summary)
+        with patch.dict(os.environ, DAILIES_CONTINUITY="0"):
+            self.assertEqual(full, json.loads(self.show("--json")))
+            self.assertNotIn("resume", web.view(self.path, "mine=1", preview, False)[2]["issue"])
+        self.assertEqual(before, self.store.read("X").events)
 
     def test_work_and_delivery(self):
         self.assertEqual(self.read()["label"], "Planning")
