@@ -123,6 +123,8 @@ Start here
         help="back up the database and install this newer stable version",
     )
     operation.add_argument("--json", action="store_true", help="print the check result as JSON")
+    operation.add_argument("--skills", action="store_true", help="refresh existing managed skills offline")
+    update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
@@ -494,7 +496,7 @@ def main(args):
     if action == "update":
         from . import updates
 
-        return updates.command(path, opts["apply"], as_json)
+        return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
     if action == "web":
         from .web import serve
 

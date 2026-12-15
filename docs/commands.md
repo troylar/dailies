@@ -47,7 +47,7 @@ dailies changelog [-h] [--demo] [--limit LIMIT] [--latest] [--search SEARCH] [--
 Check PyPI for a newer stable release or install an exact update.
 
 ```text
-dailies update [-h] [--apply VERSION | --json]
+dailies update [-h] [--apply VERSION | --json | --skills] [--skill-path SKILL_PATH]
 ```
 
 ## Find work

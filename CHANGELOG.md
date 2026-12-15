@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Keep blocker labels readable** · 2026-12-14
 
+### Skill updates
+
+Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.
+
+`dailies update --skills`
+
+[Upgrade assistant skills](docs/assistants.md#upgrade-assistant-skills) · [#79](https://github.com/troylar/dailies/issues/79)
+
 ### Sidebar priorities
 
 Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.

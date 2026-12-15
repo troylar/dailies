@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Skill updates": ("Upgrade assistant skills", "assistants.md#upgrade-assistant-skills"),
         "Sidebar priorities": ("Organize the issue list", "web.md#sidebar-priority"),
         "Issue updates": ("Read the handoff", "web.md#update-sources"),
         "Attention layout": ("Read requests and blockers", "web.md#waiting-on-you"),
