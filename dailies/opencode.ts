@@ -2,13 +2,16 @@
 import { spawn } from "node:child_process"
 import { Plugin } from "@opencode/plugin"
 
-function observe(phase, event, input, exit) {
-  if (!process.env.DAILIES_SESSION?.startsWith("opencode-")) return
+function observe(phase, event, input, exit, directory) {
   const body = JSON.stringify({
     tool_name: event.tool,
+    cwd: directory ?? process.cwd(),
     session_id: event.sessionID ?? event.sessionId,
     tool_use_id: event.callID ?? event.callId,
-    tool_input: { command: typeof input?.command === "string" ? input.command.slice(0, 4096) : "" },
+    tool_input: {
+      command: typeof input?.command === "string" ? input.command.slice(0, 4096) : "",
+      workdir: input?.workdir,
+    },
     exit_code: typeof exit === "number" ? exit : undefined,
   })
   return new Promise((resolve) => {
@@ -25,15 +28,15 @@ export default {
   ...Plugin.define({
     id: "dailies",
     async setup(ctx) {
-      await ctx.tool.hook("execute.before", (event) => observe("before", event, event.input))
+      await ctx.tool.hook("execute.before", (event) => observe("before", event, event.input, undefined, ctx.directory))
       await ctx.tool.hook("execute.after", (event) =>
-        observe(event.status === "error" ? "failure" : "after", event, event.input, event.result?.metadata?.exit))
+        observe(event.status === "error" ? "failure" : "after", event, event.input, event.result?.metadata?.exit, ctx.directory))
     },
   }),
-  async server() {
+  async server(ctx) {
     return {
-      "tool.execute.before": (event, output) => observe("before", event, output.args),
-      "tool.execute.after": (event, output) => observe("after", event, event.args, output.metadata?.exit),
+      "tool.execute.before": (event, output) => observe("before", event, output.args, undefined, ctx?.directory),
+      "tool.execute.after": (event, output) => observe("after", event, event.args, output.metadata?.exit, ctx?.directory),
     }
   },
 }

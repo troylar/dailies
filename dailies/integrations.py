@@ -1,5 +1,6 @@
 """Install local hooks. Only explicitly merge supported, shared user settings."""
 
+import hashlib
 import json
 import os
 import stat
@@ -46,12 +47,12 @@ def register(sub, clean):
     mode.add_argument("--install", action="store_true", help="create missing files only")
     mode.add_argument("--print", dest="snippet", action="store_true", help="print one provider file")
     mode.add_argument("--check", action="store_true", help="require matching files")
-    hook = sub.add_parser("observe", help="Receive one native hook on stdin inside dailies run")
+    hook = sub.add_parser("observe", help="Receive one native hook on stdin for local activity")
     hook.add_argument("provider", type=provider_id, choices=PROVIDERS)
     hook.add_argument("phase", choices=["before", "after", "failure"])
 
 
-def config(provider):
+def config(provider, *, legacy=False):
     if provider == "opencode":
         return Path(__file__).with_name("opencode.ts").read_text(encoding="utf-8")
     phases = {"PreToolUse": "before", "PostToolUse": "after"}
@@ -60,7 +61,9 @@ def config(provider):
     hooks = {}
     actions = []
     for trigger, phase in phases.items():
-        command = f'if [ -n "${{DAILIES_SESSION:-}}" ]; then dailies observe {provider} {phase} || :; fi'
+        command = f"dailies observe {provider} {phase} || :"
+        if legacy:
+            command = 'if [ -n "${DAILIES_SESSION:-}" ]; then ' + command + "; fi"
         if provider == "copilot":
             hooks[trigger[0].lower() + trigger[1:]] = [dict(type="command", bash=command, timeoutSec=3)]
         elif provider == "kiro":
@@ -74,7 +77,10 @@ def config(provider):
                 )
             )
         else:
-            matcher = "Bash|Edit|Write|Agent|Task" if provider == "claude" else "Bash|apply_patch"
+            if provider == "claude":
+                matcher = "Bash|Edit|Write|Agent|Task"
+            else:
+                matcher = "Bash|apply_patch" if legacy else "Bash|shell_command|exec_command|apply_patch"
             hooks[trigger] = [
                 dict(matcher=matcher, hooks=[dict(type="command", command=command, timeout=3)])
             ]
@@ -92,7 +98,7 @@ def unique_object(pairs):
     return obj
 
 
-def combined(original, template):
+def combined(original, template, legacy=None):
     """Append exact registrations. Reject partial matches with different commands or matchers."""
     try:
         data = json.loads(original.decode("utf-8"), object_pairs_hook=unique_object)
@@ -102,14 +108,19 @@ def combined(original, template):
         if not isinstance(hooks, dict):
             return None
         expected = json.loads(template)["hooks"]
+        previous = json.loads(legacy)["hooks"] if legacy else {}
         changed = False
         for event, groups in hooks.items():
             if not isinstance(groups, list):
                 return None
             found = False
-            for group in groups:
+            for index, group in enumerate(groups):
                 if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
                     return None
+                if group in previous.get(event, []):
+                    group = expected[event][0]
+                    groups[index] = group
+                    changed = True
                 if group in expected.get(event, []):
                     if found:
                         return None
@@ -161,12 +172,27 @@ def setup(providers, path, user, install, check, snippet, merge=False):
     files = {Path(paths[name]): config(name).encode() for name in names}
     states = {p: inspect_file(root, p, body)[0] for p, body in files.items()}
     updates = {}
+    upgrades = {}
     for name in names:
         relative = Path(paths[name])
         dest = root / relative
-        if name in ("claude", "codex") and states[relative] == "conflict" and dest.is_file():
-            original = dest.read_bytes()
-            replacement = combined(original, files[relative])
+        if states[relative] != "conflict" or not dest.is_file():
+            continue
+        original = dest.read_bytes()
+        legacy = config(name, legacy=True).encode()
+        known = (
+            original == legacy
+            if name != "opencode"
+            else (
+                hashlib.sha256(original).hexdigest()
+                == "a246d3dc6dc08a77c72af1cbf620b7af4b432cc66c1317e72f9b7e55dd792b4c"
+            )
+        )
+        if known and dest.stat().st_nlink == 1:
+            states[relative] = "upgradeable"
+            upgrades[relative] = (original, files[relative])
+        elif name in ("claude", "codex"):
+            replacement = combined(original, files[relative], legacy)
             if replacement == original:
                 states[relative] = "ready"
             elif replacement is not None and user and dest.stat().st_nlink == 1:
@@ -178,6 +204,9 @@ def setup(providers, path, user, install, check, snippet, merge=False):
     for name in names:
         relative = Path(paths[name])
         state = states[relative]
+        if install and not blocked and state == "upgradeable":
+            merge_user_file(root / relative, *upgrades[relative])
+            state = "upgraded"
         if install and not blocked and state == "mergeable":
             merge_user_file(root / relative, *updates[relative])
             state = "merged"
@@ -197,5 +226,7 @@ def setup(providers, path, user, install, check, snippet, merge=False):
     elif not (install or check):
         print("Preview only. Add --install to create missing files.")
     return int(
-        conflict or (blocked and install) or (check and (bool(updates) or "missing" in states.values()))
+        conflict
+        or (blocked and install)
+        or (check and (bool(updates or upgrades) or "missing" in states.values()))
     )

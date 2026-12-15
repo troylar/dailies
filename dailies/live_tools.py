@@ -1,0 +1,306 @@
+"""Live local tool activity from assistants started outside the Dailies launcher."""
+
+import json
+import re
+import sqlite3
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from urllib.parse import quote, unquote, urlencode, urlsplit
+
+from . import github_evidence
+from .tracker import IDLE, Error
+
+MAX_ROWS = 100
+TABLE = """
+CREATE TABLE IF NOT EXISTS live_tools (
+    key TEXT PRIMARY KEY, revision INTEGER NOT NULL, scope TEXT NOT NULL,
+    provider TEXT NOT NULL, name TEXT NOT NULL, started REAL NOT NULL,
+    finished REAL, outcome TEXT NOT NULL, branch_refs TEXT NOT NULL, issue TEXT
+)
+"""
+PULLS = """
+CREATE TABLE IF NOT EXISTS live_tool_pulls (
+    attempt TEXT PRIMARY KEY, url TEXT NOT NULL, state TEXT NOT NULL
+)
+"""
+PENDING = """
+CREATE TABLE IF NOT EXISTS live_tool_pending (
+    group_key TEXT PRIMARY KEY, remaining INTEGER NOT NULL, attempt TEXT
+)
+"""
+REVISION = "COALESCE((SELECT max(revision) FROM live_tools), 0) + 1"
+MATCH = """
+SELECT DISTINCT feature FROM events
+WHERE json_extract(event, '$.attachment.category') = 'branch'
+AND json_extract(event, '$.attachment.url') IN (SELECT value FROM json_each(?))
+"""
+
+
+def git(directory, *args):
+    result = subprocess.run(
+        ["git", "--no-optional-locks", "-C", directory, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        timeout=0.35,
+        check=False,
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def branch_refs(directory):
+    """Only use checkout metadata. Never interpret the tool's shell command."""
+    if not isinstance(directory, str) or not Path(directory).is_absolute():
+        return []
+    try:
+        branch = git(directory, "symbolic-ref", "--quiet", "--short", "HEAD")
+        remote = git(directory, "config", "--local", "--get", "remote.origin.url")
+        scp = re.fullmatch(r"[^@/]+@([^:/]+):(.+)", remote)
+        target = urlsplit(f"ssh://{scp[1]}/{scp[2]}" if scp else remote)
+        repo = target.path.strip("/").removesuffix(".git")
+        if (
+            not branch
+            or target.scheme not in ("ssh", "https", "http")
+            or not target.hostname
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", repo)
+            or any(part in (".", "..") for part in repo.split("/"))
+        ):
+            return []
+        domain = target.hostname
+        if target.scheme != "ssh" and target.port:
+            domain += f":{target.port}"
+        prefixes = ["tree"]
+        if domain == "bitbucket.org":
+            prefixes = ["branch"]
+        elif domain != "github.com":
+            prefixes += ["-/tree", "browse?at=refs%2Fheads%2F"]
+        return [
+            f"{scheme}://{domain}/{repo}/{prefix}{'' if prefix.endswith('%2F') else '/'}"
+            f"{quote(branch, safe='/' if not prefix.endswith('%2F') else '')}"
+            for scheme in ("https", "http")
+            for prefix in prefixes
+        ]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
+def match(db, refs, pr_url=None):
+    linked = {row[0] for row in db.execute(MATCH + " LIMIT 2", (refs,))}
+    if pr_url:
+        slug, _, number = pr_url.removeprefix("https://github.com/").partition("/pull/")
+        shorthand = slug + "#" + number
+        linked.update(
+            row[0]
+            for row in db.execute(
+                """SELECT DISTINCT feature FROM events WHERE
+                   (json_extract(event, '$.attachment.category') = 'pr'
+                    AND lower(json_extract(event, '$.attachment.url')) = lower(?))
+                   OR (json_extract(event, '$.kind') = 'pr'
+                    AND lower(json_extract(event, '$.ref')) IN (lower(?), lower(?)))
+                   LIMIT 2""",
+                (pr_url, pr_url, shorthand),
+            )
+        )
+    return next(iter(linked)) if len(linked) == 1 else None
+
+
+def anonymous_attempt(db, item, now):
+    """Pair sequential calls. A batch of overlapping calls has unknown durations."""
+    group = item["key"]
+    pending = db.execute(
+        "SELECT remaining, attempt FROM live_tool_pending WHERE group_key=?", (group,)
+    ).fetchone()
+    if item["outcome"] == "running":
+        if pending is None:
+            attempt = uuid.uuid4().hex
+            db.execute("INSERT INTO live_tool_pending VALUES (?, 1, ?)", (group, attempt))
+            return attempt
+        count, attempt = pending
+        if attempt is not None:
+            db.execute(
+                f"""UPDATE live_tools SET revision = {REVISION}, finished = ?, outcome = 'uncertain'
+                    WHERE key = ?""",
+                (now, attempt),
+            )
+        db.execute(
+            "UPDATE live_tool_pending SET remaining=?, attempt=NULL WHERE group_key=?",
+            (count + 1, group),
+        )
+        return None
+    if pending is None:
+        return None
+    count, attempt = pending
+    if count == 1:
+        db.execute("DELETE FROM live_tool_pending WHERE group_key=?", (group,))
+        return attempt
+    db.execute("UPDATE live_tool_pending SET remaining=remaining-1 WHERE group_key=?", (group,))
+    return None
+
+
+def record(db, item, directory, scope, provider, now):
+    starting = item["outcome"] == "running"
+    refs = json.dumps(branch_refs(directory)) if starting else "[]"
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(TABLE)
+        db.execute(PENDING)
+        db.execute(PULLS)
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
+        db.execute(
+            """CREATE INDEX IF NOT EXISTS live_tool_branch_links
+               ON events(json_extract(event, '$.attachment.url'))
+               WHERE json_extract(event, '$.attachment.category') = 'branch'"""
+        )
+        key = anonymous_attempt(db, item, now) if item["anonymous"] else item["key"]
+        if key is None:
+            return
+        if starting:
+            db.execute(
+                f"""INSERT OR IGNORE INTO live_tools VALUES
+                    (?, {REVISION}, ?, ?, ?, ?, NULL, 'running', ?, ?)""",
+                (key, scope, provider, item["name"], now, refs, match(db, refs)),
+            )
+        else:
+            updated = db.execute(
+                f"""UPDATE live_tools SET revision = {REVISION}, finished = ?, outcome = ?
+                    WHERE key = ? AND finished IS NULL RETURNING name, branch_refs""",
+                (now, item["outcome"], key),
+            ).fetchone()
+            if updated and item["outcome"] == "finished" and updated[0] == "Pull request":
+                if github_branch(updated[1]):
+                    return key
+    return None
+
+
+def github_branch(refs):
+    for ref in json.loads(refs):
+        parts = re.fullmatch(r"https://github[.]com/([\w.-]+/[\w.-]+)/tree/(.+)", ref)
+        if parts:
+            return parts[1], unquote(parts[2])
+    return None
+
+
+def schedule_pr(path, attempt):
+    """Verify the remote status in a separate process so tools can continue."""
+    subprocess.Popen(
+        [sys.executable, "-I", "-m", "dailies.live_tools", str(path), attempt],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def pull_on_branch(repo, branch):
+    owner = repo.split("/")[0]
+    query = urlencode({"head": f"{owner}:{branch}", "state": "all", "per_page": 2})
+    fields = (
+        "{matches: [.[] | {number, state, draft, merged_at, "
+        "head_repo: .head.repo.full_name, head_branch: .head.ref, base_repo: .base.repo.full_name}]}"
+    )
+    response = github_evidence.get(f"repos/{repo}/pulls?{query}", fields)
+    matches = [
+        pr
+        for pr in (response or {}).get("matches", [])
+        if pr["head_repo"].casefold() == repo.casefold()
+        and pr["base_repo"].casefold() == repo.casefold()
+        and pr["head_branch"] == branch
+    ]
+    if len(matches) != 1:
+        return None
+    pr = matches[0]
+    if type(pr["number"]) is not int or pr["number"] < 1:
+        return None
+    if pr["state"] == "open":
+        state = "draft" if pr["draft"] else "open"
+    elif pr["state"] == "closed":
+        state = "merged" if pr["merged_at"] else "closed"
+    else:
+        return None
+    return f"https://github.com/{repo}/pull/{pr['number']}", state
+
+
+def verify_pr(db, attempt):
+    row = db.execute("SELECT branch_refs FROM live_tools WHERE key=?", (attempt,)).fetchone()
+    branch = github_branch(row[0]) if row else None
+    if not branch:
+        return
+    pull = pull_on_branch(*branch)
+    if pull:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR REPLACE INTO live_tool_pulls VALUES (?, ?, ?)", (attempt, *pull))
+            db.execute(f"UPDATE live_tools SET revision = {REVISION} WHERE key=?", (attempt,))
+
+
+def worker(path, attempt):
+    from contextlib import closing
+
+    from .storage import Store
+
+    try:
+        with closing(Store(path, existing=True).db) as db:
+            verify_pr(db, attempt)
+    except (Error, OSError, sqlite3.Error, KeyError, AttributeError, TypeError):
+        # Offline, unauthenticated or incomplete responses leave the tool observation intact.
+        return
+
+
+def revision(db):
+    try:
+        return db.execute("SELECT max(revision) FROM live_tools").fetchone()[0]
+    except sqlite3.OperationalError as error:
+        if str(error) != "no such table: live_tools":
+            raise
+        return None
+
+
+def recent(db, now, since, project, search, key=None):
+    # Limit the feed before resolving previously unlinked activity. Linked rows
+    # retain the issue known at start, including when the assistant changes checkout.
+    results = []
+    matches = {}
+    for row in db.execute(
+        """SELECT scope, provider, name, started, finished, outcome, branch_refs, issue, url, state
+           FROM live_tools LEFT JOIN live_tool_pulls ON attempt = key
+           WHERE COALESCE(finished, started) >= ?
+           ORDER BY revision DESC LIMIT ?""",
+        (since, MAX_ROWS),
+    ):
+        scope, provider, name, started, finished, outcome, refs, issue, pr_url, pr_state = row
+        if not issue and (refs != "[]" or pr_url):
+            evidence = (refs, pr_url)
+            if evidence not in matches:
+                matches[evidence] = match(db, *evidence)
+            issue = matches[evidence]
+        if key is not None and issue != key:
+            continue
+        if issue and project:
+            belongs = db.execute(
+                "SELECT 1 FROM summaries WHERE feature=? AND project=?", (issue, project)
+            ).fetchone()
+            if not belongs:
+                continue
+        if search and search not in f"{issue or 'unlinked activity'} {name} {provider}".casefold():
+            continue
+        if finished is None and now - started > IDLE:
+            outcome = "stale"
+        results.append(
+            dict(
+                scope=scope[:8],
+                provider=provider,
+                name=name,
+                issue=issue,
+                started=started,
+                finished=finished,
+                pull=dict(url=pr_url, state=pr_state) if pr_url else None,
+                outcome=outcome,
+            )
+        )
+    return results
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised through the packaged callback
+    worker(*sys.argv[1:])

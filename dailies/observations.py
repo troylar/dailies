@@ -48,11 +48,21 @@ def classify(command):
         return "Tests"
     if re.match(PREFIX + r"(?:build|uv build|cargo build|go build|npm run build|make build)(?:\s|$)", line):
         return "Build"
+    if re.match(r"^gh pr (?:create|merge|close|reopen|ready)(?:\s|$)", line):
+        return "Pull request"
     return "Shell"
 
 
 def digest(*parts):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:32]
+
+
+def native_session(data):
+    return data.get("session_id") or data.get("sessionId")
+
+
+def native_call(data):
+    return data.get("tool_use_id") or data.get("toolUseId") or data.get("toolCallId")
 
 
 def normalize(session, phase, data):
@@ -68,8 +78,8 @@ def normalize(session, phase, data):
         name = classify(args.get("command", ""))
         if not name:
             return None
-    call = data.get("tool_use_id") or data.get("toolUseId") or data.get("toolCallId")
-    source = data.get("session_id") or data.get("sessionId")
+    call = native_call(data)
+    source = native_session(data)
     key = digest(session, source, call or group)
     result = data.get("toolResult") or data.get("tool_response") or data.get("tool_result")
     result = result if isinstance(result, dict) else {}
@@ -177,23 +187,34 @@ class Observations:
 
 
 def receive(provider, phase):
+    from . import live_tools
     from .assistants import PROVIDERS
     from .storage import Store
 
     try:
         env = os.environ
         session = env.get("DAILIES_SESSION", "")
-        if not session.startswith(provider + "-"):
+        if session and not session.startswith(provider + "-"):
             return 0
         raw = sys.stdin.buffer.read(LIMIT + 1)
         require(len(raw) <= LIMIT, "Oversize callback")
-        item = normalize(session, phase, json.loads(raw))
-        if item:
+        payload = json.loads(raw)
+        if not session and not native_session(payload):
+            return 0
+        item = normalize(session or provider, phase, payload)
+        if not item:
+            return 0
+        if session:
             path = env["DAILIES_DB"]
             require(Path(path).is_absolute(), "Missing launcher path")
-            store = Store(path, existing=True)
-            store.origin = PROVIDERS[provider].name + " · hook"
-            with closing(store.db):
+        else:
+            path = Path(env.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db").expanduser()
+            if not path.is_absolute() or not path.is_file():
+                return 0
+        store = Store(path, existing=True)
+        store.origin = PROVIDERS[provider].name + " · hook"
+        with closing(store.db):
+            if session:
                 store.write(
                     env["DAILIES_FEATURE"],
                     "observe",
@@ -203,6 +224,22 @@ def receive(provider, phase):
                     project=env["DAILIES_PROJECT"],
                     item=item,
                 )
+            else:
+                args = payload.get("tool_input") or payload.get("toolArgs") or {}
+                args = json.loads(args) if isinstance(args, str) else args
+                directory = args.get("workdir") or args.get("cwd") or payload.get("cwd")
+                if directory == ".":
+                    directory = os.getcwd()
+                finished = live_tools.record(
+                    store.db,
+                    item,
+                    directory,
+                    digest(provider, native_session(payload)),
+                    PROVIDERS[provider].name,
+                    store.clock(),
+                )
+                if finished:
+                    live_tools.schedule_pr(path, finished)
     except (KeyError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, OSError):
-        print("Dailies skipped a callback. Check the active session and dailies info.", file=sys.stderr)
+        print("Dailies skipped a callback. Check session context and dailies info.", file=sys.stderr)
     return 0

@@ -16,8 +16,19 @@ RELEASES = [
         date="2026-12-14",
         status="Preview",
         title="Keep blocker labels readable",
-        issues={"Attention layout": 73, "Issue updates": 75, "Sidebar priorities": 77, "Skill updates": 79},
+        issues={
+            "Attention layout": 73,
+            "Issue updates": 75,
+            "Sidebar priorities": 77,
+            "Skill updates": 79,
+            "Live assistant activity": 81,
+        },
         changes=[
+            (
+                "Live assistant activity",
+                "Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.",
+                "dailies integrate --user --check",
+            ),
             (
                 "Skill updates",
                 "Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.",

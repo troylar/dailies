@@ -508,6 +508,9 @@ function stopwatch(seconds, live = false, cap = Infinity) {
   return `<span class="stopwatch"${attrs}>${esc(timerText(seconds + elapsed))}</span>`;
 }
 function tickClocks() {
+  document.querySelectorAll("[data-live-start]:not([data-live-end])").forEach((clock) => {
+    clock.textContent = toolTime(Math.max(0, Date.now() / 1000 - Number(clock.dataset.liveStart)));
+  });
   if (document.hidden) return;
   const tick = performance.now();
   document.querySelectorAll("[data-clock]").forEach((node) => {
@@ -1038,6 +1041,29 @@ function attemptHistory(lane) {
   </section>`;
 }
 
+function liveTools(rows, inIssue = false) {
+  if (!rows?.length) return "";
+  const labels = {
+    running:"Running", finished:"Finished", failed:"Failed",
+    stale:"Completion missing", uncertain:"Timing unavailable",
+  };
+  return `<section class="live-tools" aria-label="Live tool activity">
+    <h2>Live tool activity</h2>
+    <ul>${rows.map(row => {
+      const state = row.outcome;
+      const elapsed = state === "running" || state === "finished" || state === "failed";
+      const issue = row.issue
+        ? `<a href="#view=work&issue=${encodeURIComponent(row.issue)}">${esc(row.issue)}</a>`
+        : '<span>Unlinked activity</span>';
+      return `<li><strong>${esc(row.name)}</strong><span>${esc(row.provider)} · ${esc(row.scope)}</span>
+        ${inIssue ? "" : issue}
+        <span>${state === "running" ? liveMark : ""}${labels[state]}</span>
+        ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
+        ${elapsed ? `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>` : ""}
+      </li>`;
+    }).join("")}</ul></section>`;
+}
+
 function activityView(window) {
   const choices = [1, 4, 8, 24].map((hours) =>
     `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
@@ -1079,7 +1105,7 @@ function activityView(window) {
       <p class="quiet">${hasTools ? "Tool time includes omitted history on this page and counts overlapping intervals once. It stays separate from workflow totals and test results." : "Totals include all intervals on this page, including omitted history. Overlapping attempts add to step time and count once toward elapsed activity. Gaps have no plotted step."}</p>
       ${window.omittedLanes ? `<p class="quiet">${window.omittedLanes} additional lanes omitted. Open the issue for their history.</p>` : ""}
     </section>` : '<p>No recorded workflow attempts on this page in the selected window.</p>';
-  return header + chart + pagination + attemptHistory(selectedLane);
+  return header + liveTools(window.live) + chart + pagination + attemptHistory(selectedLane);
 }
 
 
@@ -1422,6 +1448,7 @@ function render() {
     <div id="priority-message" role="status"></div>
     ${catchup(issue)}
     ${pickup(issue)}
+    ${liveTools(issue.live, true)}
     ${summary(issue)}
     <div class="lower">
       <section class="work"><div class="tabs">${tabs

@@ -153,7 +153,17 @@ Before replacing a shared file, Dailies saves a private, byte-for-byte backup al
 | [Codex](https://developers.openai.com/codex/hooks/) | `.codex/hooks.json` | Same relative path | PreToolUse and PostToolUse |
 | [OpenCode](https://opencode.ai/docs/build/plugins/server/) | `.opencode/plugins/dailies/index.ts` | `.config/opencode/plugins/dailies/index.ts` | Server plugin with V2 tool hooks and a V1 object entry point |
 
-Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. An independently opened editor, remote agent or already running server usually lacks the launch environment. This integration targets local CLIs. Never copy session variables into permanent settings.
+Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
+
+### Track regular assistant sessions
+
+Enable the current native hooks once, then open your assistant as usual. Existing generated configurations show **upgradeable**. The installer makes a private backup. For Claude and Codex settings that contain other hooks, use the user-level merge command above. Restart the client so it loads the new hook configuration.
+
+**Agent activity** shows a live feed of tool starts and finishes. An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **Unlinked activity**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
+
+The view shows the most recent 100 observations in the selected time window. An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. The existing test results and delivery commands record verified evidence.
+
+Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
 
 ### Follow a run
 

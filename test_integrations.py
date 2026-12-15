@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, dashboard, integrations, observations, reports, web, web_activity
+from dailies import cli, dashboard, integrations, live_tools, observations, reports, web, web_activity
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
@@ -230,6 +231,195 @@ class NativeHooks(unittest.TestCase):
             return web.view(self.db, "view=activity&hours=4", None, False, activity=self.cache)[2][
                 "activity"
             ]
+
+    def test_automatic_activity_tracks_checkout_then_resolves_existing_branch_link(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, check=True)
+
+        git("init", "--initial-branch=demo/one")
+        git("remote", "add", "origin", "git@github.com:sample/demo.git")
+        self.store.write("UI-127", "plan", "Sam", title="Next", project="Portal")
+        self.store.write(
+            "UI-127",
+            "link",
+            "Sam",
+            refs=["https://github.com/sample/demo/tree/demo/two"],
+            category="branch",
+        )
+        payload = dict(
+            toolName="Bash", sessionId="opaque", cwd=str(self.path), toolArgs='{"command":"pytest"}'
+        )
+        link = "https://github.com/sample/demo/tree/demo/one"
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("dailies.web.time.time", return_value=self.now),
+        ):
+            self.send("before", dict(payload, toolUseId="alpha"), "claude")
+            response = web.view(self.db, "view=activity", None, False)
+            row = response[2]["activity"]["live"][0]
+            self.assertEqual((row["issue"], row["outcome"], row["name"]), (None, "running", "Tests"))
+            self.send("before", dict(payload, toolUseId="gamma"), "claude")
+            git("symbolic-ref", "HEAD", "refs/heads/demo/two")
+            self.send("before", dict(payload, toolUseId="beta"), "claude")
+            self.send("after", dict(payload, toolUseId="alpha", exit_code=1), "claude")
+            self.send("after", dict(payload, toolUseId="alpha", exit_code=0), "claude")
+            self.store.write("UI-126", "link", "Sam", refs=[link], category="branch")
+            status, tag, data = web.view(self.db, "view=activity", response[1], False)
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                [(r["issue"], r["outcome"]) for r in data["activity"]["live"]],
+                [("UI-126", "failed"), ("UI-127", "running"), ("UI-126", "running")],
+            )
+            self.assertEqual(web.view(self.db, "view=activity", tag, False)[0], 304)
+            selection = web.view(self.db, "key=UI-127", None, False)[2]["issue"]
+            self.assertEqual(len(selection["live"]), 1)
+            self.assertEqual(selection["live"][0]["issue"], "UI-127")
+            self.store.write("UI-127", "link", "Sam", refs=[link], category="branch")
+            self.assertIsNone(
+                web.view(self.db, "view=activity", None, False)[2]["activity"]["live"][0]["issue"]
+            )
+
+    def test_automatic_anonymous_callbacks_drain_overlapping_calls(self):
+        payload = dict(tool_name="bash", session_id="provider-session")
+        with patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""):
+            for phase in (
+                "after",
+                "before",
+                "before",
+                "before",
+                "after",
+                "after",
+                "after",
+                "before",
+                "after",
+            ):
+                self.send(phase, payload, "kiro")
+                self.now += 1
+            rows = live_tools.recent(self.store.db, self.now, 0, "Portal", "unlinked")
+            self.assertEqual([row["outcome"] for row in rows], ["finished", "uncertain"])
+            self.send("before", dict(payload, tool_name="apply_patch"), "codex")
+            newest = live_tools.recent(self.store.db, self.now + IDLE + 1, 0, "", "codex")[0]
+            self.assertEqual(newest["outcome"], "stale")
+            raw = self.store.db.execute("SELECT * FROM live_tools").fetchall()
+            self.assertNotIn("provider-session", repr(raw))
+
+    def test_automatic_pr_verification_and_link(self):
+        self.store.write("UI-126", "pr", "Sam", ref="sample/demo#13", status="open")
+        origin = "https://github.com/sample/demo/tree/change/one"
+        payload = dict(
+            tool_name="bash", session_id="native", tool_use_id="pr", tool_input={"command": "gh pr merge"}
+        )
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch.object(live_tools, "branch_refs", return_value=[origin]),
+            patch.object(live_tools.subprocess, "Popen") as spawn,
+        ):
+            self.send("before", payload, "claude")
+            self.send("after", payload, "claude")
+            self.send("after", payload, "claude")
+            spawn.assert_called_once()
+            path, attempt = spawn.call_args.args[0][-2:]
+            self.assertEqual(path, str(self.db))
+        pull = dict(
+            number=13,
+            state="closed",
+            merged_at="now",
+            draft=False,
+            head_repo="sample/demo",
+            base_repo="sample/demo",
+            head_branch="change/one",
+        )
+        with patch.object(live_tools.github_evidence, "get", return_value={"matches": [pull]}) as get:
+            live_tools.worker(self.db, attempt)
+            live_tools.worker(self.db, "unknown")
+            get.assert_called_once()
+            self.assertIn("head=sample%3Achange%2Fone", get.call_args.args[0])
+            activity = live_tools.recent(self.store.db, self.now, 0, "Portal", "")[0]
+            self.assertEqual(activity["issue"], "UI-126")
+            self.assertEqual(activity["pull"]["state"], "merged")
+            self.assertEqual(live_tools.recent(self.store.db, self.now, 0, "Other", ""), [])
+            get.return_value = None
+            live_tools.verify_pr(self.store.db, attempt)
+            api = live_tools.pull_on_branch
+            for state, draft, merged_at, expected in [
+                ("open", True, None, "draft"),
+                ("open", False, None, "open"),
+                ("closed", False, None, "closed"),
+                ("unknown", False, None, None),
+            ]:
+                get.return_value = {"matches": [dict(pull, state=state, draft=draft, merged_at=merged_at)]}
+                result = api("sample/demo", "change/one")
+                self.assertEqual(result[1] if result else None, expected)
+            for remote in [
+                None,
+                {"matches": [pull, pull]},
+                {"matches": [dict(pull, number="13")]},
+                {"matches": [dict(pull, head_repo="another/demo")]},
+                {"matches": [dict(pull, base_repo="another/demo")]},
+                {"matches": [dict(pull, head_branch="other")]},
+            ]:
+                get.return_value = remote
+                self.assertIsNone(api("sample/demo", "change/one"))
+        live_tools.worker(self.path / "absent.db", attempt)
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch.object(
+                live_tools, "branch_refs", return_value=["https://git.local/sample/demo/tree/change"]
+            ),
+            patch.object(live_tools, "schedule_pr") as schedule,
+        ):
+            other = dict(payload, tool_use_id="non-github")
+            self.send("before", other, "claude")
+            self.send("after", other, "claude")
+            schedule.assert_not_called()
+
+    def test_checkout_detection_handles_unavailable_and_non_github_origins(self):
+        self.assertEqual(live_tools.branch_refs("."), [])
+        self.assertEqual(live_tools.branch_refs(self.path.as_posix()), [])
+        for origin, ref in (
+            ("https://git.local:8443/group/repo.git", "https://git.local:8443/group/repo/-/tree/demo/one"),
+            ("ssh://git@bitbucket.org/group/repo.git", "https://bitbucket.org/group/repo/branch/demo/one"),
+            ("https://github.com/group/repo.git", "https://github.com/group/repo/tree/demo/one"),
+        ):
+            with patch.object(live_tools, "git", side_effect=["demo/one", origin]):
+                self.assertIn(ref, live_tools.branch_refs(self.path.as_posix()))
+        with patch.object(live_tools, "git", side_effect=["demo", "https://example.com/test/../repo"]):
+            self.assertEqual(live_tools.branch_refs(self.path.as_posix()), [])
+        with patch.object(live_tools, "git", side_effect=OSError):
+            self.assertEqual(live_tools.branch_refs(self.path.as_posix()), [])
+        broken = unittest.mock.Mock()
+        broken.execute.side_effect = sqlite3.OperationalError("busy")
+        with self.assertRaises(sqlite3.OperationalError):
+            live_tools.revision(broken)
+
+    def test_upgrade_exact_old_hooks_and_preserve_other_settings(self):
+        with patch.object(Path, "home", return_value=self.path):
+            for name in ("claude", "codex", "kiro", "copilot"):
+                destination = self.path / integrations.USER[name]
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                previous = integrations.config(name, legacy=True)
+                if name == "claude":
+                    data = json.loads(previous)
+                    data["model"] = "custom"
+                    previous = json.dumps(data)
+                destination.write_text(previous)
+            custom = self.path / integrations.USER["opencode"]
+            custom.parent.mkdir(parents=True)
+            custom.write_text("custom OpenCode plugin")
+            self.assertIn("conflict", self.cmd("integrate", "opencode", "--user", "--check", code=1))
+            initial = self.cmd(
+                "integrate", "claude", "codex", "kiro", "copilot", "--user", "--check", code=1
+            )
+            self.assertEqual(initial.count("upgradeable"), 3)
+            self.assertIn("mergeable", initial)
+            result = self.cmd(
+                "integrate", "claude", "codex", "kiro", "copilot", "--user", "--install", "--merge"
+            )
+            self.assertEqual(result.count("upgraded"), 3)
+            self.assertIn("merged", result)
+            active = json.loads((self.path / ".claude/settings.json").read_text())
+            self.assertEqual(active["model"], "custom")
+            self.assertNotIn("DAILIES_SESSION", json.dumps(active))
 
     def test_finish_without_a_start_is_ignored(self):
         self.session()

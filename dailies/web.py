@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import (
     changelog,
     hierarchy,
+    live_tools,
     preflight,
     priorities,
     reports,
@@ -182,9 +183,13 @@ def view(
                 saved_priorities = priorities.read(seen.folder(path, source, viewer, area="priorities"))
             except (OSError, ValueError, RecursionError):
                 priority_enabled = False
+        live_revision = (
+            live_tools.revision(store.db) if not sample and mode in ("work", "activity") else None
+        )
         revision = (
             source,
             sequence,
+            live_revision,
             plan_revision,
             int(now // 30),
             query,
@@ -208,6 +213,10 @@ def view(
             data["activity"] = (activity or web_activity.ActivityCache()).read(
                 store, project, search, hours, int(params.get("page", 0)), now, source
             )
+            if live_revision is not None:
+                data["activity"]["live"] = live_tools.recent(
+                    store.db, now, now - hours * 3600, project, search
+                )
         if mode in ("portfolio", "briefing"):
             summaries = {}
             scope = (project,) if mode == "briefing" and project else ()
@@ -254,6 +263,8 @@ def view(
                 detail["catchup"] = seen.details(store.db, root, feature, now)
                 detail["pickup"] = pickup(feature, detail["sessions"])
                 detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
+                if live_revision is not None:
+                    detail["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=feature.key)
                 detail["stages"] = feature.delivery.report(now)
                 detail["repositories"] = repository_evidence.evidence(feature, now, limit=12)
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
