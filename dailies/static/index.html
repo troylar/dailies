@@ -106,6 +106,14 @@
           <option value="dark">Dark</option>
         </select>
       </label>
+      <details id="space-panel" hidden>
+        <summary>Local storage</summary>
+        <form id="space-form">
+          <label>Reserve in MiB <input type="number" name="reserve" min="0" max="4294967296" required value="0"></label>
+          <button class="text-action" type="submit">Measure again</button>
+        </form>
+        <div role="status" id="space-report"></div>
+      </details>
       <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
       <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
       <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>

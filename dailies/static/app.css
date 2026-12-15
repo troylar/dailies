@@ -2059,3 +2059,16 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
  .journey-row { grid-template-columns:minmax(0,1fr) auto 16px; gap:8px; }
  .journey-row progress { grid-column:1/-1; grid-row:2; height:6px; }
 }
+
+#space-panel { border-block:1px solid var(--line); padding:12px 0; margin:15px 0; }
+#space-panel summary { color:var(--green); font-weight:650; cursor:pointer; }
+#space-form,#space-report dl div { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+#space-form { margin:14px 0; }
+#space-form input { font:inherit; width:9em; padding:5px; color:inherit; background:var(--field); border:1px solid var(--field-border); border-radius:5px; }
+#space-report { font-variant-numeric:tabular-nums; }
+#space-report strong { color:var(--green); font:32px/1.2 Georgia,serif; }
+#space-report dl div { border-bottom:1px solid var(--line); padding:6px 0; }
+#space-report dd { margin:0; font-weight:600; }
+#space-report p { margin:6px 0; font-size:13px; }
+
+#space-form button { width:auto; height:auto; white-space:nowrap; }

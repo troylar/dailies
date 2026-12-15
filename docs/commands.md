@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 67 commands with `dailies` or `python -m dailies`.
+Use these 68 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -601,6 +601,14 @@ dailies restore [-h] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
+
+### storage
+
+Measure local database files and free space without opening the store.
+
+```text
+dailies storage [-h] [--reserve-mib RESERVE_MIB] [--json]
+```
 
 ### storage-check
 

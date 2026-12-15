@@ -250,3 +250,18 @@ dailies sharing status
 ```
 
 Preview leaves the hold in place. A rollback uses a newly signed, higher rollout containing the earlier rules. Confirm each managed project, including projects with no open issues. Only then can you release the restore pause by ID. Review all other pauses separately. Keep publication paused if you cannot confirm current rules or device authorization. A local checkpoint does not verify device membership or revoke a lost device.
+
+## Local storage
+
+Open **Help → Local storage** in the local web app, or run the following from your shell.
+
+```sh
+dailies storage
+dailies storage --reserve-mib 1024 --json
+```
+
+The reserve is a comparison for this measurement. It defaults to zero. It does not change policy or guarantee capacity. A negative headroom means free space is below the requested reserve. Use **Measure again** after changing the number or freeing space.
+
+Dailies checks filesystem metadata for the database and its SQLite sidecars without opening the database, unlocking a vault or walking the rest of the disk. Allocated bytes are reported by the filesystem and can differ from file length. Sparse files, compression, clones and snapshots can affect physical use. Unsupported allocation counters appear as unknown. The file set can change while a writer runs. Retry if measurement is incomplete.
+
+These figures exclude other workspaces, private backups, caches, exports and cloud quotas. They cannot tell you how much a deletion would free. Keep all database files together. Never remove a journal, shared-memory file or write-ahead log to free space. Use the separate `storage-check` command for offline migration readiness.

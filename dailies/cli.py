@@ -41,7 +41,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy sharing withdraw backup restore storage-check vault-create vault-import",
+    "Manage local data": "policy sharing withdraw backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -156,6 +156,16 @@ Start here
     conversion.add_argument("snapshot", type=clean)
     conversion.add_argument("destination", type=clean, metavar="DIR.backup.vault")
     conversion.add_argument("--json", action="store_true")
+    usage = sub.add_parser(
+        "storage", help="Measure local database files and free space without opening the store"
+    )
+    usage.add_argument(
+        "--reserve-mib",
+        type=int,
+        default=0,
+        help="compare available space to this reserve without changing any settings",
+    )
+    usage.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -600,6 +610,10 @@ def main(args):
         from .web import serve
 
         return serve(path, **opts)
+    if action == "storage":
+        from . import space
+
+        return space.show(path, opts["reserve_mib"], as_json)
     if action == "storage-check":
         from . import readiness
 

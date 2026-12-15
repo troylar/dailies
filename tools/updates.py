@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Storage usage": ("Measure local storage", "recovery.md#local-storage"),
         "Watchlists": ("Follow progress", "web.md#watch-a-group-of-issues"),
         "Team conflicts": ("Reconcile snapshots", "team-dashboard.md"),
         "Policy confirmation": ("Review restored rules", "recovery.md#confirm-restored-policies"),

@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Storage usage": 138,
             "Watchlists": 135,
             "Team conflicts": 134,
             "Policy confirmation": 132,
@@ -50,6 +51,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Storage usage",
+                "Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.",
+                "dailies storage --reserve-mib 1024",
+            ),
             (
                 "Watchlists",
                 "See project and milestone progress in Briefing. Combine watched issues and compare sequential and parallel task time when the evidence supports both.",

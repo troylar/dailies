@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Storage usage
+
+Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.
+
+`dailies storage --reserve-mib 1024`
+
+[Measure local storage](recovery.md#local-storage) · [#138](https://github.com/troylar/dailies/issues/138)
+
 ### Watchlists
 
 See project and milestone progress in Briefing. Combine watched issues and compare sequential and parallel task time when the evidence supports both.

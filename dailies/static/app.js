@@ -1959,7 +1959,49 @@ document.addEventListener("change", (e) => {
   load();
 });
 $("#refresh").onclick = () => load(true);
-$("#help").onclick = () => $("dialog").showModal();
+const spacePanel = $("#space-panel");
+let spaceRequest;
+function spaceSize(bytes) {
+  if (bytes == null) return "Unknown";
+  const units = ["B","KiB","MiB","GiB","TiB","PiB"];
+  let i=0;
+  while (bytes>=1024 && i<units.length-1) { bytes/=1024; i++; }
+  return bytes.toLocaleString(undefined,{maximumFractionDigits:2})+" "+units[i];
+}
+async function measureStorage(){
+  spaceRequest?.abort();
+  const report=$("#space-report");
+  report.replaceChildren();
+  if (!spacePanel.open || spacePanel.hidden) return;
+  const form=$("#space-form");
+  if (!form.reportValidity()) return;
+  const request=new AbortController();
+  spaceRequest=request;
+  report.textContent="Measuring files…";
+  try {
+    const query=new URLSearchParams({view:"storage",reserve:form.elements.reserve.value});
+    const response=await fetch("/api/work?"+query,{headers:{"X-Dailies":"1"},signal:request.signal});
+    if (!response.ok) throw new Error();
+    const result=await response.json();
+    if(request.signal.aborted) return;
+    report.innerHTML=`<strong>${spaceSize(result.allocated)}</strong> allocated
+      <p>${spaceSize(result.logical)} combined file length</p>
+      <dl>${result.files.map(row=>`<div><dt>${esc(row.label)}</dt><dd>${spaceSize(row.allocated)}</dd></div>`).join("")}</dl>
+      <p>${spaceSize(result.free)} free on this volume</p>
+      <b class="${result.headroom<=0?"attention":""}">${spaceSize(Math.abs(result.headroom))} ${result.headroom<0?"below":"above"} a ${spaceSize(result.reserve)} reserve</b>
+      <p>${esc(result.scope)} This comparison does not reserve space.</p>`;
+  } catch {
+    if(!request.signal.aborted) report.textContent="Storage measurement unavailable. Check the workspace and retry.";
+  }
+}
+spacePanel.ontoggle=measureStorage;
+$("#space-form").onsubmit=e=>{e.preventDefault();measureStorage();};
+$("#space-form").oninput=()=>{spaceRequest?.abort();$("#space-report").textContent="Measure again to compare this reserve.";};
+$("dialog").addEventListener("close",()=>{spaceRequest?.abort();spacePanel.open=false;$("#space-report").replaceChildren();});
+$("#help").onclick = () => {
+  spacePanel.hidden=Boolean(window.dailiesSnapshot || data?.demo);
+  $("dialog").showModal();
+};
 $("#close").onclick = () => $("dialog").close();
 $("#menu").onclick = () => {
   if (tourIndex >= 0) visitChapter(-1);
