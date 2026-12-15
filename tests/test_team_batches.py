@@ -118,6 +118,47 @@ class Batches(unittest.TestCase):
             "suspended",
         )
 
+    def test_folder_retries_ordering_gaps_and_disputes(self):
+        folder = self.root / "exchange"
+        folder.mkdir()
+
+        def scan():
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        (folder / "progress-3.json").write_bytes(self.seal(self.three))
+        (folder / "progress-1.json").write_bytes(self.seal(self.one))
+        (folder / "progress-2.part").write_bytes(self.seal(self.two))
+        (folder / "progress-unavailable.json").mkdir()
+        (folder / "progress-incomplete.json").write_bytes(b"{")
+        (folder / "progress-other.json").write_bytes(self.seal(dict(self.two, grant="0" * 64)))
+        result = scan()
+        self.assertEqual((result["cursor"], result["missing"], result["skipped"]), (1, 2, 3))
+        (folder / "progress-2.part").rename(folder / "progress-2.json")
+        result = scan()
+        self.assertEqual((result["status"], result["advanced"], result["observations"]), ("review", 2, 3))
+        self.assertEqual(scan()["advanced"], 0)
+        (folder / "progress-fork.json").write_bytes(self.seal(self.batch(2, self.one, done=0)))
+        result = scan()
+        self.assertEqual((result["dispute"], result["cursor"], result["observations"]), (2, 1, 1))
+
+    def test_folder_bounds_and_changed_grant_rollback(self):
+        folder = self.root / "exchange"
+        folder.mkdir()
+        (folder / "progress-1.json").write_bytes(self.seal(self.one))
+        (folder / "progress-99.json").write_bytes(self.seal(self.batch(99, self.one, done=1)))
+        with patch.object(team_batches, "MAX_SCAN_BYTES", 1), self.assertRaisesRegex(Error, "64 MiB"):
+            team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        grant_path = self.root / "grant.yaml"
+        original = json.dumps(self.grant).encode()
+        grant_path.write_text(json.dumps(dict(self.grant, enabled=False, epoch=2)))
+        with self.assertRaisesRegex(Error, "grant changed"):
+            team_batches.receive(
+                self.db, self.grant, self.receiver, folder=folder, authority=(grant_path, original)
+            )
+        self.assertEqual(team_batches.receive(self.db, self.grant, self.receiver)["cursor"], 0)
+        result = team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        self.assertEqual((result["deferred"], result["missing"]), (1, 2))
+
     @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
     def test_cli_vault(self):
         workspace = self.root / "receiver.vault"
@@ -141,6 +182,11 @@ class Batches(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as human:
                 self.assertEqual(cli.main(args[:-1]), 0)
             self.assertIn("Portal · P-9 · 1/10 done", human.getvalue())
+            (folder / "progress-next.json").write_bytes(self.seal(self.two))
+            with redirect_stdout(io.StringIO()) as result:
+                self.assertEqual(cli.main([*args, "--folder", str(folder)]), 0)
+            receipt = json.loads(result.getvalue())
+            self.assertEqual((receipt["verified"], receipt["advanced"], receipt["cursor"]), (1, 1, 2))
 
     def test_cli_outbox_replay_and_revocation(self):
         from dailies.storage import Store

@@ -177,7 +177,9 @@ Start here
     )
     receive.add_argument("--grant", type=clean, required=True)
     receive.add_argument("--recipient-key", type=clean, required=True)
-    receive.add_argument("--file", type=clean, help="Omit to reconcile membership and show stream status")
+    delivery = receive.add_mutually_exclusive_group()
+    delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
+    delivery.add_argument("--folder", type=clean, help="Scan completed progress batches in one folder")
     receive.add_argument("--json", action="store_true")
     checkpoint = sub.add_parser(
         "team-checkpoint", help="Record verified folder revisions in this workspace"
@@ -809,7 +811,9 @@ def main(args):
     if action == "team-receive":
         from . import team_batches
 
-        result = team_batches.command(path, opts["grant"], opts["recipient_key"], opts["file"])
+        result = team_batches.command(
+            path, opts["grant"], opts["recipient_key"], opts["file"], opts["folder"]
+        )
         if as_json:
             print(json.dumps(result))
         else:

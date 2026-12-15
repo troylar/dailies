@@ -240,6 +240,14 @@ A normal termination request stops the timed child and releases its lane for a r
 
 [Recover a timer](help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
 
+### Folder receipt
+
+Receive progress from a shared folder in one pass. See which batches advanced, which need review and which position to request next.
+
+`dailies team-receive --help`
+
+[Scan a folder](team-dashboard.md#receive-a-folder-in-one-pass) · [#228](https://github.com/troylar/dailies/issues/228)
+
 ### Progress batches
 
 Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.

@@ -841,7 +841,7 @@ dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECI
 Receive an encrypted progress batch in a protected workspace.
 
 ```text
-dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE] [--json]
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--json]
 ```
 
 ### events

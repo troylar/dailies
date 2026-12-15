@@ -1,6 +1,7 @@
 """Receive a bounded stream of encrypted progress observations into a local vault."""
 
 import json
+import os
 import re
 import time
 from contextlib import closing
@@ -14,6 +15,7 @@ FORMAT = "dailies.team.progress.v1"
 MAX_BATCH = 256 * 1024
 MAX_PENDING = 64
 MAX_BATCHES = 4096
+MAX_SCAN_BYTES = 64 * 1024 * 1024
 
 
 def positive(value):
@@ -174,8 +176,55 @@ def apply_batch(db, scope, position, doc):
     return True
 
 
-def receive(db, grant, recipient, raw=None):
-    """Apply one envelope or reconcile the local membership grant. Caller owns the database."""
+def advance(db, scope, cursor, dispute):
+    if dispute:
+        cursor = min(cursor, dispute - 1)
+    while dispute is None or cursor + 1 < dispute:
+        row = db.execute(
+            "SELECT body FROM progress_batches WHERE scope=? AND position=?", (scope, cursor + 1)
+        ).fetchone()
+        if row is None:
+            break
+        if not apply_batch(db, scope, cursor + 1, json.loads(row[0])):
+            dispute = cursor + 1
+            break
+        cursor += 1
+    return cursor, dispute
+
+
+def scan(folder, grant, recipient):
+    """Read a bounded set before acquiring the workspace writer lock."""
+    require(folder.is_dir() and not folder.is_symlink(), "Select a local exchange directory.")
+    documents = []
+    skipped = 0
+    remaining = MAX_SCAN_BYTES
+    with os.scandir(folder) as entries:
+        for index, entry in enumerate(entries, start=1):
+            path = Path(entry.path)
+            require(
+                index <= 2 * MAX_BATCHES, "Too many directory entries. Select a smaller exchange folder."
+            )
+            if not path.name.startswith("progress-") or not path.name.endswith(".json"):
+                continue
+            try:
+                raw = team.read_regular(path, MAX_BATCH)
+            except (OSError, ValueError):
+                remaining -= MAX_BATCH
+                require(remaining >= 0, "Too many unreadable files in exchange folder.")
+                skipped += 1
+                continue
+            remaining -= len(raw)
+            require(remaining >= 0, "Folder exceeds 64 MiB. Select a smaller exchange folder.")
+            try:
+                documents.append(open_batch(raw, grant, recipient))
+            except (ValueError, RecursionError):
+                skipped += 1
+    documents.sort(key=lambda doc: doc["revision"])
+    return documents, skipped
+
+
+def receive(db, grant, recipient, raw=None, *, folder=None, authority=None):
+    """Reconcile membership, then atomically apply authenticated observations."""
     scope = contract(grant)
     require(recipient[2] == grant["recipient"], "Select the granted recipient key.")
     with db:
@@ -184,26 +233,29 @@ def receive(db, grant, recipient, raw=None):
         cursor, dispute = admit(db, scope, grant)
         if not grant["enabled"] or grant["expires"] <= time.time():
             return {"status": "suspended", "cursor": cursor}
-    # A newer local grant must survive an unreadable or misdirected delivery.
+
+    if folder is not None:
+        documents, skipped = scan(folder, grant, recipient)
+    else:
+        documents = [] if raw is None else [open_batch(raw, grant, recipient)]
     with db:
         db.execute("BEGIN IMMEDIATE")
         cursor, dispute = admit(db, scope, grant)
         require(grant["expires"] > time.time(), "Expired progress grant.")
-        if raw is not None:
-            doc = open_batch(raw, grant, recipient)
+        deferred = 0
+        before = cursor
+        for doc in documents:
+            if folder is not None and doc["revision"] > cursor + MAX_PENDING:
+                deferred += 1
+                continue
             dispute = enqueue(db, scope, doc, cursor, dispute)
-        if dispute:
-            cursor = min(cursor, dispute - 1)
-        while dispute is None or cursor + 1 < dispute:
-            row = db.execute(
-                "SELECT body FROM progress_batches WHERE scope=? AND position=?", (scope, cursor + 1)
-            ).fetchone()
-            if row is None:
-                break
-            if not apply_batch(db, scope, cursor + 1, json.loads(row[0])):
-                dispute = cursor + 1
-                break
-            cursor += 1
+            cursor, dispute = advance(db, scope, cursor, dispute)
+        if authority is not None:
+            require(
+                team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
+                "Receiver grant changed during delivery. Run again with the current grant.",
+            )
+        require(grant["expires"] > time.time(), "Expired progress grant.")
         db.execute("UPDATE progress_streams SET cursor=?,dispute=? WHERE scope=?", (cursor, dispute, scope))
         pending = db.execute(
             "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
@@ -215,29 +267,41 @@ def receive(db, grant, recipient, raw=None):
             "SELECT body FROM progress_events WHERE scope=? AND position<=? ORDER BY position DESC,seq DESC LIMIT 10",
             (scope, cursor),
         )
-        return dict(
-            status="conflict" if dispute else "gap" if pending else "current",
+        result = dict(
+            status="conflict" if dispute else "gap" if pending or deferred else "current",
             cursor=cursor,
             withheld=pending,
             dispute=dispute,
             observations=count,
             recent=[json.loads(body) for (body,) in recent],
         )
+        if folder is not None:
+            if skipped and result["status"] == "current":
+                result["status"] = "review"
+            result.update(
+                verified=len(documents),
+                skipped=skipped,
+                deferred=deferred,
+                advanced=max(0, cursor - before),
+                missing=cursor + 1 if result["status"] == "gap" else None,
+            )
+        return result
 
 
-def command(path, grant, recipient_key, file=None):
+def command(path, grant, recipient_key, file=None, folder=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
-    raw = None
-    if file:
-        incoming = Path(file).expanduser()
+    directory = Path(folder).expanduser() if folder else None
+    if file or directory:
+        shared = Path(file).expanduser().parent if file else directory
         for private in (workspace, authority, key):
-            team.outside_shared(private, incoming.parent, "Keep receiver state outside the batch folder.")
-        raw = team.read_regular(incoming, MAX_BATCH)
-    local = policy.load_yaml(team.read_regular(authority, team.MAX_TRUST).decode())
+            team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
+    raw = team.read_regular(Path(file).expanduser(), MAX_BATCH) if file else None
+    trusted = team.read_regular(authority, team.MAX_TRUST)
+    local = policy.load_yaml(trusted.decode())
     recipient = team_crypto.recipient_key(key)
     with closing(Store(workspace, existing=True).db) as db:
-        return receive(db, local, recipient, raw)
+        return receive(db, local, recipient, raw, folder=directory, authority=(authority, trusted))
 
 
 def observations(db, project, issues):

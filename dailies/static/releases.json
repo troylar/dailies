@@ -34,6 +34,7 @@
       "Storage usage": 138,
       "Watchlists": 135,
       "Interrupted timers": 226,
+      "Folder receipt": 228,
       "Progress batches": 224,
       "Team checkpoints": 222,
       "Encrypted team summaries": 220,
@@ -213,6 +214,11 @@
         "Interrupted timers",
         "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
         "dailies time --help"
+      ],
+      [
+        "Folder receipt",
+        "Receive progress from a shared folder in one pass. See which batches advanced, which need review and which position to request next.",
+        "dailies team-receive --help"
       ],
       [
         "Progress batches",

@@ -282,9 +282,40 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
+### Receive a folder in one pass
+
+Use the receiving vault and the same local grant and key as above. Choose
+the local sync directory for this stream. For a dedicated folder run
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./exchange --json
+```
+
+The command examines top-level `progress-*.json` files once, verifies their
+contents and orders them by authenticated position. Other names and nested
+files stay outside the scan. Repeating a scan is safe. A changed grant at
+commit time rolls back the scan. A newly reconciled membership epoch still
+takes effect independently.
+
+| Receipt field | How to use it |
+| --- | --- |
+| Verified | Authenticated files for this grant, including replays. |
+| Advanced | Positions gained since the previous contiguous cursor. |
+| Missing | First position needed to close a gap. Request a replay and scan again. |
+| Withheld | Positions stored beyond the visible cursor. |
+| Deferred | Files beyond the 64-position receive window. Keep them available for the next scan. |
+| Skipped | Unreadable, invalid or out-of-scope files. Check local availability and the selected grant. |
+| Dispute | Earliest conflicting position. Resolve it with the publisher before relying on later progress. |
+
+**Review** means the verified sequence is contiguous but some candidate files
+were skipped. Gaps and conflicts take precedence. An empty scan gives the
+stored view. A folder scan allows up to 8,192 entries and a 64 MiB read budget,
+charging an unreadable candidate the full 256 KiB allowance. For larger folders,
+select a smaller directory or use individual files.
+
 Each stream epoch supports 4,096 batches of up to 256 KiB each and a receive
 window of 64 positions. Plan a fresh epoch before reaching that limit.
-The current pilot relies on local grant distribution, manual file selection
+The current pilot relies on local grant distribution, explicit file or folder selection
 and explicit replay. Offline devices learn changes when their local grant is
 updated. Restoring a database requires obtaining the latest grant separately.
 Device enrollment, automatic acknowledgements, verified compaction, independent
