@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Personal inbox
+
+See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.
+
+`dailies inbox`
+
+[Set quiet hours](docs/web.md#personal-inbox) · [#170](https://github.com/troylar/dailies/issues/170)
+
 ### Discussions
 
 Discuss an exact file revision or task. Reply, correct a message with a reason, resolve or copy a local link.

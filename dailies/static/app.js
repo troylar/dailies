@@ -288,6 +288,103 @@ document.addEventListener("keydown",e=>{
     openFinder();
   }
 });
+const inboxButton=$("#inbox-button");
+let inboxChecked=0, inboxVersion=0;
+function inboxBadge(report) {
+  const p=report.profile;
+  inboxButton.innerHTML=`<span class="monogram">${esc(p.initials)}</span>Inbox <b>${p.quiet_now?"Quiet hours":report.alerts||""}</b>`;
+  inboxButton.title=p.quiet_now?"Alerts paused · "+p.zone:"Open your inbox and profile";
+}
+async function getInbox(filter,page) {
+  const params=new URLSearchParams({view:"inbox",filter,page});
+  const reply=await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"}});
+  if(!reply.ok) throw new Error("Inbox unavailable. Check this workspace and retry.");
+  return reply.json();
+}
+async function checkInbox() {
+  if(inboxButton.hidden || document.hidden || Date.now()-inboxChecked<30000) return;
+  inboxChecked=Date.now();
+  const version=++inboxVersion;
+  try {
+    const report=await getInbox("unread",1);
+    if(version===inboxVersion) inboxBadge(report);
+  } catch {
+    if(version===inboxVersion) inboxButton.textContent="Inbox · Retry";
+  }
+}
+function openInbox() {
+  if (inboxButton.hidden || $("dialog[open]")) return;
+  const modal=document.createElement("dialog");
+  modal.id="personal-inbox";
+  modal.setAttribute("aria-labelledby","inbox-heading");
+  document.body.append(modal);
+  modal.innerHTML=`<button class="text-action" data-close>Close</button><h2 id="inbox-heading">Inbox</h2>
+    <div role="alert"></div><section>Loading…</section>`;
+  const panel=modal.querySelector("section"), warning=modal.querySelector("[role=alert]");
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  let filter="all", page=1, busy=false;
+  async function refresh(payload) {
+    if(busy) return;
+    busy=true;
+    ++inboxVersion;
+    warning.textContent="";
+    try {
+      if(payload) {
+        const reply=await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},body:JSON.stringify(payload)});
+        if(!reply.ok) throw new Error((await reply.json()).error);
+      }
+      const report=await getInbox(filter,page);
+      if(!modal.open) return;
+      inboxBadge(report);
+      const p=report.profile;
+      const field=(name,label,hint,limit=80)=>`<label>${label}<input name="${name}" maxlength="${limit}" placeholder="${esc(hint)}" value="${esc(p[name])}"></label>`;
+      const control=(op,id,title)=>`<button class="text-action" data-op="${op}" data-id="${esc(id)}">${title}</button>`;
+      panel.innerHTML=`
+        <details><summary><span class="monogram">${esc(p.initials)}</span>
+          ${esc(p.name||p.viewer)}${p.role?" · "+esc(p.role):""} · Profile</summary>
+          <p>Local settings for ${esc(p.viewer)}. Names and roles do not grant access. Initials work offline.</p>
+          ${data.editable?`<form>${field("name","Display name",p.viewer)}${field("role","Role","Optional")}
+            ${field("zone","Time zone","Asia/Manila",100)}${field("quiet","Quiet hours","22:00-07:00",11)}
+            <small>Use 24-hour local time. Leave blank for no quiet hours.</small>
+            <button type="submit">Save profile</button></form>`:""}
+        </details>
+        <p>${report.unread} unread · ${esc(p.zone)}${p.quiet_now?" · Quiet hours · "+esc(p.quiet):""}
+          ${data.editable?"":" · Read only. Use dailies web --edit to save."}</p>
+        <nav aria-label="Inbox filters">${Object.entries({all:"All","needs-you":"Needs you",unread:"Unread",snoozed:"Snoozed"}).map(([key,label])=>`<button data-filter="${key}" aria-pressed="${key===filter}">${label}</button>`).join("")}</nav>
+        ${report.items.map(item=>`<article>
+          <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
+          <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.message?"Open reply":"Task #"+item.task}</small>
+          ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
+        </article>`).join("")||"<p>No items in this view.</p>"}
+        <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
+        <button data-move="0">Refresh</button>${report.more?'<button data-move="1">Next</button>':""}</div>`;
+      const form=panel.querySelector("form");
+      if(form) form.onsubmit=event=>{
+        event.preventDefault();
+        refresh({op:"profile",revision:p.revision,...Object.fromEntries(new FormData(form))});
+      };
+      if(payload?.op==="profile") panel.querySelector("summary").focus();
+      else if(payload) panel.querySelector("[data-filter][aria-pressed=true]").focus();
+    } catch(error) {
+      warning.textContent=error.message;
+      if(!panel.childElementCount) panel.innerHTML='<button data-move="0">Retry</button>';
+      modal.scrollTop=0;
+    } finally { busy=false; }
+  }
+  panel.onclick=event=>{
+    const d=event.target.closest("button")?.dataset;
+    if(!d || busy) return;
+    if(d.filter && d.filter!==filter) {filter=d.filter;page=1;refresh().then(()=>panel.querySelector("[aria-pressed=true]")?.focus());}
+    if(d.move) {page+=Number(d.move);refresh().then(()=>{modal.scrollTop=0;});}
+    if(d.op) refresh({op:d.op,id:d.id});
+  };
+  refresh();
+}
+inboxButton.onclick=openInbox;
+
 function resetMilestoneTasks() {
   taskIssue = "";
   taskPage = 0;
@@ -934,7 +1031,7 @@ function taskRow(t, scoped, indent) {
         actions.push(actionButton("wait",t.id,waiting ? "Assign" : "Wait"));
     }
   }
-  return `<div class="task tracked ${tone(t.status)}">${indent}${statusMark(t.status)}
+  return `<div class="task tracked ${tone(t.status)}" data-focus-task="${t.id}" tabindex="-1">${indent}${statusMark(t.status)}
     <div class="task-body">
       <div class="task-first"><span title="Task #${t.id}">${esc(t.name)}</span>
         <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
@@ -1883,6 +1980,8 @@ function render() {
   notice.hidden = !data.publicationPauses;
   notice.textContent = notice.hidden ? "" :
     `Publication paused · ${data.publicationPauses} active. Local work continues. Run dailies sharing status to review.`;
+  inboxButton.hidden=Boolean(window.dailiesSnapshot || data.demo || !data.viewer);
+  checkInbox();
   $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
   renderTour();
@@ -2546,9 +2645,17 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => location.reload());
-load().then(()=>{if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
+load().then(()=>{
+  const focus=route.get("task");
+  if (focus && /^[0-9]+$/.test(focus) && route.get("issue")===data?.issue?.key) {
+    const row=document.querySelector('[data-focus-task="'+focus+'"]');
+    row?.focus();
+    row?.scrollIntoView({block:"center"});
+  }
+  if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
+  setInterval(checkInbox, 30000);
   setInterval(() => {
     if (!document.hidden && !request) load();
   }, 2000);

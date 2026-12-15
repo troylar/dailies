@@ -2122,3 +2122,23 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #discussion small { display:block; color:var(--muted); }
 #discussion label { display:block; margin:12px 0; }
 #discussion input { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
+
+#inbox-button:not([hidden]) { display:flex; align-items:center; width:100%; gap:10px; padding:8px 0; }
+#inbox-button b { margin-left:auto; color:var(--green); font-size:13px; }
+.monogram { display:inline-grid; place-items:center; background:var(--badge-bg); color:var(--ink); width:32px; height:32px; border-radius:50%; font-weight:700; font-size:13px; }
+#personal-inbox { width:min(610px,94vw); max-height:85dvh; overflow-wrap:anywhere; }
+#personal-inbox [data-close] { float:right; }
+#personal-inbox summary { cursor:pointer; color:var(--green); }
+#personal-inbox button { width:auto; height:auto; padding:7px; font-size:14px; }
+#personal-inbox nav { display:flex; gap:6px; flex-wrap:wrap; }
+#personal-inbox [aria-pressed=true] { color:var(--green); border-bottom:2px solid currentColor; }
+#personal-inbox article { padding:17px 2px; border-top:1px solid var(--surface-border); }
+#personal-inbox article a { display:block; color:var(--ink); font-size:17px; font-weight:600; margin:6px 0; }
+#personal-inbox small { display:block; color:var(--muted); }
+#personal-inbox label { display:block; margin:10px 0; }
+#personal-inbox input { display:block; width:100%; padding:10px; background:var(--field); border:1px solid var(--field-border); border-radius:8px; }
+#personal-inbox [role=alert] { color:var(--tone-warn); }
+[data-focus-task]:focus { outline:2px solid var(--green); outline-offset:-2px; }
+#personal-inbox article .text-action { display:inline-flex; }
+#personal-inbox article a { text-decoration-thickness:1px; text-underline-offset:4px; text-decoration-color:var(--surface-border); }
+#personal-inbox article a:hover { color:var(--green); }

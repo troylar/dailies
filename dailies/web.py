@@ -23,6 +23,7 @@ from . import (
     handoff,
     hierarchy,
     hook_scope,
+    inbox,
     live_tools,
     preflight,
     priorities,
@@ -188,6 +189,18 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
+    if mode == "inbox":
+        require(not sample and (vault.selected(path) or path.is_file()), "Inbox unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            return (
+                200,
+                "",
+                inbox.query(
+                    store.db, local_user(), now, params.get("filter", "all"), int(params.get("page", 1))
+                ),
+            )
     if mode == "thread":
         require(not sample and (vault.selected(path) or path.is_file()), discussions.UNAVAILABLE)
         store = Store(path, read_only=True)
@@ -510,7 +523,9 @@ class Handler(BaseHTTPRequestHandler):
             and not self.server.sample
             and not vault.selected(self.server.database)
         )
-        if not personal and (not self.server.edit or self.path not in ("/api/task", "/api/thread")):
+        if not personal and (
+            not self.server.edit or self.path not in ("/api/task", "/api/thread", "/api/inbox")
+        ):
             self.send_error(404)
             return
         if (
@@ -533,7 +548,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps(entry).encode())
                 return
-            if self.path == "/api/seen":
+            if self.path == "/api/inbox":
+                store = Store(self.server.database, existing=True)
+                with closing(store.db):
+                    inbox.update(store.db, local_user(), store.clock(), payload)
+            elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
             elif self.path == "/api/priority":
                 priorities.save(self.server.database, local_user(), payload)

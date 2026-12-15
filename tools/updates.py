@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Personal inbox": ("Set quiet hours", "web.md#personal-inbox"),
         "Discussions": ("Discuss local work", "web.md#discussions"),
         "Title corrections": ("Correct a title", "web.md#corrections"),
         "Attachment limits": ("Set file budgets", "web.md#attachment-limits"),

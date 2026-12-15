@@ -503,3 +503,56 @@ then use `dailies thread APP-7 --correct ID --revision 1 --text 'I checked revis
 if the message is still at version 1. A concurrent correction stops the
 save. The link stays the same. Original and intermediate versions remain
 in the database. Anyone with local edit access can correct a message.
+
+## Personal inbox
+
+Open **Inbox** in the issue sidebar. **Needs you** lists current waits
+addressed to your local user, even for deferred issues. **Following** shows
+one entry per discussion you started, replied to or explicitly followed.
+Open the subject to focus the exact task or latest reply from someone else.
+Opening an item leaves its read status alone.
+
+- **Mark read** clears that alert. The request stays visible under All and
+  Needs you until the task stops waiting on you. Only **End wait** or a
+  separate task change can end the wait.
+- **Snooze 1 hour** silences one item. Use **Snoozed** to wake it earlier.
+  A new reply gets its own unread status and replaces the earlier digest.
+- **Mute** in a discussion hides it from Following. **Reset** returns to
+  automatic participation. Muting a discussion cannot hide a direct wait.
+- The sidebar checks periodically while visible. Choose **Refresh** inside
+  the inbox to update its contents. The server must be running with
+  `dailies web --edit` to save changes.
+
+### Set local quiet hours
+
+Expand **Profile** in the inbox. Set a display name, optional role, time
+zone and quiet hours. The default is UTC with no quiet hours. A schedule
+from 22:00 to 07:00 silences the badge from 10 pm until 7 am in that zone,
+including daylight-saving changes. Inbox timestamps show the UTC offset for each event in your chosen zone. The inbox stays available. On return,
+one count covers outstanding unread items. There are no desktop alerts,
+email deliveries, remote photo requests or cross-device notifications.
+
+```sh
+dailies profile
+dailies profile --name 'Sam Kim' --role 'Reviewer' --zone Asia/Manila --quiet 22:00-07:00 --revision 0
+dailies inbox --filter needs-you
+dailies inbox --filter unread --page 1 --json
+```
+
+Use the revision reported by the first command. An untouched profile is
+version 0. To turn quiet hours off, supply `--quiet ''` and the current
+revision. Use `--reset --revision N` to restore all profile defaults.
+Use the full item ID from the inbox in these examples.
+
+```sh
+dailies inbox --read ID
+dailies inbox --unread ID
+dailies inbox --snooze ID --minutes 30
+dailies inbox --filter snoozed
+```
+
+Names and initials are local display preferences. Roles do not grant
+permissions. The CLI and browser use the same local user label by default.
+Use `DAILIES_USER` consistently to keep the same viewer when switching tools.
+Profiles and receipts are kept separately from issue events in the same
+database and its backups. Anyone with direct database access can read them.

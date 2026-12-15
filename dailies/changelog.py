@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Personal inbox": 170,
             "Discussions": 161,
             "Title corrections": 163,
             "Attachment limits": 165,
@@ -65,6 +66,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Personal inbox",
+                "See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.",
+                "dailies inbox",
+            ),
             (
                 "Discussions",
                 "Discuss an exact file revision or task. Reply, correct a message with a reason, resolve or copy a local link.",

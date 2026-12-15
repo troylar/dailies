@@ -245,7 +245,7 @@ class Vault(unittest.TestCase):
                 self.command("restore", str(snapshot))
 
     def test_import(self):
-        from dailies import hook_scope, live_tools, recovery, sharing, vault_import
+        from dailies import hook_scope, inbox, live_tools, recovery, sharing, vault_import
 
         path = self.root.with_name("old.db")
         source = self.root.with_name("legacy.db")
@@ -253,6 +253,7 @@ class Vault(unittest.TestCase):
         target = self.root.with_name("restored.vault")
         old = Store(path)
         with closing(old.db):
+            inbox.update(old.db, "Sam", old.clock(), dict(op="profile", revision=0, zone="Asia/Manila"))
             old.write("X", "plan", "Sam", title="Legacy synthetic", project="Example", refs=["demo/app#1"])
             old.write("X", "decision", "Sam", add="Example decision")
             sample = self.root / "sample.txt"
@@ -291,6 +292,7 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
+            self.assertIn("Asia/Manila", self.command("inbox", "--user", "Sam", "--json"))
             self.assertIn("Verify evidence", self.command("thread", "X"))
             item, previous = json.loads(self.command("attach", "X", "--json"))
             self.assertEqual(item["parents"], [original])

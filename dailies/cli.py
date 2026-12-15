@@ -24,6 +24,7 @@ from . import (
     discussions,
     display,
     environment,
+    inbox,
     integrations,
     live_tools,
     permissions,
@@ -42,7 +43,7 @@ from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread attention show users milestones",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile attention show users milestones",
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -435,6 +436,10 @@ Start here
     a.add_argument("term", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--page", type=int, default=1)
+    inbox.register(
+        cmd("profile", "Set local display name, role and quiet hours", False),
+        cmd("inbox", "Review personal requests and discussion replies", False),
+    )
     discussions.register(cmd("thread", "Read or update local issue discussions"), clean)
     a = cmd("decision", "Record, compare or withdraw issue decisions")
     ops = a.add_mutually_exclusive_group()
@@ -714,6 +719,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
@@ -759,6 +765,8 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action in ("profile", "inbox"):
+        return inbox.command(store, action, opts, as_json)
     if action == "rollup":
         from . import rollup
 

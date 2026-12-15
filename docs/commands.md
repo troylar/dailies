@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 76 commands with `dailies` or `python -m dailies`.
+Use these 78 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -130,6 +130,22 @@ Read or update local issue discussions.
 
 ```text
 dailies thread [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--show ID | --reply ID | --correct ID | --resolve ID | --reopen ID | --follow ID | --mute ID | --reset ID | --new TITLE] [--revision REVISION] [--reason REASON] [--text TEXT] [--request-id REQUEST_ID] [--task TASK | --file FILE] [--page PAGE] FEATURE
+```
+
+### inbox
+
+Review personal requests and discussion replies.
+
+```text
+dailies inbox [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--read ID | --unread ID | --snooze ID] [--minutes MINUTES] [--page PAGE] [--filter {all,unread,snoozed,needs-you}]
+```
+
+### profile
+
+Set local display name, role and quiet hours.
+
+```text
+dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset]
 ```
 
 ### attention

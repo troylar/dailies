@@ -39,6 +39,7 @@ def ensure(db):
     db.execute("""CREATE TABLE IF NOT EXISTS message_changes(
         message TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,reason TEXT NOT NULL,
         author TEXT NOT NULL,origin TEXT,created REAL NOT NULL,PRIMARY KEY(message,revision))""")
+    db.execute("CREATE INDEX IF NOT EXISTS message_authors ON messages(author,root)")
     db.execute("CREATE INDEX IF NOT EXISTS message_roots ON messages(feature,parent)")
     db.execute("CREATE INDEX IF NOT EXISTS message_replies ON messages(root)")
     db.execute("CREATE INDEX IF NOT EXISTS message_files ON messages(file) WHERE file IS NOT NULL")

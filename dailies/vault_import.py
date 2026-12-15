@@ -10,6 +10,7 @@ from . import (
     decisions,
     discussions,
     hook_scope,
+    inbox,
     live_tools,
     protected_copy,
     readiness,
@@ -33,6 +34,8 @@ def tables(db):
         hook_scope.ensure_table(db)
     if "file_blobs" in names:
         artifacts.ensure_blobs(db)
+    if "inbox_profiles" in names:
+        inbox.ensure(db)
     if "messages" in names:
         discussions.ensure(db)
     if "file_versions" in names:
