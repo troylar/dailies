@@ -4,9 +4,17 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.5.1.dev0 · Preview
+## 0.5.1.dev1 · Preview
 
-**Keep blocker labels readable** · 2026-12-14
+**Plan through delivery** · 2026-12-15
+
+### Delivery planning
+
+Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.
+
+`dailies init --all --check`
+
+[Define done](docs/assistants.md#define-done-before-work-starts) · [#88](https://github.com/troylar/dailies/issues/88)
 
 ### Dashboard refresh
 

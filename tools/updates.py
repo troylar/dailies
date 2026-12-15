@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Delivery planning": ("Define done", "assistants.md#define-done-before-work-starts"),
         "Dashboard refresh": ("Measure web performance", "web.md#web-performance"),
         "Live assistant activity": (
             "Follow regular sessions",

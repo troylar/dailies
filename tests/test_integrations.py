@@ -1,5 +1,6 @@
 """Hook contract tests with isolated launch context. No network or real assistant profiles."""
 
+import hashlib
 import io
 import json
 import os
@@ -7,12 +8,27 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, dashboard, integrations, live_tools, observations, reports, web, web_activity
+import yaml
+
+from dailies import (
+    __version__,
+    assistants,
+    changelog,
+    cli,
+    dashboard,
+    integrations,
+    live_tools,
+    observations,
+    reports,
+    web,
+    web_activity,
+)
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
@@ -45,6 +61,39 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(cli.main(args) or 0, code)
         return out.getvalue()
 
+    def test_bundled_integrations_match_the_package(self):
+        root = Path(__file__).resolve().parents[1]
+        package = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+        self.assertEqual(package["version"], __version__)
+        self.assertEqual(changelog.RELEASES[0]["version"], __version__)
+        skill = Path(assistants.__file__).with_name("SKILL.md").read_bytes()
+        self.assertEqual(assistants.skill_version(skill), __version__)
+        meta = yaml.safe_load(skill.decode().split("---", 2)[1])
+        self.assertEqual(meta["metadata"]["version"], __version__)
+        self.assertIn(f"# Track work with Dailies · {__version__}", skill.decode())
+        plugin = integrations.config("opencode")
+        self.assertEqual(plugin.splitlines()[0], f"// Dailies plugin {__version__}")
+        digest = hashlib.sha256(plugin.encode()).hexdigest()
+        self.assertEqual(integrations.PLUGIN_VERSIONS[digest], __version__)
+
+    def test_plugin_version_and_safe_refresh(self):
+        path = self.path / integrations.PROJECT["opencode"]
+        path.parent.mkdir(parents=True)
+        args = ["integrate", "opencode", "--path", str(self.path)]
+        old = b"// Dailies plugin 0.5.1.dev0"
+        path.write_bytes(old)
+        self.assertIn("conflict", self.cmd(*args, "--install", code=1))
+        self.assertEqual(path.read_bytes(), old)
+        digest = hashlib.sha256(old).hexdigest()
+        with patch.dict(integrations.PLUGIN_VERSIONS, {digest: "9.9.9"}):
+            self.assertIn("conflict", self.cmd(*args, "--install", code=1))
+            self.assertEqual(path.read_bytes(), old)
+        with patch.dict(integrations.PLUGIN_VERSIONS, {digest: "0.5.1.dev0"}):
+            self.assertIn("installed 0.5.1.dev0", self.cmd(*args, "--check", code=1))
+            self.assertIn("upgraded", self.cmd(*args, "--install"))
+        self.assertEqual(path.read_text(), integrations.config("opencode"))
+        self.assertIn(f"installed {__version__} · bundled {__version__}", self.cmd(*args, "--check"))
+
     def test_config(self):
         def generate(*args, **kwargs):
             return self.cmd("integrate", "--path", str(self.path), *args, **kwargs)
@@ -69,7 +118,7 @@ class NativeHooks(unittest.TestCase):
         self.assertFalse((self.path / ".kiro").exists())
         self.assertEqual(claude.read_text(), "{}")
         claude.unlink()
-        self.assertEqual(generate("--install").count("installed"), 5)
+        self.assertEqual(generate("--install").count(" installed  "), 5)
         self.assertEqual(generate("--check").count("ready"), 5)
         self.assertEqual(generate("--install").count("ready"), 5)
         kiro = self.path / integrations.PROJECT["kiro"]
@@ -110,7 +159,7 @@ class NativeHooks(unittest.TestCase):
             self.assertFalse((self.path / ".kiro").exists())
             result = setup("--install", "--merge")
             self.assertEqual(result.count("merged"), 2)
-            self.assertEqual(result.count("installed"), 3)
+            self.assertEqual(result.count(" installed  "), 3)
             merged = json.loads(dest.read_bytes())
             for event, groups in json.loads(integrations.config("claude"))["hooks"].items():
                 self.assertEqual(merged["hooks"][event], original["hooks"].get(event, []) + groups)

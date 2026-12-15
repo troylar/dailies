@@ -12,11 +12,12 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
-        version="0.5.1.dev0",
-        date="2026-12-14",
+        version="0.5.1.dev1",
+        date="2026-12-15",
         status="Preview",
-        title="Keep blocker labels readable",
+        title="Plan through delivery",
         issues={
+            "Delivery planning": 88,
             "Attention layout": 73,
             "Issue updates": 75,
             "Sidebar priorities": 77,
@@ -25,6 +26,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Delivery planning",
+                "Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.",
+                "dailies init --all --check",
+            ),
             (
                 "Dashboard refresh",
                 "Portfolio and briefing views reuse unchanged issue summaries while updating live timers.",

@@ -16,6 +16,18 @@ Choose a coding assistant. Give it one small task. Watch the task appear in Dail
 
 Check the skill and hooks separately. A ready hook can coexist with a missing or outdated skill. A passing file check does not establish that a client loaded the file. Claude Code setup does not configure Claude Desktop Projects.
 
+## Match skills and plugins to the CLI
+
+Compare `dailies --version`, `dailies init --all --check` and `dailies integrate opencode --check` in the repository. For home installations use `dailies init --all --path "$HOME" --check` and `dailies integrate opencode --user --check`. The skill heading and metadata, OpenCode plugin header and bundled versions match the package, including preview suffixes. The hook JSON version fields belong to the provider’s schema.
+
+Only exact recognized older files qualify for refresh. Compare customized files manually. Use `dailies update --skills --skill-path .` for existing project skills and `dailies integrate opencode --install` for the project plugin. Home equivalents are `dailies update --skills` and `dailies integrate opencode --user --install`. Plugin installation can create a missing file. Check again and restart the assistant to load changes.
+
+## Define done before work starts
+
+A task percentage measures the recorded plan. If the goal is a verified merge, include implementation, local tests, hosted checks, review, merge and verification on main before starting. Keep each required outcome open until there is evidence. If the goal is a draft or a planning session, end there. The skill does not grant permission to merge or deploy.
+
+Start each task with `dailies start KEY ID` and associate timed work with its task. A successful test run still needs a recorded result. Ask the assistant to report both progress and the next delivery step, for example **Implementation complete · CI passed · review pending**. This is assistant guidance. The dashboard still counts tasks, and manual updates can omit steps.
+
 ## Choose an assistant
 
 From the project root, run `dailies init`. The example below shows three local CLIs. Enter a number to change a selection, press Enter to review paths, then type **y** to install. Use **b** to go back or **q** to cancel.

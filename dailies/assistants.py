@@ -78,12 +78,19 @@ SKILL_VERSIONS = {
     "92693fa72c9213c13410c5f6aa259bc1e65aa2742133ff582949eccb28958739": "0.3.0",
     "c029367524cc53e81e1fd6cfea911db5361909ac355d5073fc331d3a1cd70d60": "0.4.0",
     "b74e0a368e951aa7c6db9536a20d22d979268416363219efaea5c59f1c6fd096": "0.5.0",
-    "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1",
+    "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1.dev0",
+    "1c93b0679bf460ca0197ccc9861f996f5ab1bb78960599103d5cb294088577d5": "0.5.1.dev1",
 }
 
 
 def skill_version(content):
     return SKILL_VERSIONS.get(hashlib.sha256(content).hexdigest())
+
+
+def integration_order(version):
+    """Order Dailies numeric releases and their .devN previews."""
+    release, _, preview = version.partition(".dev")
+    return tuple(map(int, release.split("."))), not preview, int(preview or 0)
 
 
 def inspect_file(root, relative, content, *, skill=False):
@@ -102,7 +109,7 @@ def inspect_file(root, relative, content, *, skill=False):
     version = skill_version(installed) if skill else None
     if installed == content:
         return "ready", version
-    if version and tuple(map(int, version.split("."))) < tuple(map(int, skill_version(content).split("."))):
+    if version and integration_order(version) < integration_order(skill_version(content)):
         return "outdated", version
     return "conflict", version
 
