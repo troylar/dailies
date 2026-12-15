@@ -116,3 +116,16 @@ The preview command `dailies storage-check --json` reports an inventory for the 
 - For a live database, the check skips SQLite inspection if it finds WAL mode or journal files. Leave these files in place. Never sync or move them independently.
 - To check an existing private offline backup, run `DAILIES_DB=/absolute/path/to/backup.db dailies storage-check`. Keep writers stopped. The preview checks for the current schema number and three core tables, then runs SQLite’s quick check on rollback-mode snapshots. This cannot verify every event, establish provenance or prove recovery.
 - An unchecked, inaccessible or unfamiliar file needs investigation. Keep the original. A protected migration still requires a supported provider, key recovery, a verified encrypted backup, a writer lock and tested recovery from interrupted cutover.
+
+## Development rehearsal
+
+Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS and x86-64 Ubuntu. It takes no workspace argument and ignores `DAILIES_DB`.
+
+```text
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+python -B -m tools.storage_drill
+```
+
+The rehearsal creates synthetic issues in a temporary directory and exports two revisions. It sets the schema version explicitly, compares every table after reopening in a child process and checks a restored copy with an independent temporary key. It also checks competing writers, memory temp mode, the absence of a known text marker in journal and WAL files, and rejection of a wrong key or ordinary SQLite reader.
+
+An exiting child tests the moments before and after replacement of a closed encrypted file. This does not simulate a power failure or establish durable recovery. A marker check cannot establish confidentiality. There is no production key custody, user data migration or protected mode in this preview. Never point rehearsal code at real records.
