@@ -533,7 +533,7 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
     for key in keys:
         require(key in cache, "Unknown feature in this selection: " + key)
     selected = choose(cache, active, store.clock(), user)
-    if once or not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if once or sys.platform == "win32" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         if attention:
             return print_attention(selected, False, now=store.clock())
         if initial or (len(keys) == 1 and selected):

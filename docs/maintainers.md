@@ -20,6 +20,14 @@ The walkthroughs run the installed CLI from temporary directories. Local stand-i
 
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
+## Windows CLI check
+
+The Windows runner checks the packaged wheel against its SHA-256 manifest and installs it outside the checkout. It creates a temporary database in a path containing spaces and non-ASCII characters, pauses and resumes a task, and verifies its completion after reopening. It checks a milestone snapshot, invalid input and two processes contending for a local state lock.
+
+To repeat this check, activate a disposable Python 3.13 environment with the wheel installed. Run `python -I tools/installed_cli.py` with that environment’s `dailies` on PATH. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
+
+On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows check covers the local CLI only. Service management, protected storage and cross-device synchronization need separate qualification.
+
 ## Refresh terminal and browser captures
 
 ```sh

@@ -5,8 +5,6 @@ import os
 import select
 import shutil
 import sys
-import termios
-import tty
 
 from .dashboard import bar, cell, ink, row, surface
 from .display import clock, duration, span
@@ -236,8 +234,11 @@ def navigate(key, index, offset):
 
 
 def watch(project):
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if sys.platform == "win32" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return snapshot(project.run())
+    import termios
+    import tty
+
     fd = sys.stdin.fileno()
     previous = termios.tcgetattr(fd)
     index = None
