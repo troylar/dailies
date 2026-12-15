@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Team conflicts
+
+A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.
+
+`dailies share --help`
+
+[Reconcile snapshots](team-dashboard.md) · [#134](https://github.com/troylar/dailies/issues/134)
+
 ### Policy confirmation
 
 After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.

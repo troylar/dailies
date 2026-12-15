@@ -249,24 +249,29 @@ class Folder:
         self.files = current
         for source, versions in incoming.items():
             top = max(versions)
-            candidates = versions[top]
             previous = self.latest.get(source)
-            if previous and previous["revision"] > top:
+            if previous:
+                versions.setdefault(previous["revision"], []).append(previous)
+            # A higher revision cannot settle an earlier split between two copies.
+            conflict = min(
+                (n for n, copies in versions.items() if any(doc != copies[0] for doc in copies[1:])),
+                default=None,
+            )
+            if conflict is not None:
+                warnings.append(
+                    f"Conflicting snapshots · {source} · revision {conflict} and later withheld"
+                )
+                earlier = max((n for n in versions if n < conflict), default=None)
+                if earlier is None:
+                    self.latest.pop(source, None)
+                else:
+                    self.latest[source] = versions[earlier][0]
+            elif previous and previous["revision"] > top:
                 warnings.append(
                     f"Delayed snapshot · {previous['owner']} · keeping revision {previous['revision']}"
                 )
-                continue
-            if previous and previous["revision"] == top:
-                candidates.append(previous)
-            if any(item != candidates[0] for item in candidates):
-                warnings.append(f"Conflicting snapshots · {source} · revision {top}")
-                if not previous or previous["revision"] == top:
-                    self.latest.pop(source, None)
-                    prior = versions.get(max((n for n in versions if n < top), default=0), [])
-                    if prior and all(item == prior[0] for item in prior):
-                        self.latest[source] = prior[0]
-                continue
-            self.latest[source] = candidates[0]
+            else:
+                self.latest[source] = versions[top][0]
         for source in self.latest.keys() - incoming.keys():
             warnings.append(f"Missing snapshot · {self.latest[source]['owner']} · showing previous report")
         self.warnings = warnings

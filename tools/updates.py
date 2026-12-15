@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Team conflicts": ("Reconcile snapshots", "team-dashboard.md"),
         "Policy confirmation": ("Review restored rules", "recovery.md#confirm-restored-policies"),
         "Publication pause": ("Review publication", "recovery.md#pause-publication"),
         "Delivery timeline": ("Open the report", "web.md#withdrawing-a-note"),

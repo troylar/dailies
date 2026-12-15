@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Team conflicts": 134,
             "Policy confirmation": 132,
             "Publication pause": 130,
             "Delivery timeline": 128,
@@ -48,6 +49,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Team conflicts",
+                "A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.",
+                "dailies share --help",
+            ),
             (
                 "Policy confirmation",
                 "After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.",

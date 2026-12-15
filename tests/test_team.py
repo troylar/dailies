@@ -150,6 +150,32 @@ class TeamTests(unittest.TestCase):
         self.assertFalse(empty)
         self.assertIn("Conflicting", warnings[0])
 
+    def test_earlier_conflict_with_later_updates(self):
+        first = self.share()
+        retained = first.with_name(first.stem + "-prior.json")
+        shutil.copyfile(first, retained)
+        second = self.share()
+        self.share(self.b, "Sam")
+        self.reader.read(NOW)
+        self.share()
+        late = team.Folder(self.path)
+        self.assertEqual(max(d["revision"] for d in late.read(NOW)[0]), 3)
+        bundle = json.loads(second.read_text())
+        bundle["snapshot"]["owner"] = "Other"
+        bundle["sha256"] = team.digest(bundle["snapshot"])
+        duplicate = second.with_name(second.stem + "-duplicate.json")
+        duplicate.write_bytes(team.encoded(bundle))
+        for reader in [self.reader, late, team.Folder(self.path)]:
+            docs, warnings = reader.read(NOW)
+            self.assertIn("revision 2 and later withheld", warnings[0])
+            self.assertEqual({d["owner"]: d["revision"] for d in docs}, {"Riley": 1, "Sam": 1})
+        retained.unlink()
+        docs, warnings = team.Folder(self.path).read(NOW)
+        self.assertEqual([d["owner"] for d in docs], ["Sam"])
+        duplicate.unlink()
+        self.assertEqual(max(d["revision"] for d in late.read(NOW)[0]), 3)
+        self.assertFalse(late.warnings)
+
     def test_identity_ambiguity_and_graph_cycles(self):
         self.assertEqual(
             team.reference("https://JIRA.example.org/browse/dev-12"),
