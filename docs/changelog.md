@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Interrupted timers
+
+A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.
+
+`dailies time --help`
+
+[Recover a timer](help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
+
 ### Progress batches
 
 Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.

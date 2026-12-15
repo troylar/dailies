@@ -46,6 +46,7 @@ RELEASES = [
             "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
+            "Interrupted timers": 226,
             "Progress batches": 224,
             "Team checkpoints": 222,
             "Encrypted team summaries": 220,
@@ -220,6 +221,11 @@ RELEASES = [
                 "Watchlists",
                 "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
                 "dailies rollup --help",
+            ),
+            (
+                "Interrupted timers",
+                "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
+                "dailies time --help",
             ),
             (
                 "Progress batches",

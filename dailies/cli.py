@@ -7,9 +7,11 @@ import math
 import os
 import re
 import shlex
+import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from contextlib import closing
 from datetime import date
@@ -631,25 +633,55 @@ Start here
 
 def timed(store, key, actor, params, argv, *, spawn=subprocess.Popen):
     require(argv, "Supply a command after --")
+    stopping = False
+
+    def request_stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    previous = signal.getsignal(signal.SIGTERM)
+    handle_term = threading.current_thread() is threading.main_thread() and previous != signal.SIG_IGN
+    if handle_term:
+        signal.signal(signal.SIGTERM, request_stop)
+    try:
+        return run_timed(store, key, actor, params, argv, spawn, lambda: stopping)
+    finally:
+        if handle_term:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def run_timed(store, key, actor, params, argv, spawn, stopping):
     event = store.write(key, "begin", actor, wrapped=True, **params)[0]
     ident = {"user": params["user"], "lane": params["lane"], "name": params["name"], "token": event["at"]}
     outcome, code = "stopped", 130
     child = None
     try:
+        if stopping():
+            raise KeyboardInterrupt
         child = spawn(argv)
-        while True:
+        heartbeat = time.monotonic() + 300
+        while not stopping():
             try:
-                code = child.wait(timeout=300)
+                code = child.wait(timeout=1)
                 break
             except subprocess.TimeoutExpired:
-                store.write(key, "pulse", actor, **ident)
+                if time.monotonic() >= heartbeat:
+                    store.write(key, "pulse", actor, **ident)
+                    heartbeat = time.monotonic() + 300
+        if stopping():
+            raise KeyboardInterrupt
         if code < 0:
             code = 128 - code
         outcome = "ok" if code == 0 else "failed"
     except KeyboardInterrupt:
+        code = 143 if stopping() else 130
         if child and child.poll() is None:
             child.terminate()
-            child.wait()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
     except OSError as err:
         code = 127
         print("dailies:", err, file=sys.stderr)
