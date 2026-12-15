@@ -298,6 +298,21 @@ class DailyCache:
         }
 
 
+def add_progress(brief, rows, project, milestone_report):
+    """Use the same scope and snapshot for terminal and browser progress."""
+    from . import rollup
+
+    brief["overall"] = rollup.progress(rows)
+    if project and rows:
+        report = milestone_report()
+        brief["forecast"] = report["forecast"]
+        groups = list(report["milestones"])
+        if report["approved"] and report["unassigned"]["total"]:
+            groups.append(report["unassigned"])
+        fields = ("id", "name", "done", "total", "percent", "blocked", "finished_today", "forecast")
+        brief["goals"] = [{k: g[k] for k in fields} for g in groups]
+
+
 def show_briefing(store, project, days, as_json):
     cache = DailyCache()
     store.db.execute("BEGIN")
@@ -305,14 +320,31 @@ def show_briefing(store, project, days, as_json):
     now = store.clock()
     chosen = reports.choose(rows, False, now)
     result = cache.read(store, chosen, now, None, store.latest_sequence(), days=days)
+    add_progress(result, chosen, project, lambda: Project(store, project).current(now))
     if as_json:
         print(json.dumps(result))
         return
+    from .display import percent
+    from .milestone_view import effort, rate
+
     counts = result["counts"]
     date_span = result["day"] if days == 1 else f"{result['start']} to {result['day']}"
     print(f"{project or 'All projects'} · {date_span}")
     print(f"{counts['opening']} open at start · {counts['finished']} finished · {counts['remaining']} left")
     print(f"{counts['added']} added · {counts['removed']} removed · {counts['reopened']} reopened")
+    overall = result["overall"]
+    print(
+        f"Tasks · {overall['done']}/{overall['total']} done · {percent(overall['done'], overall['total'])}"
+    )
+    print(
+        f"Issues · {overall['delivered']}/{overall['issues']} delivered · {overall['unplanned']} without tasks"
+    )
+    if "forecast" in result:
+        print(effort(result["forecast"]))
+        for goal in result["goals"]:
+            print(f"  {goal['name']} · {goal['done']}/{goal['total']} done · {rate(goal)}")
+            print(f"    {goal['blocked']} blocked · {goal['finished_today']} finished today")
+            print(f"    {effort(goal['forecast'])}")
     for title, rows in (("Needs attention", result["focus"]), ("Recent work", result["changes"])):
         if rows:
             print(title)

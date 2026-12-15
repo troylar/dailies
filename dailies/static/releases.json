@@ -254,7 +254,7 @@
       ],
       [
         "Watchlists",
-        "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
+        "Compare task progress, issue delivery and milestone forecasts in CLI and web Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
         "dailies rollup --help"
       ],
       [

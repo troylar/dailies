@@ -488,32 +488,12 @@ def view(
                 brief = data["briefing"] = daily.read(
                     store, rows, now, source, sequence, days=int(params.get("days", "1"))
                 )
-                brief["overall"] = rollup.progress(rows)
+                cache = milestones or web_overview.MilestoneCache()
+                web_overview.add_progress(
+                    brief, rows, project, lambda: cache.read(store, project, now, source, sequence)
+                )
                 if keys := parse_qs(query).get("watch"):
                     brief["watch"] = rollup.watch(store, keys, now)
-                if project and rows:
-                    cache = milestones or web_overview.MilestoneCache()
-                    report = cache.read(store, project, now, source, sequence)
-                    brief["forecast"] = report["forecast"]
-                    groups = report["milestones"]
-                    if plan_revision and report["unassigned"]["total"]:
-                        groups.append(report["unassigned"])
-                    brief["goals"] = [
-                        {
-                            k: g[k]
-                            for k in (
-                                "id",
-                                "name",
-                                "done",
-                                "total",
-                                "percent",
-                                "blocked",
-                                "finished_today",
-                                "forecast",
-                            )
-                        }
-                        for g in groups
-                    ]
         if mode in ("work", "forecast") and data["rows"]:
             key = selected or data["rows"][0]["key"]
             feature = store.read(key)

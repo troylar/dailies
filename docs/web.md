@@ -88,7 +88,10 @@ timeline. The overall progress and milestone cards continue to show current tota
 
 Use **Preview text** or **Copy standup** for a shareable update. If clipboard access is
 blocked, Dailies selects the text for you to copy. Use the same window in the CLI with
-`dailies briefing --days 7 --project Portal`. Add `--json` for automation.
+`dailies briefing --days 7 --project Portal`. Current task completion and delivered issues appear separately from changes during the selected days.
+For a project with work, Briefing also shows remaining task time or the reason an estimate is unavailable.
+An approved plan lists each milestone and any unassigned tasks. Omit `--project` for overall counts across projects.
+Add `--json` for `overall` and, when a project has work, `goals` and `forecast`.
 
 [![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
 
