@@ -121,6 +121,9 @@ def enforce_baseline(base, candidate):
     check(includes(base["stages"], candidate["stages"]), "Required stages are missing or reordered.")
     for lane, names in base.get("workflows", {}).items():
         check(includes(names, candidate.get("workflows", {}).get(lane, [])), "Required workflow changed.")
+    from . import file_limits
+
+    file_limits.baseline(base.get("attachments", {}), candidate.get("attachments", {}))
     from .preflight import enforce_baseline as enforce_preflight
 
     enforce_preflight(base.get("preflight", {}), candidate.get("preflight", {}))

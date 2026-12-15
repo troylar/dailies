@@ -48,6 +48,9 @@
           <h2>All work <span id="count"></span></h2>
           <button id="dismiss" aria-label="Close work browser" data-icon="close"></button>
         </div>
+        <button id="global-find" hidden class="text-action" aria-haspopup="dialog">Search local work <kbd>⌘ / Ctrl K</kbd></button>
+        <button id="saved-views" class="text-action" aria-haspopup="dialog" hidden>Dashboards</button>
+        <button id="inbox-button" aria-haspopup="dialog" hidden>Inbox</button>
         <button id="my-waits" hidden></button>
         <label class="search"
           ><i data-icon="search"></i
@@ -61,10 +64,21 @@
             <option value="">All projects</option></select
           ><i data-icon="down"></i
         ></label>
+        <div id="status-filter" role="group" aria-label="Issue status" hidden>
+          <button data-state="">All</button>
+          <button data-state="in-progress">In progress</button>
+          <button data-state="done" title="Delivered issues">Done</button>
+          <button id="pick-status" aria-haspopup="dialog" aria-label="More status filters">More</button>
+          <button id="current-status" hidden></button>
+        </div>
         <label class="project" id="issue-order">
           <i data-icon="clock"></i>
           <select id="sort" aria-label="Sort issues">
             <option value="recent">Recent changes</option>
+            <option value="roadmap">Roadmap order</option>
+            <option value="priority">Priority</option>
+            <option value="start">Start date</option>
+            <option value="due">Due date</option>
             <option value="oldest">Oldest first</option>
             <option value="project">By project</option>
           </select>
@@ -76,6 +90,7 @@
     <button id="shade" aria-label="Dismiss work browser"></button>
     <main>
       <div id="error" role="alert" hidden></div>
+      <div id="sharing-pause" role="status" hidden></div>
       <div id="detail"><p>Loading work…</p></div>
       <footer id="build-info">
         <button id="build-version" aria-haspopup="dialog">Dailies</button>
@@ -100,6 +115,14 @@
           <option value="dark">Dark</option>
         </select>
       </label>
+      <details id="space-panel" hidden>
+        <summary>Local storage</summary>
+        <form id="space-form">
+          <label>Reserve in MiB <input type="number" name="reserve" min="0" max="4294967296" required value="0"></label>
+          <button class="text-action" type="submit">Measure again</button>
+        </form>
+        <div role="status" id="space-report"></div>
+      </details>
       <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
       <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
       <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>

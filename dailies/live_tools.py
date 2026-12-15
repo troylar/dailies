@@ -9,10 +9,13 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
-from . import github_evidence
+from . import github_evidence, privacy, vault
 from .tracker import IDLE, Error
 
 MAX_ROWS = 100
+RETRY_WINDOW = 4096
+# Use the same predicate in the partial index and in the reader.
+PAUSE_EVENT = "json_extract(event, '$.kind') IN ('suspend','resume')"
 TABLE = """
 CREATE TABLE IF NOT EXISTS live_tools (
     key TEXT PRIMARY KEY, revision INTEGER NOT NULL, scope TEXT NOT NULL,
@@ -106,9 +109,20 @@ def match(db, refs, pr_url=None):
     return next(iter(linked)) if len(linked) == 1 else None
 
 
+def ensure_receipts(db):
+    db.execute("CREATE TABLE IF NOT EXISTS live_tool_receipts (token TEXT PRIMARY KEY)")
+
+
 def anonymous_attempt(db, item, now):
     """Pair sequential calls. A batch of overlapping calls has unknown durations."""
     group = item["key"]
+    # Timestamped retransmissions must not increment or drain a pending group.
+    # Only keep opaque fingerprints, bounded independently of event history.
+    if item["token"]:
+        ensure_receipts(db)
+        if not db.execute("INSERT OR IGNORE INTO live_tool_receipts VALUES (?)", (item["token"],)).rowcount:
+            return None
+        db.execute("DELETE FROM live_tool_receipts WHERE rowid <= last_insert_rowid() - ?", (RETRY_WINDOW,))
     pending = db.execute(
         "SELECT remaining, attempt FROM live_tool_pending WHERE group_key=?", (group,)
     ).fetchone()
@@ -139,20 +153,27 @@ def anonymous_attempt(db, item, now):
     return None
 
 
+def ensure_tables(db):
+    db.execute(TABLE)
+    db.execute(PENDING)
+    db.execute(PULLS)
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
+    db.execute(
+        """CREATE INDEX IF NOT EXISTS live_tool_branch_links
+           ON events(json_extract(event, '$.attachment.url'))
+           WHERE json_extract(event, '$.attachment.category') = 'branch'"""
+    )
+    db.execute(f"CREATE INDEX IF NOT EXISTS live_tool_pauses ON events(feature,seq) WHERE {PAUSE_EVENT}")
+
+
 def record(db, item, directory, scope, provider, now):
     starting = item["outcome"] == "running"
-    refs = json.dumps(branch_refs(directory)) if starting else "[]"
+    branches = branch_refs(directory) if starting else []
+    privacy.screen((branches, item, scope, provider), "assistant activity")
+    refs = json.dumps(branches)
     with db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute(TABLE)
-        db.execute(PENDING)
-        db.execute(PULLS)
-        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
-        db.execute(
-            """CREATE INDEX IF NOT EXISTS live_tool_branch_links
-               ON events(json_extract(event, '$.attachment.url'))
-               WHERE json_extract(event, '$.attachment.category') = 'branch'"""
-        )
+        ensure_tables(db)
         key = anonymous_attempt(db, item, now) if item["anonymous"] else item["key"]
         if key is None:
             return
@@ -227,6 +248,7 @@ def verify_pr(db, attempt):
     branch = github_branch(row[0]) if row else None
     if not branch:
         return
+    privacy.screen(branch, "assistant branch")
     pull = pull_on_branch(*branch)
     if pull:
         with db:
@@ -243,7 +265,7 @@ def worker(path, attempt):
     try:
         with closing(Store(path, existing=True).db) as db:
             verify_pr(db, attempt)
-    except (Error, OSError, sqlite3.Error, KeyError, AttributeError, TypeError):
+    except (Error, OSError, sqlite3.Error, vault.driver().Error, KeyError, AttributeError, TypeError):
         # Offline, unauthenticated or incomplete responses leave the tool observation intact.
         return
 
@@ -251,10 +273,31 @@ def worker(path, attempt):
 def revision(db):
     try:
         return db.execute("SELECT max(revision) FROM live_tools").fetchone()[0]
-    except sqlite3.OperationalError as error:
+    except (sqlite3.OperationalError, vault.driver().OperationalError) as error:
         if str(error) != "no such table: live_tools":
             raise
         return None
+
+
+def interrupted(db, issue, started, end):
+    """A pause already in effect or reached during a call makes attribution uncertain."""
+    row = db.execute(
+        f"""SELECT json_extract(event,'$.kind') FROM events
+            WHERE feature=? AND {PAUSE_EVENT} AND json_extract(event,'$.at') <= ?
+            ORDER BY seq DESC LIMIT 1""",
+        (issue, started),
+    ).fetchone()
+    if row == ("suspend",):
+        return True
+    return (
+        db.execute(
+            f"""SELECT 1 FROM events WHERE feature=? AND {PAUSE_EVENT}
+            AND json_extract(event,'$.kind')='suspend'
+            AND json_extract(event,'$.at') > ? AND json_extract(event,'$.at') <= ? LIMIT 1""",
+            (issue, started, end),
+        ).fetchone()
+        is not None
+    )
 
 
 def recent(db, now, since, project, search, key=None):
@@ -277,7 +320,7 @@ def recent(db, now, since, project, search, key=None):
             issue = matches[evidence]
         if key is not None and issue != key:
             continue
-        if issue and project:
+        if project:
             belongs = db.execute(
                 "SELECT 1 FROM summaries WHERE feature=? AND project=?", (issue, project)
             ).fetchone()
@@ -285,10 +328,14 @@ def recent(db, now, since, project, search, key=None):
                 continue
         if search and search not in f"{issue or 'unlinked activity'} {name} {provider}".casefold():
             continue
-        if finished is None and now - started > IDLE:
+        end = now if finished is None else finished
+        if end < started or (issue and interrupted(db, issue, started, end)):
+            outcome = "uncertain"
+        elif finished is None and now - started > IDLE:
             outcome = "stale"
         results.append(
             dict(
+                seconds=None if outcome in ("uncertain", "stale") else end - started,
                 scope=scope[:8],
                 provider=provider,
                 name=name,

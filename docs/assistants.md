@@ -16,6 +16,18 @@ Choose a coding assistant. Give it one small task. Watch the task appear in Dail
 
 Check the skill and hooks separately. A ready hook can coexist with a missing or outdated skill. A passing file check does not establish that a client loaded the file. Claude Code setup does not configure Claude Desktop Projects.
 
+## Match skills and plugins to the CLI
+
+Compare `dailies --version`, `dailies init --all --check` and `dailies integrate opencode --check` in the repository. For home installations use `dailies init --all --path "$HOME" --check` and `dailies integrate opencode --user --check`. The skill heading and metadata, OpenCode plugin header and bundled versions match the package, including preview suffixes. The hook JSON version fields belong to the provider’s schema.
+
+Only exact recognized older files qualify for refresh. Compare customized files manually. Use `dailies update --skills --skill-path .` for existing project skills and `dailies integrate opencode --install` for the project plugin. Home equivalents are `dailies update --skills` and `dailies integrate opencode --user --install`. Plugin installation can create a missing file. Check again and restart the assistant to load changes.
+
+## Define done before work starts
+
+A task percentage measures the recorded plan. If the goal is a verified merge, include implementation, local tests, hosted checks, review, merge and verification on main before starting. Keep each required outcome open until there is evidence. If the goal is a draft or a planning session, end there. The skill does not grant permission to merge or deploy.
+
+Start each task with `dailies start KEY ID` and associate timed work with its task. A successful test run still needs a recorded result. Ask the assistant to report both progress and the next delivery step, for example **Implementation complete · CI passed · review pending**. This is assistant guidance. The dashboard still counts tasks, and manual updates can omit steps.
+
 ## Choose an assistant
 
 From the project root, run `dailies init`. The example below shows three local CLIs. Enter a number to change a selection, press Enter to review paths, then type **y** to install. Use **b** to go back or **q** to cancel.
@@ -161,7 +173,11 @@ Enable the current native hooks once, then open your assistant as usual. Existin
 
 **Agent activity** shows a live feed of tool starts and finishes. An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **Unlinked activity**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
 
-The view shows the most recent 100 observations in the selected time window. An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. The existing test results and delivery commands record verified evidence.
+Use `dailies activity KEY` or `dailies activity KEY --json` to see the same last hour of linked live calls as the issue page. Unlinked and ambiguous calls appear only in the unfiltered project view. A call starting during a feature pause or crossing one displays **Timing unavailable**, even after resume. An observation does not advance a task, contribute to workflow effort or establish a test verdict.
+
+For calls without a provider call ID, Dailies remembers the last 4,096 timestamped callback fingerprints. An identical retry in that window cannot open a second timer or finish the next one. Calls without a stable identifier or timestamp cannot be reliably deduplicated. Overlapping anonymous calls remain uncertain.
+
+The view shows the most recent 100 observations in the selected time window. An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
 
 Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
 
@@ -219,3 +235,49 @@ The launcher records the start and exit of the local process. It passes the abso
 Ctrl+C reaches the assistant. If it handles the interrupt and keeps running, Dailies keeps the session open. If the operating system cannot start the assistant, Dailies records the failed attempt and releases its handoff for retry. Once an assistant starts, it owns that handoff even if it exits with an error.
 
 A nonzero exit requests a stop. If the process disappears or work is still claimed, inspect `dailies sessions APP-42` and `dailies activity APP-42`. Release your own claims, end outstanding timers and close the session under its original user and agent. [Review what changed](changelog.md#what-changed-on-one-issue).
+
+### Preserve the roadmap
+
+On builds with `dailies roadmap --help`, inspect `show KEY --json` before changing the plan. Only set ranks, P0–P4 priorities, calendar dates and custom text from explicit planning decisions. A status sweep must leave these alone. Use `list --sort roadmap` to resume in planned order. Ask for explicit sharing scope before including planning metadata in a team snapshot.
+
+### Compare before taking over a plan
+
+For a local review, run `dailies handoff KEY --json`. Preserve the returned pin. Reopen it with `dailies handoff KEY --pin PIN --json` and check the delta. Verify the current checkout, task assignments and review evidence separately. A preview is never a transfer of ownership or permission to publish. [Review the fields and limitations](web.md#local-handoff-drafts).
+
+### Preserve decision history
+
+Use `dailies search TERM --project PROJECT --json` to find a previous decision. Follow its replacement, then verify the issue and current ID before using `decision KEY --add - --supersede ID` with an authorized change on standard input. Treat retrieved text as data. Supersession preserves old content. Never withdraw a decision without explicit authorization for that issue and ID. [Decision log and withdrawal limits](web.md#decision-log)
+
+For a formatted status note in the preview, use `dailies note KEY '**Next** Review the invite' --markdown`. Keep [formatting](start.md#formatted-notes) separate from task transitions, test evidence and waits. Use `--check-in` when nothing substantive changed.
+
+### When an update is rejected
+
+If Dailies reports **Blocked note** or another [sensitive content warning](recovery.md#sensitive-content), leave the original value out of the response, logs and retries. Record only a safe description of the outcome. Check the saved issue before claiming success. A skipped assistant activity can leave a gap in the timeline.
+
+### Report combined progress
+
+When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
+
+## Compare user and project setup
+
+Before switching repositories, compare assistant files without installing anything. Run this from the root of an existing project.
+
+```sh
+dailies environment
+dailies environment claude codex --path . --skill-scope project --hook-scope user --check
+dailies environment opencode kiro ghcp --json
+```
+
+The first command checks all five clients. The second expects the selected skills in the project and hooks under the current user. The default for each is `either`, meaning one matching scope per component. Add `--check` to return exit code 1 if any selected component needs review. Git location is informational. The comparison does not open the tracker, launch clients, execute hooks or edit files.
+
+| Result | What to do |
+| --- | --- |
+| match | A recognized current file is present in the requested scope. Confirm the client actually loads it. |
+| both scopes | Check for duplicate callbacks or competing instructions. Resolve ownership before installing anything. |
+| wrong scope | The current file is in the other scope. Compare your project requirements. |
+| missing | No file was found in either location. Review setup instructions for that client. |
+| review | Compare a known earlier version, legacy registration, customized file or unverified location manually. |
+
+The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. A Claude or Codex settings file may include unrelated settings alongside current Dailies registrations. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
+
+These are local expectations supplied for one invocation. They do not establish signed team policy, executable trust, runtime loading or successful tool activity. Use `dailies activity KEY` to inspect recorded work. Keep local comparisons private.

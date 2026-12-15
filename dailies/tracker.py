@@ -309,6 +309,11 @@ class Feature:
                 self.sessions[sid]["last"] = e["at"]
         if kind in ("stages", "stage"):
             self.delivery.apply(e)
+        if kind == "correct":
+            if e["id"] is None:
+                self.title = e["title"]
+            else:
+                self.tasks[e["id"]].name = e["title"]
         if kind == "parent":
             self.parent = e["parent"]
         if kind == "policy":
@@ -471,7 +476,7 @@ class Feature:
         delivery = self.delivery
         if delivery.finished:
             require(
-                kind in ("link", "note", "pr", "stage", "record", "parent")
+                kind in ("link", "note", "pr", "stage", "record", "parent", "correct")
                 or (kind == "session" and data["operation"] != "start"),
                 "Delivery complete. Reopen a stage first.",
             )
@@ -490,6 +495,7 @@ class Feature:
             "pr",
             "session",
             "record",
+            "correct",
             "review",
         ):
             raise Error("Feature paused. Use dailies resume first.")
@@ -546,12 +552,41 @@ class Feature:
                 parent=data["parent"],
                 detail="Under " + data["parent"] if data["parent"] else "Removed parent",
             )
+        if kind == "correct":
+            target = data.get("id")
+            require(target is None or type(target) is int, "Choose a task.")
+            previous = self.title if target is None else self.task(target).name
+            values = (data.get("title"), data.get("reason"))
+            require(
+                all(isinstance(v, str) and v.isprintable() and v.strip() and len(v) <= 300 for v in values),
+                "Give a title and reason, each up to 300 printable characters.",
+            )
+            title, reason = (v.strip() for v in values)
+            require(title != previous, "Title unchanged.")
+            emit(
+                id=target,
+                previous=previous,
+                title=title,
+                reason=reason,
+                detail=f"Previously {previous} · {reason}",
+                check_in=True,
+            )
         if kind == "record":
             emit(topic=data["topic"], payload=data["payload"])
         if kind == "note":
             if data.get("id") is not None:
                 self.task(data["id"])
             fields = {"check_in": True} if data.get("check_in") else {}
+            if data.get("markdown"):
+                body = data["detail"]
+                require(
+                    0 < len(body) <= 8192
+                    and body.count("\n") < 128
+                    and body.strip()
+                    and body.replace("\n", "").isprintable(),
+                    "Use printable Markdown up to 8192 characters and 128 lines.",
+                )
+                fields["markdown"] = True
             emit(id=data.get("id"), detail=data["detail"], **fields)
         if kind == "add":
             self._add(data, emit)
@@ -922,29 +957,53 @@ def flow_eta(f, lane, t, samples):
     return "Step history", total
 
 
+def task_sample(task):
+    """Ignore bookkeeping clicks and idle-capped intervals."""
+    if task.status == "done" and task.spans and all(y - x < IDLE for x, y in task.spans):
+        seconds = merged(task.spans)
+        if seconds >= 1:
+            return seconds
+    return None
+
+
+def task_history(leaves):
+    samples = [seconds for a in leaves if (seconds := task_sample(a)) is not None]
+    return len(samples), band(samples)
+
+
+def combine_estimates(estimates, needed, incomplete):
+    complete = estimates and len(estimates) == needed and not incomplete
+    return dict(
+        estimated=len(estimates),
+        unfinished=needed,
+        serial=[sum(part) for part in zip(*estimates, strict=True)] if complete else None,
+        parallel=[max(part) for part in zip(*estimates, strict=True)] if complete else None,
+    )
+
+
 def task_eta(feature, t):
     leaves = feature.leaves()
     todo = [a for a in leaves if a.status != "done"]
-    active = [a for a in todo if a.status == "active"]
     if not leaves:
         return "No tasks", None
     if not todo:
         return "Finished", None
+    return scoped_eta(todo, t, task_history(leaves))
+
+
+def scoped_eta(todo, t, history):
+    """Use same-issue history but charge only the requested unfinished leaves."""
+    active = [a for a in todo if a.status == "active"]
     if any(a.stale(t) for a in active):
         return "Stale task", None
     if any(a.status in ("waiting", "failed") for a in todo):
         return "On hold", None
     if len(active) > 1:
         return "Parallel work", None
-    samples = [
-        merged(a.spans)
-        for a in leaves
-        if a.status == "done" and a.spans and all(y - x < IDLE for x, y in a.spans)
-    ]
-    b = band([x for x in samples if x > 0])
+    count, b = history
     if not b:
         return "Learning", None
     spent = [merged(a.intervals(t)) for a in todo]
     if max(spent) >= b[-1]:
         return "Past range", None
-    return f"{sum(x > 0 for x in samples)} timed tasks", [sum(max(0, d - x) for x in spent) for d in b]
+    return f"{count} timed tasks", [sum(max(0, d - x) for x in spent) for d in b]

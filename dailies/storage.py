@@ -7,7 +7,18 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import hierarchy, rollouts
+from . import (
+    artifacts,
+    decisions,
+    dependencies,
+    file_limits,
+    hierarchy,
+    privacy,
+    roadmap,
+    rollouts,
+    vault,
+    withdrawals,
+)
 from .observations import Observations
 from .reports import overview
 from .tracker import IDLE, Error, Feature, historical, is_routine, require
@@ -15,11 +26,46 @@ from .tracker import IDLE, Error, Feature, historical, is_routine, require
 SCHEMA_VERSION = 6
 
 
+PREFIX = "Issue context · "
+
+
+def description(feature):
+    """Read only dedicated revisions and explicitly marked legacy issue notes."""
+    for event in reversed(feature.events):
+        if event["kind"] != "note" or event.get("id") is not None:
+            continue
+        text = event["detail"]
+        if event.get("context") or text.startswith(PREFIX):
+            return "" if event.get("withdrawn") or event.get("cleared") else text.removeprefix(PREFIX)
+    return ""
+
+
 class Store:
-    def __init__(self, path, *, clock=None, read_only=False, existing=False):
+    def __init__(
+        self, path, *, clock=None, read_only=False, existing=False, _create_vault=False, _staged=False
+    ):
         self.clock = clock or time.time
         self.origin = "Python"
         self.binding = None
+        self.workspace = None
+        if vault.selected(path):
+            require(
+                _staged or not vault.archive(Path(path)),
+                "Restore an encrypted backup to a new workspace before opening it.",
+            )
+            self.workspace = str(Path(path).expanduser().absolute())
+            self.db = vault.connect(
+                path,
+                read_only=read_only,
+                timeout=2 if read_only else 0.25 if existing else 8,
+                create=_create_vault,
+                schema=SCHEMA_VERSION,
+                suffix=".staged" if _staged else ".cipher",
+            )
+            if _create_vault:
+                self._initialize()
+            return
+        require(not vault.selected(Path(path).parent), "Select the .vault directory itself.")
         if read_only or existing:
             mode = "ro" if read_only else "rw"
             uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
@@ -34,6 +80,9 @@ class Store:
             if not path.exists():
                 path.touch(exist_ok=True, mode=0o600)
         self.db = sqlite3.connect(path, timeout=8)
+        self._initialize()
+
+    def _initialize(self):
         schema = self.db.execute("PRAGMA user_version").fetchone()[0]
         if schema > SCHEMA_VERSION:
             self.db.close()
@@ -108,6 +157,7 @@ class Store:
 
     def stage_defaults(self, project, names=(), clear=False):
         """Return effective stages and the managed rollout, if any."""
+        privacy.screen((project, names), "stage defaults")
         require(not (clear and names), "Use either stage names or --clear.")
         require(len(names) == len(set(names)), "Delivery stages must be distinct.")
         with self.db:
@@ -131,6 +181,8 @@ class Store:
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
         # Routine reports belong in the timeline without changing the sidebar's recency.
+        if edges := dependencies.current(f.events):
+            body["dependencies"] = edges
         if is_routine(f.events[-1]):
             body["change_seq"], body["change_at"] = self.db.execute(
                 """SELECT seq,json_extract(event, '$.at') FROM events
@@ -160,7 +212,7 @@ class Store:
             (f.key, f.project, seq, json.dumps(body), json.dumps(durations)),
         )
 
-    def refresh(self, cache, after=0, keys=(), projects=()):
+    def refresh(self, cache, after=0, keys=(), projects=(), *, decode=json.loads, revisions=None):
         sql = "SELECT revision,feature,body FROM summaries WHERE revision>?"
         values = [after]
         for field, items in (("feature", keys), ("project", projects)):
@@ -168,7 +220,9 @@ class Store:
                 sql += " AND " + field + " IN (" + ",".join("?" for _ in items) + ")"
                 values.extend(items)
         for seq, key, body in self.db.execute(sql, values):
-            row = json.loads(body)
+            if revisions is not None:
+                revisions[key] = seq
+            row = decode(body)
             # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
             # affected rows until the next write replaces the cached projection.
             gate = row.get("gate")
@@ -194,7 +248,36 @@ class Store:
             for (e,) in self.db.execute("SELECT event FROM events WHERE feature=? ORDER BY seq", (key,))
         )
 
+    def identify(self, detail):
+        """Attach local references to a selected issue without changing stored events."""
+        source, first = self.db.execute(
+            "SELECT value, (SELECT min(seq) FROM events WHERE feature=?) FROM metadata WHERE key='source'",
+            (detail["key"],),
+        ).fetchone()
+        # The source and creation sequence survive backup and summary rebuild.
+        # Never derive the identity from user names, task titles or external refs.
+        workspace = uuid.uuid5(uuid.NAMESPACE_URL, f"dailies:workspace:{source}")
+        issue = uuid.uuid5(workspace, f"issue:{first}")
+        detail["workspace_id"] = str(workspace)
+        detail["issue_id"] = str(issue)
+        for task in detail["tasks"]:
+            task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
+
     def write(self, key, action, actor, now=None, **data):
+        require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
+        privacy.screen((key, actor, self.origin), "issue identity")
+        privacy.screen(
+            data,
+            {
+                "note": "note",
+                "decision": "decision",
+                "link": "link",
+                "record": "observation",
+                "roadmap": "planning fields",
+            }.get(action, "issue update"),
+        )
+        if action == "attach" and data.get("add"):
+            data["add"] = artifacts.prepare(data["add"])
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             feature = self.read(key)
@@ -207,6 +290,8 @@ class Store:
                 )
             if (expected := data.pop("expected_events", None)) is not None:
                 require(expected == len(feature.events), "Issue changed. Refresh and try again.")
+            if action == "correct":
+                require(type(expected) is int, "Supply the current issue revision.")
             t = self.clock() if now is None else now
             if feature.events:
                 require(t >= feature.events[-1]["at"], "Clock moved backwards. Check the system time.")
@@ -263,8 +348,80 @@ class Store:
                 changes[0].update({flag: True, "detail": detail})
                 self.append(feature, changes)
                 return changes
+            context = data.pop("description", None) if action in ("plan", "describe") else None
             was_finished = feature.delivery.finished
-            changes = feature.change(action, t, actor, **data)
+            if action == "describe":
+                require(feature.key and context is not None, "Choose an existing issue and a description.")
+                changes = []
+            elif action == "client-feedback":
+                from . import client_board
+
+                changes = client_board.record_feedback(self, feature, t, actor, **data)
+                if changes[-1]["payload"].get("duplicate"):
+                    return changes
+            elif action == "thread":
+                from . import discussions
+
+                entry = discussions.change(self.db, feature, t, self.origin, **data)
+                if entry.get("duplicate") or entry.get("private"):
+                    return [dict(payload=entry)]
+                changes = feature.change(
+                    "record", t, actor, data["user"], topic=discussions.TOPIC, payload=entry
+                )
+                changes[0].update(detail="Discussion · " + entry["action"], check_in=True)
+            elif action == "attach":
+                require(feature.key, "Unknown issue.")
+                item = artifacts.change(
+                    self.db,
+                    key,
+                    rules=file_limits.effective(
+                        self.db, feature, t, measure=bool(data.get("add") or data.get("restore"))
+                    ),
+                    author=data.get("user") or actor,
+                    at=t,
+                    origin=self.origin,
+                    **data,
+                )
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=artifacts.TOPIC, payload=item
+                )
+                changes[0].update(detail="Local attachment " + item["action"], check_in=True)
+            elif action == "decision":
+                metadata = decisions.change(self.db, key, t, actor, self.origin, **data)
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=decisions.TOPIC, payload=metadata
+                )
+                changes[0]["detail"] = "Decision " + metadata["action"]
+            elif action == "shift":
+                from . import shifts
+
+                state = shifts.transition(self, feature, t, **data)
+                changes = feature.change(
+                    "record", t, actor, data["user"], topic=shifts.TOPIC, payload=state
+                )
+                changes[0].update(shift=True, detail="Shift · " + state["operation"])
+            elif action == "depends":
+                edges = dependencies.revise(
+                    self.db,
+                    feature,
+                    add=data.get("add"),
+                    remove=data.get("remove"),
+                    condition=data.get("condition"),
+                )
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
+                )
+                changes[0].update(dependency=True, detail="Dependencies updated")
+            elif action == "roadmap":
+                plan = roadmap.revise(feature.events, data)
+                changes = feature.change(
+                    "record", t, actor, data.get("user", ""), topic=roadmap.TOPIC, payload=plan
+                )
+                changes[0].update(planning=True, detail="Roadmap updated")
+            else:
+                changes = feature.change(action, t, actor, **data)
+            if action == "note":
+                changes[0]["nonce"] = uuid.uuid4().hex
             if action == "plan" and defaults:
                 changes += feature.change("stages", t, actor, user=data.get("user", ""), names=defaults)
             if action == "plan":
@@ -277,20 +434,50 @@ class Store:
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)",
                     (project, json.dumps(data["names"])),
                 )
+            if context is not None:
+                require(
+                    isinstance(context, str)
+                    and len(context) <= 2000
+                    and context.replace("\n", "").isprintable()
+                    and context.count("\n") < 32
+                    and (context.strip() or action == "describe" and context == ""),
+                    "Use up to 2,000 printable characters and 32 lines.",
+                )
+                revision = feature.change(
+                    "note",
+                    t,
+                    actor,
+                    data.get("user", ""),
+                    detail=PREFIX + context.strip() if context else "Issue description cleared",
+                    check_in=True,
+                    markdown=True,
+                )
+                revision[0].update(context=True, cleared=not context, nonce=uuid.uuid4().hex)
+                changes += revision
             if was_finished and action == "stage" and data.get("reopen"):
                 binding = rollouts.current(self.db, feature.project)
                 if binding:
                     changes.append(rollouts.transition(feature, binding, t))
-            self.append(feature, changes)
+            seq = self.append(feature, changes)
+            if action == "note":
+                # Resolve under the same writer lock. Another client may append
+                # immediately after commit, before the CLI prints a receipt.
+                uid = withdrawals.identity(withdrawals.source(self.db), seq, key, changes[0])
+                return [dict(changes[0], note=uid)]
+            if action == "decision" and data.get("redact"):
+                withdrawals.receipt(self.db, "decision", data["redact"])
             return changes
 
     def append(self, feature, changes):
         """Append inside the caller's transaction and update the same projection."""
+        privacy.screen(changes, "event")
         self.db.executemany(
             "INSERT INTO events(feature,event) VALUES (?,?)",
             [(feature.key, json.dumps(e)) for e in changes],
         )
-        self.publish(feature, self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
+        seq = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        self.publish(feature, seq)
+        return seq
 
     def latest_sequence(self) -> int:
         return self.db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]
@@ -309,6 +496,8 @@ class Store:
         batch = []
         for seq, key, project, raw in rows:
             event = json.loads(raw)
+            if event.get("shift"):
+                event["payload"] = {"operation": event["payload"]["operation"]}
             batch.append(
                 {
                     "schema": "dailies.event.v1",

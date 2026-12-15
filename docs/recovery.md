@@ -87,7 +87,7 @@ Confirm that the project hold has cleared. Check individual gates and collect fr
 
 ## Restart integrations deliberately
 
-The restored copy retains the database identity and named hook checkpoints. A downstream consumer may already have processed later events from the old writer. Compare the last acknowledged event IDs with the recovered history and reconcile missing or overlapping records before restarting hooks. Avoid running the original and restored files as parallel publishers.
+Review the [publication pause](#pause-publication) before restarting any publishers. The restored copy retains the database identity and named hook checkpoints. A downstream consumer may already have processed later events from the old writer. Compare the last acknowledged event IDs with the recovered history and reconcile missing or overlapping records before restarting hooks. Avoid running the original and restored files as parallel publishers.
 
 A snapshot does not include files outside SQLite, such as custom templates, separately exported reports, original YAML or a maintainer's signing key. Retain these according to your team's own process.
 
@@ -107,3 +107,205 @@ summaries **only in the disposable copy**, and restores into a new file. The ord
 and the complete JSON results of `list` and `show` must match the original, which is checked again
 after recovery. File paths and SQLite page layouts can differ. This fixture has no managed policy.
 For managed projects, the separate recovery hold described above still applies.
+
+## Storage check
+
+The preview command `dailies storage-check --json` reports an inventory for the selected local database. It never starts a migration. **Existing databases and ordinary backups remain unencrypted by Dailies.** The command always returns `ready: false`. A successful exit means it produced a report.
+
+- The byte count includes SQLite sidecars. The free-space estimate compares space on the same volume with two additional copies for staging and backup. Changing data, filesystem quotas, encryption overhead and separate destinations can change actual requirements.
+- For a live database, the check skips SQLite inspection if it finds WAL mode or journal files. Leave these files in place. Never sync or move them independently.
+- To check an existing private offline backup, run `DAILIES_DB=/absolute/path/to/backup.db dailies storage-check`. Keep writers stopped. The preview checks for the current schema number and three core tables, then runs SQLite’s quick check on rollback-mode snapshots. This cannot verify every event, establish provenance or prove recovery.
+- An unchecked, inaccessible or unfamiliar file needs investigation. Keep the original. A protected migration still requires a supported provider, key recovery, a verified encrypted backup, a writer lock and tested recovery from interrupted cutover.
+
+## Development rehearsal
+
+Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS and x86-64 Ubuntu. It takes no workspace argument and ignores `DAILIES_DB`.
+
+```text
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+python -B -m tools.storage_drill
+```
+
+The rehearsal creates synthetic issues in a temporary directory and exports two revisions. It sets the schema version explicitly, compares every table after reopening in a child process and checks a restored copy with an independent temporary key. It also checks competing writers, memory temp mode, the absence of a known text marker in journal and WAL files, and rejection of a wrong key or ordinary SQLite reader.
+
+An exiting child tests the moments before and after replacement of a closed encrypted file. This does not simulate a power failure or establish durable recovery. A marker check cannot establish confidentiality. The rehearsal is separate from the opt-in workspace below. It does not migrate user data. Never point rehearsal code at real records.
+
+## Protected workspaces
+
+**Preview for synthetic data only.** The optional provider encrypts the SQLite database of a new workspace. It does not upgrade your default database, encrypt earlier exports, or provide a recovery key. Loss of access to the original OS key service can mean permanent data loss. Use a disposable OS account for evaluation.
+
+From the preview checkout, in an isolated Python 3.13 environment, install the optional dependencies with `python -m pip install '.[protected]'`. Use macOS Keychain or a Linux desktop with an unlocked Secret Service in the same login session. Creating a workspace adds an entry to that service. No alternative credential backend is selected automatically.
+
+In a fresh shell, pick an unused absolute directory under a private local parent. Do not use a synced folder. These commands create a real workspace and an OS key entry.
+
+```text
+dailies vault-create "$HOME/Practice.vault"
+export DAILIES_DB="$HOME/Practice.vault"
+dailies info --json
+dailies plan EX-1 "Try a private plan" --project Practice
+dailies list
+dailies web --no-open
+```
+
+Check for `"protected": true` and schema 6 before entering sample work. Select the **directory** in every client, including the environment that launches your assistant. Use a matching preview CLI throughout. A shell without that setting continues to use the ordinary store. An older SQLite client cannot open the directory as a database.
+
+The workspace uses a random 256-bit key kept in the OS key service, an encrypted SQLCipher database and in-memory SQLite temp storage. The client checks the key and schema on open. Missing keys, missing data, unavailable providers and unexpected schemas stop access. Keep the original directory and account intact. Do not remove journals or initialize a replacement. A failed creation can leave a directory or key entry. Do not reuse that path.
+
+Plaintext backup and restore, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or automatic migration.
+
+## Encrypted backup
+
+For a new protected workspace, keep a separate encrypted backup under the same OS account. Each backup and restored workspace has a different random key. This can recover a damaged database when the backup and its OS key remain available. It cannot recover a lost keychain. Test with synthetic data only.
+
+Use absolute paths in a private local directory. The example assumes the practice workspace above exists. Each destination must be unused.
+
+```text
+DAILIES_DB="$HOME/Practice.vault" dailies backup "$HOME/Day1.backup.vault" --json
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Day1.backup.vault" --json
+DAILIES_DB="$HOME/Recovered.vault" dailies info --json
+DAILIES_DB="$HOME/Recovered.vault" dailies list
+```
+
+The backup reads a consistent transaction, creates a separately keyed copy, reopens it, checks SQLite and SQLCipher integrity and compares every table. Only the verified copy gets a finished filename. Restoration repeats these checks, rebuilds issue summaries and applies the same policy recovery holds used for ordinary restores. The archive stays separate from active workspaces.
+
+Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.
+
+## Offline conversion
+
+Use this preview with synthetic data and a trusted offline schema 6 backup you created yourself. Do not point it at a running database, an unfamiliar attachment or a shared folder. You need the protected dependencies and a working OS key service. Reserve room for both the new archive and the restored workspace.
+
+1. Stop writers, including watch processes, hooks and the local web server. Confirm the selected ordinary database with `dailies info --json`. Follow the [backup steps](#before-an-upgrade) above. That original backup is readable plaintext and needs a private location.
+2. Check the offline file using `DAILIES_DB="$HOME/Before.db" dailies storage-check --json`. Require schema 6, no sidecars and a passed quick check. The report still says `ready: false` because it cannot authorize a cutover.
+3. Use the commands below in separate CLI processes. Replace the paths with your own unused absolute paths. The importer only reads the named snapshot. It stages rows in new application-defined tables, checks the copy and exposes the finished archive only after verification.
+4. Compare events, links, decisions, waits, milestones and issue counts. Check the policy hold and repeat reviews where required. Keep the original and archive intact on any discrepancy.
+
+```text
+dailies vault-import "$HOME/Before.db" "$HOME/Before.backup.vault" --json
+DAILIES_DB="$HOME/After.vault" dailies restore "$HOME/Before.backup.vault" --json
+DAILIES_DB="$HOME/After.vault" dailies info --json
+DAILIES_DB="$HOME/After.vault" dailies list --json
+```
+
+There is no in-place replacement. No old client, hook or running process is switched by this command. A writer still using the original could create divergent history. Keep sharing disabled, retain the original files under your organization’s retention policy and check every client before considering a switch. The archive depends on its original OS key service. If conversion is interrupted, leave the incomplete directory alone and retry with a new name. If restoration is interrupted, restore again from the verified archive to another unused directory.
+
+If you previously used `team-send`, conversion preserves the last recorded
+grant epoch and the encrypted batches retained in the publisher queue.
+Restoring them does not resume publication. Protected workspaces cannot
+send or replay batches. Keep the original publisher offline while comparing
+the copies. Do not run two publishers for one stream. A partial queue schema
+or an unfamiliar table stops conversion. Keep the original snapshot and
+retry with a compatible version and an unused destination.
+
+### Interrupted restore
+
+Only the final rename publishes the verified file in the new directory. If a process stops before reporting success, run `dailies info --json` with `DAILIES_DB` set to the new destination. A locked or incomplete destination must stay unused. Check key access and retry from the original archive into another unused directory. If the workspace opens, verify its history and holds before use. The process-interruption rehearsal does not establish power-loss durability.
+
+## Sensitive content
+
+The preview checks issue updates locally before saving. This includes Markdown notes, decisions, links, planning fields, structured observations and task edits from the dashboard. Checks also run on milestone drafts and approvals, assistant branch activity, outgoing hook pages, team snapshots and status reports.
+
+A rejection such as **Blocked note** identifies the field and reason. Remove the value and describe the work instead, for example “Rotated the staging credential.” Use a reference to an approved internal record if needed. Avoid pasting sensitive data into a command, since shell history can retain it even if the write fails.
+
+- Checks recognize common password and API key assignments, private key headers, authorization values, some token formats and URLs containing credentials. Ordinary examples can trigger a warning. Encoded values, unfamiliar formats and personal or financial information can pass through.
+- Existing records remain readable. Backups and restores preserve original data. This check does not scrub earlier exports, scan file contents or provide comprehensive data loss prevention.
+- If sensitive material was already recorded, pause sharing, contact the authorized owner to revoke or rotate exposed credentials, and follow your incident process. Include previous recipients, backups and synced folders in the review. Replacing a report cannot recall existing copies.
+
+## Withdraw a note
+
+Stop sharing and check retention requirements first. Use this only with authority to change the local record. The command targets issue notes, including task notes, check-ins and Markdown. It cannot remove text copied into other fields.
+
+**Preview JSON change.** A successful `dailies note` now prints a receipt instead of repeating the note body. Save the returned ID for withdrawal. With `--json`, read `note` for that ID, `id` for the optional task number, `at` for time and `kind` for the event type. Markdown and check-in flags appear when enabled. The receipt omits `detail` and actor labels. Explicit timeline and event reads still include saved bodies.
+
+1. Run `dailies withdraw APP-42` outside an assistant session. The list shows newest first, with ID, state, local time and task number. It omits note text. Use `--json` for precise timestamps.
+2. Check the issue and time. Run `dailies withdraw APP-42 --note ID` with the exact identifier. This replaces the body with **[Note withdrawn]**, retains the original attribution and appends a withdrawal event. There is no undo command.
+3. Run the listing again and verify **withdrawn**. Refresh open dashboards and check previously shared reports separately. Consumers that already received the note must process the new withdrawal event and remove their own copies.
+4. Preserve the private receipt directory at `~/.local/share/dailies/withdrawals/` separately from the database. A receipt holds an event position and opaque identifier, including for protected workspaces. The body stays out of the receipt. A receipt write failure rolls back the database update. After an interruption, check status and retry the same ID if still available.
+
+**Before recovery**, confirm the account still has its latest receipts. Dailies checks local receipts during `restore` for both SQLite and SQLCipher before rebuilding summaries. A malformed receipt stops recovery. A missing directory or deleted receipt can be indistinguishable from no withdrawal. Keep restored work isolated until reconciled. Older clients, opening a file directly, other accounts, already open copies and external publications can still expose the original text.
+
+This is logical withdrawal. It leaves original archives unchanged and cannot guarantee erasure from disk, SQLite journals or previously exported data. Follow your incident and records procedures for those copies. New decision redactions also create local receipts. [Verify a withdrawn revision](web.md#decision-log) by its stable ID. Redactions made before this feature have no receipt. Check older archives before using them.
+
+Check [named hook delivery](hooks.md#check-withdrawal-delivery) with `dailies withdraw APP-42 --status ID`. A filtered subscription can skip the withdrawal even after processing newer work.
+
+## Pause publication
+
+When an incident needs review, first check `dailies info` and confirm the workspace. Stop older publishers and run `dailies sharing pause` outside a launched assistant session. Save the returned ID. Use a separate pause for each incident. The tracker stores the ID, operator label, time and reason category separately from issue activity. Keep sensitive details out of operator labels.
+
+| Command | Result |
+| --- | --- |
+| `dailies sharing status` | Show active pauses and their IDs |
+| `dailies sharing history` | Include earlier releases and reviewer labels |
+| `dailies sharing resume ID` | Release that specific pause after review |
+
+Add `--json` for automation. Read `publication`, `active` and `pauses`. A successful resume can still leave other pauses active. Protected workspaces keep publication disabled independently.
+
+A pause applies to the entire selected local workspace. It blocks `share`, `publish`, `hook`, `events` and `milestones export`. Local work, timeline reads, withdrawal, status checks and private backups remain available. A running publisher checks again before its next delivery. Stop and inspect any in-flight processes because a delivery already under way can finish. A paused report remains in place until separately handled. Restart workers explicitly after all reviews are complete.
+
+**Restored copies** of ordinary databases now start with their own review pause, including when the backup predates this feature. A backup taken during an incident also carries the existing pauses. Verify withdrawal receipts, downstream checkpoints, approved destinations and outstanding retention obligations before releasing each pause. Directly opening a backup skips restore checks. Keep backups private.
+
+**Boundaries.** This operational control applies to this version of Dailies. Other clients, direct database access, shell redirection, prior exports and third-party systems remain outside it. A local operator label cannot prove authorization. Follow your incident process for access restrictions, holds and remote remediation.
+
+### Confirm restored policies
+
+Run `dailies sharing status` in the restored workspace. The JSON field `pending_projects` lists projects awaiting confirmation for an active restore pause. For each project, obtain its current signed package and independently confirm the rollout number with the policy maintainer. A backup can contain an older, still valid package.
+
+For example, if the maintainer confirms rollout 43 for Portal, run
+
+```sh
+dailies policy preview Portal portal-43.json --checkpoint 43
+dailies policy apply Portal portal-43.json --checkpoint 43
+dailies sharing status
+```
+
+Preview leaves the hold in place. A rollback uses a newly signed, higher rollout containing the earlier rules. Confirm each managed project, including projects with no open issues. Only then can you release the restore pause by ID. Review all other pauses separately. Keep publication paused if you cannot confirm current rules or device authorization. A local checkpoint does not verify device membership or revoke a lost device.
+
+## Local storage
+
+Open **Help → Local storage** in the local web app, or run the following from your shell.
+
+```sh
+dailies storage
+dailies storage --reserve-mib 1024 --json
+```
+
+The reserve is a comparison for this measurement. It defaults to zero. It does not change policy or guarantee capacity. A negative headroom means free space is below the requested reserve. Use **Measure again** after changing the number or freeing space.
+
+Dailies checks filesystem metadata for the database and its SQLite sidecars without opening the database, unlocking a vault or walking the rest of the disk. Allocated bytes are reported by the filesystem and can differ from file length. Sparse files, compression, clones and snapshots can affect physical use. Unsupported allocation counters appear as unknown. The file set can change while a writer runs. Retry if measurement is incomplete.
+
+These figures exclude other workspaces, private backups, caches, exports and cloud quotas. They cannot tell you how much a deletion would free. Keep all database files together. Never remove a journal, shared-memory file or write-ahead log to free space. Use the separate `storage-check` command for offline migration readiness.
+
+### Database pages
+
+Choose **Inspect database pages** in **Help → Local storage**, or run
+`dailies storage --breakdown --json`. This extra step opens the current store
+read-only and can unlock a protected workspace. It does not migrate an old
+database. A failed inspection keeps the filesystem figures available and
+returns exit status 1 from the CLI.
+
+The four rows describe a single logical database snapshot.
+
+| Row | What counts |
+| --- | --- |
+| Attachments | Every stored file body, including older inline revisions. Shared content counts once within its issue. |
+| Profile photos | Saved thumbnail bytes, excluding the original images. |
+| Other data and overhead | Everything else in occupied pages, including work history, indexes and unused space within live pages. |
+| Reusable inside SQLite | Whole pages available for reuse by future writes. They stay in the database file. |
+
+These rows add up to the logical page capacity. Never add them to the physical
+allocation above. A write in the journal may already be visible in the logical
+snapshot. Filesystem measurements can also change during the inspection.
+
+The check reads lengths for at most 50,001 rows per file or thumbnail table.
+Above 50,000 rows the affected category and the remaining overhead are unknown.
+The report contains no issue titles, paths, file contents or viewer names.
+Use the ordinary storage check for routine monitoring.
+
+### Daily growth
+
+For an ordinary local workspace, run `dailies storage --record-day` at about the same time each day. Use `dailies storage --import-day` on days with a one-off import. Repeat measurements replace today's UTC sample and preserve its import flag. The next save drops observations older than 30 days. There is no background scan or automatic cleanup.
+
+Read the results with `dailies storage --reserve-mib 1024`, add `--json` for automation, or open **Help → Local storage**. Reading never records a sample. A 7- or 30-day delta compares current allocated bytes with the exact baseline date. It includes changes in journals, which can shrink after a checkpoint. Missing dates stay unknown.
+
+The reserve estimate uses **volume-wide free space**, including other applications. It divides current headroom by the median daily loss, rounded up to whole days. It requires eight consecutive UTC samples ending today with no import flags and positive losses between half and twice their median. A change since the latest sample larger than twice the median also hides the estimate. A reached reserve has zero days left. This estimate cannot predict sudden writes or guarantee capacity.
+
+Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.

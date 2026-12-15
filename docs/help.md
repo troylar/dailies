@@ -14,6 +14,26 @@ Run `dailies watch` directly in an interactive terminal with no pipe or redirect
 
 Use `dailies show KEY` and `dailies sessions KEY` to find the owner. Ask that person or tool to release its claim with `dailies pause KEY ID`. Then claim it with `dailies start KEY ID`. A stale task can be reclaimed with `start` after confirming that work has stopped.
 
+## A timed command was interrupted
+
+When the CLI receives Ctrl+C or a normal SIGTERM on macOS or Linux, it asks
+the direct child to stop, waits up to five seconds and ends the timer as
+**Stopped**. A child still running after that grace period is killed.
+The wrapper returns 130 for Ctrl+C or 143 for SIGTERM. Check any background
+processes launched by the child separately.
+
+A forced shutdown or an uncatchable signal can leave a timer running.
+Check `dailies activity KEY` and confirm that the command has exited. Once
+the last heartbeat is over 90 minutes old, use the original step and lane
+to record the interruption. For example, for a step named unit-tests on
+the regression lane, run
+
+```sh
+dailies end KEY unit-tests stopped "Process interrupted" --lane regression
+```
+
+Retry the command on that lane to record a fresh result.
+
 ## My test passed but the task is still open
 
 Inspect `dailies activity KEY`. A timed command only records the step outcome. Confirm the result and use `dailies result KEY ID pass "Evidence"` for a test task or `dailies done KEY ID "Evidence"` for an ordinary task.
@@ -58,7 +78,7 @@ Check `command -v dailies`, `dailies --version` and the version in the dashboard
 | --- | --- |
 | `DAILIES_DB` | `~/.local/share/dailies/dailies.db` |
 | `DAILIES_USER` | Local login label |
-| `DAILIES_UPDATE_CHECK` | Set to `0` to disable automatic dashboard checks |
+| `DAILIES_UPDATE_CHECK` | Set to `1` to opt into daily PyPI checks in the preview. Use `0` to disable them on 0.5.0. |
 | `DAILIES_ORIGIN` | Update source supplied by the launcher or reporting tool |
 | `DAILIES_AGENT` | Tool label. Defaults to the reporting person on writes |
 | `DAILIES_LANE` | `default` |

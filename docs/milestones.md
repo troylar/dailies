@@ -113,3 +113,47 @@ A handwritten starter plan like the example can omit both `source` and `base` be
 ## Upgrading an existing installation
 
 Schema 4 added milestone plan history. The development checkout upgrades the database to schema 6 on first ordinary open and preserves feature events and plans. Older clients refuse a newer schema, so update the tools using the same file together. [Back up the database](recovery.md#before-an-upgrade) before upgrading. The revision history is local to that database. Existing feature hooks continue to receive feature events, and `milestones history --json` provides the separate plan history.
+
+## Follow a whole issue
+
+In a draft, use `all` for an issue whose current tasks belong together. For example, inside one milestone you can write
+
+```yaml
+tasks:
+  API-24: all
+  WEB-14: [2, 6]
+```
+
+Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
+
+## Remaining task time
+
+Select a project in **Briefing** or **Portfolio**, or run `dailies milestones show PROJECT`.
+In Briefing, tab to a milestone and press Enter. Portfolio opens with focus on the
+milestone heading. Press Tab to reach its first issue when one is available.
+
+The project includes unassigned tasks. Each milestone counts only its current leaves.
+A task can belong to only one milestone. Splitting one issue across two goals never
+makes its tasks run faster in the project estimate.
+
+For example, suppose the last three timed tasks on an issue took 2, 3 and 4 minutes.
+If two goals each have one queued task from that issue, each shows 2–4 minutes.
+The project shows 4–8 minutes even with full parallelism. With a second independent
+issue needing 5–7 minutes, sequential work takes 9–15 minutes and the ideal parallel
+case takes 5–8 minutes. Neither predicts a ship date. Reviews, future waits and
+dependencies can add time.
+
+- Each unfinished issue needs three completed leaves with valid timing in the same issue.
+  Subsecond totals and intervals capped by the idle limit are excluded. The low,
+  median and high samples come from the issue's historical duration distribution.
+  Each remaining task gets that range less its recorded active time, floored at zero.
+- **Learning** means more timed completions are needed. Record actual starts and
+  finishes. **Past range** means at least one task reached the high estimate.
+  Stale, paused, waiting, failed or concurrently active tasks within the same
+  scope can also prevent a forecast. Review retired scope before relying on a range.
+- The project withholds estimates if any issue has no tasks. An unaffected milestone
+  can still show its own estimate. All-project counts stay separate from project timing.
+- With `--json`, inspect `forecast` on the project, each milestone and the unassigned
+  group. The `serial` and `parallel` arrays hold low, midpoint and high seconds, or
+  null when unavailable. Check `gaps`, `unplanned`, `scope_changed`, `estimated`
+  and `unfinished` before using a range.

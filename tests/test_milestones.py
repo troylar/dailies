@@ -54,6 +54,16 @@ class MilestoneTest(unittest.TestCase):
     def run_action(self, operation="show", **kwargs):
         return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
 
+    def test_whole_issue_draft_is_frozen_at_review(self):
+        doc = plan()
+        doc["milestones"][0]["tasks"] = {"A": "all"}
+        self.run_action("draft", document=doc)
+        self.assertEqual(doc["milestones"][0]["tasks"], {"A": "all"})
+        self.assertEqual(self.run_action("export", draft="v1")["milestones"][0]["tasks"], {"A": [1, 2]})
+        self.run_action("apply", draft="v1")
+        self.write("A", "add", name="Follow up")
+        self.assertEqual(self.run_action()["milestones"][0]["total"], 2)
+
     def apply(self):
         self.run_action("draft", document=plan())
         return self.run_action("apply", draft="v1")

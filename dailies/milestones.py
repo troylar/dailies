@@ -3,13 +3,13 @@
 import hashlib
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from . import policy
-from .tracker import IDLE, Feature, require
+from . import policy, privacy, sharing
+from .tracker import IDLE, Feature, combine_estimates, require, scoped_eta, task_history
 
 
 def load_plan(path):
@@ -36,6 +36,13 @@ def validate(doc, project, leaves):
     goals = doc.get("milestones")
     require(isinstance(goals, list), "Expected a list of milestones.")
     ids, names, assigned = set(), {"unassigned"}, set()
+    goals = [
+        dict(g, tasks=g["tasks"].copy()) if isinstance(g, dict) and isinstance(g.get("tasks"), dict) else g
+        for g in goals
+    ]
+    by_issue = {}
+    for issue, task_id in leaves:
+        by_issue.setdefault(issue, []).append(task_id)
     for goal in goals:
         require(
             isinstance(goal, dict) and goal.keys() == {"id", "name", "goal", "tasks"},
@@ -55,6 +62,8 @@ def validate(doc, project, leaves):
         names.add(goal["name"].casefold())
         require(isinstance(goal["tasks"], dict), "Map each feature to a list of leaf IDs, or use {}.")
         for key, tasks in goal["tasks"].items():
+            if tasks == "all":
+                tasks = goal["tasks"][key] = sorted(by_issue.get(key, []))
             require(
                 policy.label(key) and isinstance(tasks, list) and tasks, "Expected a feature and task IDs."
             )
@@ -112,6 +121,9 @@ class FeatureScope(NamedTuple):
     today: Counter
     children: dict
     identity: bytes
+    unfinished: dict
+    history: tuple
+    paused: bool
 
 
 def day_scope(feature, midnight):
@@ -160,7 +172,16 @@ def project_tasks(feature, midnight):
     tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
     identity = hashlib.sha256(json.dumps([feature.key, feature.title, tree]).encode()).digest()
     children = {t.id: t.children for t in feature.tasks.values() if t.children}
-    return FeatureScope(tasks, today, children, identity)
+    leaves = feature.leaves()
+    return FeatureScope(
+        tasks,
+        today,
+        children,
+        identity,
+        {a.id: a for a in leaves if a.status != "done"},
+        task_history(leaves),
+        feature.paused,
+    )
 
 
 class ProjectScope:
@@ -280,6 +301,8 @@ class Project:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
             now = self.store.clock() if now is None else now
+            if operation == "export":
+                sharing.permit(self.store)
             if operation == "history":
                 return {"project": self.project, "history": self._history()}
             if operation == "show":
@@ -312,6 +335,7 @@ class Project:
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
             latest, _ = self._latest(False)
             if operation == "draft":
+                privacy.screen((self.project, user, agent, document), "milestone draft")
                 goals = validate(document, self.project, leaves)
                 # A handwritten first plan may omit both fields. Exported plans
                 # are tied to the original database, even before any approval.
@@ -349,6 +373,7 @@ class Project:
                 goals = json.loads(raw)
                 stale = base != draft_base
                 if operation == "apply":
+                    privacy.screen((user, goals), "milestone approval")
                     require(approved is None, "This plan was already applied.")
                     require(
                         not stale and revision == latest,
@@ -373,14 +398,36 @@ class Project:
             )
             return result
 
+    def _forecast(self, tasks, now, changed, unplanned=0):
+        by_issue = defaultdict(list)
+        for task in tasks:
+            if task["status"] != "done":
+                key = task["feature"]
+                by_issue[key].append(self.scope.features[key].unfinished[task["task"]])
+        estimates = []
+        gaps = Counter()
+        for key, todo in by_issue.items():
+            scope = self.scope.features[key]
+            reason, eta = ("Paused", None) if scope.paused else scoped_eta(todo, now, scope.history)
+            if eta:
+                estimates.append(eta)
+            else:
+                gaps[reason] += 1
+        return dict(
+            **combine_estimates(estimates, len(by_issue), changed or unplanned),
+            gaps=dict(gaps),
+            unplanned=unplanned,
+            scope_changed=bool(changed),
+        )
+
     def _report(self, goals, leaves, today, base, active, now):
         groups = {g["id"]: dict(id=g["id"], name=g["name"], goal=g["goal"], tasks=[]) for g in goals}
         groups[None] = dict(
             id=None, name="Unassigned", goal="Choose a milestone in the next draft.", tasks=[]
         )
         mapping = assignments(goals)
-        for ref, task in sorted(leaves.items()):
-            groups[mapping.get(ref)]["tasks"].append(task)
+        for ref in sorted(leaves):
+            groups[mapping.get(ref)]["tasks"].append(leaves[ref])
         retired = list(self._retired(mapping, leaves))
         for group in groups.values():
             group.update(totals(group["tasks"]))
@@ -390,6 +437,8 @@ class Project:
             group["scope_changes"].append(ref)
             # Don't present a smaller denominator as an approved completion.
             group["percent"] = None
+        for group in groups.values():
+            group["forecast"] = self._forecast(group["tasks"], now, group["scope_changes"])
         unassigned = groups.pop(None)
         return dict(
             project=self.project,
@@ -398,6 +447,9 @@ class Project:
             at=now,
             today=today,
             totals=totals(list(leaves.values())),
+            forecast=self._forecast(
+                leaves.values(), now, retired, sum(not s.tasks for s in self.scope.features.values())
+            ),
             milestones=list(groups.values()),
             unassigned=unassigned,
             retired=retired,

@@ -1,5 +1,6 @@
 "use strict";
 const $ = (selector) => document.querySelector(selector);
+const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const appearance = $("#appearance");
 const themes = ["system", "light", "dark"];
 function setTheme(value) {
@@ -77,9 +78,60 @@ function tone(status) {
 }
 
 const route = new URLSearchParams(location.hash.slice(1));
+const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(Boolean).slice(0,25));
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
 const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
+const statusLabels={planning:"Planning",ready:"Ready",active:"Active",blocked:"Blocked",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
+const progressStates=["active","workflow-pending","delivery-pending"];
+const statusGroups={open:Object.keys(statusLabels).filter(s=>s!=="delivered"),"in-progress":progressStates,done:["delivered"]};
+let issueStatuses=[...new Set((route.get("status")||"").split(",").filter(s=>Object.hasOwn(statusLabels,s)||Object.hasOwn(statusGroups,s)))];
+function showStatuses(){
+  $("#status-filter").hidden=view!=="work";
+  const value=issueStatuses.join(",");
+  const custom=!["","in-progress","done"].includes(value);
+  for(const button of document.querySelectorAll("#status-filter [data-state]"))
+    button.setAttribute("aria-pressed",String(button.dataset.state===value));
+  $("#pick-status").setAttribute("aria-pressed",String(custom));
+  const current=$("#current-status");
+  current.hidden=!custom;
+  const label=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"In progress",done:"Done"})[s]).join(", ");
+  current.textContent=label+" ×";
+  current.setAttribute("aria-label","Clear status filter: "+label);
+}
+function applyStatuses(states){
+  issueStatuses=states;
+  $("#list").scrollTop=0;
+  setSelection("");
+  showStatuses();
+  filter();
+}
+function pickStatuses(){
+  const dialog=document.createElement("dialog");
+  dialog.id="status-dialog";
+  dialog.setAttribute("aria-labelledby","status-title");
+  const chosen=new Set(issueStatuses.flatMap(s=>statusGroups[s]||[s]));
+  dialog.innerHTML=`<form method="dialog">
+    <h2 id="status-title">Filter by status</h2>
+    <p>Show any selected status. Done means delivered. An issue with all tasks done can still be awaiting release.</p>
+    <div class="status-picks"><button type="button" class="text-action" data-open-only>All except delivered</button>
+      <button type="button" class="text-action" data-reset>Clear</button></div>
+    <div class="state-grid">${Object.entries(statusLabels).map(([key,label])=>`<label><input type="checkbox" value="${key}" ${chosen.has(key)?"checked":""}>${label}</label>`).join("")}</div>
+    <div class="status-picks"><button value="cancel">Cancel</button><button value="apply">Apply filters</button></div></form>`;
+  const boxes=[...dialog.querySelectorAll("input")];
+  dialog.querySelector("[data-open-only]").onclick=()=>boxes.forEach(b=>b.checked=b.value!=="delivered");
+  dialog.querySelector("[data-reset]").onclick=()=>boxes.forEach(b=>b.checked=false);
+  dialog.onclose=()=>{
+    if(dialog.returnValue==="apply"){
+      const selected=boxes.filter(b=>b.checked).map(b=>b.value);
+      const group=Object.keys(statusGroups).find(k=>statusGroups[k].join()===selected.join());
+      applyStatuses(group?[group]:selected.length===boxes.length?[]:selected);
+    }
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 let mine = route.get("mine")==="1";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
@@ -90,6 +142,581 @@ let activityHours = 1;
 let activityLane = "";
 let forecastHypothetical = false;
 const milestoneFolded = new Set();
+let localDecision = route.get("decision") || "";
+const finder = document.createElement("dialog");
+finder.id = "finder";
+finder.setAttribute("aria-labelledby","find-title");
+document.body.append(finder);
+async function openThread(key, message="", anchor={}, page=null) {
+  if (window.dailiesSnapshot || !data || data.demo || $("dialog[open]")) return;
+  const dialog=document.createElement("dialog");
+  dialog.id="discussion";
+  dialog.setAttribute("aria-labelledby","discussion-title");
+  document.body.append(dialog);
+  dialog.innerHTML='<button class="text-action" data-close>Close</button><h2 id="discussion-title">Discussions</h2><div role="status">Loading…</div><section></section>';
+  const notice=dialog.querySelector("[role=status]");
+  dialog.onclose=()=>dialog.remove();
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.showModal();
+  const params=new URLSearchParams({view:"thread"});
+  if(key) params.set("key",key);
+  if(message) params.set("message",message);
+  if(page) params.set("page",page);
+  try {
+    const response=await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"}});
+    if(!response.ok) throw new Error();
+    const report=await response.json();
+    if(!dialog.open) return;
+    key=report.key;
+    const root=report.thread;
+    const canPost=data.editable && !root?.closed;
+    const action=(op,label)=>`<button class="text-action" data-op="${op}">${label}</button>`;
+    const locationLabel=item=>item.task?"Task #"+item.task:item.file?"File revision "+item.file:"Issue";
+    const list=dialog.querySelector("section");
+    dialog.querySelector("h2").textContent=root?.title||"Discussions · "+key;
+    notice.textContent="";
+    list.innerHTML=`
+      ${root?`<button data-open="" class="text-action">← All discussions</button>
+        <p>${esc(key)} · ${esc(locationLabel(root))} · ${root.closed?"Resolved":"Open"} · ${root.replies} ${root.replies===1?"reply":"replies"} · ${esc(root.subscription==="reset"?"Default":root.subscription)}</p>
+        ${data.editable?(root.closed?action("reopen","Reopen"):action("resolve","Resolve"))+action("follow","Follow")+action("mute","Mute")+action("reset","Reset"):""}`:""}
+      ${!data.editable?"<p>Read only · Start <code>dailies web --edit</code> to post locally.</p>":""}
+      ${report.items.map(m=>`<article ${m.id===message?'class="focused"':""}>
+        ${root?"":`<button class="text-action" data-open="${esc(m.id)}">${esc(m.title)}</button><small>${esc(locationLabel(m))} · ${m.closed?"Resolved":"Open"} · ${m.replies} ${m.replies===1?"reply":"replies"}</small>`}
+        <small>${esc(m.author)} · ${instant(m.at)} · ${esc(m.origin||"Local")}</small>
+        ${m.parent?`<button class="text-action" data-open="${esc(m.parent)}">In reply to ↗</button>`:""}
+        <p class="discussion-body">${esc(m.text)}</p>
+        ${m.correction?`<small>v${m.revision} · Corrected by ${esc(m.correction.author)} · ${instant(m.correction.at)} · ${esc(m.correction.reason)}</small>`:""}
+        ${data.editable?`<details><summary>Correct message</summary><form data-correct="${esc(m.id)}">
+          <label>Message<textarea name="body" maxlength="2000" rows="3" required>
+${esc(m.text)}</textarea></label>
+          <label>Reason<input name="reason" maxlength="300" required></label>
+          <small>Earlier versions stay in local history.</small><button type="submit">Save correction</button>
+        </form></details>`:""}
+        <button class="text-action" data-copy="${esc(m.link)}">Copy local link</button>
+        ${root && canPost?`<button class="text-action" data-reply="${esc(m.id)}">Reply</button>`:""}
+      </article>`).join("") || "<p>No discussions yet.</p>"}
+      ${report.page>1?`<button data-page="${report.page-1}">Previous</button>`:""}
+      ${report.more?`<button data-page="${report.page+1}">Next</button>`:""}
+      ${canPost?`<form><strong>${root?"Reply to thread":"New discussion · "+esc(locationLabel(anchor))}</strong>
+        ${root?"":'<label>Subject<input name="subject" required maxlength="150"></label>'}
+        <label>Message<textarea name="body" required maxlength="2000" rows="3"></textarea></label>
+        <button type="submit">Post locally</button></form>`:""}`;
+    let target=root?.id;
+    const form=list.querySelector(":scope > form");
+    for(const revisionForm of list.querySelectorAll("[data-correct]")) {
+      revisionForm.onsubmit=event=>{
+        event.preventDefault();
+        const m=report.items.find(item=>item.id===revisionForm.dataset.correct);
+        send({op:"correct",target:m.id,revision:m.revision,text:revisionForm.elements.body.value,reason:revisionForm.elements.reason.value});
+      };
+    }
+    const reload=(id,p=null)=>{dialog.close();openThread(key,id,{},p);};
+    async function send(payload) {
+      if(dialog.hasAttribute("aria-busy")) return;
+      dialog.setAttribute("aria-busy","true");
+      try {
+        const res=await fetch("/api/thread",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},body:JSON.stringify({key,...payload})});
+        const result=await res.json();
+        if(!res.ok) throw new Error(result.error);
+        if(dialog.open) reload(result.message);
+      } catch(error) {
+        notice.textContent=error.message;
+        notice.scrollIntoView();
+      } finally { dialog.removeAttribute("aria-busy"); }
+    }
+    list.onclick=async event=>{
+      const d=event.target.closest("button")?.dataset;
+      if(!d) return;
+      if(d.open!==undefined) reload(d.open);
+      if(d.page) reload(message,Number(d.page));
+      if(d.op) send({op:d.op,target:root.id});
+      if(d.reply) {
+        target=d.reply;
+        form.querySelector("strong").textContent="Reply to "+report.items.find(m=>m.id===target).text.slice(0,90);
+        form.elements.body.focus();
+      }
+      if(d.copy) {
+        const url=new URL(d.copy,location.origin+location.pathname).href;
+        try { await navigator.clipboard.writeText(url); event.target.textContent="Copied"; }
+        catch { notice.textContent=url; }
+      }
+    };
+    if(form) {
+      const request_id=crypto.randomUUID();
+      form.onsubmit=event=>{
+        event.preventDefault();
+        send({op:root?"reply":"new",target:target||form.elements.subject.value,text:form.elements.body.value,request_id,...anchor});
+      };
+    }
+    list.querySelector(".focused")?.scrollIntoView({block:"center"});
+  } catch { notice.textContent="Discussion unavailable on this device."; }
+}
+
+function openFinder(key="", decision="") {
+  if (window.dailiesSnapshot || !data || data.demo || $("dialog[open]")) return;
+  const scope = key || view === "team" ? "" : projectName;
+  finder.innerHTML = `<button class="text-action" id="close-finder">Close</button>
+    <h2 id="find-title">${key ? "Decisions · "+esc(key) : "Search local work"}</h2>
+    ${key ? "" : '<input type="search" aria-label="Search local work" autocomplete="off" placeholder="Issue, person, reference or decision…">'}
+    <p role="status"></p><section></section>
+    <div class="pager"><button id="earlier-results">Previous</button><button id="later-results">Next</button></div>`;
+  const input = finder.querySelector("input"), results = finder.querySelector("section");
+  const status = finder.querySelector("[role=status]");
+  const earlier = $("#earlier-results"), later = $("#later-results");
+  let job, delay, index=0;
+  function clear() {
+    job?.abort();
+    clearTimeout(delay);
+    results.replaceChildren();
+    earlier.disabled = later.disabled = true;
+  }
+  async function lookup() {
+    const term = input?.value.trim() || "";
+    if (!key && !term) {
+      clear();
+      status.textContent = scope ? "Searching within "+scope : "Search all local projects";
+      return;
+    }
+    job?.abort();
+    const current = job = new AbortController();
+    const params = new URLSearchParams({view:"lookup",key,decision,q:term,project:scope,page:index});
+    try {
+      const r = await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"},signal:current.signal});
+      if (!r.ok) throw new Error();
+      const {items,more} = await r.json();
+      if (current.signal.aborted || !finder.open) return;
+      status.textContent = (scope ? scope+" · " : "") + (items.length ? "Page "+(index+1) : "No matching local records");
+      const html = items.map(row => {
+        const ref = id => "#" + new URLSearchParams({view:"work",issue:row.key,decision:id});
+        const state = !row.id ? "Issue" : row.text === null ? "Withdrawn" : row.replacement ? "Superseded" : "Decision";
+        return `<article>
+          <small>${esc(row.project)} / ${esc(row.key)} · ${state} · ${esc(when(row.at))}</small>
+          <a href="${esc(row.link)}">${esc(row.text ?? "Decision text withdrawn")}</a>
+          ${row.id ? `<small>${esc(row.actor)} · ${esc(row.origin || "Unknown source")}</small>` : ""}
+          ${row.previous ? `<a href="${esc(ref(row.previous))}">Earlier decision</a>` : ""}
+          ${row.replacement ? `<a href="${esc(ref(row.replacement))}">Replacement decision</a>` : ""}
+          ${row.id ? `<a href="${esc(ref(""))}">Open issue</a>` : ""}
+        </article>`;
+      }).join("");
+      const candidate = document.createElement("template");
+      candidate.innerHTML = html;
+      if (results.innerHTML !== candidate.innerHTML) results.replaceChildren(candidate.content);
+      earlier.disabled = index === 0;
+      later.disabled = !more;
+    } catch {
+      if (current.signal.aborted) return;
+      clear();
+      status.textContent = "Local search unavailable. Retrying…";
+    }
+  }
+  if (input) input.oninput = () => {
+    clear();
+    index=0;
+    delay=setTimeout(lookup,170);
+  };
+  earlier.onclick = () => {index--;clear();lookup();};
+  later.onclick = () => {index++;clear();lookup();};
+  $("#close-finder").onclick = () => finder.close();
+  const refresh = () => document.hidden ? clear() : lookup();
+  const timer=setInterval(refresh,2000);
+  document.addEventListener("visibilitychange",refresh);
+  finder.onclose=()=>{
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange",refresh);
+    clear();
+    finder.replaceChildren();
+    localDecision="";
+    saveRoute();
+  };
+  finder.showModal();
+  input?.focus();
+  lookup();
+}
+$("#global-find").onclick=()=>openFinder();
+document.addEventListener("keydown",e=>{
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k" && !window.dailiesSnapshot && data && !data.demo) {
+    e.preventDefault();
+    openFinder();
+  }
+});
+const dashboardLabels={progress:"Task progress",states:"Issue status",requests:"Needs you",issues:"Work list"};
+function dashboardWidgets(report) {
+  const link=item=>"#"+new URLSearchParams({view:"work",issue:item.key,...(item.task?{task:item.task}:{})});
+  const sections=report.widgets.map(({type,value:v})=>{
+    let html="";
+    if(type==="progress") {
+      html=`<div class="journey-score"><div><strong>${rateText(v)}</strong><span>Tasks done</span></div>
+        <div><b>${v.done} of ${v.total} done · ${v.total-v.done} left</b>
+        <progress value="${v.done}" max="${v.total||1}" aria-label="Tasks completed"></progress>
+        <small>${v.delivered} of ${v.issues} delivered · ${v.unplanned} without tasks</small></div></div>`;
+    } else if(type==="states") {
+      html=Object.entries(v).map(([state,count])=>`<span class="state-count">${esc(state)} <b>${count}</b></span>`).join("")||"No matching issues";
+    } else if(type==="issues"||type==="requests") {
+      html=v.items.map(item=>`<a class="dashboard-item" href="${esc(link(item))}">
+        <span><small>${esc(item.key)} · ${esc(item.project||"Task #"+item.task)}</small>${esc(item.title)}</span>
+        ${item.task?"↗":`<span>${item.done}/${item.total} · ${esc(item.status)}<small>${esc([item.roadmap.priority,item.roadmap.due].filter(Boolean).join(" · "))}</small></span>`}</a>`).join("")||"No matching items";
+      if(type==="requests" && v.total>v.items.length) html+=`<small>First ${v.items.length} of ${v.total} · Open Inbox to review all requests.</small>`;
+      if(type==="issues" && (v.page>1||v.more)) html+=`<div class="pager"><button data-page="${v.page-1}" ${v.page<=1?"disabled":""}>Previous</button>Page ${v.page}<button data-page="${v.page+1}" ${!v.more?"disabled":""}>Next</button></div>`;
+    }
+    return `<section><h3>${dashboardLabels[type]||"Unavailable widget"}</h3>${html}</section>`;
+  });
+  return `${report.unmatched?`<p class="partial">Partial scope · ${report.unmatched} selections have no matching work.</p>`:""}${sections.join("")}`;
+}
+function openDashboards(initial="") {
+  if (!data || data.demo || window.dailiesSnapshot || $("dialog[open]")) return;
+  const modal=document.createElement("dialog");
+  modal.id="dashboards";
+  modal.setAttribute("aria-label","Saved dashboards");
+  document.body.append(modal);
+  modal.innerHTML='<button class="text-action" data-close>Close</button><div role="alert"></div><div class="dash-body"></div>';
+  const body=modal.querySelector(".dash-body"), warning=modal.querySelector("[role=alert]");
+  let current=null,busy=false,page=1;
+  const timer=setInterval(async()=>{
+    const panel=body.querySelector("[data-live-dashboard]");
+    if(!current||busy||!panel||document.hidden||panel.contains(document.activeElement)) return;
+    const snapshot=current;
+    try {
+      const latest=await call({id:snapshot.id,revision:snapshot.revision,page});
+      if(!panel.isConnected||busy||snapshot!==current||panel.contains(document.activeElement)) return;
+      panel.innerHTML=dashboardWidgets(latest);
+      body.querySelector("[data-updated]").textContent=instant(latest.captured);
+      body.querySelector("[data-freshness]").textContent=latest.head!==snapshot.head||latest.pin!==snapshot.pin?"Layout changed. Reopen from Dashboards to review.":"";
+    } catch {
+      if(panel.isConnected) body.querySelector("[data-freshness]").textContent="Refresh failed. Showing the last successful result.";
+    }
+  },15000);
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>{clearInterval(timer);modal.remove();};
+  modal.showModal();
+  async function call(params,payload) {
+    const response=await fetch(payload?"/api/views":"/api/work?"+new URLSearchParams({view:"views",...params}),{
+      method:payload?"POST":"GET",headers:{"X-Dailies":"1","Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined});
+    if(response.status===204) return;
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.error||"Dashboard unavailable");
+    return result;
+  }
+  async function run(job) {
+    if(busy) return;
+    busy=true;
+    warning.textContent="";
+    try { await job(); }
+    catch(error){warning.textContent=error.message; modal.scrollTop=0;}
+    finally {busy=false;}
+  }
+  async function show(id="",revision=null) {
+    const report=await call(id?{id,page,...(revision?{revision}:{})}:{});
+    if(!modal.open) return;
+    current=id?report:null;
+    if(!id) {
+      body.innerHTML=`<h2>Saved dashboards</h2><p>Personal layouts · Live local work</p>
+        ${data.editable?'<button class="text-action" data-new>+ New dashboard</button>':"<small>Use dailies web --edit to save dashboards.</small>"}
+        ${report.views.map(row=>`<button class="dashboard-item" data-board="${esc(row.id)}"><span>${esc(row.title)}<small>${esc(row.id)}</small></span><b>${row.pin?"Pinned v"+row.pin:"v"+row.head} ↗</b></button>`).join("")||"<p>No saved dashboards yet.</p>"}`;
+    } else {
+      const doc=report.definition;
+      body.innerHTML=`<button class="text-action" data-board="">← Dashboards</button>
+        <h2>${esc(doc.title)}</h2><small>${esc(Object.values(doc.scope)[0].join(" · "))} · ${esc(doc.order)} order</small>
+        <p>Layout v${report.revision} of ${report.head}${report.pin?" · Pinned v"+report.pin:""} · Live data as of <time data-updated>${instant(report.captured)}</time></p><small data-freshness role="status"></small>
+        <div class="actions">
+        ${report.revision>1?`<button data-version="${report.revision-1}">Earlier layout</button>`:""}
+        ${report.revision<report.head?`<button data-version="${report.revision+1}">Later layout</button>`:""}
+        <button data-version="${report.revision}">Refresh</button>
+        ${data.editable?`${report.revision===report.head?'<button data-edit>Edit</button>':'<button data-change="restore">Restore as new</button>'}
+        <button data-change="${report.pin===report.revision?"unpin":"pin"}">${report.pin===report.revision?"Unpin":"Pin v"+report.revision}</button>
+        <button data-clone>Make a copy</button>`:""}
+        </div>
+        ${!protectedWorkspace?`<button class="text-action" data-insights>Timing &amp; reports</button><div data-analysis></div>`:""}
+        ${!protectedWorkspace?`<details><summary>Share layout</summary><p>Copy this template to reuse the layout. It leaves out titles, project names, issues and results.</p><textarea readonly aria-label="Portable YAML" rows="5">${esc(report.template)}</textarea></details>`:""}
+        <div data-live-dashboard>${dashboardWidgets(report)}</div>`;
+    }
+    modal.scrollTop=0;
+  }
+  function edit(saved,clone=false) {
+    const doc=saved?.definition||{title:"",order:"priority",scope:watched.size?{issues:[...watched]}:{projects:projectName?[projectName]:[]},widgets:["progress","states","issues"]};
+    const editing=saved&&!clone;
+    body.innerHTML=`<h2>${editing?"Edit":"New"} dashboard</h2>
+      <form><label>Dashboard ID<input required name="slug" maxlength="48" pattern="[a-z][a-z0-9\\-]*" placeholder="release-check" value="${editing?esc(saved.id):""}" ${editing?"readonly":""}></label>
+      <label>Title<input required name="title" maxlength="100" value="${esc(doc.title)}"></label>
+      <label>Scope<select name="scope"><option value="projects">Projects</option><option value="issues" ${doc.scope.issues?"selected":""}>Issues</option></select></label>
+      <label>Project names or issue keys · one per line<textarea required name="keys" rows="3" placeholder="Up to 25 selections">${esc(Object.values(doc.scope)[0].join("\n"))}</textarea></label>
+      <label>Order<select name="order">${["priority","due","start","roadmap","recent"].map(k=>`<option ${k===doc.order?"selected":""}>${k}</option>`).join("")}</select></label>
+      <fieldset><legend>Sections in reading order</legend>${[...doc.widgets,...Object.keys(dashboardLabels).filter(w=>!doc.widgets.includes(w))].map(k=>`<div class="widget-option"><label><input type="checkbox" name="widgets" value="${k}" ${doc.widgets.includes(k)?"checked":""}> ${dashboardLabels[k]}</label><button type="button" data-direction="up" aria-label="Move ${dashboardLabels[k]} up">↑</button><button type="button" data-direction="down" aria-label="Move ${dashboardLabels[k]} down">↓</button></div>`).join("")}</fieldset>
+      <button type="submit">Save dashboard</button> <button type="button" data-board="">Cancel</button></form>`;
+    body.querySelector("form").onsubmit=event=>{
+      event.preventDefault();
+      const form=new FormData(event.target);
+      const id=form.get("slug");
+      const definition={version:1,title:form.get("title"),order:form.get("order"),widgets:form.getAll("widgets"),
+        scope:{[form.get("scope")]:form.get("keys").split("\n").map(s=>s.trim()).filter(Boolean)}};
+      const base=editing?saved.head:0;
+      run(async()=>{await call({},{op:"save",id,base,definition});page=1;await show(id,base+1);});
+    };
+  }
+  body.onclick=event=>{
+    const btn=event.target.closest("button");
+    if(!btn||busy) return;
+    const d=btn.dataset;
+    if(d.board!==undefined){page=1;run(()=>show(d.board));}
+    if(d.insights!==undefined) run(async()=>{
+      const {id,revision}=current;
+      const result=await call({view:"insights",id,revision});
+      const t=result.timing;
+      const value=n=>n==null?"Insufficient data":n.toFixed(2)+" s";
+      body.querySelector("[data-analysis]").innerHTML=`
+        <h3>Timing evidence</h3><small>Snapshot · ${instant(result.captured)} · Layout v${revision}</small>
+        <p><b>${t.timed} of ${result.totals.done} completed tasks measured</b> · ${t.missing} without usable times<br>
+        Median active time · ${value(t.median_seconds)}</p>
+        <p>Historical backtest · ${t.predictions} comparisons<br>Mean absolute error · ${value(t.mae_seconds)}</p>
+        <small>Each comparison uses 3–10 earlier timed completions of the same type on the same issue. A backtest reconstructs estimates after the fact. ${t.omitted_issues} issues omitted from timing.</small>
+        <h3>Create a new HTML and Markdown snapshot</h3>
+        <p>Review your scope. The report includes all pages of the selected sections and summary metrics. Choose a new local directory in the terminal. The command captures current values when run.</p>
+        <code>dailies report ${esc(id)} --revision ${revision} --output ./${esc(id)}-report</code>`;
+    });
+    if(d.new!==undefined) edit(null);
+    if(d.edit!==undefined||d.clone!==undefined) edit(current,d.clone!==undefined);
+    if(d.direction){
+      const row=btn.closest(".widget-option"),other=d.direction==="up"?row.previousElementSibling:row.nextElementSibling;
+      if(other?.classList.contains("widget-option")) {
+        if(d.direction==="up") other.before(row); else other.after(row);
+        btn.focus();
+      }
+    }
+    if(d.page){page=Number(d.page);run(()=>show(current.id,current.revision));}
+    if(d.version){page=1;run(()=>show(current.id,Number(d.version)));}
+    if(d.change) run(async()=>{
+      const {id,head,revision}=current;
+      await call({},{id,op:d.change,base:head,revision});
+      page=1;
+      await show(id,d.change==="restore"?head+1:null);
+    });
+  };
+  run(()=>show(initial));
+}
+$("#saved-views").onclick=()=>openDashboards();
+
+const inboxButton=$("#inbox-button");
+let inboxChecked=0, inboxVersion=0;
+let activePhoto;
+function monogram(p) {
+  return `<span class="monogram" aria-hidden="true">${esc(p.initials)}</span>`;
+}
+async function paintPhoto(target,encoded) {
+  if(!encoded) return;
+  const paint=Symbol();
+  target.photoPaint=paint;
+  const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=256;
+  canvas.getContext("2d").drawImage(bitmap,0,0);
+  bitmap.close();
+  if(target.photoPaint===paint) target.replaceChildren(canvas);
+}
+function showPhoto(target,p) {
+  if(!p.has_photo || p.photo_mode==="initials") {activePhoto=null;return;}
+  const identity=JSON.stringify([p.viewer,p.revision]);
+  if(activePhoto?.identity!==identity) {
+    const request=fetch("/api/work?view=photo",{headers:{"X-Dailies":"1"}}).then(r=>r.json());
+    activePhoto={identity,request};
+  }
+  const pending=activePhoto, mark=Symbol();
+  target.photoPaint=mark;
+  pending.request.then(({image})=>target.photoPaint===mark && paintPhoto(target,image)).catch(()=>{
+    if(activePhoto===pending) activePhoto=null;
+  });
+}
+function photoControls(p) {
+  if(!data.editable || !protectedWorkspace) return "";
+  const enabled=p.photo_mode!=="initials";
+  if(!enabled && !p.has_photo) return "";
+  return `<section class="portrait">
+    <div data-portrait>${monogram(p)}</div><div><b>Workspace photo</b>
+    <small>Only in this protected workspace and its backups.</small>
+    ${enabled?`<label class="choose-photo">${p.has_photo?"Replace photo":"Choose photo"}<input type="file" accept="image/jpeg,image/png" data-local></label><small>JPEG or PNG · up to 5 MiB</small>`:""}
+    ${p.has_photo?'<button class="text-action" data-remove>Remove photo</button>':""}
+    ${p.photo_mode==="gravatar"?`<details><summary>Import from Gravatar</summary>
+      <small>Gravatar receives your email’s SHA-256 hash and your network address. This can identify you. Each click requests one image.</small>
+      <label>Email for this lookup<input type="email" required autocomplete="off" data-email></label>
+      <button data-lookup>Send hash once and preview</button></details>`:""}
+    <div data-confirm hidden><button data-save>Save photo</button>
+      <button class="text-action" data-discard>Discard</button></div>
+    <small role="status"></small></div></section>`;
+}
+function editPhoto(root,p,done) {
+  if(!root) return;
+  const find=selector=>root.querySelector(selector);
+  const tile=find(".monogram"), file=find("[data-local]"), confirm=find("[data-confirm]");
+  const status=find("[role=status]");
+  let preview=null;
+  function clear() {
+    preview=null;
+    confirm.hidden=true;
+    if(file) file.value="";
+    tile.photoPaint=null;
+    tile.textContent=p.initials;
+    if(p.has_photo) showPhoto(tile,p);
+    status.textContent="";
+  }
+  clear();
+  async function request(op,prepare) {
+    const buttons=root.querySelectorAll("input,button");
+    buttons.forEach(button=>button.disabled=true);
+    status.textContent="Working…";
+    try {
+      const values=await prepare();
+      if(!root.isConnected) return;
+      const reply=await fetch("/api/photo",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},
+        body:JSON.stringify({op,revision:p.revision,...values})});
+      const result=await reply.json();
+      if(!reply.ok) throw new Error(result.error);
+      if(result.image) {
+        await paintPhoto(tile,result.image);
+        preview=result.image;
+        confirm.hidden=false;
+        status.textContent="Preview only · centered crop";
+      } else {
+        activePhoto=null;
+        await done();
+      }
+    } catch(error) {
+      clear();
+      status.textContent=error.message;
+    } finally {buttons.forEach(button=>button.disabled=false);}
+  }
+  if(file) file.onchange=()=>{
+    const source=file.files[0];
+    if(!source) return;
+    request("preview",async()=>{
+      if(source.size>5242880) throw new Error("Choose a file up to 5 MiB.");
+      const image=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(",")[1]);
+        reader.onerror=()=>reject(new Error("Could not read this image."));
+        reader.readAsDataURL(source);
+      });
+      file.value="";
+      return {image};
+    });
+  };
+  const lookup=find("[data-lookup]");
+  if(lookup) lookup.onclick=()=>{
+    const email=find("[data-email]");
+    if(!email.reportValidity()) return;
+    request("gravatar",async()=>{
+      const bytes=new TextEncoder().encode(email.value.trim().toLowerCase());
+      email.value="";
+      const hash=await crypto.subtle.digest("SHA-256",bytes);
+      return {digest:Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join(""),consent:true};
+    });
+  };
+  const remove=find("[data-remove]");
+  if(remove) remove.onclick=()=>request("remove",()=>({}));
+  find("[data-save]").onclick=()=>request("save",()=>({image:preview}));
+  find("[data-discard]").onclick=clear;
+}
+function inboxBadge(report) {
+  const p=report.profile;
+  inboxButton.innerHTML=`${monogram(p)}Inbox <b>${p.quiet_now?"Quiet hours":report.alerts||""}</b>`;
+  showPhoto(inboxButton.querySelector(".monogram"),p);
+  inboxButton.title=p.quiet_now?"Alerts paused · "+p.zone:"Open your inbox and profile";
+}
+async function getInbox(filter,page) {
+  const params=new URLSearchParams({view:"inbox",filter,page});
+  const reply=await fetch("/api/work?"+params,{headers:{"X-Dailies":"1"}});
+  if(!reply.ok) throw new Error("Inbox unavailable. Check this workspace and retry.");
+  return reply.json();
+}
+async function checkInbox() {
+  if(inboxButton.hidden || document.hidden || Date.now()-inboxChecked<30000) return;
+  inboxChecked=Date.now();
+  const version=++inboxVersion;
+  try {
+    const report=await getInbox("unread",1);
+    if(version===inboxVersion) inboxBadge(report);
+  } catch {
+    if(version===inboxVersion) inboxButton.textContent="Inbox · Retry";
+  }
+}
+function openInbox() {
+  if (inboxButton.hidden || $("dialog[open]")) return;
+  const modal=document.createElement("dialog");
+  modal.id="personal-inbox";
+  modal.setAttribute("aria-labelledby","inbox-heading");
+  document.body.append(modal);
+  modal.innerHTML=`<button class="text-action" data-close>Close</button><h2 id="inbox-heading">Inbox</h2>
+    <div role="alert"></div><section>Loading…</section>`;
+  const panel=modal.querySelector("section"), warning=modal.querySelector("[role=alert]");
+  modal.querySelector("[data-close]").onclick=()=>modal.close();
+  modal.onclose=()=>modal.remove();
+  modal.showModal();
+  let filter="all", page=1, busy=false;
+  async function refresh(payload) {
+    if(busy) return;
+    busy=true;
+    ++inboxVersion;
+    warning.textContent="";
+    try {
+      if(payload) {
+        const reply=await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},body:JSON.stringify(payload)});
+        if(!reply.ok) throw new Error((await reply.json()).error);
+      }
+      const report=await getInbox(filter,page);
+      if(!modal.open) return;
+      inboxBadge(report);
+      const p=report.profile;
+      const field=(name,label,hint,limit=80)=>`<label>${label}<input name="${name}" maxlength="${limit}" placeholder="${esc(hint)}" value="${esc(p[name])}"></label>`;
+      const control=(op,id,title)=>`<button class="text-action" data-op="${op}" data-id="${esc(id)}">${title}</button>`;
+      panel.innerHTML=`
+        <details><summary>${monogram(p)}
+          ${esc(p.name||p.viewer)}${p.role?" · "+esc(p.role):""} · Profile</summary>
+          <p>Local settings for ${esc(p.viewer)}. Names and roles do not grant access. Initials work offline.</p>
+          ${photoControls(p)}
+          ${data.editable?`<form>${field("name","Display name",p.viewer)}${field("role","Role","Optional")}
+            ${field("zone","Time zone","Asia/Manila",100)}${field("quiet","Quiet hours","22:00-07:00",11)}
+            <small>Use 24-hour local time. Leave blank for no quiet hours.</small>
+            <button type="submit">Save profile</button></form>`:""}
+        </details>
+        <p>${report.unread} unread · ${esc(p.zone)}${p.quiet_now?" · Quiet hours · "+esc(p.quiet):""}
+          ${data.editable?"":" · Read only. Use dailies web --edit to save."}</p>
+        <nav aria-label="Inbox filters">${Object.entries({all:"All","needs-you":"Needs you",unread:"Unread",snoozed:"Snoozed"}).map(([key,label])=>`<button data-filter="${key}" aria-pressed="${key===filter}">${label}</button>`).join("")}</nav>
+        ${report.items.map(item=>`<article>
+          <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
+          <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.message?"Open reply":"Task #"+item.task}</small>
+          ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
+        </article>`).join("")||"<p>No items in this view.</p>"}
+        <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
+        <button data-move="0">Refresh</button>${report.more?'<button data-move="1">Next</button>':""}</div>`;
+      showPhoto(panel.querySelector("summary .monogram"),p);
+      editPhoto(panel.querySelector(".portrait"),p,async()=>{
+        await refresh();
+        panel.querySelector("details").open=true;
+        panel.querySelector("summary").focus();
+      });
+      const form=panel.querySelector("form");
+      if(form) form.onsubmit=event=>{
+        event.preventDefault();
+        refresh({op:"profile",revision:p.revision,...Object.fromEntries(new FormData(form))});
+      };
+      if(payload?.op==="profile") panel.querySelector("summary").focus();
+      else if(payload) panel.querySelector("[data-filter][aria-pressed=true]").focus();
+    } catch(error) {
+      warning.textContent=error.message;
+      if(!panel.childElementCount) panel.innerHTML='<button data-move="0">Retry</button>';
+      modal.scrollTop=0;
+    } finally { busy=false; }
+  }
+  panel.onclick=event=>{
+    const d=event.target.closest("button")?.dataset;
+    if(!d || busy) return;
+    if(d.filter && d.filter!==filter) {filter=d.filter;page=1;refresh().then(()=>panel.querySelector("[aria-pressed=true]")?.focus());}
+    if(d.move) {page+=Number(d.move);refresh().then(()=>{modal.scrollTop=0;});}
+    if(d.op) refresh({op:d.op,id:d.id});
+  };
+  refresh();
+}
+inboxButton.onclick=openInbox;
+
 function resetMilestoneTasks() {
   taskIssue = "";
   taskPage = 0;
@@ -98,6 +725,12 @@ function resetMilestoneTasks() {
 function saveRoute() {
   const state = new URLSearchParams();
   state.set("view", view);
+  if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
+  if (view === "briefing" && briefingDays !== 1) state.set("days", briefingDays);
+  if (view === "work" && localDecision) state.set("decision",localDecision);
+  const order = view === "team" ? teamOrder : sortControl.value;
+  if (planOrders.includes(order)) state.set("sort",order);
+  if(view==="work" && issueStatuses.length) state.set("status",issueStatuses.join(","));
   if (mine && view==="work") state.set("mine","1");
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
@@ -115,6 +748,7 @@ function saveRoute() {
 let page = 0,
   tab = ["Delivery", "Pull requests", "Repositories", "Preflight", "Hierarchy"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
   historyLimit = 8,
+  dependencyOffset = 0,
   hierarchyOffset = 0,
   data,
   cachedTag,
@@ -122,15 +756,30 @@ let page = 0,
   request;
 const folded = new Set();
 let briefPreview = false;
+const briefingWindows = [[1, "Today"], [3, "Last 3 calendar days"], [7, "Last 7 calendar days"]];
+let briefingDays = briefingWindows.find(([days]) => String(days) === route.get("days"))?.[0] ?? 1;
 let renderedProjects;
 let renderedList;
+const planOrders = ["roadmap", "priority", "start", "due"];
+function planLine(plan) {
+  if (!plan) return "";
+  const parts = [
+    plan.rank && `Rank ${esc(plan.rank)}`,
+    plan.priority && `<b>${esc(plan.priority)}</b>`,
+    plan.start && `Start ${esc(plan.start)}`,
+    plan.due && `Due ${esc(plan.due)}`,
+    ...Object.entries(plan.fields || {}).map(([k,v]) => `${esc(k)} · ${esc(v)}`),
+  ].filter(Boolean);
+  return parts.length ? `<span class="plan-line">${parts.map(v => `<span>${v}</span>`).join("")}</span>` : "";
+}
 const sortControl = $("#sort");
 try {
   const saved = localStorage.getItem("dailies.issueOrder");
-  if (["oldest", "project"].includes(saved)) sortControl.value = saved;
+  if (["oldest", "project", ...planOrders].includes(saved)) sortControl.value = saved;
 } catch (_) {
   // The selector still works when preferences can't be stored.
 }
+if (view !== "team" && planOrders.includes(route.get("sort"))) sortControl.value = route.get("sort");
 sortControl.onchange = () => {
   try { localStorage.setItem("dailies.issueOrder", sortControl.value); } catch (_) {}
   page = 0;
@@ -148,7 +797,7 @@ function setSelection(key) {
   if (selected !== key) {
     firstVisit = null;
     if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
-    hierarchyOffset = 0;
+    dependencyOffset = hierarchyOffset = 0;
     historyLimit = 8;
     folded.clear();
     selected = key;
@@ -198,7 +847,7 @@ function showList() {
   const pinned = [], deprioritized = [];
   const byProject = sortControl.value === "project";
   for (const row of rows) {
-    const priority = view === "work" ? issuePriority(row) : "normal";
+    const priority = view === "work" && !planOrders.includes(sortControl.value) ? issuePriority(row) : "normal";
     if (priority === "pinned") pinned.push(row);
     else if (priority === "deprioritized") deprioritized.push(row);
     else {
@@ -222,9 +871,13 @@ function showList() {
         ${row.unread && !demoSeen.has(row.key) ? '<span class="unread">New</span>' : ""}
         <span class="mini">${row.total ? '<progress max="100" value="' + pct(row) + '"></progress>' + pct(row) + "%" : ""}</span>
       </span><strong>${esc(row.title)}</strong>
+      ${row.inbox?.count ? `<span class="request-preview">${esc(row.inbox.text)} · since ${esc(when(row.inbox.oldest))}</span>` : ""}
+      ${planLine(row.roadmap)}
       <span class="issue-state">${issueState(row)}</span>
       <span class="issue-updated"><span>${byProject ? "Updated" : esc(row.project || "Unassigned")}</span>${lastUpdate(row.updated)}</span>
-    </button>`,
+    </button>${view==="briefing" && !window.dailiesSnapshot ? `<button class="watch-toggle" data-watch="${esc(row.key)}"
+      aria-label="Watch ${esc(row.key)}" aria-pressed="${watched.has(row.key)}" ${watched.size>=25&&!watched.has(row.key)?"disabled":""}>
+      ${watched.has(row.key)?"✓ Watching":watched.size>=25?"25 issue limit":"+ Watch"}</button>`:""}`,
       )
       .join("")}</section>`,
     )
@@ -305,18 +958,40 @@ const updateOutcomes = {
   approved: ["Approved", "success"], merged: ["Merged", "success"], closed: ["Closed", ""],
 };
 
-function updateEvidence(body, key) {
+// Only fixed markup is emitted. Each captured value is escaped exactly once.
+function formattedNote(body) {
+  const inline = text => text.split(/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/).map((part,i) => {
+    if (!(i % 2)) return esc(part);
+    return part.startsWith("*") ? `<strong>${esc(part.slice(2,-2))}</strong>` : `<code>${esc(part.slice(1,-1))}</code>`;
+  }).join("");
+  const blocks = [];
+  let list = false;
+  for (const line of body.split("\n")) {
+    const bullet = /^[-*] /.test(line);
+    if (list !== bullet) blocks.push(bullet ? "<ul>" : "</ul>");
+    list = bullet;
+    if (bullet) blocks.push(`<li>${inline(line.slice(2))}</li>`);
+    else if (line.startsWith("## ")) blocks.push(`<strong class="note-section">${inline(line.slice(3))}</strong>`);
+    else if (line.trim()) blocks.push(`<p>${inline(line)}</p>`);
+  }
+  if (list) blocks.push("</ul>");
+  return `<div class="update-evidence note-body">${blocks.join("")}</div>`;
+}
+
+function updateEvidence(body, key, markdown = false) {
   if (!body) return "";
   const lines = body.trim().split(/\r?\n/);
   const first = lines[0];
-  if (lines.length <= 2 && body.length <= 180) return `<p class="update-evidence">${esc(body)}</p>`;
+  const content = markdown && body.length <= 8192 && lines.length <= 128
+    ? formattedNote(body.trim()) : `<p class="update-evidence">${esc(body)}</p>`;
+  if (lines.length <= 2 && body.length <= 180) return content;
   const excerpt = first.length > 180 ? first.slice(0, 177).replace(/\s+\S*$/, "") : first;
   const id = esc(key);
   return `<details class="update-more" data-evidence="${id}">
     <summary data-evidence-toggle="${id}"><span class="update-excerpt">${esc(excerpt)}…</span>
       <span class="text-action update-expand">Read full update</span>
       <span class="text-action update-collapse">Hide full update</span></summary>
-    <p class="update-evidence">${esc(body)}</p></details>`;
+    ${content}</details>`;
 }
 
 function updateRow(event, key) {
@@ -336,7 +1011,7 @@ function updateRow(event, key) {
       ${event.head ? `<span>Commit <code>${esc(event.head)}</code></span>` : ""}
       ${event.tasks?.length ? `<span>${event.tasks.length === 1 ? "Task" : "Tasks"} ${event.tasks.map(id => "#" + esc(id)).join(", ")}</span>` : ""}
       </div>` : ""}
-    ${updateEvidence(event.detail ?? event.text, key)}
+    ${updateEvidence(event.detail ?? event.text, key, event.kind === "note" && event.markdown === true)}
     ${meta.length ? `<small class="update-meta">${meta.join(" · ")}</small>` : ""}`;
 }
 
@@ -406,6 +1081,84 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
+function previewPlan(key) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "plan-draft";
+  dialog.setAttribute("aria-labelledby", "draft-title");
+  dialog.innerHTML = `<button class="text-action" id="close-plan">Close</button>
+    <h2 id="draft-title">Local handoff draft</h2>
+    <p>Review names before sharing. Notes, session text and custom fields are omitted. No message is sent.</p>
+    <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
+    <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
+    <div><button class="text-action" id="compare-plan">Compare pin</button>
+    <button class="text-action" id="latest-plan">Use current plan</button></div>
+    <p role="status"></p><pre></pre>`;
+  document.body.append(dialog);
+  const pin = dialog.querySelector("input");
+  const message = dialog.querySelector("[role=status]");
+  const plan = dialog.querySelector("#plan-draft > pre");
+  const shift = dialog.querySelector("#local-shift");
+  let job;
+  async function read(value) {
+    job?.abort();
+    const request = new AbortController();
+    job = request;
+    shift.hidden=true;
+    shift.querySelector("pre").textContent="";
+    const params = new URLSearchParams({view:"handoff",key});
+    if (value) params.set("pin",value);
+    plan.textContent = "";
+    message.textContent = "Reading local plan…";
+    try {
+      const response = await fetch("/api/work?" + params, {headers:{"X-Dailies":"1"},signal:request.signal});
+      if (!response.ok) throw new Error();
+      const preview = await response.json();
+      if (job !== request) return;
+      const state = preview.shift?.current;
+      shift.hidden = !state;
+      if (state) {
+        shift.querySelector("pre").textContent = [
+          "Local labels · no message sent",
+          "Accountable owner · " + state.owner,
+          state.sender + " → " + state.recipient + " · " + state.mode,
+          "Next action · " + state.next_action,
+          ...preview.shift.history.map(item => stamp(item.at).toLocaleString() + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
+        ].join("\n");
+      }
+      pin.value = preview.pin;
+      message.textContent = preview.comparison;
+      message.classList.toggle("attention",preview.outdated);
+      plan.textContent = preview.text;
+    } catch {
+      if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
+    }
+  }
+  dialog.onclose = () => { job?.abort(); dialog.remove(); };
+  dialog.querySelector("#close-plan").onclick = () => dialog.close();
+  dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  dialog.querySelector("#latest-plan").onclick = () => read("");
+  pin.oninput = () => {
+    job?.abort();
+    plan.textContent = "";
+    shift.hidden=true;
+    message.textContent = "Compare this pin to load its plan.";
+  };
+  dialog.showModal();
+  read("");
+}
+function resumeBrief(r) {
+  if (!r) return "";
+  const result = r.evidence;
+  return `<section class="resume-brief" aria-label="Resume summary">
+    <div><b>${esc(r.label)}</b><strong>${esc(r.action)}</strong>
+    ${r.inbox.count ? `<small>${r.inbox.count} for you · oldest since ${esc(when(r.inbox.oldest))}</small>` : ""}
+    <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
+    <div><b>Last recorded result</b>
+      ${result ? `<strong>${esc(result.subject)} · ${esc(result.outcome)}</strong><small>${esc(when(result.at))} · ${esc(result.by)}</small>`
+        : "<span>No recorded test, workflow or review result</span>"}
+      ${r.heads.map(p => `<small>Recorded head · ${esc(p.ref)} @ ${esc(p.head.slice(0,12))}</small>`).join("")}
+    </div></section>`;
+}
 function pickup(issue) {
   const {sessions, highlights} = issue.pickup;
   const handoffs = sessions.filter(s => s.status === "handoff").length;
@@ -442,12 +1195,12 @@ function pickup(issue) {
   if (!lines.length) return "";
   const text = [issue.key + " · " + issue.title, issue.done + " of " + issue.total + " tasks done", ...lines].join("\n");
   return `<details id="pickup" data-key="${esc(issue.key)}" ${open ? "open" : ""}>
-    <summary>Pick up here <span>Updated ${instant(issue.updated)}</span>
+    <summary>Pick up here <span>Updated ${instant(issue.resume?.changed ?? issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
     <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
-    <button class="text-action" id="copy-pickup">Copy handoff</button>
+    ${issue.resume ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
     <span id="pickup-message" role="status"></span>
-    <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>
+    <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
 }
 function summary(issue) {
@@ -525,6 +1278,68 @@ function attachment(item) {
     ? match[1] + " #" + match[2] : label || (category === "link" ? url.split("/")[2] : category);
   return `<a class="attachment" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${icon(category==="pr" ? "pr" : "link")}${esc(text)} ↗</a>`;
 }
+async function inspectBudget(button,key) {
+  const report=button.nextElementSibling;
+  button.disabled=true;
+  report.textContent="Measuring project attachments…";
+  try {
+    const query=new URLSearchParams({view:"attachment-budget",key});
+    const response=await fetch("/api/work?"+query,{headers:{"X-Dailies":"1"}});
+    if(!response.ok) throw new Error();
+    const {usage,source}=await response.json();
+    if(!usage) {
+      report.textContent="No project budget currently applies.";
+      return;
+    }
+    const {limit_bytes:limit,stored_bytes:used,over_bytes:over,remaining_bytes:left}=usage;
+    report.innerHTML=`<strong class="${usage.warning?"file-pending":""}">${over?spaceSize(over)+" over budget":left?spaceSize(left)+" left":"Budget reached"}</strong>
+      <progress aria-label="Project attachment usage" aria-valuetext="${used.toLocaleString()} of ${limit.toLocaleString()} bytes" max="${limit}" value="${Math.min(limit,used)}"></progress>
+      <small>${spaceSize(used)} of ${spaceSize(limit)} · ${esc(source)} · This device</small>`;
+    button.textContent="Recheck project budget";
+  } catch {
+    report.textContent="Project usage unavailable. Try again.";
+  } finally {
+    button.disabled=false;
+  }
+}
+function fileHistory(issue) {
+  const files=issue.attachments || [];
+  const limits=issue.file_limits;
+  if (!files.length && (!limits || limits.source==="Defaults")) return "";
+  const previous=$(".issue-files");
+  const open=previous?.open && previous.dataset.issue===issue.key;
+  const groups=new Map();
+  const titles={current:"Current",previous:"Previous",candidate:"Needs review",resolved:"Resolved"};
+  for(const file of files) {
+    const key=file.file || file.id;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(file);
+  }
+  const pending=files.filter(f=>f.status==="candidate").length;
+  const total=files.reduce((n,f)=>n+f.bytes,0);
+  const stored=files.reduce((n,f)=>n+(f.stored_bytes??f.bytes),0);
+  return `<details class="issue-files" data-issue="${esc(issue.key)}" ${open?"open":""}>
+    <summary>Local files · ${groups.size}${pending?` <span class="file-pending"> · ${pending} awaiting review</span>`:""}</summary>
+    <p>${files.length} of ${limits?.max_revisions??50} revision slots used · ${stored.toLocaleString()} bytes stored locally${stored<total?" · "+(total-stored).toLocaleString()+" bytes saved":""}</p>
+    ${limits?`<p class="${limits.warning || limits.hold || !limits.enabled?"file-pending":""}">${limits.hold || !limits.enabled?"New files paused · ":limits.warning?"Near storage limit · ":""}${esc(limits.source)} · ${limits.max_file_mib} MiB per file · ${limits.max_issue_mib} MiB per issue · ${limits.reserve_mib} MiB free space required${limits.reserved_slots?" · "+limits.reserved_slots+" reserved for conflicts":""}</p>`:""}
+    ${limits?.max_project_mib && !window.dailiesSnapshot?`<div class="project-budget">
+      <button type="button" class="text-action" data-budget="${esc(issue.key)}">Check project budget</button>
+      <div role="status">${spaceSize(limits.max_project_mib*1048576)} for local attachments across this project</div>
+    </div>`:""}
+    ${Array.from(groups.values(), revisions=>`<section>
+      ${revisions.map(file=>`<div class="file-version">
+        <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${file.unavailable?"Unavailable":esc(titles[file.status]||"Current")}</b></div>
+        <small>${file.bytes.toLocaleString()} bytes${file.at?" · "+instant(file.at)+" · "+esc(file.author)+" · "+esc(file.origin||"Unknown source"):""}</small>
+        ${file.reason?`<p>${esc(file.reason)}</p>`:""}
+        ${file.pin?`<p class="file-pin">Pinned · ${esc(file.pin.reason)} · ${esc(file.pin.author)} · ${instant(file.pin.at)}</p>`:""}
+        <code>${esc(file.id)}</code>
+        ${!data.demo && !window.dailiesSnapshot?`<button class="text-action" data-discuss-file="${esc(file.id)}">Discuss revision</button>`:""}
+        ${file.parents?.length?`<small>Based on ${file.parents.map(id=>esc(id.slice(0,8))).join(" + ")}${file.copied_from?" · Copied from "+esc(file.copied_from.slice(0,8)):""}</small>`:""}
+      </div>`).join("")}</section>`).join("")}
+    <p>Use <code>dailies attach</code> with the issue key and <code>--compare ID ID</code> to compare two revisions. Use <code>--get ID --output FILE</code> to save a copy outside protected workspaces.</p>
+  </details>`;
+}
+
 function actionButton(action, task, text) {
   return `<button class="task-action" data-action="${action}" data-task="${task || ""}">${text}</button>`;
 }
@@ -566,6 +1381,8 @@ function taskRow(t, scoped, indent) {
   if (t.finished != null) clock.push("Finished "+instant(t.finished));
   const actions = [];
   if (!scoped && !data.demo) {
+    if (!window.dailiesSnapshot) actions.push(`<button class="task-action" data-discuss-task="${t.id}">Discuss</button>`);
+    if (!window.dailiesSnapshot) actions.push(actionButton("correct",t.id,"Correct title"));
     actions.push(actionButton("link",t.id,icon("plus")+" Link"));
     const otherOwner = t.actor !== data.viewer || (t.user && t.user !== data.viewer);
     if (active && otherOwner) {
@@ -578,7 +1395,7 @@ function taskRow(t, scoped, indent) {
         actions.push(actionButton("wait",t.id,waiting ? "Assign" : "Wait"));
     }
   }
-  return `<div class="task tracked ${tone(t.status)}">${indent}${statusMark(t.status)}
+  return `<div class="task tracked ${tone(t.status)}" data-focus-task="${t.id}" tabindex="-1">${indent}${statusMark(t.status)}
     <div class="task-body">
       <div class="task-first"><span title="Task #${t.id}">${esc(t.name)}</span>
         <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
@@ -637,6 +1454,7 @@ function reviewChecklist(gate) {
   const decisions = gate.prs.map((pr) => `
     <div class="review-checks">
       <h3>${esc(pr.ref)} · ${pr.score}%</h3>
+      <small>Reported head · ${pr.head ? esc(pr.head.slice(0,12)) : "unknown"} · policy ${esc(gate.revision)}</small>
       ${pr.blocked_by_changes ? '<p class="attention">Changes requested</p>' : ""}
       ${pr.checks.map((row) => `<div class="task">
         ${statusMark(row.status === "pass" ? "done" : row.status === "fail" ? "failed" : "todo")}
@@ -684,6 +1502,65 @@ function pulls(issue) {
       .join("") || '<p class="quiet">No pull requests linked.</p>'
   );
 }
+function withdrawalStatus(key, note, trigger) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "withdrawal-report";
+  dialog.setAttribute("aria-labelledby", "withdrawal-title");
+  dialog.innerHTML = `<div class="receipt-head"><strong>${esc(key)} · Note withdrawn</strong>
+    <button class="text-action" autofocus>Close</button></div>
+    <h2 id="withdrawal-title">Withdrawal delivery</h2>
+    <p role="status">Checking named hooks…</p>
+    <ul></ul>
+    <p>Hook acceptance cannot confirm deletion. Check with each recipient. Earlier deliveries, exports and other copies may be missing.</p>`;
+  document.body.append(dialog);
+  const summary = dialog.querySelector("[role=status]");
+  const list = dialog.querySelector("ul");
+  const params = new URLSearchParams({view:"withdrawal", key, note});
+  let controller, timer;
+  async function refresh() {
+    controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch("/api/work?" + params, {
+        headers: {"X-Dailies":"1"}, signal:controller.signal, cache:"no-store"
+      });
+      if (!response.ok) throw new Error();
+      const {recipients} = await response.json();
+      const accepted = recipients.filter(r => r.status === "hook accepted").length;
+      const message = recipients.length
+        ? `${accepted} of ${recipients.length} hooks accepted the withdrawal`
+        : "No named hooks identified";
+      const rows = recipients.map(r => {
+        const filtered = r.status === "filtered";
+        const sent = r.status === "hook accepted";
+        const hint = filtered ? "Record events excluded. Contact the recipient." :
+          sent ? "Check removal with the recipient." : "Check the receiver and retry when authorized.";
+        const when = r.attempted == null ? "Earlier delivery possible" :
+          "First send attempt · " + date(r.attempted) + " · " + time(r.attempted);
+        return `<li><div><strong>${esc(r.hook)}</strong>
+          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : "Pending"}</b></div>
+          <small>${esc(when)}</small><span>${hint}</span></li>`;
+      }).join("");
+      if (summary.textContent !== message) summary.textContent = message;
+      if (list.innerHTML !== rows) list.innerHTML = rows;
+    } catch {
+      list.replaceChildren();
+      summary.textContent = "Delivery status unavailable. Retrying…";
+    }
+    clearTimeout(timeout);
+    if (dialog.open) timer = setTimeout(refresh, 5000);
+  }
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    controller.abort();
+    dialog.remove();
+    document.getElementById(trigger)?.focus({preventScroll:true});
+  };
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.showModal();
+  refresh();
+}
+
 function timeline(issue) {
   const events = issue.events
     .map((e) => {
@@ -700,7 +1577,8 @@ function timeline(issue) {
         }[e.kind] || "pulse";
       const label = e.kind === "pr" ? "Pull request" : e.kind === "stage" ? "Delivery stage" : e.label;
       return `<li class="event ${shape}"><i>${icon(shape)}</i><div>
-      ${updateRow({...e,label}, "timeline-" + e.position)}</div></li>`;
+      ${updateRow({...e,label}, "timeline-" + e.position)}
+      ${e.withdrawal && !data.demo && !window.dailiesSnapshot ? `<button id="delivery-${e.position}" class="text-action" aria-haspopup="dialog" data-withdrawal="${esc(e.withdrawal)}">Check delivery</button>` : ""}</div></li>`;
     })
     .join("");
   return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
@@ -799,8 +1677,9 @@ function preflightView(data) {
     <small>Revision ${esc(data.revision)}${data.policy.rollout === null ? "" : ` · Rollout ${data.policy.rollout}`}</small></div>
     ${observations.map(({report, checks, ready, blocking, hold}) => `<section class="preflight-receipt">
       ${report ? `<small>${esc(report.repository)} · <code>${esc(report.branch)} @ ${esc(report.head.slice(0, 12))}</code></small>
+      <small>Reported results · Checkout unchecked · ${report.pr ? esc(report.pr) : "No linked PR"}</small>
       <small>Target <code>${esc(report.target_ref)} @ ${esc(report.target.slice(0, 12))}</code> · Reported ${esc(new Date(report.observed_at).toLocaleString())}</small>` : ""}
-      <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Policy on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
+      <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Readiness on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
       <small>${hold ? esc(hold) : report ? "Check your current worktree with the Preflight CLI before pushing." : "Import a receipt with dailies preflight FEATURE --from FILE."}</small></div>
       ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report)).join("")}
     </section>`).join("")}
@@ -817,6 +1696,27 @@ function hierarchyItem(item, role) {
   </button></li>`;
 }
 
+function dependencyView(graph) {
+  if (!graph) return "";
+  const {needs,blocks,count,limit,offset} = graph;
+  const jump = key => `<button class="text-action" data-key="${esc(key)}" data-cross-project data-issue-project="">${esc(key)}</button>`;
+  const compact = ref => ref.replace("https://github.com/","").replace("/issues/","#").replace("https://","").replace("/browse/"," / ");
+  const target = row => row.local ? jump(row.local) : row.target.startsWith("https://")
+    ? `<a href="${esc(row.target)}" target="_blank" rel="noopener noreferrer" title="${esc(row.target)}">${esc(compact(row.target))} ↗</a>`
+    : esc(row.target);
+  return `<section class="dependency-list"><h2>Depends on · ${needs.length}</h2>
+    ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
+      <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
+      ${row.requirements ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small></li>`).join("")}</ul>` : ""}
+      ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
+      </div>`).join("")}
+    ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
+    <h2>Blocks · ${count}</h2>${blocks.map(jump).join(" ")}
+    ${count>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous blockers</button>
+      <button data-dependency-page="${offset+limit}" ${offset+limit<count?"":"disabled"}>More blockers</button></div>` : ""}
+    </section>`;
+}
+
 function hierarchyView(tree) {
   if (!tree) return "";
   const refs = tree.refs.map((ref) => `<li>${/^https?:\/\//i.test(ref)
@@ -830,6 +1730,7 @@ function hierarchyView(tree) {
       ${tree.total ? `<progress aria-label="Feature task progress" max="${tree.total}" value="${tree.done}"></progress>` : ""}
       <p>${tree.left} remaining across this issue and ${tree.descendants} ${tree.descendants === 1 ? "linked item" : "linked items"}</p>
     </section>
+    ${dependencyView(tree.dependencies)}
     ${tree.child_count ? `<h2>Direct children</h2><ul>${tree.children.map((item) => hierarchyItem(item)).join("")}</ul>` :
       '<p>No child issues. Link one with <code>dailies hierarchy CHILD --under PARENT</code>.</p>'}
     ${tree.child_count > tree.limit ? `<div class="pager">
@@ -879,10 +1780,31 @@ function milestoneTaskTree(scope) {
   return tasksView(scope, true) + paging;
 }
 
+function taskEffort(f) {
+  if (!f) return "";
+  if (f.scope_changed) return "Review changed scope before estimating";
+  if (f.unplanned) return "No estimate · " + f.unplanned + " issues without tasks";
+  if (f.serial) {
+    const range = values => `<span class="effort-range">${rangeText(values)}</span>`;
+    const other = f.unfinished === 1 ? "" : " sequential · " + range(f.parallel) + " fully parallel";
+    return "Task time · " + range(f.serial) + other;
+  }
+  if (!f.unfinished) return "No remaining planned tasks";
+  const gaps = Object.entries(f.gaps).map(([name,count]) => esc(name) + " × " + count);
+  return "No estimate · " + gaps.join(" · ");
+}
+
+function projectEffort(f) {
+  return f ? `<div class="journey-time"><b>${taskEffort(f)}</b>
+    <small>${f.serial ? "Assumes uninterrupted work. Future waits and delivery are excluded." :
+    f.gaps.Learning ? "Estimates need three timed completions per unfinished issue." :
+    "Task time and delivery are tracked separately."}</small></div>` : "";
+}
+
 function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
-  return `<h3>${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+  return `<h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
@@ -915,7 +1837,7 @@ function milestoneRow(group) {
     ["remaining", group.left - group.blocked],
   ];
   return `<button class="milestone-row" data-milestone="${esc(key)}" aria-controls="milestone-detail" aria-expanded="${expanded === key}">
-    <strong>${esc(group.name)}${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
+    <strong>${esc(group.name)}<small class="goal-effort">${taskEffort(group.forecast)}</small>${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
     <span class="milestone-track" aria-hidden="true">${segments.filter(([, count]) => count > 0).map(([status, count]) => `
       <progress class="${status}" max="${group.total}" value="${count}"></progress>`).join("")}</span>
     <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} blocked</small>` : ""}</span>
@@ -942,6 +1864,7 @@ function portfolioView(overview) {
           <h2>Milestones</h2><div class="ledger-legend">
             <span>Done</span><span>Blocked</span><span>Left</span>
           </div></div>
+          ${projectEffort(plan.forecast)}
           ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
           ${plan.groups.map(milestoneRow).join("")}</section>
           <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>`
@@ -960,22 +1883,69 @@ function dayChange(counts) {
   return `${counts.finished} finished · ${counts.added} added · ${counts.removed} removed from open work · ${counts.reopened} reopened`;
 }
 
+const rateText = row => row.total ? pct(row)+"%" : "—";
+const rangeText = values => esc([values[0],values[2]].map(duration).join("–"));
+function progressView(brief) {
+  if (!brief.overall) return "";
+  const all=brief.overall, watch=brief.watch, group=watch || all;
+  const label=watch ? "Watching · "+watched.size+(watched.size===1?" issue":" issues") : (projectName || "All projects");
+  const summary=`<div class="journey-score">
+    <div><strong>${rateText(group)}</strong><span>Tasks done</span></div>
+    <div><b>${group.done} of ${group.total} done · ${group.total-group.done} left</b>
+      <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
+      <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
+  </div>`;
+  const timing = watch && (watch.serial
+    ? `<b>${rangeText(watch.serial)} sequential · ${rangeText(watch.parallel)} fully parallel</b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    : watch.missing.length || watch.unplanned
+      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
+    : watch.unfinished
+      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
+      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
+  return `<section class="journey" aria-label="Combined progress">
+    <div class="ledger-title"><h2>${esc(label)}</h2>
+      ${!window.dailiesSnapshot&&!data.demo?'<button class="text-action" id="save-watch">Dashboards</button>':""}
+      ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
+    ${summary}
+    ${watch?"":projectEffort(brief.forecast)}
+    ${watch?`<div class="journey-time">${timing}</div>
+      ${watch.members.map(row=>`<div class="watch-entry">
+        <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
+        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?rangeText(row.eta):esc(row.reason)}</small></span>
+        <b>${row.done}/${row.total}</b></button>
+        <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
+      ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}
+      <p class="quiet">${esc(projectName||"All projects")} overall · ${rateText(all)} · ${all.done}/${all.total} tasks</p>`:""}
+    ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
+    ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
+      ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
+        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}</small><small>${taskEffort(g.forecast)}</small></span>
+        <progress max="${g.total||1}" value="${g.done}" aria-hidden="true"></progress>
+        <b>${g.percent==null?(g.total?"Review":"—"):g.percent+"%"}</b>${icon("right")}</button>`).join("")}</div>`:""}
+  </section>`;
+}
+
 function briefingView(brief) {
   if (!brief) return '<h1>Daily briefing</h1><p>Start tracking work to see a daily update.</p>';
   const counts = brief.counts;
   const scope = projectName || "All projects";
-  const summary = `${counts.finished} tasks finished. ${counts.remaining} remain. The opening count was ${counts.opening}.`;
+  const multiDay = (brief.days ?? 1) > 1;
+  const span = multiDay ? `${brief.start} through ${brief.day}` : brief.day;
+  const choices = briefingWindows
+    .map(([value, label]) => `<option value="${value}"${value === briefingDays ? " selected" : ""}>${label}</option>`).join("");
+  const summary = `${counts.finished} task${counts.finished === 1 ? "" : "s"} finished. ${counts.remaining} remain${counts.remaining === 1 ? "s" : ""}. The opening count was ${counts.opening}.`;
   const baseline = brief.initialPlans
-    ? "Includes starting scope for plans created today."
-    : "Opening count taken at local midnight.";
+    ? `Includes starting scope for plans created ${multiDay ? "during this window" : "today"}.`
+    : `Opening count taken at local midnight${multiDay ? " on " + brief.start : ""}.`;
   const text = [
-    `Dailies · ${scope} · ${brief.day}`,
+    `Dailies · ${scope} · ${span}`,
     summary, dayChange(counts), baseline,
+    ...(brief.focus.length ? ["", "Needs attention"] : []),
     ...brief.focus.map((item) => `${item.key} · ${item.title} — ${item.text}`),
+    ...(brief.changes.length ? ["", "Recent work"] : []),
+    ...brief.changes.map((item) => `${item.key} · ${item.title} — ${dayChange(item.counts)}`),
   ].join("\n");
-  return `<div class="overview-heading"><h1>Daily briefing</h1>
-      <p class="quiet">${esc(scope)} · ${esc(brief.day)} · Updated ${esc(time(brief.at))}</p></div>
-    <section class="brief-lead">
+  const recap = `<section class="brief-lead">
       <p class="brief-headline">${esc(summary)}</p>
       <p>${esc(dayChange(counts))}</p>
       <p class="quiet">${baseline}</p>
@@ -988,15 +1958,20 @@ function briefingView(brief) {
     </section>
     <div class="brief-grid">
       <section><h2>Needs attention</h2>${workspaceItems(brief.focus)}</section>
-      <section><h2>Updated today</h2>
+      <section><h2>${multiDay ? "Work in this window" : "Updated today"}</h2>
         ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
             <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
               <small>${esc(dayChange(item.counts))}</small></span>
-            <span class="quiet">${esc(time(item.updated))}</span>
-          </button>`).join("")}</div>` : '<p class="quiet">No issue updates in this view today.</p>'}
+            <span class="quiet">${multiDay ? instant(item.updated) : esc(time(item.updated))}</span>
+          </button>`).join("")}</div>` : '<p class="quiet">No substantive issue updates in this window.</p>'}
       </section>
     </div>`;
+  const progress = progressView(brief);
+  return `<div class="overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
+      <p class="quiet">${esc(scope)} · ${esc(span)} · Updated ${esc(time(brief.at))}</p></div>
+      <label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
+    ${multiDay ? recap + progress : progress + recap}`;
 }
 
 
@@ -1181,6 +2156,7 @@ function forecastView(model, evidenceOpen) {
 }
 
 
+let teamOrder = view === "team" && planOrders.includes(route.get("sort")) ? route.get("sort") : "title";
 let teamPerson = route.get("person") || "";
 let teamProject = view === "team" ? projectName : "";
 let teamSearch = "";
@@ -1212,6 +2188,7 @@ function teamReport(record) {
     <small>Updated ${esc(date(record.updated))} ${esc(time(record.updated))} · Published ${esc(date(record.published))} ${esc(time(record.published))} · Revision ${record.revision}</small>
     ${record.pr_updated != null ? `<small>Last PR update ${esc(date(record.pr_updated))} ${esc(time(record.pr_updated))}</small>` : ""}
     ${record.review_updated != null ? `<small>Last review check ${esc(date(record.review_updated))} ${esc(time(record.review_updated))}</small>` : ""}
+    ${planLine(record.roadmap)}
     <small>Source ${esc(record.source)}</small></div>
     <div>${record.refs.map((ref) => ref.startsWith("https://")
       ? `<a rel="noopener noreferrer" target="_blank" href="${esc(ref)}">${esc(ref)}</a>`
@@ -1232,6 +2209,7 @@ function teamItem(item) {
   return `<details class="team-item level-${Math.min(4,item.depth)}" data-report="${esc(item.id)}" ${openReports.has(item.id) ? "open" : ""}>
     <summary>
       <div class="team-name">${parent}<strong>${esc(item.title)}</strong>
+        ${planLine(item.roadmap)}
         ${item.context ? "<small>Parent context</small>" : ""}
         ${current ? `<small>${esc(current)}</small>` : ""}
         ${item.problems.length ? `<small class="attention">${item.problems.join(" · ")}</small>` : ""}
@@ -1255,7 +2233,12 @@ function teamWorkspace(board) {
     "Open a shared folder with dailies web --team-folder DIR.";
   $("#detail").innerHTML = `<section class="team-board">
     <div class="overview-heading"><h1>Team progress</h1>
+    <label>Order within features <select id="team-order"><option value="title">Title</option>
+      ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
+        `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
+    </select></label>
     <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    ${data.encrypted ? '<p class="quiet">Encrypted snapshots required</p>' : data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
     ${warnings}${incomplete}
@@ -1269,6 +2252,11 @@ function teamWorkspace(board) {
     ${board.more || board.page ? `<div class="pager"><button data-page="-1" ${board.page ? "" : "disabled"}>Previous</button>
        <span>Page ${board.page + 1}</span><button data-page="1" ${board.more ? "" : "disabled"}>Next</button></div>` : ""}
   </section>`;
+  $("#team-order").onchange = (event) => {
+    teamOrder = event.target.value;
+    page = 0;
+    load();
+  };
   document.querySelectorAll("[data-report]").forEach((el) => {
     el.ontoggle = () => {
       if (!el.isConnected) return;
@@ -1338,6 +2326,7 @@ function visitChapter(index, focus) {
     $("#tour-toggle").focus({ preventScroll: true });
     return;
   }
+  issueStatuses=[];
   mine = false;
   view = step.view || "work";
   selected = step.issue || "";
@@ -1348,8 +2337,9 @@ function visitChapter(index, focus) {
   tab = step.tab || "Tasks";
   teamSearch = teamProject = teamPerson = activityLane = $("#search").value = "";
   activityHours = 1;
+  briefingDays = 1;
   forecastHypothetical = briefPreview = false;
-  page = hierarchyOffset = 0;
+  page = dependencyOffset = hierarchyOffset = 0;
   historyLimit = 8;
   delete $("#detail").dataset.issue;
   saveRoute();
@@ -1364,6 +2354,14 @@ $("#tour-toggle").onclick = () => visitChapter(tourIndex < 0 ? 0 : -1, "tour-nex
 
 function render() {
   const issue = data.issue;
+  const notice = $("#sharing-pause");
+  notice.hidden = !data.publicationPauses;
+  notice.textContent = notice.hidden ? "" :
+    `Publication paused · ${data.publicationPauses} active. Local work continues. Run dailies sharing status to review.`;
+  inboxButton.hidden=Boolean(window.dailiesSnapshot || data.demo || !data.viewer);
+  $("#saved-views").hidden=inboxButton.hidden;
+  checkInbox();
+  $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
   renderTour();
   document.querySelectorAll(".tour-options button").forEach((button) => {
@@ -1372,14 +2370,15 @@ function render() {
     button.setAttribute("aria-pressed", String(active));
   });
   $("#workspace").classList.toggle("demo", data.demo);
-  $("#workspace").textContent = data.demo ? "Demo workspace" : "Local workspace";
-  $("#mode").textContent = data.editable ? "Local editing enabled for links, timers and wait requests." : data.demo
+  $("#workspace").textContent = data.demo ? "Demo workspace" : protectedWorkspace ? "Protected workspace" : "Local workspace";
+  $("#mode").textContent = data.editable ? "Local editing enabled for discussions, issue details, links, timers and waits." : data.demo
     ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
   document.querySelectorAll("[data-view]").forEach((button) => {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  showStatuses();
   $("#issue-order").hidden = view === "team";
   $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
   if (view === "team") {
@@ -1421,10 +2420,11 @@ function render() {
     return;
   }
   if (!issue) {
-    $("#detail").innerHTML = mine ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
-      $("#search").value || $("#project").value
+    if(issueStatuses.length && selected) setSelection("");
+    $("#detail").innerHTML = mine && !issueStatuses.length ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
+      issueStatuses.length || $("#search").value || $("#project").value
         ? '<h1>No matching work</h1><button id="clear">Clear filters</button>'
-        : '<h1>Start your first issue</h1><p>In a terminal, create a plan. It will appear here automatically.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre><p>Explore sample work with <code>dailies web --demo</code>.</p>';
+        : '<h1>Start your first issue</h1><p>Work stays on this machine by default. Use your own issue key and title in a second terminal.</p><ol class="first-session"><li>Plan one issue<pre>dailies plan APP-42 "Invite a user" --project Portal</pre></li><li>Add the first task<pre>dailies add APP-42 "Draft invitation"</pre></li><li>Start its timer<pre>dailies start APP-42 1</pre></li></ol><p>Watch the task appear here. Record progress with <code>dailies note APP-42 "Draft ready"</code>.</p><p>Explore sample work with <code>dailies web --demo</code>.</p>';
     return;
   }
   const tabs = [
@@ -1437,15 +2437,22 @@ function render() {
   ];
   $("#detail").innerHTML = `
     <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}">${issue.status==="active"?liveMark:'<i class="dot"></i>'}${esc(issue.status)}</span></div>
+    ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     <div class="meta">
       <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
       <span>${icon("folder")}${esc(issue.project || "Unassigned")}</span>
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
+      ${!data.demo && !window.dailiesSnapshot ? actionButton("correct",null,"Correct title")+actionButton("describe",null,issue.description?"Edit description":"+ Description") : ""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
+    ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${fileHistory(issue)}
+    ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
+    ${resumeBrief(issue.resume)}
+    ${issue.resume && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
     ${catchup(issue)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}
@@ -1494,9 +2501,15 @@ async function load(force = false) {
   if (view === "team") {
     params.set("project",teamProject);
     params.set("person",teamPerson);
+    if (teamOrder !== "title") params.set("sort",teamOrder);
     params.set("q",teamSearch);
   }
+  if (view === "briefing") {
+    watched.forEach((key) => params.append("watch", key));
+    if (briefingDays !== 1) params.set("days", briefingDays);
+  }
   if (view === "activity") params.set("hours", activityHours);
+  if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (view === "portfolio" && expanded && taskIssue) {
@@ -1504,6 +2517,7 @@ async function load(force = false) {
     params.set("taskIssue", taskIssue);
     params.set("taskPage", taskPage);
   }
+  if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
   if (view==="work" && mine) params.set("mine","1");
   if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
@@ -1523,7 +2537,7 @@ async function load(force = false) {
       lastQuery = query;
       const focus = document.activeElement;
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -1551,6 +2565,12 @@ async function load(force = false) {
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;
+    if (protectedWorkspace) {
+      document.title = "Dailies · Workspace unavailable";
+      document.body.replaceChildren();
+      location.replace("/locked.html");
+      return;
+    }
     $("#connection").textContent = "Offline";
     $("#connection").className = "connection";
 
@@ -1622,13 +2642,102 @@ $("#project").onchange = (e) => {
   filter();
 };
 document.addEventListener("change", (e) => {
-  if (e.target.id !== "activity-hours") return;
-  activityHours = Number(e.target.value);
+  if (e.target.id === "briefing-days") {
+    briefingDays = Number(e.target.value);
+    saveRoute();
+  } else if (e.target.id === "activity-hours") activityHours = Number(e.target.value);
+  else return;
   page = 0;
   load();
 });
 $("#refresh").onclick = () => load(true);
-$("#help").onclick = () => $("dialog").showModal();
+const spacePanel = $("#space-panel");
+let spaceRequest;
+function spaceSize(bytes) {
+  if (bytes == null) return "Unknown";
+  const units = ["B","KiB","MiB","GiB","TiB","PiB"];
+  let i=0;
+  while (bytes>=1024 && i<units.length-1) { bytes/=1024; i++; }
+  return bytes.toLocaleString(undefined,{maximumFractionDigits:2})+" "+units[i];
+}
+function storageGrowth(report) {
+  const h = report.growth;
+  if (!h) return report.history_error ? `<p>${esc(report.history_error)}</p>` : "";
+  if (!h.samples) return "<p>No daily history. Save a sample with <code>dailies storage --record-day</code>.</p>";
+  const delta = bytes => (bytes > 0 ? "+" : bytes < 0 ? "−" : "") + spaceSize(Math.abs(bytes));
+  const change = (label, value) => value
+    ? `<p><b>${label} · ${delta(value.bytes)}</b></p>
+      <dl>${Object.entries(value.categories).filter(([,n])=>n).map(([key,n])=>
+        `<div><dt>${esc(key)}</dt><dd>${delta(n)}</dd></div>`).join("")}</dl>`
+    : `<p>${label} · No baseline</p>`;
+  return `<h3>Allocation change</h3><p>${h.samples} daily samples · last ${esc(h.last)} UTC</p>
+    ${change("7 days", h.week)}${change("30 days", h.month)}
+    ${h.imports.length ? `<p>Imports · ${esc(h.imports.join(", "))}</p>` : ""}
+    <p>Volume reserve · ${h.reserve_days == null ? "needs 8 consecutive stable daily samples ending today" :
+      h.reserve_days === 0 ? "reached" : "about " + h.reserve_days + " days at the recent rate"}</p>`;
+}
+
+function spaceBreakdown(result) {
+  if(result.breakdown_error) return `<p>${esc(result.breakdown_error)}</p>`;
+  const b=result.breakdown;
+  if(!b) return '<button class="text-action" type="button" data-breakdown>Inspect database pages</button><p>Opens this workspace read-only. A protected workspace may require unlocking.</p>';
+  const entries=[["Attachments",b.attachment_bytes],["Profile photos",b.photo_bytes],["Other data and overhead",b.other_bytes],["Reusable inside SQLite",b.reusable_bytes]];
+  let offset=0;
+  const complete=b.other_bytes!=null && b.page_bytes>0;
+  const segments=complete?entries.map(([,bytes],i)=>{
+    const start=offset;
+    offset+=bytes;
+    return `<rect class="page-group-${i}" x="${100*start/b.page_bytes}" width="${100*bytes/b.page_bytes}" height="1"></rect>`;
+  }).join(""):"";
+  return `<h3 tabindex="-1">Database pages · ${spaceSize(b.page_bytes)}</h3>
+    ${complete?`<svg aria-hidden="true" class="page-strip" viewBox="0 0 100 1" preserveAspectRatio="none">${segments}</svg>`:""}
+    <dl>${entries.map(([label,value],i)=>`<div><dt>${complete?`<span aria-hidden="true" class="page-group-${i}"></span>`:""}${label}</dt><dd>${spaceSize(value)}</dd></div>`).join("")}</dl>
+    ${b.other_bytes==null?"<p>Incomplete totals · inspection limit reached.</p>":""}
+    <p>${esc(b.scope)} Reusable pages can hold future writes.</p>`;
+}
+
+async function measureStorage(details=false){
+  spaceRequest?.abort();
+  const report=$("#space-report");
+  report.replaceChildren();
+  if (!spacePanel.open || spacePanel.hidden) return;
+  const form=$("#space-form");
+  if (!form.reportValidity()) return;
+  const request=new AbortController();
+  spaceRequest=request;
+  report.textContent=details?"Inspecting database pages…":"Measuring files…";
+  try {
+    const query=new URLSearchParams({view:"storage",reserve:form.elements.reserve.value});
+    if(details) query.set("breakdown","1");
+    const response=await fetch("/api/work?"+query,{headers:{"X-Dailies":"1"},signal:request.signal});
+    if (!response.ok) throw new Error();
+    const result=await response.json();
+    if(request.signal.aborted) return;
+    report.innerHTML=`<strong>${spaceSize(result.allocated)}</strong> allocated
+      <p>${spaceSize(result.logical)} combined file length</p>
+      <dl>${result.files.map(row=>`<div><dt>${esc(row.label)}</dt><dd>${spaceSize(row.allocated)}</dd></div>`).join("")}</dl>
+      <p>${spaceSize(result.free)} free on this volume</p>
+      <b class="${result.headroom<=0?"attention":""}">${spaceSize(Math.abs(result.headroom))} ${result.headroom<0?"below":"above"} a ${spaceSize(result.reserve)} reserve</b>
+      <p>${esc(result.scope)} This comparison does not reserve space.</p>${spaceBreakdown(result)}${storageGrowth(result)}`;
+    const inspect=report.querySelector("[data-breakdown]");
+    if(inspect) inspect.onclick=()=>measureStorage(true);
+    if(details) {
+      const heading=report.querySelector("[tabindex]");
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"center"});
+    }
+  } catch {
+    if(!request.signal.aborted) report.textContent="Storage measurement unavailable. Check the workspace and retry.";
+  }
+}
+spacePanel.ontoggle=()=>measureStorage();
+$("#space-form").onsubmit=e=>{e.preventDefault();measureStorage();};
+$("#space-form").oninput=()=>{spaceRequest?.abort();$("#space-report").textContent="Measure again to compare this reserve.";};
+$("dialog").addEventListener("close",()=>{spaceRequest?.abort();spacePanel.open=false;$("#space-report").replaceChildren();});
+$("#help").onclick = () => {
+  spacePanel.hidden=Boolean(window.dailiesSnapshot || data?.demo);
+  $("dialog").showModal();
+};
 $("#close").onclick = () => $("dialog").close();
 $("#menu").onclick = () => {
   if (tourIndex >= 0) visitChapter(-1);
@@ -1660,13 +2769,15 @@ function openEditor(action,id) {
   const {key, revision, tasks} = data.issue;
   const task=tasks.find(t=>t.id===id);
   const waiting=task?.status==="waiting";
-  const title=({link:"Attach a link",wait:waiting?"Assign this wait":"Start a wait",start:"Start timer",pause:waiting?"End wait":"Pause timer"})[action];
+  const title=({correct:"Save correction",describe:"Save description",link:"Attach a link",wait:waiting?"Assign this wait":"Start a wait",start:"Start timer",pause:waiting?"End wait":"Pause timer"})[action];
   const hint=waiting && action==="pause" ? "The wait will end and this task will return to To do." :
     action==="start" ? "Active time starts now. Previously recorded work stays in the total." :
     action==="pause" ? "Active time will stop until the task resumes." :
     action==="wait" ? "Active time stops. Waiting time is recorded separately until work resumes or the wait ends." : "";
   editor.innerHTML=`<form>
     <h2>${title}</h2><p>${esc(key)}${task?" · #"+task.id+" "+esc(task.name):""}</p>
+    ${action==="correct" ? `<label>Title<input name="title" required maxlength="300" value="${esc(task?.name||data.issue.title)}"></label><label>Reason<input name="reason" required maxlength="300"></label><p>The original title stays in history. Timers and progress stay unchanged.</p>` : ""}
+    ${action==="describe" ? `<label>Issue description<textarea name="description" rows="7" maxlength="2000" placeholder="What problem does this solve? Give an example and explain when it’s done.">${esc(data.issue.description || "")}</textarea></label><p>Leave empty to clear. Earlier descriptions stay in note history.</p>` : ""}
     ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
       <label>URL or owner/repo#123<input name="url" placeholder="https://…" maxlength="4096" required></label>
       <label>Label (optional)<input name="label" maxlength="200" placeholder="e.g. Feature branch"></label>` : ""}
@@ -1680,7 +2791,9 @@ function openEditor(action,id) {
   const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
   function command() {
     const f=fields();
-    const args=action==="link" ? [quote(f.url),"--kind",f.category,...(id?["--task",id]:[]),...(f.label?["--label",quote(f.label)]:[])] :
+    const args=action==="correct" ? ["--title="+quote(f.title),"--reason="+quote(f.reason),"--revision",revision,...(id?["--task",id]:[])] :
+      action==="describe" ? (f.description ? ["--",quote(f.description)] : ["--clear"]) :
+      action==="link" ? [quote(f.url),"--kind",f.category,...(id?["--task",id]:[]),...(f.label?["--label",quote(f.label)]:[])] :
       action==="wait" ? [id,quote(f.reason),...(f.on?["--on",quote(f.on)]:[])] : [id];
     return ["dailies",action,quote(key),...args].join(" ");
   }
@@ -1713,8 +2826,34 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if(button.id==="pick-status") return pickStatuses();
+  if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
+  if(d.budget) return inspectBudget(button,d.budget);
+  if(d.watch || button.id==="clear-watch") {
+    if(!d.watch) watched.clear();
+    else if(watched.has(d.watch)) watched.delete(d.watch);
+    else if(watched.size<25) watched.add(d.watch);
+    saveRoute();
+    load();
+    return;
+  }
+  if(d.journey) {
+    view="portfolio";
+    expanded=d.journey;
+    resetMilestoneTasks();
+    saveRoute();
+    await load();
+    const heading = $("#milestone-title");
+    if (heading && view === "portfolio" && expanded === d.journey && document.activeElement === document.body) {
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:"start"});
+    }
+    return;
+  }
+  if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
   if(button.id==="my-waits"||button.id==="all-work") {
+    if(button.id==="all-work") issueStatuses=[];
     mine=button.id==="my-waits" && !mine; projectName=""; $("#search").value=""; page=0;setSelection("");drawer(false);load();return;
   }
   if (button.hasAttribute("data-person") || button.id === "clear-team") {
@@ -1739,6 +2878,7 @@ document.addEventListener("click", async (e) => {
       drawer(false);
     }
     if (d.view !== view) {
+      issueStatuses=[];
       mine=false;
       page = 0;
       forecastHypothetical = false;
@@ -1811,6 +2951,7 @@ document.addEventListener("click", async (e) => {
   }
   if (d.key) {
     if (button.hasAttribute("data-cross-project")) {
+      issueStatuses=[];
       mine=false;
       $("#search").value = "";
       projectName = d.issueProject || "";
@@ -1849,8 +2990,13 @@ document.addEventListener("click", async (e) => {
     hierarchyOffset += Number(d.treePage) * data.issue.hierarchy.limit;
     load();
   }
+  if (d.dependencyPage) {
+    dependencyOffset = Number(d.dependencyPage);
+    load();
+  }
   if (d.tab) {
     tab = d.tab;
+    if (tab==="Hierarchy") load();
     saveRoute();
     showPanel();
   }
@@ -1866,11 +3012,20 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.id === "clear") {
+    mine=false;
+    issueStatuses=[];
     $("#search").value = "";
     $("#project").value = projectName = "";
     saveRoute();
     filter();
   }
+  if (button.id === "issue-discussions" || d.discussTask || d.discussFile) {
+    openThread(data.issue.key,"",d.discussTask?{task:Number(d.discussTask)}:d.discussFile?{file:d.discussFile}:{});
+    return;
+  }
+  if (button.id === "save-watch") { openDashboards(); return; }
+  if (button.id === "issue-decisions") { openFinder(data.issue.key); return; }
+  if (button.id === "preview-plan") { previewPlan(data.issue.key); return; }
   if (button.id === "copy-pickup") {
     const text = $("#pickup textarea");
     const message = $("#pickup-message");
@@ -1914,9 +3069,17 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => location.reload());
-load();
+load().then(()=>{
+  const focus=route.get("task");
+  if (focus && /^[0-9]+$/.test(focus) && route.get("issue")===data?.issue?.key) {
+    const row=document.querySelector('[data-focus-task="'+focus+'"]');
+    row?.focus();
+    row?.scrollIntoView({block:"center"});
+  }
+  if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
+  setInterval(checkInbox, 30000);
   setInterval(() => {
     if (!document.hidden && !request) load();
   }, 2000);

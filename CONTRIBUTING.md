@@ -1,5 +1,7 @@
 # Contributing to Dailies
 
+Read the [shared build and review standards](AGENTS.md) before starting. They apply to human and assistant contributions alike.
+
 Dailies tracks local work for people and coding agents. Keep the default path usable offline with a terminal and a local SQLite file.
 
 ## Link every commit to an issue

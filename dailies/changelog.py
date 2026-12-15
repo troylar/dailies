@@ -1,29 +1,390 @@
 """Offline release notes and a short, human-readable issue history."""
 
 import json
+import re
 import sys
 import textwrap
 from datetime import datetime
 from itertools import islice
 
-from . import display, welcome
+from . import display, welcome, withdrawals
 from .dashboard import ESC, cell, ink, row
 from .tracker import require, web_url
 
 RELEASES = [
     dict(
-        version="0.5.1.dev0",
-        date="2026-12-14",
+        version="0.5.1.dev1",
+        date="2026-12-15",
         status="Preview",
-        title="Keep blocker labels readable",
+        title="Plan through delivery",
         issues={
+            "Offline client board": 194,
+            "Workflow preview": 193,
+            "Background dashboard": 197,
+            "Issue filters": 192,
+            "Project budgets": 190,
+            "Storage breakdown": 188,
+            "Profile photos": 186,
+            "Hook receipts": 182,
+            "Local kits": 180,
+            "Dashboard reports": 173,
+            "Saved dashboards": 172,
+            "Personal inbox": 170,
+            "Discussions": 161,
+            "Title corrections": 163,
+            "Attachment limits": 165,
+            "Evidence storage": 164,
+            "File history": 160,
+            "Approval simulation": 155,
+            "Local attachments": 154,
+            "Issue context": 153,
+            "Shift receipts": 152,
+            "Issue dependencies": 150,
+            "Storage trends": 148,
+            "Keyboard navigation": 146,
+            "Milestone estimates": 144,
+            "Environment check": 140,
+            "Storage usage": 138,
+            "Watchlists": 135,
+            "Interrupted timers": 226,
+            "Publisher migration": 232,
+            "Folder watcher": 230,
+            "Folder receipt": 228,
+            "Progress batches": 224,
+            "Team checkpoints": 222,
+            "Encrypted team summaries": 220,
+            "Signed team snapshots": 218,
+            "Team conflicts": 134,
+            "Policy confirmation": 132,
+            "Publication pause": 130,
+            "Delivery timeline": 128,
+            "Withdrawal delivery": 126,
+            "Note receipts": 124,
+            "Decision recovery": 122,
+            "Note withdrawal": 120,
+            "Sensitive content": 118,
+            "Recovery interruption": 116,
+            "Offline conversion": 114,
+            "Encrypted backup": 112,
+            "Protected workspaces": 110,
+            "Storage check": 106,
+            "Formatted notes": 104,
+            "Decision log": 102,
+            "Revision evidence": 100,
+            "Pinned drafts": 98,
+            "Resume summary": 96,
+            "Roadmap order": 93,
+            "Assistant continuity": 92,
+            "Private defaults": 90,
+            "Delivery planning": 88,
             "Attention layout": 73,
             "Issue updates": 75,
             "Sidebar priorities": 77,
             "Skill updates": 79,
             "Live assistant activity": 81,
+            "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Offline client board",
+                "Export a curated board, review and link returned notes and screenshots, and save an accepted priority order as a new revision.",
+                "dailies client-board examples/client-board.yaml -o client.html",
+            ),
+            (
+                "Workflow preview",
+                "Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.",
+                "dailies scheme examples/schemes.yaml Checkout",
+            ),
+            (
+                "Background dashboard",
+                "Keep the dashboard running after closing the terminal. Reopen it from another shell with the same workspace and options, or stop it with web stop.",
+                "dailies web start",
+            ),
+            (
+                "Issue filters",
+                "Narrow the Issues sidebar by status or combine several states across the backlog.",
+                "dailies list --status in-progress --status blocked",
+            ),
+            (
+                "Project budgets",
+                "Set a local attachment budget across issues. Check remaining space in Local files before saving.",
+                "dailies attach APP-7 --limits",
+            ),
+            (
+                "Storage breakdown",
+                "Inspect reusable database pages and see how much space attachments and profile photos occupy.",
+                "dailies storage --breakdown",
+            ),
+            (
+                "Profile photos",
+                "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
+                "dailies profile --help",
+            ),
+            (
+                "Hook receipts",
+                "Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.",
+                "dailies receipt --help",
+            ),
+            (
+                "Local kits",
+                "Export pinned guides and checklists in an offline kit. Verify publishers directly or against a signed project roster.",
+                "dailies kit --help",
+            ),
+            (
+                "Dashboard reports",
+                "Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.",
+                "dailies report --help",
+            ),
+            (
+                "Saved dashboards",
+                "Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.",
+                "dailies views",
+            ),
+            (
+                "Personal inbox",
+                "See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.",
+                "dailies inbox",
+            ),
+            (
+                "Discussions",
+                "Keep local threaded discussions with multiline notes, replies and corrections. Link to a specific message or anchor a thread to an issue, task or file.",
+                "dailies thread APP-7",
+            ),
+            (
+                "Title corrections",
+                "Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.",
+                "dailies show APP-7 --json",
+            ),
+            (
+                "Attachment limits",
+                "Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.",
+                "dailies attach APP-7 --limits",
+            ),
+            (
+                "Evidence storage",
+                "Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.",
+                "dailies attach APP-7 --usage",
+            ),
+            (
+                "File history",
+                "Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.",
+                "dailies attach APP-7 --json",
+            ),
+            (
+                "Approval simulation",
+                "Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.",
+                "dailies permissions examples/permissions.yaml Studio skill.publish --proposer maya --reviewer jo",
+            ),
+            (
+                "Local attachments",
+                "Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.",
+                "dailies attach APP-7 --add screenshot.png",
+            ),
+            (
+                "Issue context",
+                "Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.",
+                "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'",
+            ),
+            (
+                "Shift receipts",
+                "Record a verification request or ownership transfer on one device. Check the reviewed plan before accepting work and keep a receipt for each step.",
+                "dailies shift APP-7",
+            ),
+            (
+                "Issue dependencies",
+                "Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.",
+                "dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'",
+            ),
+            (
+                "Storage trends",
+                "Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.",
+                "dailies storage --record-day",
+            ),
+            (
+                "Keyboard navigation",
+                "Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.",
+                "dailies web --demo",
+            ),
+            (
+                "Milestone estimates",
+                "Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.",
+                "dailies milestones show --demo",
+            ),
+            (
+                "Environment check",
+                "Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.",
+                "dailies environment",
+            ),
+            (
+                "Storage usage",
+                "Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.",
+                "dailies storage --reserve-mib 1024",
+            ),
+            (
+                "Watchlists",
+                "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
+                "dailies rollup --help",
+            ),
+            (
+                "Interrupted timers",
+                "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
+                "dailies time --help",
+            ),
+            (
+                "Publisher migration",
+                "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
+                "dailies vault-import --help",
+            ),
+            (
+                "Folder watcher",
+                "Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.",
+                "dailies team-receive --help",
+            ),
+            (
+                "Folder receipt",
+                "Receive progress from a shared folder in one pass. See which batches advanced, which need review and which position to request next.",
+                "dailies team-receive --help",
+            ),
+            (
+                "Progress batches",
+                "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
+                "dailies team-receive --help",
+            ),
+            (
+                "Team checkpoints",
+                "Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.",
+                "dailies team-checkpoint --help",
+            ),
+            (
+                "Encrypted team summaries",
+                "Publish a signed summary encrypted for selected recipients using hybrid ML-KEM-768 and X25519.",
+                "dailies team-keygen --help",
+            ),
+            (
+                "Signed team snapshots",
+                "Require a trusted publisher key, approved projects and a minimum revision for shared-folder summaries.",
+                "dailies web --help",
+            ),
+            (
+                "Team conflicts",
+                "A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.",
+                "dailies share --help",
+            ),
+            (
+                "Policy confirmation",
+                "After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.",
+                "dailies sharing status",
+            ),
+            (
+                "Publication pause",
+                "Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.",
+                "dailies sharing status",
+            ),
+            (
+                "Delivery timeline",
+                "Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.",
+                "dailies withdraw --help",
+            ),
+            (
+                "Withdrawal delivery",
+                "Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.",
+                "dailies withdraw --help",
+            ),
+            (
+                "Note receipts",
+                "Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.",
+                "dailies note --help",
+            ),
+            (
+                "Decision recovery",
+                "New decision redactions leave local receipts so restoring an older backup can preserve the withdrawal and replacement link.",
+                "dailies decision --help",
+            ),
+            (
+                "Note withdrawal",
+                "Withdraw a specific note by ID. Local receipts reapply the marker during a restore under the same account.",
+                "dailies withdraw --help",
+            ),
+            (
+                "Sensitive content",
+                "Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.",
+                "dailies note --help",
+            ),
+            (
+                "Recovery interruption",
+                "Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.",
+                "dailies restore --help",
+            ),
+            (
+                "Offline conversion",
+                "Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.",
+                "dailies vault-import --help",
+            ),
+            (
+                "Encrypted backup",
+                "Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.",
+                "dailies backup --help",
+            ),
+            (
+                "Protected workspaces",
+                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. No automatic migration.",
+                "dailies vault-create --help",
+            ),
+            (
+                "Storage check",
+                "Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Legacy databases stay unchanged.",
+                "dailies storage-check",
+            ),
+            (
+                "Formatted notes",
+                "Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.",
+                'dailies note APP-42 "**Next** Review the invite" --markdown',
+            ),
+            (
+                "Decision log",
+                "Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.",
+                "dailies search TERM",
+            ),
+            (
+                "Revision evidence",
+                "Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.",
+                "dailies preflight KEY",
+            ),
+            (
+                "Pinned drafts",
+                "Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.",
+                "dailies handoff KEY",
+            ),
+            (
+                "Resume summary",
+                "Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
+                "DAILIES_CONTINUITY=1 dailies show KEY",
+            ),
+            (
+                "Roadmap order",
+                "Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.",
+                "dailies list --sort roadmap",
+            ),
+            (
+                "Assistant continuity",
+                "Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.",
+                "dailies activity KEY",
+            ),
+            (
+                "Private defaults",
+                "Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.",
+                "dailies show KEY --json",
+            ),
+            (
+                "Delivery planning",
+                "Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.",
+                "dailies init --all --check",
+            ),
+            (
+                "Dashboard refresh",
+                "Portfolio and briefing views reuse unchanged issue summaries while updating live timers.",
+                "dailies web",
+            ),
             (
                 "Live assistant activity",
                 "Follow tools from regular assistant sessions in the live dashboard. Dailies links activity to an issue when a checkout matches a known branch.",
@@ -365,6 +726,10 @@ def entry(f, e):
             kind = "Waiting on " + e["on"]
         if "wait_seconds" in e:
             text += " · " + wait_note(e)
+    elif kind == "correct":
+        kind = "Title corrected"
+        target = f"Task #{e['id']}" if e["id"] else "Issue"
+        text = f"{target} · {e['previous']} → {e['title']} · {e['reason']}"
     elif e.get("native") or e.get("native_gap"):
         kind, text = "Tool", e["detail"]
     elif kind == "session":
@@ -388,6 +753,13 @@ def entry(f, e):
 def web_entry(feature, event, position):
     """Expose the same history with separate display fields for the dashboard."""
     item = dict(entry(feature, event), position=position)
+    if event["kind"] == "record" and event.get("topic") == withdrawals.TOPIC:
+        payload = event.get("payload")
+        uid = payload.get("note") if isinstance(payload, dict) else None
+        if isinstance(uid, str) and re.fullmatch("[0-9a-f]{32}", uid):
+            item.update(label="Note withdrawn", text="Local history updated", withdrawal=uid)
+    if event["kind"] == "note" and event.get("markdown") is True:
+        item["markdown"] = True
     task_id = item.get("task_id")
     if task_id:
         detail = event.get("detail", "")

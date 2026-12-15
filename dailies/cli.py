@@ -7,28 +7,57 @@ import math
 import os
 import re
 import shlex
+import signal
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from . import __version__, assistants, changelog, display, integrations, policy, policy_cli
+from . import (
+    __version__,
+    artifacts,
+    assistants,
+    changelog,
+    client_board,
+    continuity,
+    dashboards,
+    decisions,
+    discussions,
+    display,
+    environment,
+    inbox,
+    integrations,
+    kits,
+    live_tools,
+    permissions,
+    policy,
+    policy_cli,
+    roadmap,
+    schemes,
+    sharing,
+    shifts,
+    vault,
+    web_overview,
+)
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
+from .storage import description as issue_description
 from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
-    "Get started": "init integrate run changelog update",
-    "Find work": "demo info watch web list attention show users milestones",
-    "Plan and update": "plan link hierarchy add start note wait pause resume done result drop reopen",
+    "Get started": "init integrate environment run changelog update",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
+    "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
-    "Trace the day": "today timeline session sessions",
+    "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy backup restore",
-    "Report and integrate": "publish share events hook record observe",
+    "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-send team-receive events hook receipt record observe",
 }
 
 
@@ -98,19 +127,74 @@ Start here
     browser.add_argument(
         "--edit", action="store_true", help="enable local links, task timers and wait requests"
     )
+    browser.add_argument(
+        "operation",
+        nargs="?",
+        choices=("start", "status", "stop"),
+        help="manage the background dashboard for this workspace",
+    )
+    browser.add_argument(
+        "--json", action="store_true", help="print background status without opening a browser"
+    )
     browser.add_argument("--demo", action="store_true", help="show isolated sample projects")
     browser.add_argument("--port", type=int, default=0, help="local port (default: choose a free port)")
     browser.add_argument("--no-open", action="store_true", help="print the URL without opening a browser")
     browser.add_argument(
         "--team-folder", type=clean, metavar="DIR", help="read team snapshots from this synced folder"
     )
+    browser.add_argument("--team-trust", type=clean, metavar="FILE", help="require signed team snapshots")
+    browser.add_argument(
+        "--recipient-key", type=clean, metavar="FILE", help="require encrypted team snapshots"
+    )
     share = sub.add_parser("share", help="Publish selected project summaries to a team folder")
     share.add_argument("--folder", type=clean, required=True)
     share.add_argument("--project", dest="projects", type=clean, required=True, action="append")
     share.add_argument("--as", dest="owner", type=clean, required=True, help="your team display name")
+    share.add_argument(
+        "--roadmap",
+        dest="include_roadmap",
+        action="store_true",
+        help="include rank, priority and dates in version 2 summaries",
+    )
+    share.add_argument("--exchange", type=clean, metavar="NAME", help="exchange name for signed snapshots")
+    share.add_argument("--signing-key", type=clean, metavar="FILE", help="owner-only Ed25519 signing key")
+    share.add_argument(
+        "--recipients", type=clean, metavar="FILE", help="encrypt for a local YAML list of public keys"
+    )
     share.add_argument("--json", action="store_true")
+    keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
+    keygen.add_argument("file", type=clean)
+    keygen.add_argument("--json", action="store_true")
+    send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
+    for option in ("grant", "signing-key", "recipients", "folder"):
+        send.add_argument("--" + option, type=clean, required=True)
+    selection = send.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--issue", action="append", type=clean)
+    selection.add_argument("--replay", type=int)
+    send.add_argument("--json", action="store_true")
+    receive = sub.add_parser(
+        "team-receive", help="Receive an encrypted progress batch in a protected workspace"
+    )
+    receive.add_argument("--grant", type=clean, required=True)
+    receive.add_argument("--recipient-key", type=clean, required=True)
+    delivery = receive.add_mutually_exclusive_group()
+    delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
+    delivery.add_argument("--folder", type=clean, help="Scan completed progress batches in one folder")
+    receive.add_argument(
+        "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
+    )
+    receive.add_argument("--interval", type=int, help="Seconds between folder polls (1–3600, default 10)")
+    receive.add_argument("--json", action="store_true")
+    checkpoint = sub.add_parser(
+        "team-checkpoint", help="Record verified folder revisions in this workspace"
+    )
+    checkpoint.add_argument("--team-folder", required=True, type=clean, metavar="DIR")
+    checkpoint.add_argument("--team-trust", required=True, type=clean, metavar="FILE")
+    checkpoint.add_argument("--recipient-key", type=clean, metavar="FILE")
+    checkpoint.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
+    environment.register(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
         "update", help="Check PyPI for a newer stable release or install an exact update"
@@ -126,6 +210,44 @@ Start here
     operation.add_argument("--skills", action="store_true", help="refresh existing managed skills offline")
     update.add_argument("--skill-path", type=clean, help="skill root to check or refresh (default home)")
     policy_cli.register(sub, clean)
+    permissions.register(sub)
+    schemes.register(sub)
+    kits.register(sub)
+    client_board.register(sub)
+    create = sub.add_parser(
+        "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
+    )
+    create.add_argument("directory", type=clean, metavar="DIR.vault")
+    conversion = sub.add_parser(
+        "vault-import", help="Convert an offline schema 6 snapshot to a new encrypted archive"
+    )
+    conversion.add_argument("snapshot", type=clean)
+    conversion.add_argument("destination", type=clean, metavar="DIR.backup.vault")
+    conversion.add_argument("--json", action="store_true")
+    usage = sub.add_parser(
+        "storage", help="Measure local database files and free space. Open only for --breakdown"
+    )
+    usage.add_argument(
+        "--reserve-mib",
+        type=int,
+        default=0,
+        help="compare available space to this reserve without changing any settings",
+    )
+    sample = usage.add_mutually_exclusive_group()
+    sample.add_argument(
+        "--record-day", action="store_true", help="save today's UTC allocation sample locally"
+    )
+    sample.add_argument(
+        "--import-day", action="store_true", help="save today's sample and flag a one-off import"
+    )
+    sample.add_argument(
+        "--breakdown",
+        action="store_true",
+        help="open the current workspace read-only to inspect database pages",
+    )
+    usage.add_argument("--json", action="store_true")
+    storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
+    storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -165,6 +287,7 @@ Start here
         if action == "hook":
             stream.add_argument("name", type=clean)
             stream.add_argument("--timeout", type=int, default=30)
+            stream.add_argument("--attempts", type=int, default=1, help="total attempts per page, 1–5")
         else:
             stream.add_argument("--after", type=int, default=0)
         stream.add_argument("--follow", action="store_true")
@@ -197,6 +320,8 @@ Start here
             "watch",
             "show",
             "list",
+            "rollup",
+            "search",
             "today",
             "timeline",
             "activity",
@@ -204,6 +329,7 @@ Start here
             "users",
             "delivery",
             "sessions",
+            "handoff",
             "attention",
         ]:
             a.add_argument(
@@ -236,11 +362,57 @@ Start here
     a.add_argument("title", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
+    a.add_argument("--description", help="purpose and expected outcome")
+    a = cmd("correct", "Correct an issue or task title at a known issue revision")
+    a.add_argument("--task", dest="id", type=int)
+    a.add_argument("--title", required=True)
+    a.add_argument("--reason", required=True)
+    a.add_argument("--revision", type=int, required=True, dest="expected_events")
+    a = cmd("describe", "Replace the issue description without changing progress")
+    group = a.add_mutually_exclusive_group(required=True)
+    group.add_argument("description", nargs="?", default=argparse.SUPPRESS)
+    group.add_argument("--clear", action="store_const", const="", dest="description")
+    a = cmd("attach", "List, add, save or remove local issue files")
+    update = a.add_mutually_exclusive_group()
+    update.add_argument("--add", metavar="FILE", type=clean)
+    update.add_argument(
+        "--verify", action="store_true", help="verify stored attachment bytes without modifying them"
+    )
+    update.add_argument(
+        "--check", metavar="FILE", type=clean, help="estimate a new local attachment without saving"
+    )
+    update.add_argument("--limits", action="store_true", help="show effective attachment budgets")
+    update.add_argument("--usage", action="store_true", help="compare logical and stored attachment bytes")
+    update.add_argument("--remove", metavar="ID", type=clean)
+    update.add_argument("--get", metavar="ID", type=clean)
+    update.add_argument("--pin", metavar="ID", type=clean, help="retain an exact evidence revision")
+    update.add_argument("--restore", metavar="ID", type=clean, help="copy a revision into a new head")
+    update.add_argument(
+        "--compare", metavar="ID", nargs=2, type=clean, help="compare two revisions locally"
+    )
+    a.add_argument("--base", metavar="ID", type=clean, help="revision an edit started from")
+    a.add_argument(
+        "--resolve", metavar="ID", type=clean, help="candidate to reconcile with the current base"
+    )
+    a.add_argument("--reason", type=clean, help="why this revision or pin matters")
+    a.add_argument("--reserve-mib", type=int, help="leave this much free space when saving a revision")
+    a.add_argument("--output", metavar="FILE", type=clean, help="new file for --get")
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
     a.add_argument("--kind", dest="category", choices=LINK_TYPES)
     a.add_argument("--label", type=clean)
+    a = cmd("depends", "Show upstream conditions and blocked issues, or change a private dependency")
+    update = a.add_mutually_exclusive_group()
+    update.add_argument("--add", type=clean, metavar="REFERENCE")
+    update.add_argument("--remove", type=clean, metavar="REFERENCE")
+    a.add_argument("--condition", type=clean, help="what must happen before resuming")
+    a.add_argument(
+        "--team-folder", type=clean, metavar="DIR", help="read existing team snapshots for this query"
+    )
+    a.add_argument("--team-trust", type=clean, metavar="FILE", help="require signed team snapshots")
+    a.add_argument("--recipient-key", type=clean, metavar="FILE", help="require encrypted team snapshots")
+    a.add_argument("--offset", type=int, default=0, help="first blocked issue to show")
     a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
     placement = a.add_mutually_exclusive_group()
     placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")
@@ -274,6 +446,9 @@ Start here
         if verb == "wait":
             a.add_argument("--on", type=clean, help="who needs to respond, or me for the reporting user")
         if verb == "note":
+            a.add_argument(
+                "--markdown", action="store_true", help="format this note in the web view. Use - for stdin"
+            )
             a.add_argument("--task", dest="id", type=int)
             a.add_argument(
                 "--check-in",
@@ -313,7 +488,58 @@ Start here
         a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
         a.add_argument("--active", action="store_true", help="only currently running work")
 
-    filters(cmd("list", "Show all features", False))
+    a = cmd("sharing", "Pause or review outbound publication for the local workspace", False)
+    a.add_argument("operation", choices=("status", "history", "pause", "resume"))
+    a.add_argument("reference", nargs="?", metavar="ID", type=clean, help="specific pause to release")
+    a = cmd("withdraw", "List note IDs or withdraw a note from local history")
+    choice = a.add_mutually_exclusive_group()
+    choice.add_argument(
+        "--status", type=clean, metavar="ID", help="inspect named hook delivery for a withdrawn note"
+    )
+    choice.add_argument(
+        "--note", type=clean, metavar="ID", help="replace the selected note with a withdrawal marker"
+    )
+    a = cmd("search", "Find local work and decisions", False)
+    a.add_argument("term", type=clean)
+    a.add_argument("--project", type=clean)
+    a.add_argument("--page", type=int, default=1)
+    report = cmd("report", "Write a dashboard snapshot to a new local folder", False)
+    report.add_argument("view_id")
+    report.add_argument("--revision", type=int, required=True)
+    report.add_argument("--output", type=clean, required=True)
+    cmd("receipt", "Inspect the last scanned sequence for a named hook", False).add_argument(
+        "name", type=clean
+    )
+    kit = cmd("kit", "Inspect pinned local guides and checklists")
+    kit.add_argument(
+        "--export", help="write a new portable JSON bundle of the pinned guides and checklists"
+    )
+    kit.add_argument("--signing-key", help="local private Ed25519 key for a portable bundle")
+    kit.add_argument("manifest", type=clean, help="pinned YAML attachment ID")
+    kit.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
+    kit.add_argument("--preview", type=clean, metavar="SLOT")
+    dashboards.register(cmd("views", "Save, inspect or reuse local dashboards", False))
+    inbox.register(
+        cmd("profile", "Set a local name, photo, role and quiet hours", False),
+        cmd("inbox", "Review personal requests and discussion replies", False),
+    )
+    discussions.register(cmd("thread", "Read or update local issue discussions"), clean)
+    a = cmd("decision", "Record, compare or withdraw issue decisions")
+    ops = a.add_mutually_exclusive_group()
+    ops.add_argument("--add", type=clean, metavar="TEXT", help="use - to read one line from stdin")
+    ops.add_argument("--show", type=clean, metavar="ID")
+    ops.add_argument("--redact", type=clean, metavar="ID")
+    a.add_argument("--supersede", type=clean, metavar="ID")
+    a.add_argument("--page", type=int, default=1)
+    a = cmd("list", "Show all features", False)
+    filters(a)
+    from .reports import STATUS_FILTERS
+
+    a.add_argument(
+        "--status", choices=STATUS_FILTERS, action="append", help="repeat to include any selected status"
+    )
+    a.add_argument("--sort", choices=roadmap.SORTS)
+    roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
     a = cmd("repo", "Read or import revision-specific repository evidence")
     source = a.add_mutually_exclusive_group()
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
@@ -321,6 +547,7 @@ Start here
     source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
     a = cmd("preflight", "Show or import checks required before pushing")
     a.add_argument("--from", dest="source", metavar="FILE", type=clean)
+    a.add_argument("--pr", type=clean, help="bind this import to an existing PR head")
     a.add_argument("--worktree", metavar="PATH", type=clean)
     a.add_argument("--repository", metavar="HOST/OWNER/REPO", type=clean)
     a.add_argument("--coverage-json", metavar="FILE", type=clean, help="coverage.py head report")
@@ -354,6 +581,10 @@ Start here
     group.add_argument("--reopen", action="store_true", help="reset this stage and every later one")
     a.add_argument("--note", type=clean, dest="detail")
     cmd("delivery", "Delivery stages, evidence and elapsed times")
+    cmd("handoff", "Preview a local plan without notes or session details").add_argument(
+        "--pin", type=clean
+    )
+    shifts.register(cmd("shift", "Record a local shift request, response or acknowledgment"))
     cmd("sessions", "Agent session history and handoffs")
     a = cmd("session", "Track one session per user and agent on a feature")
     a.add_argument("operation", choices=("start", "end", "pulse", "stop", "handoff"))
@@ -388,6 +619,11 @@ Start here
     filters(a)
     a = cmd("users", "List contributors to locally tracked features", False)
     a.add_argument("--project", action="append", type=clean)
+    a = cmd("rollup", "Combine task progress and remaining effort for watched issues", False)
+    a.add_argument("keys", nargs="+", type=clean, metavar="ISSUE")
+    a = cmd("briefing", "Summarize completed work, scope changes and what needs attention", False)
+    a.add_argument("--project", type=clean)
+    a.add_argument("--days", type=int, choices=web_overview.BRIEFING_DAYS, default=1)
     a = cmd("today", "Compare the start and end of a local calendar day")
     a.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD")
     cmd("activity", "Step timings, current work, retries and historical estimates")
@@ -403,25 +639,55 @@ Start here
 
 def timed(store, key, actor, params, argv, *, spawn=subprocess.Popen):
     require(argv, "Supply a command after --")
+    stopping = False
+
+    def request_stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    previous = signal.getsignal(signal.SIGTERM)
+    handle_term = threading.current_thread() is threading.main_thread() and previous != signal.SIG_IGN
+    if handle_term:
+        signal.signal(signal.SIGTERM, request_stop)
+    try:
+        return run_timed(store, key, actor, params, argv, spawn, lambda: stopping)
+    finally:
+        if handle_term:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def run_timed(store, key, actor, params, argv, spawn, stopping):
     event = store.write(key, "begin", actor, wrapped=True, **params)[0]
     ident = {"user": params["user"], "lane": params["lane"], "name": params["name"], "token": event["at"]}
     outcome, code = "stopped", 130
     child = None
     try:
+        if stopping():
+            raise KeyboardInterrupt
         child = spawn(argv)
-        while True:
+        heartbeat = time.monotonic() + 300
+        while not stopping():
             try:
-                code = child.wait(timeout=300)
+                code = child.wait(timeout=1)
                 break
             except subprocess.TimeoutExpired:
-                store.write(key, "pulse", actor, **ident)
+                if time.monotonic() >= heartbeat:
+                    store.write(key, "pulse", actor, **ident)
+                    heartbeat = time.monotonic() + 300
+        if stopping():
+            raise KeyboardInterrupt
         if code < 0:
             code = 128 - code
         outcome = "ok" if code == 0 else "failed"
     except KeyboardInterrupt:
+        code = 143 if stopping() else 130
         if child and child.poll() is None:
             child.terminate()
-            child.wait()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
     except OSError as err:
         code = 127
         print("dailies:", err, file=sys.stderr)
@@ -438,18 +704,33 @@ def database_info(path, as_json):
     """Inspect the selected file without running any Store migrations."""
     schema = None
     if path != ":memory:":
-        file = Path(path).expanduser().resolve()
+        file = (
+            Path(path).expanduser().absolute()
+            if vault.selected(path)
+            else Path(path).expanduser().resolve()
+        )
         path = str(file)
-        if file.exists():
+        if vault.selected(path):
+            with closing(Store(path, read_only=True).db) as db:
+                schema = db.execute("PRAGMA user_version").fetchone()[0]
+        elif file.exists():
             with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
                 schema = db.execute("PRAGMA user_version").fetchone()[0]
     if as_json:
         print(
             json.dumps(
-                dict(version=__version__, database=path, schema=schema, supported_schema=SCHEMA_VERSION)
+                dict(
+                    version=__version__,
+                    database=path,
+                    schema=schema,
+                    supported_schema=SCHEMA_VERSION,
+                    **({"protected": True} if vault.selected(path) else {}),
+                )
             )
         )
         return
+    if vault.selected(path):
+        print("Protected workspace · SQLCipher")
     print(f"Dailies {__version__}  ·  supports schema {SCHEMA_VERSION}")
     print("Database", path)
     if schema is None:
@@ -476,11 +757,35 @@ def main(args):
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "note" and opts["markdown"] and opts["detail"] == "-":
+        opts["detail"] = sys.stdin.read(8193)
     if action == "changelog":
         latest, search = opts.pop("latest"), opts.pop("search")
         if not key and not opts["demo"]:
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "client-feedback":
+        return client_board.feedback(as_json=as_json, origin=origin, **opts)
+    if action == "client-priority":
+        return client_board.review(as_json=as_json, **opts)
+    if action == "client-board":
+        return client_board.export(as_json=as_json, **opts)
+    if action == "team-keygen":
+        from .team_crypto import keygen
+
+        key = keygen(opts["file"])
+        print(json.dumps(key) if as_json else key["public_key"])
+        return 0
+    if action == "kit-review":
+        return kits.review(as_json=as_json, **opts)
+    if action == "kit-roster":
+        return kits.sign_roster(as_json=as_json, **opts)
+    if action == "scheme":
+        return schemes.show(as_json=as_json, **opts)
+    if action == "permissions":
+        return permissions.show(as_json=as_json, **opts)
+    if action == "environment":
+        return environment.show(as_json=as_json, **opts)
     if action == "integrate":
         return integrations.setup(**opts)
     if action == "observe":
@@ -493,14 +798,100 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "team-send":
+        from . import team_batches
+
+        result = team_batches.send(
+            path,
+            opts["grant"],
+            opts["signing_key"],
+            opts["recipients"],
+            opts["folder"],
+            opts["issue"],
+            opts["replay"],
+        )
+        policy_cli.show(result, as_json)
+        return 0
+    if action == "team-receive":
+        from . import team_batches
+
+        args = (path, opts["grant"], opts["recipient_key"])
+        interval = opts["interval"]
+        if opts["follow"]:
+            receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
+        else:
+            require(interval is None, "--interval requires --follow.")
+            receipts = (team_batches.command(*args, opts["file"], opts["folder"]),)
+        for result in receipts:
+            if as_json:
+                print(json.dumps(result))
+            else:
+                policy_cli.show({k: v for k, v in result.items() if k != "recent"}, False)
+                for item in result.get("recent", []):
+                    print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
+            sys.stdout.flush()
+        return 0
+    if action == "team-checkpoint":
+        from .team import Folder
+
+        result = Folder(
+            opts["team_folder"],
+            trust=opts["team_trust"],
+            recipient_key=opts["recipient_key"],
+            workspace=path,
+        ).checkpoint(time.time())
+        if as_json:
+            print(json.dumps(result))
+        else:
+            print(
+                f"Recorded {len(result['recorded'])} team checkpoints from {result['observed']} publishers."
+            )
+            for warning in result["warnings"]:
+                print(warning)
+        return 0
+    if action == "vault-import":
+        from . import vault_import
+
+        return policy_cli.show(vault_import.convert(opts["snapshot"], opts["destination"]), as_json)
+    if action == "vault-create":
+        return vault.create(opts["directory"])
+    if action == "profile" and (opts["photo"] is not None or opts["gravatar"] or opts["remove_photo"]):
+        require(vault.selected(path), "Photos require an enabled protected workspace.")
+    if vault.selected(path):
+        require(
+            action not in ("report", "publish", "share", "events", "hook")
+            and not (action == "milestones" and opts["operation"] == "export")
+            and not (action == "update" and opts["apply"]),
+            "This operation is unavailable for protected workspaces.",
+        )
     if action == "update":
         from . import updates
 
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
     if action == "web":
+        if operation := opts.pop("operation"):
+            from . import web_service
+
+            return web_service.command(path, operation, as_json, **opts)
+        require(not as_json, "Use --json with web start, status or stop.")
         from .web import serve
 
         return serve(path, **opts)
+    if action == "storage":
+        from . import space
+
+        return space.show(
+            path,
+            opts["reserve_mib"],
+            as_json,
+            record=opts["record_day"] or opts["import_day"],
+            imported=opts["import_day"],
+            details=opts["breakdown"],
+        )
+    if action == "storage-check":
+        from . import readiness
+
+        return readiness.show(path, as_json)
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
@@ -509,20 +900,38 @@ def main(args):
     query = (
         action
         in {
+            "receipt",
+            "kit",
             "list",
+            "rollup",
+            "search",
             "show",
             "prs",
             "users",
             "attention",
             "timeline",
             "today",
+            "briefing",
             "activity",
             "delivery",
             "sessions",
+            "handoff",
             "events",
             "gate",
             "changelog",
         }
+        or (action == "views" and not dashboards.writing(opts))
+        or (action in ("profile", "inbox") and not inbox.writing(action, opts))
+        or (action == "shift" and opts["operation"] == "status")
+        or (action == "sharing" and opts["operation"] in ("status", "history"))
+        or (action == "withdraw" and not opts["note"])
+        or (
+            action == "thread"
+            and not any(opts[k] for k in ("new", "reply", "correct", *discussions.ACTIONS))
+        )
+        or (action == "decision" and not (opts["add"] or opts["redact"]))
+        or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
+        or (action == "depends" and not (opts["add"] or opts["remove"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
         or (action == "preflight" and not opts.get("source"))
@@ -531,12 +940,21 @@ def main(args):
     )
     # An empty installation can still show the onboarding hints. Never create
     # or silently migrate the user's database for an inspection.
-    memory = sample or path == ":memory:" or (query and not Path(path).expanduser().exists())
+    memory = (
+        sample
+        or path == ":memory:"
+        or (query and not vault.selected(path) and not Path(path).expanduser().exists())
+    )
     require(
         not (action == "events" and opts["follow"] and memory),
         "Create a plan in a persistent database before using dailies events --follow.",
     )
-    store = Store(":memory:" if memory else path, read_only=query and not memory)
+    require(action != "sharing" or not memory, "Choose an existing workspace. Check dailies info.")
+    store = Store(
+        ":memory:" if memory else path,
+        read_only=query and not memory,
+        existing=action in ("sharing", "report"),
+    )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
         store.binding = (os.environ["DAILIES_FEATURE"], os.environ["DAILIES_SESSION"])
@@ -551,6 +969,112 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "receipt":
+        from .hooks import receipt
+
+        return receipt(store, opts["name"], as_json)
+    if action == "kit":
+        return kits.command(store, key, opts, as_json)
+    if action == "report":
+        from . import dashboard_reports
+
+        result = dashboard_reports.export(
+            store, opts["user"], opts["view_id"], opts["revision"], opts["output"]
+        )
+        print(json.dumps(result) if as_json else f"Snapshot {result['capture_id']} · {result['output']}")
+        return
+    if action == "views":
+        require(
+            not (opts["share"] and vault.selected(os.environ.get("DAILIES_DB", ""))),
+            "Definition sharing disabled for protected workspaces.",
+        )
+        return dashboards.command(store, opts, as_json)
+    if action in ("profile", "inbox"):
+        return inbox.command(store, action, opts, as_json)
+    if action == "briefing":
+        return web_overview.show_briefing(store, opts["project"], opts["days"], as_json)
+    if action == "rollup":
+        from . import rollup
+
+        return rollup.display(store, opts["keys"], as_json)
+    if action == "sharing":
+        return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
+    if action == "withdraw":
+        from . import hook_scope, withdrawals
+
+        if opts["status"]:
+            return hook_scope.show(store, key, opts["status"], as_json)
+
+        return withdrawals.command(store, key, opts["note"], actor, opts["user"], as_json)
+    if action == "search":
+        store.db.execute("BEGIN")
+        return decisions.display(
+            decisions.search(store.db, opts["term"], project=opts["project"] or "", page=opts["page"] - 1),
+            as_json,
+        )
+    if action == "attach":
+        if opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]:
+            require(not opts["output"], "Use --output only with --get.")
+        else:
+            require(
+                not (opts["base"] or opts["resolve"] or opts["reason"] or opts["reserve_mib"] is not None),
+                "Choose a file update.",
+            )
+            store.db.execute("BEGIN")
+            require(store.read(key).key, "Unknown issue.")
+            if opts["check"] or opts["limits"]:
+                require(not opts["output"], "Limits are displayed locally.")
+                return artifacts.budget(store, key, opts["check"], as_json)
+            if opts["verify"]:
+                require(not opts["output"], "Verification is displayed locally.")
+                return artifacts.audit(store.db, key, as_json)
+            if opts["usage"]:
+                require(not opts["output"], "Usage is displayed locally.")
+                result = artifacts.usage(artifacts.listing(store.db, key))
+                print(
+                    json.dumps(result)
+                    if as_json
+                    else f"{result['revisions']} revisions · {result['logical_bytes']:,} logical bytes · {result['stored_bytes']:,} stored · {result['saved_bytes']:,} saved"
+                )
+                return
+            if opts["compare"]:
+                require(not opts["output"], "Comparison is displayed locally.")
+                return artifacts.compare(
+                    store.db, key, opts["compare"], as_json, metadata_only=bool(store.workspace)
+                )
+            require(not opts["get"] or not store.workspace, "Cannot export from a protected workspace.")
+            return artifacts.read(store.db, key, opts["get"], opts["output"], as_json)
+    if action == "thread":
+        return discussions.command(store, key, actor, as_json, **opts)
+    if action == "decision":
+        require(not opts["supersede"] or opts["add"], "--supersede requires --add.")
+        if not (opts["add"] or opts["redact"]):
+            store.db.execute("BEGIN")
+            report = decisions.search(store.db, key=key, uid=opts["show"] or "", page=opts["page"] - 1)
+            require(not opts["show"] or report["items"], "Unknown decision on this issue.")
+            return decisions.display(report, as_json)
+        require(opts["page"] == 1, "Page only applies to reads.")
+        if opts["add"] == "-":
+            opts["add"] = sys.stdin.readline(2002).rstrip("\r\n")
+        result = store.write(key, action, actor, **opts)[0]["payload"]
+        result["link"] = decisions.link(key, result["decision"])
+        print(json.dumps(result) if as_json else "Decision " + result["action"] + " · " + result["link"])
+        return
+    if action == "shift":
+        return shifts.command(store, key, actor, opts.pop("user"), as_json, **opts)
+    if action == "handoff":
+        from . import handoff
+
+        store.db.execute("BEGIN")
+        draft = handoff.preview(store, key, opts["pin"])
+        if as_json:
+            print(json.dumps(draft, ensure_ascii=False))
+        else:
+            print("Local draft · review names before sharing")
+            print(handoff.render(draft))
+            print(handoff.comparison(draft))
+            print("Pin", draft["pin"])
+        return
     if action == "changelog":
         if opts["demo"]:
             sample = demo(store)
@@ -577,11 +1101,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if operation == "draft":
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""
+        generation = sharing.permit(store) if operation == "export" else None
         result = view.run(operation, **opts)
-        if operation == "export" and not as_json:
+        if operation == "export":
             import yaml
 
-            print(yaml.safe_dump(result, allow_unicode=True, sort_keys=False), end="")
+            output = (
+                json.dumps(result, ensure_ascii=False) + "\n"
+                if as_json
+                else yaml.safe_dump(result, allow_unicode=True, sort_keys=False)
+            )
+            sharing.permit(store, generation)
+            print(output, end="")
         else:
             milestone_view.snapshot(result, as_json)
         return 0
@@ -595,6 +1126,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
             else f"Published {report['issues']} items · revision {report['revision']} · {report['file']}"
         )
         return 0
+    if action == "depends":
+        from . import dependencies
+
+        return dependencies.command(store, key, actor, opts.pop("user"), as_json, **opts)
     if action == "hierarchy":
         from .hierarchy import command
 
@@ -683,6 +1218,13 @@ def execute(store, action, key, actor, opts, as_json, argv):
             require(key in cache, "Unknown feature in this selection: " + key)
         now = store.clock()
         projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
+        if opts.get("status"):
+            from .reports import status_selection
+
+            statuses = status_selection(opts["status"])
+            projects = [row for row in projects if row["status"] in statuses]
+        if opts.get("sort"):
+            projects.sort(key=lambda row: roadmap.order(row.get("roadmap", {}), opts["sort"], row["key"]))
         if action == "attention":
             return display.print_attention(
                 projects,
@@ -708,7 +1250,19 @@ def execute(store, action, key, actor, opts, as_json, argv):
         f = store.read(key)
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
-        data = display.snapshot(f, action, store.clock(), hist, opts.get("date"))
+        now = store.clock()
+        data = display.snapshot(f, action, now, hist, opts.get("date"))
+        if action == "activity" and live_tools.revision(store.db) is not None:
+            data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
+        if action == "show":
+            data["event_count"] = len(f.events)
+            data["description"] = issue_description(f)
+            data["attachments"] = artifacts.listing(store.db, key)
+        if action == "show" and continuity.enabled():
+            viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
+            data["resume"] = continuity.summary(f, data, viewer, now)
+        if action == "show" and as_json:
+            store.identify(data)
         if action == "timeline" and opts.get("user"):
             data["events"] = [e for e in data["events"] if e.get("user") == opts["user"]]
         if as_json:
@@ -721,6 +1275,19 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    if action == "attach" and not as_json:
+        change = changes[0]["payload"]
+        print("Local attachment", change["action"], change["attachment"])
+        return
+    if action == "note":
+        event = changes[0]
+        receipt = {
+            name: event[name]
+            for name in ("note", "at", "kind", "id", "check_in", "markdown")
+            if name in event
+        }
+        print(json.dumps(receipt) if as_json else "Note saved · " + receipt["note"])
+        return
     if as_json:
         print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))
     else:
@@ -748,7 +1315,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
 def entrypoint():
     try:
         sys.exit(main(sys.argv[1:]))
-    except (Error, policy.ConfigError, sqlite3.Error, OSError) as e:
+    except (Error, policy.ConfigError, sqlite3.Error, vault.driver().Error, OSError) as e:
         sys.exit(f"dailies: {e}")
     except KeyboardInterrupt:
         sys.exit(130)

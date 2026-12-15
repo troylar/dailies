@@ -8,9 +8,17 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from .assistants import PROVIDERS, inspect_file, provider_id
+from . import __version__
+from .assistants import PROVIDERS, inspect_file, integration_order, provider_id
 from .rollouts import private_file
 from .tracker import require
+
+# Trust only known complete files, never a plugin's editable version comment.
+PLUGIN_VERSIONS = {
+    "a246d3dc6dc08a77c72af1cbf620b7af4b432cc66c1317e72f9b7e55dd792b4c": "0.5.0",
+    "f87a4e351818c66bcd26e1fa7b21185fea0a2b20592c1e890af397a30f6d1185": "0.5.1.dev0",
+    "12443c9014763eb574e4a9e7054b27f0d1eac9af56dcb2e1005e04006c09e195": "0.5.1.dev1",
+}
 
 PROJECT = {
     "claude": ".claude/settings.json",
@@ -173,6 +181,7 @@ def setup(providers, path, user, install, check, snippet, merge=False):
     states = {p: inspect_file(root, p, body)[0] for p, body in files.items()}
     updates = {}
     upgrades = {}
+    plugin_version = None
     for name in names:
         relative = Path(paths[name])
         dest = root / relative
@@ -180,14 +189,11 @@ def setup(providers, path, user, install, check, snippet, merge=False):
             continue
         original = dest.read_bytes()
         legacy = config(name, legacy=True).encode()
-        known = (
-            original == legacy
-            if name != "opencode"
-            else (
-                hashlib.sha256(original).hexdigest()
-                == "a246d3dc6dc08a77c72af1cbf620b7af4b432cc66c1317e72f9b7e55dd792b4c"
-            )
-        )
+        if name == "opencode":
+            plugin_version = PLUGIN_VERSIONS.get(hashlib.sha256(original).hexdigest())
+            known = plugin_version and integration_order(plugin_version) < integration_order(__version__)
+        else:
+            known = original == legacy
         if known and dest.stat().st_nlink == 1:
             states[relative] = "upgradeable"
             upgrades[relative] = (original, files[relative])
@@ -200,7 +206,7 @@ def setup(providers, path, user, install, check, snippet, merge=False):
                 updates[relative] = (original, replacement)
     conflict = any(state in ("conflict", "symlink") for state in states.values())
     blocked = conflict or (bool(updates) and not merge)
-    print(f"Dailies · native hooks · {root}")
+    print(f"Dailies {__version__} · native hooks · {root}")
     for name in names:
         relative = Path(paths[name])
         state = states[relative]
@@ -215,7 +221,11 @@ def setup(providers, path, user, install, check, snippet, merge=False):
             dest.parent.mkdir(parents=True, exist_ok=True)
             private_file(dest, lambda tmp, body=files[relative]: tmp.write_bytes(body))
             state = "installed"
-        print(f"  {PROVIDERS[name].name:<16} {state:<10} {relative}")
+        detail = ""
+        if name == "opencode":
+            installed = __version__ if state in ("ready", "installed", "upgraded") else plugin_version
+            detail = f" · installed {installed or '—'} · bundled {__version__}"
+        print(f"  {PROVIDERS[name].name:<16} {state:<10} {relative}{detail}")
     if conflict:
         print("No files written. Review one snippet with dailies integrate ASSISTANT --print.")
     elif updates and not merge:

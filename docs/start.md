@@ -133,3 +133,19 @@ Open the printed HTML path. You have **2 of 2** tasks complete and no delivery s
 Resume regular work with `dailies list`. Use `dailies attention` to find unfinished reviews or blockers. The practice history remains in the temporary directory until your system cleans it up. Close the exercise shell to restore your normal environment.
 
 [Follow a working day](working-day.md) · [Understand the numbers](progress.md) · [Customize the HTML report](reports.md)
+
+## Formatted notes
+
+In the preview, start with **Work** in an empty local workspace. Open a second terminal in the same environment and use your own key in place of APP-42. Run `dailies plan APP-42 "Invite a user" --project Portal`, then `dailies add APP-42 "Draft invitation"` and `dailies start APP-42 1` for the new task. Check the task number before starting an existing task. You can work without assistant setup or publishing.
+
+Use `dailies note APP-42 '**Next** Review the invite' --markdown` to emphasize a next step. To enter several lines, run `dailies note APP-42 - --markdown --task 1`, type the following, then press Enter and Ctrl+D on macOS or Linux.
+
+```text
+## Review
+- **Ready** for an accessibility check
+- Verify the `invite` command
+```
+
+In the timeline, focus **Read full update** and press Enter to expand. The web view supports these four forms. Images, links, HTML and checkbox markers remain text. A checkmark in a note never completes a task. The CLI and copied text preserve the original syntax. Older notes and new notes without `--markdown` stay literal.
+
+Use printable characters and line breaks, up to 8,192 characters and 128 lines including a trailing blank line. For an ordinary check-in, add `--check-in` to preserve the issue’s position. Use `NO_COLOR=1 dailies changelog APP-42` for a plain terminal history. Run `dailies changelog --latest` for product news and `dailies init --all --check` to inspect project skills without installing them.

@@ -221,6 +221,7 @@ class DeliveryTests(unittest.TestCase):
             detail="reviewed",
             outcome="pass",
         )
+        self.assertEqual(self.store.read("W").counts(), (0, 0))
         write(8, "stage", name="review")
         write(9, "pr", ref=ref, head="b" * 40)
         with self.assertRaises(Error):
@@ -294,10 +295,17 @@ class DeliveryTests(unittest.TestCase):
 
     def test_changes_policy_can_be_advisory(self):
         rules = policy.select(CONFIG, "web")
-        checks = {k: {"outcome": "pass"} for k in rules["review"]["checks"]}
+        checks = {
+            k: {"outcome": "pass", "head": "a" * 40, "source": rule["source"]}
+            for k, rule in rules["review"]["checks"].items()
+        }
         prs = [dict(status="changes", ref="org/app#12", head="a" * 40, checks=checks)]
         rules["review"]["block_changes"] = False
         self.assertTrue(policy.evaluate(rules, prs)["passed"])
+        checks["tests"]["head"] = "b" * 40
+        self.assertFalse(policy.evaluate(rules, prs)["passed"])
+        checks["tests"].update(head="a" * 40, source="ai")
+        self.assertFalse(policy.evaluate(rules, prs)["passed"])
         profile = {k: rules[k] for k in ("revision", "stages", "review")}
         policy.validate(profile)
         profile["review"]["block_changes"] = "false"

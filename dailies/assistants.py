@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import welcome
+from . import vault, welcome
 from .publishing import write_snapshot
 from .rollouts import private_file
 from .tracker import Error, require
@@ -78,12 +78,20 @@ SKILL_VERSIONS = {
     "92693fa72c9213c13410c5f6aa259bc1e65aa2742133ff582949eccb28958739": "0.3.0",
     "c029367524cc53e81e1fd6cfea911db5361909ac355d5073fc331d3a1cd70d60": "0.4.0",
     "b74e0a368e951aa7c6db9536a20d22d979268416363219efaea5c59f1c6fd096": "0.5.0",
-    "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1",
+    "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1.dev0",
+    "944693c1fb301c13b1b811df3a963cab4d796e43ca2d75f7af6227fe43493e62": "0.5.1.dev1",
+    "779821cf38e81f2e943d5f44f08edb3aedafe5e754ec445479584bd31a7bca03": "0.5.1.dev1",
 }
 
 
 def skill_version(content):
     return SKILL_VERSIONS.get(hashlib.sha256(content).hexdigest())
+
+
+def integration_order(version):
+    """Order Dailies numeric releases and their .devN previews."""
+    release, _, preview = version.partition(".dev")
+    return tuple(map(int, release.split("."))), not preview, int(preview or 0)
 
 
 def inspect_file(root, relative, content, *, skill=False):
@@ -102,7 +110,8 @@ def inspect_file(root, relative, content, *, skill=False):
     version = skill_version(installed) if skill else None
     if installed == content:
         return "ready", version
-    if version and tuple(map(int, version.split("."))) < tuple(map(int, skill_version(content).split("."))):
+    # Successive preview builds may share a package version and carry different known digests.
+    if version and integration_order(version) <= integration_order(skill_version(content)):
         return "outdated", version
     return "conflict", version
 
@@ -212,7 +221,7 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=s
     provider = PROVIDERS[assistant]
     executable = shutil.which(provider.command[0])
     require(executable, f"Cannot find {provider.command[0]} on PATH. Install the local CLI first.")
-    database = store.db.execute("PRAGMA database_list").fetchone()[2]
+    database = store.workspace or store.db.execute("PRAGMA database_list").fetchone()[2]
     require(database, "Assistant sessions need a local database file.")
     feature = store.read(key)
     require(feature.key, "Unknown feature. Create it with dailies plan first.")
@@ -252,7 +261,7 @@ def launch(store, key, assistant, user, agent, source, handoff, argv, *, spawn=s
         try:
             store.write(key, "session", actor, operation=operation, detail=note, **identity)
             print(f"Dailies · {session} · {operation}", file=sys.stderr)
-        except (Error, sqlite3.Error) as exc:
+        except (Error, sqlite3.Error, vault.driver().Error) as exc:
             print(
                 f"dailies: Could not close {session}. {exc} Inspect dailies sessions {key}.",
                 file=sys.stderr,

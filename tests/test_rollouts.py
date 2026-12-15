@@ -9,13 +9,26 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stdout
 from datetime import date
+from importlib.util import find_spec
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import yaml
 
-from dailies import cli, dashboard, policy, recovery, reports, rollouts
+from dailies import (
+    artifacts,
+    cli,
+    dashboard,
+    file_limits,
+    policy,
+    recovery,
+    reports,
+    rollouts,
+    sharing,
+    vault,
+    web,
+)
 from dailies.policy import ConfigError
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -77,6 +90,107 @@ class PolicyPilot(unittest.TestCase):
     def apply(self, store, path, **kw):
         return rollouts.activate(store, "Portal", path, **kw)
 
+    def test_project_budget_across_issues(self):
+        cap = dict(rules(), attachments={"max_project_mib": 2})
+        self.apply(self.a, self.bundle(41, cap, file="cap"), **self.first)
+        for key in ("A", "B", "C"):
+            self.a.write(key, "plan", "Sam", title=key, project="Other" if key == "C" else "Portal")
+
+        def usage():
+            return web.view(self.db, "view=attachment-budget&key=A", None, False)[2]["usage"]
+
+        self.assertEqual(usage()["stored_bytes"], 0)
+        self.assertIsNone(web.view(self.db, "view=attachment-budget&key=C", None, False)[2]["usage"])
+        sample = self.path / "file.txt"
+        sample.write_bytes(b"a" * file_limits.MIB)
+        for key in ("C", "A", "B", "A"):
+            self.a.write(key, "attach", "Sam", add=str(sample))
+        self.assertEqual(usage()["stored_bytes"], 2 * file_limits.MIB)
+        self.assertEqual(usage()["remaining_bytes"], 0)
+        self.assertTrue(usage()["warning"])
+        with patch.object(file_limits, "project_usage", side_effect=AssertionError):
+            web.view(self.db, "view=work&key=A", None, False)
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["attach", "A", "--limits"])
+            cli.main(["attach", "A", "--limits", "--json"])
+            self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["project_usage"], usage())
+            self.assertIn("0 bytes left", out.getvalue())
+        old = artifacts.listing(self.a.db, "A")[0]["id"]
+        sample.write_text("one more byte")
+        before = self.a.latest_sequence()
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            self.a.write("A", "attach", "Sam", add=str(sample), base=old, reason="Update")
+        self.assertEqual(self.a.latest_sequence(), before)
+        self.assertTrue(all(i["status"] == "current" for i in artifacts.listing(self.a.db, "A")))
+        self.apply(self.a, self.bundle(44, dict(rules("8"), attachments={"max_project_mib": 1})))
+        self.assertEqual(usage()["over_bytes"], file_limits.MIB)
+        with redirect_stdout(io.StringIO()) as out:
+            artifacts.budget(self.a, "A", None, False)
+            self.assertIn("bytes over limit", out.getvalue())
+            self.assertIn("New files paused", out.getvalue())
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            self.a.write("B", "attach", "Sam", add=str(sample))
+        self.assertEqual(artifacts.verified(self.a.db, "A", old), b"a" * file_limits.MIB)
+        self.a.write("A", "attach", "Sam", remove=old)
+        self.assertEqual(usage()["over_bytes"], file_limits.MIB)
+        self.a.write("A", "attach", "Sam", remove=artifacts.listing(self.a.db, "A")[0]["id"])
+        self.assertEqual(usage()["over_bytes"], 0)
+
+    def test_project_budget_race_and_legacy(self):
+        profile = dict(rules(), attachments={"max_project_mib": 1})
+        self.apply(self.a, self.bundle(41, profile, file="cap"), **self.first)
+        for key in ("A", "B"):
+            self.a.write(key, "plan", "Sam", title=key, project="Portal")
+        with self.a.db as db:
+            artifacts.ensure_table(db)
+            db.execute("INSERT INTO attachments VALUES('legacy','A','old.txt','digest',?)", (b"a",))
+        sample = self.path / "file.txt"
+        sample.write_bytes(b"a" * file_limits.MIB)
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            artifacts.budget(self.a, "B", sample, True)
+        sample.write_bytes(b"a" * (file_limits.MIB - 1))
+
+        barrier = Barrier(2)
+
+        def writer(key):
+            store = Store(self.db, clock=lambda: self.now)
+            with closing(store.db):
+                barrier.wait(10)
+                try:
+                    store.write(key, "attach", "Sam", add=str(sample))
+                except Error as exc:
+                    self.assertIn("Project attachment", str(exc))
+                    return False
+                return True
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(writer, ["A", "B"])), 1)
+        self.assertEqual(
+            file_limits.project_usage(self.a.db, "Portal", 1, 80)["stored_bytes"], file_limits.MIB
+        )
+        for candidate in (rules(), dict(rules(), attachments={"max_project_mib": 2})):
+            with self.assertRaisesRegex(ConfigError, "Attachment baseline"):
+                rollouts.enforce_baseline(profile, candidate)
+        for value in [None, True, 0, 2**32 + 1]:
+            with self.assertRaises(ConfigError):
+                policy.validate(dict(rules(), attachments={"max_project_mib": value}))
+
+    def test_storage_rules_override_kept_delivery_profile(self):
+        self.apply(self.a, self.one, **self.first)
+        self.a.write("A", "plan", "Riley", title="Example", project="Portal")
+        digest = self.a.read("A").profile["digest"]
+        sample = self.path / "file"
+        sample.write_text("Example")
+        self.a.write("A", "attach", "Riley", add=str(sample))
+        newer = self.bundle(44, dict(rules("10"), attachments={"enabled": False}), keep=[digest])
+        self.apply(self.a, newer)
+        self.assertEqual(self.a.read("A").profile["digest"], digest)
+        with self.assertRaisesRegex(Error, "paused"):
+            self.a.write("A", "attach", "Riley", add=str(sample))
+        from dailies import artifacts
+
+        self.assertEqual(len(artifacts.listing(self.a.db, "A")), 1)
+
     def ready(self, store, key="W"):
         store.write(key, "plan", "Sam", title="Editor", project="Portal")
         store.write(key, "stage", "Sam", name="build")
@@ -100,13 +214,56 @@ class PolicyPilot(unittest.TestCase):
     def gate(self, store, key="W"):
         return reports.overview(store.read(key), self.now)["gate"]
 
+    def test_restore_pause_requires_all_policy_confirmations(self):
+        other = self.path / "second-package"
+        rollouts.sign("Mobile", self.config(rules()), "web", 41, EXPIRES, "Review", self.key, other, [])
+        rollouts.activate(self.a, "Mobile", other, **self.first)
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        backup = self.path / "old.db"
+        recovery.snapshot(self.db, backup)
+        self.apply(self.a, self.two)
+        self.apply(self.a, self.three)
+        restored = self.path / "new.db"
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(backup, restored, restore=True)
+        store = self.open(restored)
+
+        def manage(action="status", uid=None, as_json=True):
+            with redirect_stdout(io.StringIO()) as output:
+                sharing.command(store, "Sam", action, uid, as_json)
+            return json.loads(output.getvalue()) if as_json else output.getvalue()
+
+        uid = manage()["pauses"][0]["id"]
+        incident = manage("pause")["reference"]
+        self.assertEqual(manage("resume", incident)["pending_projects"], ["Mobile", "Portal"])
+        with self.assertRaisesRegex(ConfigError, "checkpoint"):
+            self.apply(store, self.one, checkpoint=43)
+        self.apply(store, self.three, checkpoint=43, preview=True)
+        with self.assertRaisesRegex(Error, "checkpoint"):
+            manage("resume", uid)
+        self.apply(store, self.three, checkpoint=43)
+        self.assertEqual(manage()["pending_projects"], ["Mobile"])
+        self.assertIn("Mobile", manage(as_json=False))
+        with self.assertRaisesRegex(Error, "checkpoint"):
+            manage("resume", uid)
+        rollouts.activate(store, "Mobile", other, checkpoint=41)
+        with self.assertRaisesRegex(Error, "paused"):
+            sharing.permit(store)
+        self.assertEqual(manage("resume", uid)["publication"], "available")
+        sharing.permit(store)
+
     def test_disconnected_clients_rollback_and_replay(self):
         for store in (self.a, self.b):
             self.apply(store, self.one, **self.first)
             self.ready(store)
             store.write("W", "note", "Sam", detail="Ready to ship")
             self.assertTrue(self.gate(store)["passed"])
-        original = self.a.read("W").events
+        originals = {store: store.read("W").events for store in (self.a, self.b)}
+        original = originals[self.a]
+        self.assertNotEqual(original[-1]["nonce"], originals[self.b][-1]["nonce"])
+        self.assertEqual(original[:-1], originals[self.b][:-1])
+        self.assertEqual(original[-1], dict(originals[self.b][-1], nonce=original[-1]["nonce"]))
         preview = self.apply(self.a, self.two, preview=True)
         self.assertEqual(preview["open"], 1)
         self.assertEqual(preview["passes_reset"], 1)
@@ -122,7 +279,7 @@ class PolicyPilot(unittest.TestCase):
         for store in (self.a, self.b):
             self.apply(store, self.three)
             self.assertFalse(self.gate(store)["passed"])
-            self.assertEqual(store.read("W").events[: len(original)], original)
+            self.assertEqual(store.read("W").events[: len(original)], originals[store])
             seq = store.latest_sequence()
             self.assertEqual(self.apply(store, self.three)["result"], "unchanged")
             with self.assertRaisesRegex(ConfigError, "Older"):
@@ -409,6 +566,31 @@ class PolicyPilot(unittest.TestCase):
             self.a.write("W", "stage", "Sam", name="release")
         self.assertFalse(self.a.read("W").delivery.finished)
 
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires the SQLCipher test provider")
+    def test_protected_restore_rebuilds_reviews(self):
+        keys = {}
+        ring = self.enterContext(patch.object(vault, "backend")).return_value
+        ring.get_password.side_effect = lambda s, n: keys.get((s, n))
+        ring.set_password.side_effect = lambda s, n, v: keys.update({(s, n): v})
+        path = self.path / "work.vault"
+        backup = self.path / "daily.backup.vault"
+        restored = self.path / "new.vault"
+        with redirect_stdout(io.StringIO()):
+            vault.create(path)
+        original = self.open(path)
+        self.apply(original, self.one, **self.first)
+        self.ready(original, "W")
+        with original.db:
+            original.db.execute("DELETE FROM summaries")
+        recovery.snapshot(path, backup)
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(backup, restored, restore=True)
+        result = self.open(restored)
+        self.assertTrue(self.gate(original, "W")["passed"])
+        self.assertFalse(self.gate(result, "W")["passed"])
+        self.assertEqual(self.apply(result, self.one, checkpoint=41)["open"], 1)
+        self.assertFalse(self.gate(result, "W")["passed"])
+
     def test_restore_uses_history_instead_of_incomplete_summaries(self):
         self.apply(self.a, self.one, **self.first)
         for key in ("W", "X"):
@@ -476,3 +658,20 @@ class PolicyPilot(unittest.TestCase):
         self.assertIn("rollout 41", display)
         self.assertNotIn("obsolete", display)
         self.assertEqual(json.loads(encoded), expected)
+
+
+class AttachmentRules(unittest.TestCase):
+    def test_baseline(self):
+        base = dict(rules(), attachments={"max_revisions": 4, "reserve_mib": 100, "enabled": False})
+        for update in ({"max_revisions": 5}, {"reserve_mib": 30}, {"enabled": True}):
+            with self.assertRaisesRegex(ConfigError, "Attachment baseline"):
+                rollouts.enforce_baseline(base, dict(rules(), attachments=base["attachments"] | update))
+        for bad in (
+            {"max_file_mib": True},
+            {"max_revisions": 0},
+            {"max_issue_mib": -1},
+            {"unlimited": True},
+            {"enabled": "no"},
+        ):
+            with self.assertRaises(ConfigError):
+                policy.validate(dict(rules(), attachments=bad))

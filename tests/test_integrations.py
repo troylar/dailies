@@ -1,5 +1,6 @@
 """Hook contract tests with isolated launch context. No network or real assistant profiles."""
 
+import hashlib
 import io
 import json
 import os
@@ -7,12 +8,27 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, dashboard, integrations, live_tools, observations, reports, web, web_activity
+import yaml
+
+from dailies import (
+    __version__,
+    assistants,
+    changelog,
+    cli,
+    dashboard,
+    integrations,
+    live_tools,
+    observations,
+    reports,
+    web,
+    web_activity,
+)
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
@@ -45,6 +61,39 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(cli.main(args) or 0, code)
         return out.getvalue()
 
+    def test_bundled_integrations_match_the_package(self):
+        root = Path(__file__).resolve().parents[1]
+        package = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+        self.assertEqual(package["version"], __version__)
+        self.assertEqual(changelog.RELEASES[0]["version"], __version__)
+        skill = Path(assistants.__file__).with_name("SKILL.md").read_bytes()
+        self.assertEqual(assistants.skill_version(skill), __version__)
+        meta = yaml.safe_load(skill.decode().split("---", 2)[1])
+        self.assertEqual(meta["metadata"]["version"], __version__)
+        self.assertIn(f"# Track work with Dailies · {__version__}", skill.decode())
+        plugin = integrations.config("opencode")
+        self.assertEqual(plugin.splitlines()[0], f"// Dailies plugin {__version__}")
+        digest = hashlib.sha256(plugin.encode()).hexdigest()
+        self.assertEqual(integrations.PLUGIN_VERSIONS[digest], __version__)
+
+    def test_plugin_version_and_safe_refresh(self):
+        path = self.path / integrations.PROJECT["opencode"]
+        path.parent.mkdir(parents=True)
+        args = ["integrate", "opencode", "--path", str(self.path)]
+        old = b"// Dailies plugin 0.5.1.dev0"
+        path.write_bytes(old)
+        self.assertIn("conflict", self.cmd(*args, "--install", code=1))
+        self.assertEqual(path.read_bytes(), old)
+        digest = hashlib.sha256(old).hexdigest()
+        with patch.dict(integrations.PLUGIN_VERSIONS, {digest: "9.9.9"}):
+            self.assertIn("conflict", self.cmd(*args, "--install", code=1))
+            self.assertEqual(path.read_bytes(), old)
+        with patch.dict(integrations.PLUGIN_VERSIONS, {digest: "0.5.1.dev0"}):
+            self.assertIn("installed 0.5.1.dev0", self.cmd(*args, "--check", code=1))
+            self.assertIn("upgraded", self.cmd(*args, "--install"))
+        self.assertEqual(path.read_text(), integrations.config("opencode"))
+        self.assertIn(f"installed {__version__} · bundled {__version__}", self.cmd(*args, "--check"))
+
     def test_config(self):
         def generate(*args, **kwargs):
             return self.cmd("integrate", "--path", str(self.path), *args, **kwargs)
@@ -69,7 +118,7 @@ class NativeHooks(unittest.TestCase):
         self.assertFalse((self.path / ".kiro").exists())
         self.assertEqual(claude.read_text(), "{}")
         claude.unlink()
-        self.assertEqual(generate("--install").count("installed"), 5)
+        self.assertEqual(generate("--install").count(" installed  "), 5)
         self.assertEqual(generate("--check").count("ready"), 5)
         self.assertEqual(generate("--install").count("ready"), 5)
         kiro = self.path / integrations.PROJECT["kiro"]
@@ -110,7 +159,7 @@ class NativeHooks(unittest.TestCase):
             self.assertFalse((self.path / ".kiro").exists())
             result = setup("--install", "--merge")
             self.assertEqual(result.count("merged"), 2)
-            self.assertEqual(result.count("installed"), 3)
+            self.assertEqual(result.count(" installed  "), 3)
             merged = json.loads(dest.read_bytes())
             for event, groups in json.loads(integrations.config("claude"))["hooks"].items():
                 self.assertEqual(merged["hooks"][event], original["hooks"].get(event, []) + groups)
@@ -279,8 +328,96 @@ class NativeHooks(unittest.TestCase):
                 web.view(self.db, "view=activity", None, False)[2]["activity"]["live"][0]["issue"]
             )
 
+    def test_interleaved_tools_across_branch_switch_and_pause(self):
+        first, second = ("https://github.com/demo/app/tree/" + item for item in ("one", "two"))
+        self.store.write("UI-127", "plan", "Sam", title="Second", project="Dispatch")
+        for key, branch in (("UI-126", first), ("UI-127", second)):
+            self.store.write(key, "link", "Sam", refs=[branch], category="branch")
+            self.store.write(key, "add", "Sam", name="Run tests", test=True)
+        baseline = self.store.latest_sequence()
+        payload = dict(
+            tool_name="bash", session_id="same", tool_use_id="one", tool_input={"command": "pytest"}
+        )
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch.object(live_tools, "branch_refs", return_value=[first]) as refs,
+            patch("dailies.storage.time.time", side_effect=lambda: self.now),
+        ):
+            self.send("before", payload, "claude")
+            self.now += 1
+            refs.return_value = [second]
+            self.send("before", payload, "claude")
+            self.send("before", payload, "codex")
+            self.now += 2
+            self.send("after", payload, "codex")
+            self.send("after", payload, "codex")
+            self.assertEqual(self.store.latest_sequence(), baseline)
+            self.store.write("UI-126", "suspend", "Sam")
+            self.now += 1
+            refs.return_value = [first]
+            paused = dict(payload, tool_use_id="paused")
+            self.send("before", paused, "claude")
+            self.now += 1
+            self.store.write("UI-126", "resume", "Sam")
+            self.send("after", paused, "claude")
+            self.send("after", payload, "claude")
+            for key, provider, durations in (
+                ("UI-126", "Claude Code", [None, None]),
+                ("UI-127", "Codex", [2]),
+            ):
+                data = json.loads(self.cmd("activity", key, "--json"))
+                rows = data["live"]
+                self.assertEqual([row["seconds"] for row in rows], durations)
+                self.assertEqual({row["provider"] for row in rows}, {provider})
+                self.assertEqual(rows, web.view(self.db, "key=" + key, None, False)[2]["issue"]["live"])
+                self.assertIn(provider, self.cmd("activity", key))
+                self.assertEqual(data["done"], 0)
+                self.assertEqual(data["times"]["active"], 0)
+            self.assertIn("timing unavailable", self.cmd("activity", "UI-126"))
+            self.assertNotIn("toolElapsed", self.view())
+            self.assertEqual(self.view()["effort"], 0)
+            self.store.write("UI-127", "link", "Sam", refs=[first], category="branch")
+            self.send("before", dict(payload, tool_use_id="ambiguous"), "codex")
+            self.assertIsNone(self.view()["live"][0]["issue"])
+            scoped = live_tools.recent(self.store.db, self.now, 0, "Dispatch", "")
+            self.assertEqual([item["issue"] for item in scoped], ["UI-127"])
+            self.assertEqual(self.store.latest_sequence(), baseline + 3)
+
+    def test_timestamped_retries_never_drain_a_new_anonymous_call(self):
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch.object(live_tools, "RETRY_WINDOW", 3),
+        ):
+
+            def callback(phase, stamp):
+                self.send(phase, dict(tool_name="bash", session_id="native", timestamp=stamp), "kiro")
+                self.now += 1
+
+            for phase, stamp in [
+                ("before", 1),
+                ("before", 1),
+                ("after", 2),
+                ("before", 3),
+                ("after", 2),
+                ("after", 4),
+            ]:
+                callback(phase, stamp)
+            rows = live_tools.recent(self.store.db, self.now, 0, "", "")
+            self.assertEqual([row["seconds"] for row in rows], [2, 2])
+            self.assertEqual(
+                self.store.db.execute("SELECT count(*) FROM live_tool_receipts").fetchone()[0], 3
+            )
+            callback("before", 5)
+            self.assertIsNone(live_tools.recent(self.store.db, self.now - 20, 0, "", "")[0]["seconds"])
+
     def test_automatic_anonymous_callbacks_drain_overlapping_calls(self):
-        payload = dict(tool_name="bash", session_id="provider-session")
+        payload = dict(
+            tool_name="bash",
+            session_id="provider-session",
+            tool_input={"command": "pytest private-marker"},
+            prompt="private-marker",
+            tool_response={"stdout": "private-marker"},
+        )
         with patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""):
             for phase in (
                 "after",
@@ -295,13 +432,16 @@ class NativeHooks(unittest.TestCase):
             ):
                 self.send(phase, payload, "kiro")
                 self.now += 1
-            rows = live_tools.recent(self.store.db, self.now, 0, "Portal", "unlinked")
+            self.assertEqual(live_tools.recent(self.store.db, self.now, 0, "Portal", "unlinked"), [])
+            rows = live_tools.recent(self.store.db, self.now, 0, "", "unlinked")
             self.assertEqual([row["outcome"] for row in rows], ["finished", "uncertain"])
             self.send("before", dict(payload, tool_name="apply_patch"), "codex")
             newest = live_tools.recent(self.store.db, self.now + IDLE + 1, 0, "", "codex")[0]
             self.assertEqual(newest["outcome"], "stale")
             raw = self.store.db.execute("SELECT * FROM live_tools").fetchall()
             self.assertNotIn("provider-session", repr(raw))
+            self.assertNotIn("private-marker", repr(raw))
+            self.assertNotIn("private-marker", repr(rows))
 
     def test_automatic_callbacks_need_a_session_and_existing_tracker(self):
         payload = dict(tool_name="bash", cwd=".")

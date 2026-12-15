@@ -1,0 +1,179 @@
+"""Verify cross-process OS key custody on disposable GitHub-hosted runners only."""
+
+import os
+import subprocess
+import sys
+from contextlib import closing
+from multiprocessing import get_context
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from dailies import protected_copy, recovery, team_batches, vault, vault_import
+from dailies.storage import Store
+
+
+def interrupted_copy(source, target, after):
+    publish = protected_copy.publish
+
+    def interrupt(staged, final):
+        if after:
+            publish(staged, final)
+        os._exit(78)
+
+    with patch.object(protected_copy, "publish", interrupt):
+        if vault.archive(target):
+            vault_import.convert(source, target)
+        else:
+            recovery.snapshot(source, target, restore=True)
+
+
+def interrupt_at_publication(source, target, after):
+    process = get_context("spawn").Process(target=interrupted_copy, args=(source, target, after))
+    process.start()
+    process.join(30)
+    if process.is_alive():
+        process.kill()
+        process.join()
+    assert process.exitcode == 78
+    (file,) = target.iterdir()
+    assert file.stat().st_nlink == 1
+    return file
+
+
+def conversion_drill(snapshot, run):
+    original = snapshot.read_bytes()
+    for after in (False, True):
+        archive = snapshot.parent / f"convert-{after}.backup.vault"
+        workspace = snapshot.parent / f"reopen-{after}.vault"
+        file = interrupt_at_publication(snapshot, archive, after)
+        try:
+            assert snapshot.read_bytes() == original
+            if after:
+                assert file.suffix == ".snapshot"
+                run("restore", str(archive), workspace=workspace)
+                (restored,) = workspace.glob("*.cipher")
+                try:
+                    assert "Offline example" in run("list", "--json", workspace=workspace)
+                    with closing(Store(workspace, read_only=True).db) as db:
+                        assert db.execute("SELECT * FROM progress_grants").fetchall() == [
+                            ("pilot", 3, "fixture")
+                        ]
+                        assert db.execute("SELECT * FROM progress_outbox").fetchall() == [
+                            ("pilot", 1, "fixture", b"sample")
+                        ]
+                finally:
+                    vault.backend().delete_password(vault.SERVICE, restored.stem)
+            else:
+                assert file.suffix == ".staged"
+                try:
+                    run("restore", str(archive), workspace=workspace)
+                except subprocess.CalledProcessError as error:
+                    assert "Encrypted copy failed" in error.stderr
+                    assert not workspace.exists()
+                else:
+                    raise AssertionError("Restored incomplete conversion")
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", file.stem)
+    print("Interrupted before and after conversion publication. Offline snapshot unchanged.")
+
+
+def interruption_drill(backup, run):
+    (archive,) = backup.glob("*.snapshot")
+    original = archive.read_bytes()
+    for after in (False, True):
+        target = backup.parent / f"cutover-{after}.vault"
+        file = interrupt_at_publication(backup, target, after)
+        try:
+            if after:
+                assert file.suffix == ".cipher"
+                assert "Synthetic activity" in run("list", "--json", workspace=target)
+            else:
+                assert file.suffix == ".staged"
+                try:
+                    run("list", workspace=target)
+                except subprocess.CalledProcessError as error:
+                    assert "Protected workspace locked" in error.stderr
+                else:
+                    raise AssertionError("Opened incomplete restore")
+            assert archive.read_bytes() == original
+        finally:
+            vault.backend().delete_password(vault.SERVICE, file.stem)
+    print("Interrupted before and after atomic restore publication. Archive unchanged.")
+
+
+def exercise():
+    if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
+        raise SystemExit("This test requires an ephemeral GitHub-hosted runner.")
+    with TemporaryDirectory() as folder:
+        root = Path(folder) / "test.vault"
+
+        backup = Path(folder) / "daily.backup.vault"
+        target = Path(folder) / "restored.vault"
+
+        def run(*args, workspace=root):
+            return subprocess.run(
+                [sys.executable, "-m", "dailies", *args],
+                env=dict(os.environ, DAILIES_DB=str(workspace)),
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout
+
+        run("vault-create", str(root))
+        (file,) = root.glob("*.cipher")
+        try:
+            run("plan", "TEST-1", "Synthetic activity")
+            assert "Synthetic activity" in run("list", "--json")
+            run("backup", str(backup))
+        finally:
+            vault.backend().delete_password(vault.SERVICE, file.stem)
+        try:
+            run("list")
+        except subprocess.CalledProcessError as error:
+            assert "Protected workspace locked" in error.stderr
+        else:
+            raise AssertionError("Unexpected access after synthetic key removal.")
+        (archive,) = backup.glob("*.snapshot")
+        try:
+            interruption_drill(backup, run)
+            run("restore", str(backup), workspace=target)
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)
+        (restored,) = target.glob("*.cipher")
+        try:
+            assert "Synthetic activity" in run("list", "--json", workspace=target)
+        finally:
+            vault.backend().delete_password(vault.SERVICE, restored.stem)
+        print("Native service creation, reopen, locked state and independent backup recovery passed.")
+        source = Path(folder) / "legacy.db"
+        snapshot = Path(folder) / "offline.db"
+        converted = Path(folder) / "converted.backup.vault"
+        reopened = Path(folder) / "converted.vault"
+        run("plan", "OLD-1", "Offline example", workspace=source)
+        with closing(Store(source).db) as db:
+            with db:
+                team_batches.publisher_tables(db)
+                db.execute("INSERT INTO progress_grants VALUES ('pilot', 3, 'fixture')")
+                db.execute("INSERT INTO progress_outbox VALUES ('pilot', 1, 'fixture', ?)", (b"sample",))
+        run("backup", str(snapshot), workspace=source)
+        conversion_drill(snapshot, run)
+        before = snapshot.read_bytes()
+        run("vault-import", str(snapshot), str(converted), workspace=source)
+        (file,) = converted.glob("*.snapshot")
+        try:
+            run("restore", str(converted), workspace=reopened)
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", file.stem)
+        (file,) = reopened.glob("*.cipher")
+        try:
+            assert "Offline example" in run("list", "--json", workspace=reopened)
+            assert snapshot.read_bytes() == before
+        finally:
+            vault.backend().delete_password(vault.SERVICE, file.stem)
+        print("Offline snapshot conversion and fresh process recovery passed.")
+
+
+if __name__ == "__main__":
+    exercise()

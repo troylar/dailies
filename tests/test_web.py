@@ -61,6 +61,56 @@ class WebTests(unittest.TestCase):
             self.assertEqual(issue["status"], "active")
             self.assertEqual(issue["at"], started)
 
+    def test_status_filter_checks_silent_workflow_steps(self):
+        store = Store(self.path)
+        with closing(store.db):
+            store.write("S", "plan", "Sam", title="Prepare")
+            store.write("S", "begin", "Sam", name="check", lane="build")
+
+            def visible(status):
+                return web.view(self.path, "status=" + status, None, False)[2]["count"]
+
+            self.assertEqual(visible("in-progress"), 1)
+            with patch.object(web.time, "time", return_value=store.clock() + 86400):
+                self.assertEqual(visible("stale"), 1)
+                self.assertEqual(visible("in-progress"), 0)
+
+    def test_status_filter_before_paging_and_live_expiry(self):
+        store = Store(self.path)
+        with closing(store.db), patch.object(web, "PAGE_SIZE", 1):
+            for key in ("A", "B", "C", "D"):
+                store.write(
+                    key, "plan", "Sam", title="Account " + key, project="Design" if key != "D" else "Other"
+                )
+                store.write(key, "add", "Sam", name="Review")
+            store.write("A", "done", "Sam", id=1)
+            store.write("B", "stages", "Sam", names=["release"])
+            store.write("B", "done", "Sam", id=1)
+            store.write("C", "start", "Sam", id=1)
+
+            def read(query):
+                return web.view(self.path, query, None, False)[2]
+
+            self.assertEqual(read("status=done")["count"], 0)
+            self.assertEqual(read("status=tasks-done")["issue"]["key"], "A")
+            self.assertEqual(read("status=in-progress")["count"], 2)
+            self.assertEqual(read("status=in-progress&key=D")["issue"]["key"], "C")
+            self.assertEqual(read("status=in-progress&key=B")["issue"]["key"], "B")
+            self.assertEqual(read("status=active,ready&project=Design&q=Account")["count"], 1)
+            self.assertEqual(read("status=open&sort=oldest&page=2")["issue"]["key"], "B")
+            with patch.object(web.time, "time", return_value=store.clock() + 86400):
+                self.assertEqual(read("status=stale")["issue"]["key"], "C")
+                self.assertEqual(read("status=active")["count"], 0)
+            store.write("B", "stage", "Sam", name="release")
+            self.assertEqual(read("status=in-progress&page=1&key=B")["page"], 0)
+            self.assertEqual(read("status=done")["issue"]["key"], "B")
+            self.assertEqual(read("status=open")["count"], 3)
+            with self.assertRaisesRegex(Error, "Unknown issue status"):
+                read("status=made-up")
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+                cli.main(["list", "--status", "done", "--status", "tasks-done", "--json"])
+                self.assertEqual({row["key"] for row in json.loads(out.getvalue())}, {"A", "B"})
+
     def test_sidebar_orders_all_projects_before_paging(self):
         writer = Store(self.path)
         with closing(writer.db), patch.object(web, "PAGE_SIZE", 2):
@@ -148,6 +198,10 @@ class WebTests(unittest.TestCase):
                 result = data()
                 self.assertEqual([row["key"] for row in result["rows"]], ["NEW", "OLD"])
                 self.assertEqual(result["rows"][1]["updated"], 101)
+                for view in ("portfolio", "briefing"):
+                    self.assertEqual(
+                        web.view(self.path, "view=" + view, None, False)[2]["rows"], result["rows"]
+                    )
                 self.assertFalse(result["rows"][1]["unread"])
                 issue = result["issue"]
                 self.assertEqual(issue["catchup"]["total"], 0)
@@ -205,6 +259,117 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_portfolio_larger_than_summary_cache_still_reuses_rows(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("S", "plan", "Sam", title="Checkout", project="Portal")
+            template = json.loads(db.execute("SELECT body FROM summaries").fetchone()[0])
+            limit = 2048
+            with db:
+                db.executemany(
+                    "INSERT INTO summaries(feature, project, revision, body) VALUES (?,?,?,?)",
+                    (
+                        (str(i), "Portal", i + 2, json.dumps(dict(template, key=str(i))))
+                        for i in range(limit)
+                    ),
+                )
+
+            def read():
+                return web.view(self.path, "view=portfolio", None, False, daily=cache)[2]["overview"]
+
+            initial = read()
+            self.assertEqual(initial["projects"][0]["issues"], limit + 1)
+            self.assertEqual(read(), initial)
+            self.assertEqual(len(cache._summaries), limit + 1)
+            # A single issue replacement at the same sequence must not reuse old content.
+            with db:
+                db.execute("UPDATE summaries SET body=json_set(body,'$.total',7) WHERE feature='S'")
+            previous = cache._summaries
+            current = read()
+            self.assertEqual(
+                sum(previous.get(body) is row for body, row in cache._summaries.items()), limit
+            )
+            self.assertEqual(current["projects"][0]["total"], 7)
+            self.assertEqual(len(cache._summaries), limit + 1)
+
+    def test_summary_budget_and_oversized_entries(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("A", "plan", "Sam", title="Small")
+            store.write("B", "plan", "Sam", title="Second")
+            store.write("C", "plan", "Sam", title="Third")
+            with db:
+                db.execute(
+                    "UPDATE summaries SET body=json_set(body,'$.title',?) WHERE feature='C'", ("x" * 4097,)
+                )
+
+            def scan():
+                return cache.summaries(store, ())[0]
+
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", 0):
+                self.assertEqual(len(scan()), 3)
+                self.assertFalse(cache._summaries)
+            with patch.object(web.web_overview, "SUMMARY_CAPACITY", 1):
+                self.assertEqual(len(scan()), 3)
+                self.assertEqual(len(cache._summaries), 1)
+            rows = scan()
+            self.assertEqual(len(cache._summaries), 2)
+            self.assertIs(scan()["A"], rows["A"])
+            self.assertIsNot(scan()["C"], rows["C"])
+            with patch.object(store, "refresh", side_effect=RuntimeError):
+                with self.assertRaises(RuntimeError):
+                    scan()
+            self.assertIs(scan()["A"], rows["A"])
+
+    def test_overview_sidebar_matches_sql_across_scopes_and_pages(self):
+        store = Store(self.path)
+        with (
+            closing(store.db),
+            patch.object(web, "PAGE_SIZE", 2),
+            patch.dict(os.environ, DAILIES_USER="Riley"),
+        ):
+            for key, project, at in (
+                ("A", "One", 100),
+                ("B", "One", 120),
+                ("C", "One", 120),
+                ("D", "Two", 130),
+            ):
+                store.write(key, "plan", "Sam", title="Issue " + key, project=project, now=at)
+            store.write("D", "add", "Sam", name="Send", now=131)
+            store.write("D", "wait", "Sam", id=1, user="Riley", on="me", detail="Review", now=132)
+            for suffix in ("", "&project=One", "&project=One&page=9", "&project=None", "&page=1"):
+                query = "view=portfolio" + suffix
+                fast = web.view(self.path, query, None, True, sample_time=150)[2]
+                # Whitespace forces the SQL path with an empty normalized search.
+                original = web.view(self.path, query + "&q=%20", None, True, sample_time=150)[2]
+                self.assertEqual(fast, original)
+                self.assertEqual(fast["waitingCount"], 1)
+            with self.assertRaises(Error):
+                web.view(self.path, "view=portfolio&page=-1", None, True)
+
+    def test_summary_reuse_tracks_content_and_keeps_live_status_fresh(self):
+        cache = web.web_overview.DailyCache()
+        now = datetime(2026, 12, 11, 12).timestamp()
+        writer = Store(self.path, clock=lambda: now)
+        with closing(writer.db):
+            writer.write("A", "plan", "Sam", title="Checkout", project="Portal")
+            writer.write("A", "add", "Sam", name="Ship")
+            writer.write("A", "start", "Sam", id=1)
+
+            def check(at):
+                args = (self.path, "view=portfolio", None, True)
+                cached = web.view(*args, daily=cache, sample_time=at)
+                self.assertEqual(cached, web.view(*args, sample_time=at))
+                return cached[2]["overview"]["projects"][0]
+
+            self.assertEqual(check(now)["active"], 1)
+            self.assertEqual(check(now + 86400)["active"], 0)
+            self.assertEqual(check(now)["active"], 1)
+            writer.write("A", "done", "Sam", id=1)
+            self.assertEqual(check(now)["done"], 1)
+
     def test_portfolio_uses_approved_milestones_and_current_scope(self):
         now = datetime(2026, 12, 11, 15).timestamp()
         writer = Store(self.path, clock=lambda: now)
@@ -218,6 +383,9 @@ class WebTests(unittest.TestCase):
             status, tag, data = web.view(self.path, query, None, True, milestones=cache)
             self.assertEqual(status, 200)
             rows = data["overview"]["plan"]["groups"]
+            briefing_query = "view=briefing&project=Portal"
+            _, brief_tag, body = web.view(self.path, briefing_query, None, True, milestones=cache)
+            self.assertEqual(body["briefing"]["goals"][1]["percent"], 60)
             profile = rows[1]
             self.assertEqual((profile["done"], profile["blocked"], profile["total"]), (3, 1, 5))
             self.assertEqual({i["key"] for i in profile["issues"]}, {"API-24", "QA-12", "WEB-14"})
@@ -230,6 +398,12 @@ class WebTests(unittest.TestCase):
             seq = writer.latest_sequence()
             plan.run("apply", draft="v2")
             self.assertEqual(seq, writer.latest_sequence())
+            self.assertEqual(
+                web.view(self.path, briefing_query, brief_tag, True, milestones=cache)[2]["briefing"][
+                    "goals"
+                ][1]["name"],
+                "Contact details",
+            )
             status, _, data = web.view(self.path, query, tag, True, milestones=cache)
             self.assertEqual(status, 200)
             self.assertEqual(data["overview"]["plan"]["groups"][1]["name"], "Contact details")
@@ -251,6 +425,12 @@ class WebTests(unittest.TestCase):
             self.assertEqual(replays, ["WEB-14"])
             pilot = updated["overview"]["plan"]["groups"][2]
             self.assertTrue(pilot["scopeChanged"])
+            writer.write("WEB-14", "add", "Riley", name="Later request")
+            groups = web.view(self.path, briefing_query, None, True, milestones=cache)[2]["briefing"][
+                "goals"
+            ]
+            self.assertIsNone(groups[2]["percent"])
+            self.assertEqual((groups[-1]["id"], groups[-1]["total"]), (None, 1))
 
     def test_milestone_tasks_keep_only_assigned_leaves_and_ancestor_path(self):
         now = datetime(2026, 12, 11, 15).timestamp()
@@ -347,6 +527,98 @@ class WebTests(unittest.TestCase):
             self.assertEqual(unplanned["focus"][0]["kind"], "paused")
             self.assertEqual(briefing()["focus"][0]["key"], "B")
 
+    def test_catch_up_briefing_matches_cli_and_ignores_routine_updates(self):
+        now = datetime(2026, 12, 11, 15).timestamp()
+        yesterday = datetime(2026, 12, 10, 18).timestamp()
+        monday = datetime(2026, 12, 7, 9).timestamp()
+        prior = datetime(2026, 12, 1, 9).timestamp()
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        for key, project in (("A", "Portal"), ("B", "Portal"), ("C", "Dispatch"), ("D", "Portal")):
+            writer.write(key, "plan", "Sam", title=f"Work on {key}", project=project, now=prior)
+            writer.write(key, "add", "Sam", name="Work", now=prior)
+        writer.write("A", "done", "Sam", id=1, now=yesterday)
+        writer.write("B", "done", "Sam", id=1, now=monday)
+        writer.write("C", "done", "Sam", id=1, now=yesterday)
+        writer.write("B", "note", "Sam", detail="Routine check", check_in=True, now=now)
+        writer.write("D", "note", "Sam", detail="Routine check", check_in=True, now=now)
+        cache = web.web_overview.DailyCache()
+        milestones = web.web_overview.MilestoneCache()
+        with (
+            patch("dailies.storage.time.time", return_value=now),
+            patch.dict(os.environ, DAILIES_DB=str(self.path)),
+        ):
+
+            def briefing(days):
+                return web.view(
+                    self.path,
+                    f"view=briefing&project=Portal&days={days}",
+                    None,
+                    False,
+                    cache,
+                    milestones=milestones,
+                )[2]["briefing"]
+
+            today = briefing(1)
+            self.assertEqual(today["changes"], [])
+            self.assertEqual(today["counts"]["finished"], 0)
+            three = briefing(3)
+            self.assertEqual(three["start"], "2026-12-09")
+            self.assertEqual([row["key"] for row in three["changes"]], ["A"])
+            self.assertEqual((three["counts"]["opening"], three["counts"]["finished"]), (2, 1))
+            week = briefing(7)
+            self.assertEqual((week["start"], week["day"]), ("2026-12-05", "2026-12-11"))
+            self.assertEqual([row["key"] for row in week["changes"]], ["A", "B"])
+            self.assertEqual(week["changes"][1]["updated"], monday)
+            self.assertEqual((week["counts"]["opening"], week["counts"]["finished"]), (3, 2))
+            with patch.object(Store, "read", side_effect=AssertionError("Replayed an unchanged window")):
+                self.assertEqual(briefing(3)["counts"], three["counts"])
+                self.assertEqual(briefing(7)["changes"], week["changes"])
+            cache.windows[7].revision += 1
+            self.assertEqual(briefing(7)["changes"], week["changes"])
+            with self.assertRaisesRegex(Error, "briefing window"):
+                briefing(8)
+            args = ["briefing", "--project", "Portal", "--days", "7"]
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--json"])
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["counts"], week["counts"])
+            self.assertEqual(report["changes"], week["changes"])
+            writer.write("D", "suspend", "Sam", now=now)
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main(args)
+            self.assertIn("Needs attention", output.getvalue())
+            self.assertIn("Recent work", output.getvalue())
+            empty = self.path.parent / "briefing-empty.db"
+            with patch.dict(os.environ, DAILIES_DB=str(empty)), redirect_stdout(io.StringIO()) as output:
+                cli.main(["briefing", "--json"])
+            self.assertEqual(json.loads(output.getvalue())["counts"]["finished"], 0)
+            with patch.dict(os.environ, DAILIES_DB=str(empty)), redirect_stdout(io.StringIO()) as output:
+                cli.main(["briefing"])
+            self.assertIn("0 open at start · 0 finished · 0 left", output.getvalue())
+            self.assertNotIn("Needs attention", output.getvalue())
+            self.assertFalse(empty.exists())
+
+    def test_offline_demo_has_real_calendar_windows(self):
+        from tools.demo_html import snapshot
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = snapshot(Path(folder))
+        windows = data["briefing"]["Portal"]
+        self.assertEqual(set(windows), {1, 3, 7})
+        for days, stats in ((1, (0, 0)), (3, (1, 0)), (7, (1, 1))):
+            with self.subTest(days=days):
+                briefing = windows[days]
+                changes = {entry["key"]: entry for entry in briefing["changes"]}
+                self.assertNotIn("PORTAL-52", changes)
+                counts = changes["PORTAL-51"]["counts"]
+                self.assertEqual((counts["added"], counts["finished"]), stats)
+                waiting = next(entry for entry in briefing["focus"] if entry["key"] == "PORTAL-51")
+                self.assertIn("Support to approve", waiting["text"])
+        self.assertEqual(windows[1]["overall"], windows[7]["overall"])
+        self.assertEqual(data["briefing"][""][7]["days"], 7)
+        self.assertIn("PORTAL-52", data["issues"])
+
     def test_loopback_refresh_and_routes(self):
         with web.server(self.path, 0, False) as http:
             self.assertEqual(http.server_address[0], "127.0.0.1")
@@ -371,6 +643,12 @@ class WebTests(unittest.TestCase):
                 headers = {"X-Dailies": "1"}
                 self.assertEqual(get("/api/update")[0], 404)
                 with patch("dailies.updates.check", return_value={"status": "current"}) as check:
+                    with patch.dict(os.environ):
+                        os.environ.pop("DAILIES_UPDATE_CHECK", None)
+                        self.assertEqual(
+                            json.loads(get("/api/update?auto=1", **headers)[2])["status"], "disabled"
+                        )
+                        check.assert_not_called()
                     with patch.dict("os.environ", DAILIES_UPDATE_CHECK="0"):
                         self.assertEqual(
                             json.loads(get("/api/update?auto=1", **headers)[2])["status"], "disabled"

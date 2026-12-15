@@ -1,0 +1,22 @@
+version: 1
+baseline:
+  roles:
+    contributors: [maya, sam, jo, ren]
+    maintainers: [jo, ren]
+  rules:
+    skill.publish: {propose: [contributors], review: [maintainers], minimum: 1}
+    checklist.publish: {propose: [contributors], review: [contributors], minimum: 1}
+projects:
+  Studio:
+    roles:
+      makers: [maya, sam, jo, ren]
+    rules:
+      skill.publish: {propose: [makers], review: [makers], minimum: 1}
+      checklist.publish: {propose: [makers], review: [makers], minimum: 1}
+  Payments:
+    roles:
+      developers: [maya, sam]
+      release-leads: [jo, ren]
+    rules:
+      skill.publish: {propose: [developers], review: [release-leads], minimum: 2}
+      checklist.publish: {propose: [developers], review: [developers, release-leads], minimum: 1}

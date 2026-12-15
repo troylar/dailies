@@ -8,14 +8,67 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import dashboard, display, web, web_activity, web_forecast, web_overview
+from dailies import (
+    dashboard,
+    decisions,
+    display,
+    handoff,
+    readiness,
+    recovery,
+    web,
+    web_activity,
+    web_forecast,
+    web_overview,
+)
 from dailies.demo import forecast_demo
 from dailies.milestones import Project
 from dailies.storage import Store
 
 
+def large_portfolio(path: Path) -> None:
+    """Isolate read cost with 10,000 projections and one real writer."""
+    store = Store(path)
+    cache = web_overview.DailyCache()
+    elapsed = []
+    with closing(store.db) as db:
+        store.write("LIVE", "plan", "Sam", title="Live issue", project="Portal")
+        template = json.loads(db.execute("SELECT body FROM summaries").fetchone()[0])
+        with db:
+            db.executemany(
+                "INSERT INTO summaries(feature,project,revision,body) VALUES (?,?,?,?)",
+                (
+                    (str(i), "Portal", i + 100, json.dumps(dict(template, key=str(i), title=f"Issue {i}")))
+                    for i in range(9999)
+                ),
+            )
+        for i in range(21):
+            store.write("LIVE", "add", "Sam", name=f"Task {i}")
+            now = time.time()
+            start = time.perf_counter()
+            args = (path, "view=portfolio", None, True)
+            result = web.view(*args, daily=cache, sample_time=now)
+            elapsed.append(1000 * (time.perf_counter() - start))
+            status, tag, payload = result
+            assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
+            assert payload["count"] == 10000 and len(payload["rows"]) == web.PAGE_SIZE
+            assert payload["overview"]["projects"][0]["total"] == i + 1
+            if i in (1, 20):
+                assert result == web.view(*args, sample_time=now)
+            assert web.view(path, "view=portfolio", tag, True, daily=cache, sample_time=now) == (
+                304,
+                tag,
+                None,
+            )
+    warm = elapsed[1:]
+    print(
+        f"10,000 summaries, one writer: cold {elapsed[0]:.1f} ms, median {statistics.median(warm):.1f} ms, "
+        f"p95 {statistics.quantiles(warm, n=20, method='inclusive')[-1]:.1f} ms"
+    )
+
+
 def exercise():
     with tempfile.TemporaryDirectory() as folder:
+        large_portfolio(Path(folder) / "portfolio.db")
         path = Path(folder) / "scale.db"
         with closing(Store(path).db) as db:
             # Load fixture history directly, then use the real v0 -> v2 index rebuild.
@@ -109,16 +162,31 @@ def exercise():
             for i in range(12):
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
+            store.write("A-999", "roadmap", "test", rank=100, due="2029-01-01")
+            store.write("A-999", "depends", "test", add="local:A-998", condition="Approve the contract")
             revision = store.refresh(all_rows, revision)
             view_latencies = {
+                "view=work&sort=roadmap": [],
+                "view=work&status=ready,blocked&page=4": [],
+                "view=work&key=A-999&dependencies=0": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
+                "view=briefing&days=7": [],
+                "view=briefing&project=Project-0&watch=A-0&watch=A-20&watch=A-40&watch=A-60&watch=A-80": [],
                 "view=activity": [],
             }
 
-            def check_web_views():
+            cold = {query: [] for query in view_latencies}
+            for query, samples in cold.items():
+                for _ in range(5):
+                    started = time.perf_counter()
+                    status, _, payload = web.view(path, query, None, False)
+                    samples.append(1000 * (time.perf_counter() - started))
+                    assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
+
+            def check_web_views(*, active=0, compare=False):
                 for query, timings in view_latencies.items():
                     with patch("dailies.storage.time.time", return_value=time.time()):
                         started = time.perf_counter()
@@ -134,6 +202,24 @@ def exercise():
                             tag,
                             None,
                         )
+                        if compare:
+                            assert web.view(path, query, None, False) == (status, tag, payload)
+                    if query == "view=work&sort=roadmap":
+                        assert payload["rows"][0]["key"] == "A-999"
+                    if "&status=" in query:
+                        assert payload["count"] == 1000 - active
+                        assert payload["page"] == 4
+                        assert all(item["status"] == "ready" for item in payload["rows"])
+                    if "&dependencies=" in query:
+                        assert payload["issue"]["hierarchy"]["dependencies"]["needs"][0]["local"] == "A-998"
+                    if "&days=7" in query:
+                        brief = payload["briefing"]
+                        assert brief["days"] == 7 and brief["counts"]["remaining"] == 10000
+                        assert len(brief["changes"]) == web_overview.MAX_ITEMS
+                    if "&watch=" in query:
+                        brief = payload["briefing"]
+                        assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000
+                        assert brief["goals"][0]["total"] == 5000
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE
@@ -164,10 +250,15 @@ def exercise():
                 )
                 assert len(screen) == 30 and count == 3000 and offset in (0, count - 25)
                 reads.append(1000 * (time.perf_counter() - start))
-                check_web_views()
+                check_web_views(active=i + 1, compare=i in (0, 49))
             for query, timings in view_latencies.items():
                 warm_p95 = statistics.quantiles(timings[1:], n=20)[18]
-                print(f"{query}: cold {timings[0]:.1f} ms, update p95 {warm_p95:.1f} ms")
+                samples = cold[query]
+                print(
+                    f"{query}: cold median {statistics.median(samples):.1f} ms "
+                    f"({min(samples):.1f}–{max(samples):.1f}), "
+                    f"update median {statistics.median(timings[1:]):.1f} ms, p95 {warm_p95:.1f} ms"
+                )
             assert project.run()["milestones"][0]["active"] == 3
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10
@@ -179,6 +270,22 @@ def exercise():
                     "p95",
                     round(sorted(values)[47], 2),
                 )
+            with store.db:
+                store.db.execute("BEGIN")
+                pin = handoff.preview(store, "A-0")["pin"]
+                started = time.perf_counter()
+                preview = handoff.preview(store, "A-0", pin)
+                assert len(preview["draft"]["tasks"]) == 100 and not preview["outdated"]
+                print(f"Pinned plan comparison {1000 * (time.perf_counter() - started):.1f} ms")
+            with patch.dict("os.environ", DAILIES_CONTINUITY="1"):
+                resume_times = []
+                for _ in range(20):
+                    started = time.perf_counter()
+                    status, _, payload = web.view(path, "view=work&key=A-999", None, False)
+                    resume_times.append(1000 * (time.perf_counter() - started))
+                    assert status == 200 and payload["issue"]["resume"]["action"]
+                    assert payload["issue"]["total"] == 100
+                print(f"Resume 100 tasks median {statistics.median(resume_times):.1f} ms")
             t = time.time()
             full = list(display.board(rows, t))
             for offset in (0, 2, 7, 100, 300, 1200, 3000, 99999):
@@ -198,7 +305,23 @@ def exercise():
                     assert web.view(path, query, tag, False, forecasts=history) == (304, tag, None)
             cold, warm = forecast_latencies[0], statistics.quantiles(forecast_latencies[1:], n=20)[18]
             print(f"view=forecast: cold {cold:.1f} ms, update p95 {warm:.1f} ms")
+            with store.db:
+                store.db.execute("BEGIN IMMEDIATE")
+                for i in range(10000):
+                    decisions.change(
+                        store.db, f"A-{i % 1000}", i, "planner", "CLI", add=f"Decision number {i}"
+                    )
+            started = time.perf_counter()
+            match = decisions.search(store.db, "Decision number 9999")
+            assert [row["key"] for row in match["items"]] == ["A-999"]
+            print(f"Search 10000 decisions and 1000 issues {(time.perf_counter() - started) * 1000:.1f} ms")
             print("Events", store.db.execute("SELECT count(*) FROM events").fetchone()[0])
+        offline = Path(folder) / "offline.db"
+        recovery.snapshot(path, offline)
+        started = time.perf_counter()
+        report = readiness.inspect(offline)
+        assert report["integrity"] == "quick-check passed" and not report["ready"]
+        print(f"Offline storage check {(time.perf_counter() - started) * 1000:.1f} ms")
 
 
 if __name__ == "__main__":

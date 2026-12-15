@@ -68,3 +68,63 @@ Choose a matching format for the template and the output. The output suffix sele
 | Lists | `$working`, `$tasks`, `$stages`, `$prs`, `$checks` |
 
 The built-in templates are in `dailies/status.html` and `dailies/status.md`. The repository also includes `examples/brief.md`. [Use a hook for custom triggers](hooks.md).
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Export a client board
+
+Use a curated YAML file for an offline review with a client. List the stories in their current accepted priority order and set the revision your team is reviewing.
+
+<!-- walkthrough -->
+```sh
+dailies client-board examples/client-board.yaml -o client.html
+```
+
+Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Acceptance and competing edits in the HTML are simulations. To produce a new accepted revision, review the downloaded request using the command below.
+
+Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. Attach PNG or JPEG screenshots when a note needs visual context.
+
+The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.
+
+
+### Review and accept an offline request
+
+Use the YAML for the currently accepted order. The review shows each moved story and returns a digest of the exact request and board revision.
+
+```sh
+dailies client-priority board.yaml dailies-priority-request.json
+dailies client-priority board.yaml dailies-priority-request.json --accept REVIEW_DIGEST -o board-next.yaml
+dailies client-board board-next.yaml -o client-next.html
+```
+
+Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes a new YAML file and preserves the old one. Use a single current revision for each handed-off board. If two people propose different orders based on the same revision, accept one and send the updated board for the next request. Changes to story text, IDs or order make old requests stale, even if a revision number was reused. Version 1 sample requests from the earlier preview need a fresh download.
+
+The accepted YAML changes story order and advances the revision. It preserves the story content and each delivery status. The local digest matches the reviewed content and does not identify the requester or verify team membership. Use your team's established approval process for the decision.
+
+
+### Return notes from an offline board
+
+Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text.
+
+```sh
+dailies client-feedback board.yaml dailies-client-feedback.json
+```
+
+Use the exact curated board revision that the client received. The command identifies each story and prints the note for review. Add `--json` to read the same data in a script. If the team has since issued a new revision, use the previous board to review the original feedback and decide which notes still apply. Review alone leaves the workspace unchanged. For attachments, use the Dailies photos extra and add `--report review.html` to produce a local review with inline images.
+
+
+Choose **Screenshot** to include a PNG or JPEG up to 5 MiB and 16 megapixels. The board creates a smaller image of up to 1,024 pixels per side. A feedback file can carry three screenshots. The team reviewer checks the image and renders it from pixels in the HTML report. Original filenames and image metadata are omitted. The JSON command output describes the images without returning their bytes. Review screenshots for visible private information before sharing.
+
+
+### Link reviewed feedback to a local issue
+
+Choose the local issue and the position of the note in the downloaded file. Preview the link first. Confirm the digest shown for that note and issue.
+
+```sh
+dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --note 1
+dailies client-feedback board.yaml dailies-client-feedback.json --link WEB-8 --note 1 --accept REVIEW_DIGEST
+```
+
+The second command creates a local discussion as the reviewing Dailies user. Paragraphs and line breaks are preserved. A cleaned screenshot becomes a local attachment anchored to the discussion and counts against workspace attachment limits. The note and image are saved together. Running the same acceptance again returns the existing thread. The supplied file does not authenticate its author.

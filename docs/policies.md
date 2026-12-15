@@ -1,6 +1,6 @@
 # Try a policy rollback
 
-See a passing review become blocked, restore the previous rules and check which evidence survives. This exercise uses the **0.3.0 release** and fictional work.
+See a passing review become blocked, restore the previous rules and check which evidence survives. This exercise uses the **preview build** and fictional work.
 
 [![Delivery for WEB-8 under rollout 42. Three checks pass and release notes are pending.](images/policy.png)](images/policy.png)
 
@@ -139,9 +139,10 @@ export DAILIES_DB="$workdir/recovered.db"
 dailies restore "$workdir/backup.db"
 dailies policy status Portal
 dailies policy apply Portal "$workdir/web-43.json" --checkpoint 43
+dailies sharing status
 dailies timeline WEB-8
 ```
 
-The recovery hold clears. The recovered issue needs fresh evidence. The original practice database is still at `$workdir/practice.db`. Close this exercise shell before returning to regular work. The temporary directory contains the practice key and both copies of the database.
+The policy hold clears. Leave the separate restore pause active for this exercise. Local history remains readable while event publication is paused. The recovered issue needs fresh evidence. The original practice database is still at `$workdir/practice.db`. Close this exercise shell before returning to regular work. The temporary directory contains the practice key and both copies of the database.
 
 [What can block an update?](rollouts.md#resolve-an-update-problem) · [Backup and recovery](recovery.md) · [Policy commands](commands.md#policy)

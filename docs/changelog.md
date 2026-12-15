@@ -4,9 +4,489 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
-## 0.5.1.dev0 · Preview
+## 0.5.1.dev1 · Preview
 
-**Keep blocker labels readable** · 2026-12-14
+**Plan through delivery** · 2026-12-15
+
+### Offline client board
+
+Export a curated board, review and link returned notes and screenshots, and save an accepted priority order as a new revision.
+
+`dailies client-board examples/client-board.yaml -o client.html`
+
+[Build a client board](reports.md#export-a-client-board) · [#194](https://github.com/troylar/dailies/issues/194)
+
+### Workflow preview
+
+Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.
+
+`dailies scheme examples/schemes.yaml Checkout`
+
+[Try a scheme](teams.md#preview-workflow-schemes) · [#193](https://github.com/troylar/dailies/issues/193)
+
+### Background dashboard
+
+Keep the dashboard running after closing the terminal. Reopen it from another shell with the same workspace and options, or stop it with web stop.
+
+`dailies web start`
+
+[Manage the server](web.md#background-dashboard) · [#197](https://github.com/troylar/dailies/issues/197)
+
+### Issue filters
+
+Narrow the Issues sidebar by status or combine several states across the backlog.
+
+`dailies list --status in-progress --status blocked`
+
+[Filter by status](web.md#filter-issues-by-status) · [#192](https://github.com/troylar/dailies/issues/192)
+
+### Project budgets
+
+Set a local attachment budget across issues. Check remaining space in Local files before saving.
+
+`dailies attach APP-7 --limits`
+
+[Set a project limit](web.md#project-attachment-budgets) · [#190](https://github.com/troylar/dailies/issues/190)
+
+### Storage breakdown
+
+Inspect reusable database pages and see how much space attachments and profile photos occupy.
+
+`dailies storage --breakdown`
+
+[Inspect database pages](recovery.md#database-pages) · [#188](https://github.com/troylar/dailies/issues/188)
+
+### Profile photos
+
+Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.
+
+`dailies profile --help`
+
+[Choose a photo](web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
+
+### Hook receipts
+
+Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.
+
+`dailies receipt --help`
+
+[Check delivery](hooks.md#delivery-receipts) · [#182](https://github.com/troylar/dailies/issues/182)
+
+### Local kits
+
+Export pinned guides and checklists in an offline kit. Verify publishers directly or against a signed project roster.
+
+`dailies kit --help`
+
+[Inspect a kit](web.md#local-kits) · [#180](https://github.com/troylar/dailies/issues/180)
+
+### Dashboard reports
+
+Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.
+
+`dailies report --help`
+
+[Capture a report](web.md#dashboard-reports) · [#173](https://github.com/troylar/dailies/issues/173)
+
+### Saved dashboards
+
+Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.
+
+`dailies views`
+
+[Build a dashboard](web.md#saved-dashboards) · [#172](https://github.com/troylar/dailies/issues/172)
+
+### Personal inbox
+
+See direct requests and the latest reply in each followed discussion. Set local quiet hours, mark items read or snooze them without changing work.
+
+`dailies inbox`
+
+[Set quiet hours](web.md#personal-inbox) · [#170](https://github.com/troylar/dailies/issues/170)
+
+### Discussions
+
+Keep local threaded discussions with multiline notes, replies and corrections. Link to a specific message or anchor a thread to an issue, task or file.
+
+`dailies thread APP-7`
+
+[Discuss local work](web.md#discussions) · [#161](https://github.com/troylar/dailies/issues/161)
+
+### Title corrections
+
+Correct an issue or task title with a reason. Earlier wording stays in history and a stale edit stops for review.
+
+`dailies show APP-7 --json`
+
+[Correct a title](web.md#corrections) · [#163](https://github.com/troylar/dailies/issues/163)
+
+### Attachment limits
+
+Set file and issue budgets in team YAML. Check a file before adding it and see when your issue approaches its limit.
+
+`dailies attach APP-7 --limits`
+
+[Set file budgets](web.md#attachment-limits) · [#165](https://github.com/troylar/dailies/issues/165)
+
+### Evidence storage
+
+Identical file copies on an issue share storage. See how many bytes you saved without dropping revisions.
+
+`dailies attach APP-7 --usage`
+
+[Measure space](web.md#evidence-storage) · [#164](https://github.com/troylar/dailies/issues/164)
+
+### File history
+
+Pin the exact local copy you reviewed. Compare competing edits and restore a previous file as a new revision.
+
+`dailies attach APP-7 --json`
+
+[Review revisions](web.md#file-history) · [#160](https://github.com/troylar/dailies/issues/160)
+
+### Approval simulation
+
+Try different roles and independent review counts per project before adopting a workflow. No permissions are granted.
+
+`dailies permissions examples/permissions.yaml Studio skill.publish --proposer maya --reviewer jo`
+
+[Try team rules](rollouts.md#simulate-permissions) · [#155](https://github.com/troylar/dailies/issues/155)
+
+### Local attachments
+
+Keep screenshots and reports with the issue. List local files under the title and save a copy from the CLI.
+
+`dailies attach APP-7 --add screenshot.png`
+
+[Attach evidence](web.md#local-attachments) · [#154](https://github.com/troylar/dailies/issues/154)
+
+### Issue context
+
+Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.
+
+`dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'`
+
+[Explain an issue](web.md#issue-context) · [#153](https://github.com/troylar/dailies/issues/153)
+
+### Shift receipts
+
+Record a verification request or ownership transfer on one device. Check the reviewed plan before accepting work and keep a receipt for each step.
+
+`dailies shift APP-7`
+
+[Record a local handoff](web.md#shift-receipts) · [#152](https://github.com/troylar/dailies/issues/152)
+
+### Issue dependencies
+
+Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.
+
+`dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'`
+
+[Track dependencies](hierarchy.md#dependencies) · [#150](https://github.com/troylar/dailies/issues/150)
+
+### Storage trends
+
+Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.
+
+`dailies storage --record-day`
+
+[Track daily growth](recovery.md#daily-growth) · [#148](https://github.com/troylar/dailies/issues/148)
+
+### Keyboard navigation
+
+Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.
+
+`dailies web --demo`
+
+[Explore milestones](milestones.md#remaining-task-time) · [#146](https://github.com/troylar/dailies/issues/146)
+
+### Milestone estimates
+
+Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.
+
+`dailies milestones show --demo`
+
+[Understand remaining task time](milestones.md#remaining-task-time) · [#144](https://github.com/troylar/dailies/issues/144)
+
+### Environment check
+
+Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.
+
+`dailies environment`
+
+[Compare setup](assistants.md#compare-user-and-project-setup) · [#140](https://github.com/troylar/dailies/issues/140)
+
+### Storage usage
+
+Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.
+
+`dailies storage --reserve-mib 1024`
+
+[Measure local storage](recovery.md#local-storage) · [#138](https://github.com/troylar/dailies/issues/138)
+
+### Watchlists
+
+See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.
+
+`dailies rollup --help`
+
+[Follow progress](web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
+
+### Interrupted timers
+
+A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.
+
+`dailies time --help`
+
+[Recover a timer](help.md#a-timed-command-was-interrupted) · [#226](https://github.com/troylar/dailies/issues/226)
+
+### Publisher migration
+
+Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.
+
+`dailies vault-import --help`
+
+[Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
+
+### Folder watcher
+
+Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.
+
+`dailies team-receive --help`
+
+[Follow a folder](team-dashboard.md#follow-a-progress-folder) · [#230](https://github.com/troylar/dailies/issues/230)
+
+### Folder receipt
+
+Receive progress from a shared folder in one pass. See which batches advanced, which need review and which position to request next.
+
+`dailies team-receive --help`
+
+[Scan a folder](team-dashboard.md#receive-a-folder-in-one-pass) · [#228](https://github.com/troylar/dailies/issues/228)
+
+### Progress batches
+
+Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.
+
+`dailies team-receive --help`
+
+[Exchange progress](team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
+
+### Team checkpoints
+
+Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.
+
+`dailies team-checkpoint --help`
+
+[Keep a checkpoint](team-dashboard.md#keep-a-checkpoint-across-restarts) · [#222](https://github.com/troylar/dailies/issues/222)
+
+### Encrypted team summaries
+
+Publish a signed summary encrypted for selected recipients using hybrid ML-KEM-768 and X25519.
+
+`dailies team-keygen --help`
+
+[Encrypt summaries](team-dashboard.md#encrypt-summaries-for-selected-recipients) · [#220](https://github.com/troylar/dailies/issues/220)
+
+### Signed team snapshots
+
+Require a trusted publisher key, approved projects and a minimum revision for shared-folder summaries.
+
+`dailies web --help`
+
+[Verify publishers](team-dashboard.md#require-signed-snapshots) · [#218](https://github.com/troylar/dailies/issues/218)
+
+### Team conflicts
+
+A newer report no longer hides conflicting copies of an earlier revision still visible in the shared folder. Other contributors stay visible.
+
+`dailies share --help`
+
+[Reconcile snapshots](team-dashboard.md) · [#134](https://github.com/troylar/dailies/issues/134)
+
+### Policy confirmation
+
+After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.
+
+`dailies sharing status`
+
+[Review restored rules](recovery.md#confirm-restored-policies) · [#132](https://github.com/troylar/dailies/issues/132)
+
+### Publication pause
+
+Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.
+
+`dailies sharing status`
+
+[Review publication](recovery.md#pause-publication) · [#130](https://github.com/troylar/dailies/issues/130)
+
+### Delivery timeline
+
+Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.
+
+`dailies withdraw --help`
+
+[Open the report](web.md#withdrawing-a-note) · [#128](https://github.com/troylar/dailies/issues/128)
+
+### Withdrawal delivery
+
+Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.
+
+`dailies withdraw --help`
+
+[Check delivery](hooks.md#check-withdrawal-delivery) · [#126](https://github.com/troylar/dailies/issues/126)
+
+### Note receipts
+
+Note confirmations return an ID without repeating the body. JSON callers should read note for the reference and use the timeline for content.
+
+`dailies note --help`
+
+[Use the receipt](recovery.md#withdraw-a-note) · [#124](https://github.com/troylar/dailies/issues/124)
+
+### Decision recovery
+
+New decision redactions leave local receipts so restoring an older backup can preserve the withdrawal and replacement link.
+
+`dailies decision --help`
+
+[Verify a revision](web.md#decision-log) · [#122](https://github.com/troylar/dailies/issues/122)
+
+### Note withdrawal
+
+Withdraw a specific note by ID. Local receipts reapply the marker during a restore under the same account.
+
+`dailies withdraw --help`
+
+[Withdraw a note](recovery.md#withdraw-a-note) · [#120](https://github.com/troylar/dailies/issues/120)
+
+### Sensitive content
+
+Catch common credential patterns locally before recording issue updates or sending reports, team snapshots and event pages.
+
+`dailies note --help`
+
+[Review screening limits](recovery.md#sensitive-content) · [#118](https://github.com/troylar/dailies/issues/118)
+
+### Recovery interruption
+
+Protected copies now appear in one rename after verification. An interrupted restore can be retried in a fresh directory.
+
+`dailies restore --help`
+
+[Check a restore](recovery.md#encrypted-backup) · [#116](https://github.com/troylar/dailies/issues/116)
+
+### Offline conversion
+
+Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.
+
+`dailies vault-import --help`
+
+[Convert an offline copy](recovery.md#offline-conversion) · [#114](https://github.com/troylar/dailies/issues/114)
+
+### Encrypted backup
+
+Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.
+
+`dailies backup --help`
+
+[Restore a protected copy](recovery.md#encrypted-backup) · [#112](https://github.com/troylar/dailies/issues/112)
+
+### Protected workspaces
+
+Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. No automatic migration.
+
+`dailies vault-create --help`
+
+[Try an encrypted workspace](recovery.md#protected-workspaces) · [#110](https://github.com/troylar/dailies/issues/110)
+
+### Storage check
+
+Inspect local space and SQLite sidecars. Check an offline snapshot without applying a migration. Legacy databases stay unchanged.
+
+`dailies storage-check`
+
+[Inspect storage](recovery.md#storage-check) · [#106](https://github.com/troylar/dailies/issues/106)
+
+### Formatted notes
+
+Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.
+
+`dailies note APP-42 "**Next** Review the invite" --markdown`
+
+[Format a note](start.md#formatted-notes) · [#104](https://github.com/troylar/dailies/issues/104)
+
+### Decision log
+
+Search local decisions with Ctrl or Command + K. Follow a replacement from the original link and withdraw an earlier decision from current results.
+
+`dailies search TERM`
+
+[Find decisions](web.md#decision-log) · [#102](https://github.com/troylar/dailies/issues/102)
+
+### Revision evidence
+
+Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.
+
+`dailies preflight KEY`
+
+[Check revisions](preflight.md#bind-a-receipt-to-a-pull-request) · [#100](https://github.com/troylar/dailies/issues/100)
+
+### Pinned drafts
+
+Preview an issue plan locally. Compare a saved pin with changes to tasks, milestones and pull requests without including private notes.
+
+`dailies handoff KEY`
+
+[Compare handoffs](web.md#local-handoff-drafts) · [#98](https://github.com/troylar/dailies/issues/98)
+
+### Resume summary
+
+Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.
+
+`DAILIES_CONTINUITY=1 dailies show KEY`
+
+[Return to an issue](web.md#resume-summary) · [#96](https://github.com/troylar/dailies/issues/96)
+
+### Roadmap order
+
+Sort by rank, priority or dates. Share planning fields by choice and compare conflicting reports in Team.
+
+`dailies list --sort roadmap`
+
+[Plan work](web.md#roadmap-order) · [#93](https://github.com/troylar/dailies/issues/93)
+
+### Assistant continuity
+
+Check recent live calls from the CLI. Pauses flag uncertain timing and project filters exclude unlinked activity.
+
+`dailies activity KEY`
+
+[Inspect tool activity](assistants.md#track-regular-assistant-sessions) · [#92](https://github.com/troylar/dailies/issues/92)
+
+### Private defaults
+
+Automatic PyPI checks now require opt-in. Live issue details and CLI JSON include stable local workspace, issue and task IDs.
+
+`dailies show KEY --json`
+
+[Local identity](web.md#local-identity) · [#90](https://github.com/troylar/dailies/issues/90)
+
+### Delivery planning
+
+Assistants plan required checks, review and merge before reporting completion. The shared skill and OpenCode plugin carry the Dailies version.
+
+`dailies init --all --check`
+
+[Define done](assistants.md#define-done-before-work-starts) · [#88](https://github.com/troylar/dailies/issues/88)
+
+### Dashboard refresh
+
+Portfolio and briefing views reuse unchanged issue summaries while updating live timers.
+
+`dailies web`
+
+[Measure web performance](web.md#web-performance) · [#85](https://github.com/troylar/dailies/issues/85)
 
 ### Live assistant activity
 

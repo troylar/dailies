@@ -34,7 +34,7 @@ def sequence(names):
 def validate(profile):
     check(
         isinstance(profile, dict)
-        and not profile.keys() - {"revision", "stages", "workflows", "review", "preflight"},
+        and not profile.keys() - {"revision", "stages", "workflows", "review", "preflight", "attachments"},
         "Unknown team setting.",
     )
     check(label(profile.get("revision")), "Set a team revision string.")
@@ -44,6 +44,10 @@ def validate(profile):
         isinstance(flows, dict) and all(label(k) and sequence(v) for k, v in flows.items()),
         "Invalid workflow.",
     )
+    if "attachments" in profile:
+        from . import file_limits
+
+        file_limits.validate(profile["attachments"])
     if "preflight" in profile:
         from .preflight import validate_rules
 
@@ -159,14 +163,16 @@ def evaluate(profile, prs, now=None):
         rows = []
         for key, rule in checks.items():
             evidence = pr.get("checks", {}).get(key, {})
-            if (
-                evidence
-                and "managed" in profile
-                and (
-                    evidence.get("head") != pr.get("head")
-                    or evidence.get("source") != rule["source"]
-                    or evidence.get("digest") != profile["digest"]
-                    or evidence.get("rollout") != profile["managed"]["rollout"]
+            if evidence and (
+                not pr.get("head")
+                or evidence.get("head") != pr.get("head")
+                or evidence.get("source") != rule["source"]
+                or (
+                    "managed" in profile
+                    and (
+                        evidence.get("digest") != profile["digest"]
+                        or evidence.get("rollout") != profile["managed"]["rollout"]
+                    )
                 )
             ):
                 evidence = {}

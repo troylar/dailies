@@ -5,8 +5,9 @@ import subprocess
 import sys
 import time
 
+from . import hook_scope, privacy, sharing
 from .storage import Store
-from .tracker import Error, require
+from .tracker import require
 
 
 def dispatch(
@@ -21,6 +22,7 @@ def dispatch(
     kind=None,
     follow=False,
     timeout=30,
+    attempts=1,
     run=subprocess.run,
     sleep=time.sleep,
 ):
@@ -30,16 +32,20 @@ def dispatch(
         "Expected a nonnegative cursor and a limit of 1–5000.",
     )
     require(1 <= timeout <= 3600, "Expected a timeout between 1 and 3600 seconds.")
+    require(type(attempts) is int and 1 <= attempts <= 5, "Choose 1–5 attempts per page.")
+    generation = sharing.permit(store)
     kinds = sorted(set(kind or []))
     if name:
         require(argv, "Supply a trusted hook command after --.")
         selection = json.dumps([project, feature, kinds])
+        privacy.screen((name, project, feature, kinds), "hook selection")
         after = store.checkpoint(name, selection)
     # Bound one-shot runs even when a consumer appends a new observation.
     end = store.latest_sequence() if not follow else None
     if limit is not None and not follow:
         end = min(end, after + limit)
     while follow or after < end:
+        sharing.permit(store, generation)
         size = (limit or 250) if follow else min(250, end - after)
         page = store.event_batch(after, size)
         entries = [
@@ -50,16 +56,35 @@ def dispatch(
             and (not kinds or e["kind"] in kinds)
         ]
         if entries:
+            privacy.screen(entries, "outbound events")
             payload = "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in entries)
             if name:
-                try:
-                    result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
-                except subprocess.TimeoutExpired as exc:
-                    raise Error(f"Hook {name} timed out. Checkpoint unchanged.") from exc
-                require(
-                    result.returncode == 0, f"Hook {name} exited {result.returncode}. Checkpoint unchanged."
-                )
+                attempt = 1
+                while True:
+                    hook_scope.prepare(store, name, entries)
+                    sharing.permit(store, generation)
+                    try:
+                        result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
+                    except subprocess.TimeoutExpired:
+                        failure = "timed out"
+                    else:
+                        if result.returncode == 0:
+                            break
+                        failure = f"exited {result.returncode}"
+                    require(attempt < attempts, f"Hook {name} {failure}. Checkpoint unchanged.")
+                    sleep(2 ** (attempt - 1))
+                    attempt += 1
+                    sharing.permit(store, generation)
+                    require(
+                        store.checkpoint(name, selection) == after, "Hook checkpoint changed during retry."
+                    )
+                    require(
+                        store.event_batch(after, len(page)) == page,
+                        "Source page changed. Restart delivery.",
+                    )
+                    privacy.screen(entries, "outbound events")
             else:
+                sharing.permit(store, generation)
                 sys.stdout.write(payload)
                 sys.stdout.flush()
         if page:
@@ -71,3 +96,24 @@ def dispatch(
             return
         if follow and len(page) < size:
             sleep(0.5)
+
+
+def receipt(store, name, as_json):
+    row = store.db.execute("SELECT selection,seq FROM hook_cursors WHERE name=?", (name,)).fetchone()
+    require(row, "Unknown hook. Check the subscription name.")
+    project, feature, kinds = json.loads(row[0])
+    info = dict(
+        schema="dailies.hook-receipt.v1",
+        name=name,
+        scanned_through=row[1],
+        project=project,
+        feature=feature,
+        kinds=kinds,
+    )
+    privacy.screen(info, "hook receipt")
+    if as_json:
+        print(json.dumps(info))
+        return
+    print(name, "· scanned through", row[1])
+    print("Project", project or "all", "· issue", feature or "all", "· kinds", ", ".join(kinds) or "all")
+    print("Includes filtered events. Downstream processing unverified.")

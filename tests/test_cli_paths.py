@@ -5,10 +5,12 @@ import importlib
 import io
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -264,8 +266,13 @@ class ProcessTests(unittest.TestCase):
 
     def test_long_running_process_sends_heartbeat_and_records_signal(self):
         child = Mock()
-        child.wait.side_effect = [subprocess.TimeoutExpired("tool", 300), -15]
-        self.assertEqual(self.timed(lambda args: child), 143)
+        child.wait.side_effect = [
+            subprocess.TimeoutExpired("tool", 1),
+            subprocess.TimeoutExpired("tool", 1),
+            -15,
+        ]
+        with patch.object(cli.time, "monotonic", side_effect=[0, 1, 301, 302]):
+            self.assertEqual(self.timed(lambda args: child), 143)
         events = self.store.read("W").events
         self.assertEqual([e["kind"] for e in events], ["plan", "begin", "pulse", "end"])
         self.assertEqual(events[-1]["outcome"], "failed")
@@ -280,6 +287,74 @@ class ProcessTests(unittest.TestCase):
             self.assertEqual(self.store.read("W").events[-1]["outcome"], "stopped")
         self.assertEqual(self.timed(Mock(side_effect=FileNotFoundError("tool"))), 127)
         self.assertFalse(self.store.read("W").flows["checks"].current)
+
+    def test_termination_before_launch(self):
+        spawn = Mock()
+        with redirect_stderr(io.StringIO()):
+            code = cli.run_timed(
+                self.store,
+                "W",
+                "Riley",
+                dict(user="Riley", lane="checks", name="verify"),
+                ["tool"],
+                spawn,
+                lambda: True,
+            )
+        spawn.assert_not_called()
+        self.assertEqual(code, 143)
+        self.assertEqual(self.store.read("W").events[-1]["outcome"], "stopped")
+
+    def test_termination_restores_signal_handler_and_bounds_cleanup(self):
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = [subprocess.TimeoutExpired("tool", 1), 0]
+
+        def spawn(args):
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+            return child
+
+        with patch.object(cli.signal, "getsignal", return_value=signal.SIG_IGN):
+            exited = Mock()
+            exited.wait.return_value = 0
+            self.assertEqual(self.timed(lambda args: exited), 0)
+        previous = signal.getsignal(signal.SIGTERM)
+        self.assertEqual(self.timed(spawn), 143)
+        child.kill.assert_called_once()
+        self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+        self.assertEqual(self.store.read("W").events[-1]["outcome"], "stopped")
+
+    @unittest.skipUnless(os.name == "posix", "Requires catchable SIGTERM")
+    def test_terminated_cli_releases_lane(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = Path(tmp) / "reader.db"
+            ready = Path(tmp) / "started"
+            env = dict(os.environ, DAILIES_DB=str(database), DAILIES_SESSION="", DAILIES_FEATURE="")
+            with closing((store := Store(database)).db):
+                store.write("W", "plan", "Riley", title="Draft")
+            command = [sys.executable, "-m", "dailies", "time", "W", "check", "--", sys.executable, "-c"]
+            with subprocess.Popen(
+                [
+                    *command,
+                    "import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); time.sleep(20)",
+                    str(ready),
+                ],
+                env=env,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                try:
+                    deadline = time.monotonic() + 10
+                    while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(ready.exists())
+                    proc.terminate()
+                    self.assertEqual(proc.wait(timeout=8), 143)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+            with closing((store := Store(database, read_only=True)).db):
+                event = store.read("W").events[-1]
+                self.assertEqual((event["kind"], event["outcome"], event["exit"]), ("end", "stopped", 143))
+            subprocess.run([*command, "pass"], env=env, check=True, capture_output=True, timeout=10)
 
     def test_timeout_retries_identical_page_and_preserves_cursor(self):
         run = Mock(side_effect=[subprocess.TimeoutExpired("hook", 1), subprocess.CompletedProcess([], 0)])

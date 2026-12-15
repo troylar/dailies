@@ -1,0 +1,250 @@
+"""Private directed requirements. Resolve only explicit, qualified identities."""
+
+import json
+from collections import defaultdict
+
+from . import reports, team, team_checkpoints, team_view
+from .tracker import require
+
+TOPIC = "dailies.dependencies.v1"
+LOCAL = "local:"
+LIMIT = 24
+
+
+def current(events):
+    for event in reversed(events):
+        if event.get("dependency"):
+            return event["payload"]
+    return {}
+
+
+def canonical(raw):
+    if raw.startswith(LOCAL):
+        require(raw[len(LOCAL) :], "Specify a local issue after local:.")
+        return raw
+    target = team.reference(raw)
+    require(
+        target and len(target) <= 512, "Use local:KEY, owner/repo#N, a qualified issue URL or dailies:ID."
+    )
+    return target
+
+
+def index(db):
+    """Read projections once per graph request. No event replay or recursive SQL."""
+    rows = {}
+    aliases = defaultdict(set)
+    for key, refs, edges in db.execute(
+        """SELECT feature,json_extract(body,'$.refs'),json_extract(body,'$.dependencies') FROM summaries"""
+    ):
+        rows[key] = json.loads(edges) if edges else {}
+        aliases[LOCAL + key].add(key)
+        for raw in json.loads(refs):
+            if ref := team.reference(raw):
+                aliases[ref].add(key)
+    return rows, aliases
+
+
+def graph(rows, aliases):
+    forward = defaultdict(set)
+    reverse = defaultdict(set)
+    for source, edges in rows.items():
+        for target in edges:
+            if len(aliases[target]) == 1:
+                key = next(iter(aliases[target]))
+                forward[source].add(key)
+                reverse[key].add(source)
+    return forward, reverse
+
+
+def reachable(edges, key):
+    visited = set()
+    pending = [key]
+    while pending:
+        node = pending.pop()
+        if node not in visited:
+            visited.add(node)
+            pending.extend(edges.get(node, ()))
+    return visited
+
+
+def revise(db, feature, *, add=None, remove=None, condition=None):
+    require(bool(add) != bool(remove), "Choose one dependency change.")
+    target = canonical(add or remove)
+    edges = dict(current(feature.events))
+    if remove:
+        require(target in edges and not condition, "Remove an existing dependency without a condition.")
+        del edges[target]
+        return edges
+    require(
+        condition and condition.strip() and condition.isprintable() and len(condition) <= 180,
+        "Give a printable acceptance condition of 1–180 characters.",
+    )
+    require(
+        len(edges) < LIMIT and target not in edges,
+        "Duplicate dependency or 24 dependencies already recorded.",
+    )
+    rows, aliases = index(db)
+    candidates = aliases[target]
+    require(not target.startswith(LOCAL) or candidates, "Unknown local issue.")
+    require(len(candidates) <= 1, "Multiple matching issues. Choose local:KEY.")
+    if candidates:
+        upstream = next(iter(candidates))
+        require(all(upstream not in aliases[old] for old in edges), "Already linked to this issue.")
+        forward, _ = graph(rows, aliases)
+        require(feature.key not in reachable(forward, upstream), "Dependency would create a cycle.")
+    edges[target] = condition.strip()
+    return edges
+
+
+def evidence(records, now):
+    """Multiple publishers may report the same issue. Never sum their task counts."""
+    if not records:
+        return "Unresolved"
+    if len({(r["status"], r["done"], r["total"]) for r in records}) > 1:
+        return "Disputed"
+    if any(now - r["published"] > team.STALE for r in records):
+        return "Stale"
+    item = records[0]
+    return f"Reported · {item['status']} · {item['done']}/{item['total']} tasks"
+
+
+def read(db, key, now, snapshots=(), warnings=(), offset=0):
+    require(0 <= offset <= 10**7, "Invalid dependency offset.")
+    rows, aliases = index(db)
+    require(key in rows, "Unknown issue.")
+    edges = rows[key]
+    forward, reverse = graph(rows, aliases)
+    downstream = reachable(reverse, key)
+    upstream = reachable(forward, key)
+    remote = defaultdict(list)
+    ambiguous_targets = set()
+    if not warnings:
+        for doc in snapshots:
+            for item in doc["issues"]:
+                identity, ambiguous = team_view.identity(doc["source"], item)
+                if ambiguous:
+                    ambiguous_targets.update(edges.keys() & set(item["refs"]))
+                elif identity in edges:
+                    remote[identity].append(dict(item, published=doc["published"], reporter=doc["owner"]))
+    targets = tuple(forward[key])
+    local_rows = (
+        {
+            k: json.loads(body)
+            for k, body in db.execute(
+                "SELECT feature,body FROM summaries WHERE feature IN ("
+                + ",".join("?" for _ in targets)
+                + ")",
+                targets,
+            )
+        }
+        if targets
+        else {}
+    )
+    statuses = {row["key"]: row["status"] for row in reports.choose(local_rows, False, now)}
+    needs = []
+    by_local = {}
+    for target, condition in edges.items():
+        candidates = aliases[target]
+        local = None
+        if len(candidates) > 1 or target in ambiguous_targets:
+            state = "Ambiguous"
+        elif candidates:
+            local = next(iter(candidates))
+            row = local_rows[local]
+            status = statuses[local]
+            state = "Cycle" if local in downstream else "Local · " + status
+            if local not in downstream and remote[target]:
+                check = evidence([*remote[target], dict(row, status=status, published=now)], now)
+                if check in ("Disputed", "Stale"):
+                    state = check
+        elif warnings:
+            state = "Team evidence unavailable"
+        else:
+            state = evidence(remote[target], now)
+        node = dict(target=target, condition=condition, local=local, state=state)
+        if not candidates and target not in ambiguous_targets and remote[target]:
+            node["reports"] = len(remote[target])
+            node["reporters"] = sorted({r["reporter"] for r in remote[target]})[:3]
+            node["published"] = max(r["published"] for r in remote[target])
+        if local in by_local:
+            first = by_local[local]
+            requirements = first.setdefault(
+                "requirements", [{"target": first["target"], "condition": first["condition"]}]
+            )
+            requirements.append({"target": target, "condition": condition})
+            if state in ("Disputed", "Stale"):
+                # Keep the strongest warning across all references to this issue.
+                if first["state"] != "Disputed":
+                    first["state"] = state
+        else:
+            needs.append(node)
+            if local is not None:
+                by_local[local] = node
+    blocked = sorted(reverse[key])
+    return dict(
+        key=key,
+        needs=needs,
+        blocks=blocked[offset : offset + LIMIT],
+        count=len(blocked),
+        cyclic=sorted((downstream & upstream) - {key})[:LIMIT],
+        offset=offset,
+        limit=LIMIT,
+    )
+
+
+def command(
+    store,
+    key,
+    actor,
+    user,
+    as_json,
+    *,
+    add,
+    remove,
+    condition,
+    team_folder,
+    offset,
+    team_trust=None,
+    recipient_key=None,
+):
+    require(0 <= offset <= 10**7, "Invalid dependency offset.")
+    require(not recipient_key or team_trust, "Use --recipient-key with --team-trust.")
+    require(not team_trust or team_folder, "Use --team-trust with --team-folder.")
+    if add or remove:
+        require(not team_folder and not offset, "Read team evidence and pages separately from changes.")
+        store.write(key, "depends", actor, user=user, add=add, remove=remove, condition=condition)
+    else:
+        require(not condition, "Use --condition with --add.")
+    now = store.clock()
+    snapshots, warnings = (
+        team.Folder(
+            team_folder,
+            trust=team_trust,
+            recipient_key=recipient_key,
+            workspace=team_checkpoints.workspace_path(store),
+        ).read(now)
+        if team_folder
+        else ([], [])
+    )
+    with store.db:
+        store.db.execute("BEGIN")
+        report = read(store.db, key, now, snapshots, warnings, offset)
+    if as_json:
+        print(json.dumps(report))
+        return
+    print("Depends on ·", len(report["needs"]))
+    for row in report["needs"]:
+        print(" ", row["target"], "·", row["condition"], "·", row["state"], row["local"] or "")
+        for requirement in row.get("requirements", ())[1:]:
+            print("   ", requirement["target"], "·", requirement["condition"])
+        if row.get("reports"):
+            print(
+                "   ",
+                row["reports"],
+                "report ·" if row["reports"] == 1 else "reports ·",
+                ", ".join(row["reporters"]),
+            )
+    print("Blocks ·", report["count"], *report["blocks"])
+    if offset + LIMIT < report["count"]:
+        print("More · --offset", offset + LIMIT)
+    print("Review each condition separately. Dependency reports never close tasks.")

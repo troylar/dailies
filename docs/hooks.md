@@ -94,3 +94,58 @@ A rollout can create many feature events or none when there is no open work. For
 After [restoring a backup](recovery.md#restart-integrations-deliberately), compare the recovered cursor and event IDs with the downstream system before restarting the worker.
 
 [All commands](commands.md) · [Troubleshooting](help.md)
+
+### Blocked event pages
+
+Dailies checks each selected page [for sensitive content](recovery.md#sensitive-content) before writing it to stdout or invoking the hook. A rejected page leaves the named consumer at its preceding checkpoint. Earlier pages may already have reached the recipient. Pause the consumer and review the source locally before resuming.
+
+### Withdrawing a previously delivered note
+
+A local withdrawal emits a `record` with topic `dailies.withdrawal.v1`. Its `data.payload.target` is the original event envelope ID and `data.payload.note` is the opaque note ID. Keep the source identity when storing events. Consumers that filter for `note` alone will miss the withdrawal. Subscribe to `record` too.
+
+For an authorized source, restrict the corresponding note, reconcile derived displays and remember the withdrawal before replaying old deliveries. A topic string alone cannot prove authority. Resolve any divergent copy or retention hold with the records owner. Dailies does not verify removal from external consumers.
+
+## Check withdrawal delivery
+
+After [withdrawing a note](recovery.md#withdraw-a-note), run `dailies withdraw APP-42 --status ID` using its original note ID. Add `--json` for the same read-only report. This command neither sends events nor advances a checkpoint.
+
+| Status | Meaning | Follow-up |
+| --- | --- | --- |
+| Pending | The hook could have received the body. Its checkpoint has not reached the withdrawal. | Check whether the receiver is offline or failed. Resume the existing subscription when authorized. |
+| Filtered | The subscription includes notes and excludes records. Even a current checkpoint can skip the withdrawal. | Contact the recipient through an authorized channel. Resolve the existing copy before starting a corrected subscription. |
+| Hook accepted | A matching hook exited successfully and advanced through the withdrawal. | Confirm the recipient handled the specific withdrawal and any downstream copies. |
+
+The local tracker records an attempted note delivery before running a named hook, even if the process later times out. It retains the first attempt time, event position, hook name and whether the note was already a marker. No additional note body is stored. Hooks first sent only a withdrawal marker are omitted. An older checkpoint with no attempt record can indicate possible prior delivery. Older failures may be missing.
+
+Use a distinct name per destination and one worker per name. Changing a command behind an existing name makes its history ambiguous. Pause publishers and wait for running processes to stop before incident handling. An in-flight delivery may already contain the body. A restored database can only report delivery history present in that backup.
+
+An empty list cannot establish that all copies are gone. The report excludes unnamed streams, copied text, files, backups and any untracked distribution. The JSON field `removal_verified` stays false for all hook statuses.
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Delivery receipts
+
+Run `dailies receipt build-log --json` to read a named subscription's latest
+checkpoint without invoking the program. The `dailies.hook-receipt.v1` response
+contains the name, project, feature, kinds and `scanned_through`. A null
+project or feature and an empty kinds list mean no filter on that dimension.
+Readers should tolerate additional fields and reject unknown schema versions.
+
+A cursor of 90 means the consumer has scanned through local sequence 90.
+That includes events skipped by filters. A successful exit acknowledges the
+selected page. It gives no evidence that a recipient kept, processed or
+deleted a particular record. Event payloads still use `dailies.event.v1`.
+
+For an authorized consumer that deduplicates on the full event ID, add
+`--attempts 3` before the command separator in `dailies hook`. After a failed
+exit or timeout the worker waits one second, then two seconds before the
+third attempt. The default is one attempt per page. Five attempts is the
+maximum, with delays of 1, 2, 4 and 8 seconds. The timeout applies per attempt.
+A failed process might already have completed some work.
+
+Before retrying, Dailies checks the publication hold, cursor and source page.
+A change stops the retry. Inspect the current scope and incident status before
+restarting. A pause cannot recall data already delivered or cancel a process
+already running. Stop older workers separately.

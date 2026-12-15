@@ -8,6 +8,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 
+from . import roadmap
 from .reports import attention_items, choose, identity, pulls, snapshot
 from .reports import daily as daily
 from .reports import overview as overview
@@ -198,6 +199,28 @@ def lines(d, mode, w):
             yield "  " + event_text(e)
         return
     yield title(d)
+    if d.get("description"):
+        yield d["description"]
+    for item in d.get("attachments", []):
+        yield (
+            f"  Attachment · {item['name']} · {item['bytes']} bytes · {'Unavailable' if item.get('unavailable') else item['status']} · {item['id']}"
+            + (" · pinned" if item.get("pin") else "")
+        )
+    if resume := d.get("resume"):
+        yield f"  {resume['label']}   {resume['action']}"
+        yield f"  Last change   {clock(resume['changed'], '%Y-%m-%d %H:%M')} · {resume['by']}"
+        if direct := resume["inbox"]:
+            yield f"  Requests   {direct['count']} for you · oldest since {clock(direct['oldest'], '%Y-%m-%d %H:%M')}"
+        if resume["scope_delta"]:
+            yield f"  Scope   {resume['scope_delta']:+d} tasks since work began"
+        if evidence := resume["evidence"]:
+            yield f"  Last result   {evidence['subject']} · {evidence['outcome']} · {clock(evidence['at'], '%Y-%m-%d %H:%M')} · {evidence['by']}"
+        else:
+            yield "  No recorded test, workflow or review result"
+        for pr in resume["heads"]:
+            yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
+    if d.get("roadmap"):
+        yield "  " + roadmap.describe(d["roadmap"])
     if d.get("team"):
         yield f"  Team     {d['team']} · revision {d['revision']}"
     if d["refs"]:
@@ -262,7 +285,12 @@ def lines(d, mode, w):
             for item in d["observations"]:
                 elapsed = "unknown" if item["seconds"] is None else duration(item["seconds"])
                 yield f"  {clock(item['at'])}  {item['name']}  {item['outcome']}  {elapsed}  @{identity(item)} · {item.get('origin') or 'Source unknown'}"
-        elif not d["flows"] and not d["waits"]:
+        if d.get("live"):
+            yield "  LIVE TOOLS   /   last hour · observations only"
+            for item in d["live"]:
+                elapsed = "timing unavailable" if item["seconds"] is None else duration(item["seconds"])
+                yield f"  {clock(item['started'])}  {item['name']}  {item['outcome']}  {elapsed}  {item['provider']} · {item['scope']}"
+        elif not d["flows"] and not d["waits"] and not d.get("observations"):
             yield "  Start with dailies begin " + d["key"] + " planning"
         for f in d["flows"]:
             yield ribbon(f)
@@ -367,6 +395,8 @@ def board(projects, t, skip=0):
             + ("  /  " + ", ".join(d["users"]) if d["users"] else "")
             + ("  ·  " + str(len(d["prs"])) + " PRs" if d["prs"] else "")
         )
+        if d.get("roadmap"):
+            yield "  " + roadmap.describe(d["roadmap"])
         a, b = d["done"], d["total"]
         yield f"  {meter(a, b)}   {percent(a, b)} done  ·  {b - a}/{b} left  ·  {clock(d['updated'], '%b %d %H:%M')}"
         for s in d["steps"]:
@@ -386,7 +416,10 @@ def board_window(projects, t, offset, height):
     if not projects:
         return list(board(projects, t)), 0, 2
     header = 2 if any(d["total"] for d in projects) else 1
-    sizes = [3 + len(d["steps"]) + len(d["running"]) + bool(d["blocked"]) for d in projects]
+    sizes = [
+        3 + bool(d.get("roadmap")) + len(d["steps"]) + len(d["running"]) + bool(d["blocked"])
+        for d in projects
+    ]
     count = header + sum(sizes)
     offset = max(0, min(count - height, offset))
     skip = 0
@@ -590,6 +623,7 @@ def print_gate(result, as_json):
         " · ",
         "PASS" if result["passed"] else "BLOCKED",
     )
+    print("  Reported checks · local policy evaluation")
     if "rollout" in result:
         print(
             "  Local evaluation · rollout",

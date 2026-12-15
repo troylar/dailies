@@ -9,7 +9,7 @@ import termios
 import tty
 
 from .dashboard import bar, cell, ink, row, surface
-from .display import clock, duration
+from .display import clock, duration, span
 
 
 def rate(group):
@@ -28,6 +28,19 @@ def scope_notice(group):
 
 def groups(report):
     return report["milestones"] + ([report["unassigned"]] if report["unassigned"]["total"] else [])
+
+
+def effort(f):
+    if f["scope_changed"]:
+        return "Review changed scope before estimating"
+    if f["unplanned"]:
+        return f"No estimate · {f['unplanned']} issues without tasks"
+    if f["serial"]:
+        if f["unfinished"] == 1:
+            return f"Task time · {span(f['serial'])}"
+        return f"Task time · {span(f['serial'])} sequential · {span(f['parallel'])} fully parallel"
+    reasons = " · ".join(f"{reason} × {count}" for reason, count in f["gaps"].items())
+    return f"No estimate · {reasons}" if reasons else "No remaining planned tasks"
 
 
 def heading(report):
@@ -72,6 +85,8 @@ def snapshot(report, as_json=False):
         return
     print(heading(report))
     print(day_line(report))
+    print(effort(report["forecast"]))
+    print("Assumes uninterrupted work. Excludes future waits and delivery.")
     print("Approved plan", report["approved"] or "none", " · base", report["base"].rsplit("/", 1)[0])
     if "draft" in report:
         state = "Applied" if report["applied"] else "STALE draft" if report["stale_draft"] else "Proposed"
@@ -101,6 +116,7 @@ def snapshot(report, as_json=False):
             f"{rate(group)}   ·   {group['blocked']} blocked"
         )
         print(" ", group["goal"])
+        print(" ", effort(group["forecast"]))
         if group["scope_changes"]:
             print(" ", scope_notice(group))
             for ref in group["scope_changes"]:
@@ -177,6 +193,7 @@ def screen(report, w, h, index=0, offset=0):
         )
     )
     add(ink(selected["goal"], "sky"))
+    add(ink(effort(selected["forecast"]), "muted"))
     if selected["scope_changes"]:
         add(ink(scope_notice(selected), "peach"))
     add(ink("─" * n, "rule"))

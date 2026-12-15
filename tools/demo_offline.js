@@ -89,11 +89,17 @@
       return {demo: true, configured: true, team: teamBoard(project, params.get("person") || "", q)};
     }
     const mine = mode === "work" && params.get("mine") === "1";
-    const matches = matchingRows(project, q).filter(row => !mine || row.mine);
+    const states=mode==="work"?(params.get("status")||"").split(",").filter(Boolean):[];
+    function included(row) {
+      const state=row.status.replaceAll(" ","-");
+      return states.some(s=>s==="open"?state!=="delivered":s==="done"?state==="delivered":
+        s==="in-progress"?["active","workflow-pending","delivery-pending"].includes(state):state===s);
+    }
+    const matches = matchingRows(project, q).filter(row => (!mine || row.mine) && (!states.length || included(row)));
     if (params.get("sort") === "oldest") matches.reverse();
     if (params.get("sort") === "project") matches.sort((a,b) => a.project.localeCompare(b.project));
     const rows = matches.slice(page * 60, (page + 1) * 60);
-    const key = (mine ? rows.find(row => row.key === params.get("key"))?.key : params.get("key")) || rows[0]?.key;
+    const key = (mine || states.length ? rows.find(row => row.key === params.get("key"))?.key : params.get("key")) || rows[0]?.key;
     const issue = demo.issues[key];
     const response = {rows, now:demo.now, count: matches.length, pageSize: 60, projects: demo.projects, viewer:"Riley", waitingCount: demo.rows.filter(row => row.mine).length, demo: true};
     if (mode === "work" && rows.length && issue) {
@@ -103,7 +109,10 @@
       const taskScope = demo.scopes[project]?.[params.get("milestone")]?.[params.get("taskIssue")];
       response.overview = {...(demo.overview[project] || demo.overview[""]), taskScope};
     }
-    if (mode === "briefing") response.briefing = demo.briefing[project] || demo.briefing[""];
+    if (mode === "briefing") {
+      const windows = demo.briefing[project] || demo.briefing[""];
+      response.briefing = windows[Number(params.get("days"))] || windows[1];
+    }
     if (mode === "activity") {
       response.activity = activityWindow(Number(params.get("hours")), page, new Set(matches.map(row => row.key)));
     }

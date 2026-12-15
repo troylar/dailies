@@ -1,0 +1,259 @@
+"""Directed conditions, local alias changes and disconnected reports."""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, dependencies, hierarchy, rollouts, team, web
+from dailies.storage import Store
+from dailies.tracker import IDLE, Error
+
+REF = "https://jira.example.org/browse/API-42"
+
+
+class Dependencies(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / "local.db"
+        self.folder = self.root / "reports"
+        self.folder.mkdir()
+        self.enterContext(
+            patch.dict(os.environ, HOME=str(self.root), DAILIES_DB=str(self.path), DAILIES_SESSION="")
+        )
+        self.now = 1780000000
+        self.local = self.make(self.path, "A", [])
+        self.local.write("B", "plan", "Riley", title="Related", project="Two", refs=["demo/test#4"])
+
+    def make(self, path, key, refs):
+        store = Store(path, clock=lambda: self.now)
+        self.addCleanup(store.db.close)
+        store.write(key, "plan", "Riley", title="Issue", project="One", refs=refs)
+        store.write(key, "add", "Riley", name="Step")
+        return store
+
+    def show(self, *args):
+        with (
+            patch("dailies.storage.time.time", return_value=self.now),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            cli.main(["depends", *args])
+        return out.getvalue()
+
+    def add(self, key, ref):
+        self.local.write(key, "depends", "Riley", add=ref, condition="Confirm contract")
+
+    def read(self, key="A", *args):
+        return json.loads(self.show(key, *args, "--json"))
+
+    def test_local_and_replay(self):
+        before = hierarchy.read(self.local, "A")
+        self.assertIn(
+            "Local · planning", self.show("A", "--add", "demo/test#4", "--condition", "Check readiness")
+        )
+        self.assertEqual(self.read("B")["blocks"], ["A"])
+        with self.assertRaisesRegex(Error, "Already linked"):
+            self.add("A", "local:B")
+        with self.assertRaisesRegex(Error, "cycle"):
+            self.add("B", "local:A")
+        with self.local.db:
+            self.local.rebuild_summaries()
+        self.assertEqual(self.read()["needs"][0]["local"], "B")
+        self.assertEqual(hierarchy.read(self.local, "A"), before)
+        self.assertFalse(self.local.read("A").task(1).spans)
+        file = team.publish(self.local, self.folder, ["One"], "Riley")["file"]
+        self.assertNotIn("Check readiness", Path(file).read_text())
+        self.assertEqual(self.read("A", "--remove", "demo/test#4")["needs"], [])
+        self.assertFalse(self.read("B")["blocks"])
+
+    def test_cycle_appears_later_and_alias_becomes_ambiguous(self):
+        self.add("A", REF)
+        self.add("B", "local:A")
+        self.assertEqual(self.read()["needs"][0]["state"], "Unresolved")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertEqual(self.read()["needs"][0]["state"], "Cycle")
+        self.assertEqual(self.read("B")["cyclic"], ["A"])
+        self.local.write("C", "plan", "Riley", title="Another", refs=[REF])
+        self.assertEqual(self.read()["needs"][0]["state"], "Ambiguous")
+        with self.assertRaisesRegex(Error, "Multiple"):
+            self.add("C", REF)
+
+    def test_late_alias_groups_conditions_without_discarding_evidence(self):
+        self.add("A", "local:B")
+        self.show("A", "--add", REF, "--condition", "Confirm API documentation")
+        self.assertEqual(len(self.read()["needs"]), 2)
+        self.local.write("B", "link", "Riley", refs=[REF])
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        args = ("--team-folder", str(self.folder))
+        (node,) = self.read("A", *args)["needs"]
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["state"], "Disputed")
+        self.assertEqual([item["target"] for item in node["requirements"]], ["local:B", REF])
+        self.assertIn("Confirm API documentation", self.show("A", *args))
+        self.assertEqual(self.read("B")["blocks"], ["A"])
+        self.show("A", "--remove", REF)
+        (node,) = self.read()["needs"]
+        self.assertNotIn("requirements", node)
+        self.assertEqual(node["target"], "local:B")
+
+    def test_signed_dependency_evidence_requires_a_current_publisher(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        private = self.root / "key"
+        public = rollouts.generate(private)["public_key"]
+        publication = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=private)
+        trust = self.root / "trust.yaml"
+        entry = dict(owner="Sam", projects=["One"], public_key=public, minimum_revision=1)
+        config = dict(version=1, exchange="pilot", publishers={publication["source"]: entry})
+        trust.write_text(json.dumps(config))
+        options = ("--team-folder", str(self.folder), "--team-trust", str(trust))
+        signed = self.read("A", *options)["needs"][0]
+        self.assertEqual(signed["reporters"], ["Sam"])
+        config["publishers"].clear()
+        trust.write_text(json.dumps(config))
+        withheld = self.read("A", *options)["needs"][0]
+        self.assertEqual(withheld["state"], "Team evidence unavailable")
+        self.assertNotIn("reporters", withheld)
+
+    def test_signed_checkpoint_applies_to_normal_dependency_reads(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        key = self.root / "publisher.key"
+        public = rollouts.generate(key)["public_key"]
+        first = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=key)
+        peer.write("Peer", "done", "Sam", id=1)
+        second = team.publish(peer, self.folder, ["One"], "Sam", exchange="pilot", signing_key=key)
+        trust = self.root / "trust.yaml"
+        trust.write_text(
+            json.dumps(
+                dict(
+                    version=1,
+                    exchange="pilot",
+                    publishers={
+                        first["source"]: dict(
+                            owner="Sam", projects=["One"], public_key=public, minimum_revision=1
+                        )
+                    },
+                )
+            )
+        )
+        flags = ("--team-folder", str(self.folder), "--team-trust", str(trust))
+        with (
+            patch("dailies.cli.time.time", return_value=self.now),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(cli.main(["team-checkpoint", *flags]), 0)
+        self.assertIn("Recorded 1", output.getvalue())
+        self.assertEqual(self.read("A", *flags)["needs"][0]["reporters"], ["Sam"])
+        Path(second["file"]).unlink()
+        self.assertEqual(self.read("A", *flags)["needs"][0]["state"], "Team evidence unavailable")
+
+    def test_grouped_aliases_keep_dispute_ahead_of_stale_reports(self):
+        other = "https://jira.example.org/browse/API-43"
+        self.add("A", REF)
+        self.add("A", other)
+        self.add("A", "local:B")
+        self.local.write("B", "link", "Riley", refs=[REF, other])
+        record = {"status": "planning", "done": 0, "total": 0, "key": "Peer"}
+        stale = {"source": "one", "owner": "Sam", "published": self.now - team.STALE - 1}
+        fresh = {"source": "two", "owner": "Lee", "published": self.now}
+        stale["issues"] = [dict(record, refs=[other])]
+        fresh["issues"] = [dict(record, refs=[REF], status="ready")]
+        (node,) = dependencies.read(self.local.db, "A", self.now, [stale, fresh])["needs"]
+        self.assertEqual(node["state"], "Disputed")
+        self.assertEqual(len(node["requirements"]), 3)
+
+    def test_invalid_changes(self):
+        seq = self.local.latest_sequence()
+        for args in [
+            ("--condition", "X"),
+            ("--add", "local:B"),
+            ("--offset", "-1"),
+            ("--remove", "demo/test#5"),
+            ("--add", "local:B", "--team-folder", "x"),
+            ("--add", "local:", "--condition", "X"),
+        ]:
+            with self.assertRaises(Error):
+                self.show("A", *args)
+        for ref in ["ABC-123", "local:missing", "local:A"]:
+            with self.assertRaises(Error):
+                self.add("A", ref)
+        self.assertEqual(self.local.latest_sequence(), seq)
+
+    def test_team_arrival_and_removal(self):
+        self.add("A", REF)
+        reader = team.Folder(self.folder)
+
+        def view(tag=None):
+            status, token, result = web.view(
+                self.path, "view=work&key=A&dependencies=0", tag, True, shared=reader, sample_time=self.now
+            )
+            self.assertEqual(status, 200)
+            return token, result["issue"]["hierarchy"]["dependencies"]["needs"][0]["state"]
+
+        token, state = view()
+        self.assertEqual(state, "Unresolved")
+        peer = self.make(self.root / "other.db", "Z", [REF])
+        peer.write(
+            "OTHER",
+            "plan",
+            "Sam",
+            title="Same title",
+            refs=["https://jira.other.org/browse/API-42"],
+            project="One",
+        )
+        report = Path(team.publish(peer, self.folder, ["One"], "Sam")["file"])
+        token, state = view(token)
+        self.assertEqual(state, "Reported · ready · 0/1 tasks")
+        self.assertIn("Sam", self.show("A", "--team-folder", str(self.folder)))
+        node = self.read("A", "--team-folder", str(self.folder))["needs"][0]
+        self.assertEqual(node["reports"], 1)
+        self.assertEqual(node["published"], self.now)
+        self.now += team.STALE + 1
+        token, state = view(token)
+        self.assertEqual(state, "Stale")
+        report.unlink()
+        _, state = view(token)
+        self.assertEqual(state, "Team evidence unavailable")
+        self.assertEqual(self.read()["needs"][0]["state"], "Unresolved")
+
+    def test_disputed_and_matching_evidence(self):
+        self.add("A", REF)
+        sources = []
+        for n in (1, 2):
+            peer = self.make(self.root / f"{n}.db", "Z", [REF])
+            sources.append(peer)
+            team.publish(peer, self.folder, ["One"], str(n))
+
+        def state():
+            docs, warnings = team.Folder(self.folder).read(self.now)
+            return dependencies.read(self.local.db, "A", self.now, docs, warnings)["needs"][0]["state"]
+
+        self.assertEqual(state(), "Reported · ready · 0/1 tasks")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertEqual(state(), "Disputed")
+        self.local.write("B", "add", "Riley", name="Step")
+        self.assertEqual(state(), "Local · ready")
+        peer.write("Z", "done", "Riley", id=1)
+        team.publish(peer, self.folder, ["One"], "2")
+        self.assertEqual(state(), "Disputed")
+        peer.write("Z", "link", "Riley", refs=["demo/test#9"])
+        team.publish(peer, self.folder, ["One"], "2")
+        self.assertEqual(state(), "Ambiguous")
+
+    def test_many_blocked_and_stale_local(self):
+        self.local.write("A", "start", "Riley", id=1)
+        for n in range(25):
+            key = f"P-{n:02}"
+            self.local.write(key, "plan", "Riley", title=key)
+            self.add(key, "local:A")
+        self.assertIn("--offset 24", self.show("A"))
+        self.assertEqual(self.read("A", "--offset", "24")["blocks"], ["P-24"])
+        graph = dependencies.read(self.local.db, "P-00", self.now + IDLE + 1)
+        self.assertEqual(graph["needs"][0]["state"], "Local · stale")
+        self.assertEqual(len(dependencies.reachable({i: {i + 1} for i in range(10000)}, 0)), 10001)

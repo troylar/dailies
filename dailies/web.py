@@ -10,20 +10,35 @@ from contextlib import closing
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
 from . import (
+    artifacts,
     changelog,
+    continuity,
+    dashboards,
+    decisions,
+    discussions,
+    file_limits,
+    handoff,
     hierarchy,
+    hook_scope,
+    inbox,
     live_tools,
+    photos,
     preflight,
     priorities,
     reports,
     repository_evidence,
+    roadmap,
     seen,
+    sharing,
+    shifts,
     team,
     team_view,
+    vault,
     web_activity,
     web_forecast,
     web_overview,
@@ -39,11 +54,12 @@ from .demo import (
     team_demo,
 )
 from .demo import demo as seed_demo
-from .storage import Store
+from .storage import Store, description
 from .tracker import Error, is_routine, require, web_url
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
@@ -79,6 +95,22 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
             lambda body: web_activity.matches(json.loads(body), search),
         )
         where += (" AND " if where else " WHERE ") + "matches(body)"
+    filters = params.get("status", "") if params.get("view", "work") == "work" else ""
+    if filters:
+        statuses = reports.status_selection(filters.split(","))
+        # Mirror reports.choose before pagination. An expired timer can
+        # change status without another event arriving. Skip table-valued
+        # JSON scans for idle issues and expand only the timers when present.
+        where += (
+            (" AND " if where else " WHERE ")
+            + """
+            CASE WHEN json_extract(body,'$.status') != 'paused' AND
+                (json_array_length(body,'$.running') OR json_array_length(body,'$.steps')) AND (
+                EXISTS(SELECT 1 FROM json_each(json_extract(body,'$.running')) WHERE json_extract(value,'$.expires') < ?)
+                OR EXISTS(SELECT 1 FROM json_each(json_extract(body,'$.steps')) WHERE json_extract(value,'$.expires') < ?)
+            ) THEN 'stale' ELSE json_extract(body,'$.status') END IN (SELECT value FROM json_each(?))"""
+        )
+        values.extend([now, now, json.dumps(sorted(statuses))])
     total = store.db.execute("SELECT count(*) FROM summaries" + where, values).fetchone()[0]
     # A resolved request can remove the last row on the page during live refresh.
     page = min(page, max(0, total - 1) // PAGE_SIZE)
@@ -91,11 +123,15 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         "oldest": f"{updated} ASC, {sequence} ASC",
         "project": f"project COLLATE NOCASE, project, {updated} DESC, {sequence} DESC",
     }
+    # Only fixed identifiers from the shared ordering contract reach SQL.
+    for name, field in roadmap.SORTS.items():
+        value = f"json_extract(body, '$.roadmap.{field}')"
+        ordering[name] = f"{value} ASC NULLS LAST, feature"
     sort = params.get("sort", "recent")
     require(sort in ordering, "Unknown issue order.")
     filter_values = values.copy()
     rank = ""
-    if priorities_by_issue:
+    if priorities_by_issue and sort not in roadmap.SORTS:
         rank = """CASE WHEN feature IN (SELECT value FROM json_each(?)) THEN 0
                       WHEN feature IN (SELECT value FROM json_each(?)) THEN 2 ELSE 1 END, """
         for state in priorities.STATES:
@@ -105,12 +141,65 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
     summaries = {key: dict(json.loads(body), sequence=seq) for key, seq, body in records}
     rows = reports.choose(summaries, False, now, preserve_order=True)
     selected = params.get("key")
-    if mine and selected and selected not in summaries:
+    if (mine or filters) and selected and selected not in summaries:
         # A change in order can move a matching issue off the current page.
         if not store.db.execute(
             f"SELECT 1 FROM summaries{where} AND feature=?", [*filter_values, selected]
         ).fetchone():
             selected = None
+    return issue_page(
+        rows,
+        viewer,
+        root,
+        now,
+        projects=projects,
+        page=page,
+        total=total,
+        count=count,
+        selected=selected,
+        priorities_by_issue=priorities_by_issue,
+        mine=mine,
+    )
+
+
+def overview_page(rows, revisions, params, viewer, root, now):
+    """Build the default sidebar from the same snapshot as the full portfolio."""
+    page = int(params.get("page", 0))
+    require(0 <= page < 10**7, "Invalid page")
+    project = params.get("project", "")
+    projects = sorted({row["project"] for row in rows})
+    who = viewer.casefold()
+    waiting = sum(
+        1 for row in rows if row.get("requests") and any(w["on"].casefold() == who for w in row["requests"])
+    )
+    members = [r for r in rows if r["project"] == project] if project else rows
+    ordered = sorted(
+        members,
+        key=lambda r: (r.get("change_at", r["updated"]), r.get("change_seq", revisions[r["key"]])),
+        reverse=True,
+    )
+    total = len(ordered)
+    page = min(page, max(0, total - 1) // PAGE_SIZE)
+    start = page * PAGE_SIZE
+    visible = [dict(r, sequence=revisions[r["key"]]) for r in ordered[start : start + PAGE_SIZE]]
+    return issue_page(
+        visible,
+        viewer,
+        root,
+        now,
+        projects=projects,
+        page=page,
+        total=total,
+        count=waiting,
+        selected=params.get("key"),
+        priorities_by_issue={},
+        mine=False,
+    )
+
+
+def issue_page(
+    rows, viewer, root, now, *, projects, page, total, count, selected, priorities_by_issue, mine
+):
     fields = ("key", "title", "project", "status", "done", "total")
     return {
         "viewer": viewer,
@@ -123,6 +212,8 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         "rows": [
             dict(
                 {name: row[name] for name in fields},
+                **({"roadmap": roadmap.public(row["roadmap"])} if row.get("roadmap") else {}),
+                **({"inbox": continuity.inbox(row, viewer, now)} if mine and continuity.enabled() else {}),
                 updated=row.get("change_at", row["updated"]),
                 priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
@@ -154,14 +245,130 @@ def view(
     if mode == "team":
         snapshots, warnings = shared.read(now) if shared else ([], [])
         revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
-        tag = '"' + sha256(repr((query, revisions, warnings, int(now // 30))).encode()).hexdigest() + '"'
+        signed = bool(shared and shared.trust_path)
+        encrypted = bool(shared and shared.recipient)
+        revision = (query, revisions, warnings, signed, encrypted, int(now // 30))
+        tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
-        return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
+        return (
+            200,
+            tag,
+            dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample),
+        )
+    if mode == "attachment-budget":
+        require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            feature = store.read(params.get("key", ""))
+            require(feature.key, "Unknown issue.")
+            rules = file_limits.effective(store.db, feature, now)
+            return 200, "", dict(usage=rules.get("project_usage"), source=rules["source"])
+    if mode == "storage":
+        from . import space
+
+        require(not sample, "Storage is available in local workspaces only.")
+        report = space.inspect(path, int(params.get("reserve", 0)), details=params.get("breakdown") == "1")
+        return (503 if "error" in report else 200), "", report
+    if mode == "withdrawal":
+        require(not sample and (vault.selected(path) or path.is_file()), "Delivery status unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
+    if mode == "insights":
+        from . import dashboard_reports
+
+        require(not sample and not vault.selected(path) and path.is_file(), "Insights unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            _, report = dashboard_reports.capture(
+                store, local_user(), params.get("id"), int(params.get("revision", 0))
+            )
+            return 200, "", {key: report[key] for key in ("timing", "captured", "totals")}
+    if mode == "views":
+        require(not sample and (vault.selected(path) or path.is_file()), "Local dashboards unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            revision = int(params["revision"]) if "revision" in params else None
+            result = dashboards.read(
+                store.db, local_user(), now, params.get("id"), revision, int(params.get("page", 1))
+            )
+            if "definition" in result and not vault.selected(path):
+                result["template"] = dashboards.template(result["definition"])
+            return 200, "", result
+    if mode == "photo":
+        require(not sample and photos.mode(vault.selected(path)) != "initials", "Photo unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            return 200, "", dict(image=photos.read(store.db, local_user()))
+    if mode == "inbox":
+        require(not sample and (vault.selected(path) or path.is_file()), "Inbox unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            report = inbox.query(
+                store.db, local_user(), now, params.get("filter", "all"), int(params.get("page", 1))
+            )
+            report["profile"]["photo_mode"] = photos.mode(store.workspace)
+            return 200, "", report
+    if mode == "thread":
+        require(not sample and (vault.selected(path) or path.is_file()), discussions.UNAVAILABLE)
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            report = discussions.read(
+                store.db,
+                params.get("key"),
+                local_user(),
+                params.get("message"),
+                int(params["page"]) if "page" in params else None,
+            )
+            return 200, "", report
+    if mode == "lookup":
+        require(not sample and (vault.selected(path) or path.is_file()), "Local search unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            return (
+                200,
+                "",
+                decisions.search(
+                    store.db,
+                    params.get("q", ""),
+                    project=params.get("project", ""),
+                    key=params.get("key", ""),
+                    uid=params.get("decision", ""),
+                    page=int(params.get("page", 0)),
+                ),
+            )
+    if mode == "handoff":
+        require(
+            continuity.enabled() and not sample and (vault.selected(path) or path.is_file()),
+            "Handoff preview unavailable.",
+        )
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            report = handoff.preview(store, params.get("key", ""), params.get("pin"))
+            return (
+                200,
+                "",
+                dict(
+                    shift=shifts.status(store.read(params["key"])),
+                    pin=report["pin"],
+                    text=handoff.render(report),
+                    comparison=handoff.comparison(report),
+                    outdated=report["outdated"],
+                ),
+            )
     require(mode in ("work", "portfolio", "briefing", "activity", "forecast"), "Unknown view.")
-    if not path.exists():
+    if not vault.selected(path) and not path.exists():
         return 200, "", {"rows": [], "count": 0, "projects": [], "demo": sample}
+    graph_requested = mode == "work" and "dependencies" in params
+    snapshots, warnings = shared.read(now) if graph_requested and shared else ([], [])
     store = Store(path, read_only=True)
     with closing(store.db):
         store.db.execute("BEGIN")
@@ -169,13 +376,13 @@ def view(
         sequence = store.latest_sequence()
         project = params.get("project", "")
         plan_revision = None
-        if mode == "portfolio" and project:
+        if mode in ("portfolio", "briefing") and project:
             plan_revision = store.db.execute(
                 "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
                 (project,),
             ).fetchone()[0]
         viewer = "Riley" if sample else local_user()
-        root = None if sample else seen.folder(path, source, viewer)
+        root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
         priority_enabled = mode == "work" and root is not None
         saved_priorities = {}
         if priority_enabled:
@@ -186,22 +393,41 @@ def view(
         live_revision = (
             live_tools.revision(store.db) if not sample and mode in ("work", "activity") else None
         )
+        pauses, _ = sharing.state(store.db)
         revision = (
+            pauses,
             source,
             sequence,
             live_revision,
+            [(d["source"], d["revision"], d["published"]) for d in snapshots],
+            warnings,
             plan_revision,
             int(now // 30),
             query,
             viewer,
             seen.version(root) if root else None,
             priority_enabled,
+            continuity.enabled(),
             saved_priorities,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
-        data = portfolio(store, params, now, viewer, root, saved_priorities)
+        if mode in ("portfolio", "briefing"):
+            scope = (project,) if mode == "briefing" and project else ()
+            daily = daily or web_overview.DailyCache()
+            summaries, revisions = daily.summaries(store, scope)
+            rows = reports.choose(summaries, False, now)
+        if (
+            (mode == "portfolio" or (mode == "briefing" and not project))
+            and not params.get("q")
+            and params.get("sort", "recent") == "recent"
+        ):
+            data = overview_page(rows, revisions, params, viewer, root, now)
+        else:
+            data = portfolio(store, params, now, viewer, root, saved_priorities)
+        if pauses:
+            data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
         selected = data.pop("selected")
         data["demo"] = sample
@@ -218,10 +444,6 @@ def view(
                     store.db, now, now - hours * 3600, project, search
                 )
         if mode in ("portfolio", "briefing"):
-            summaries = {}
-            scope = (project,) if mode == "briefing" and project else ()
-            store.refresh(summaries, projects=scope)
-            rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()
                 task_scope = None
@@ -243,9 +465,37 @@ def view(
                     task_scope,
                 )
             else:
-                data["briefing"] = (daily or web_overview.DailyCache()).read(
-                    store, rows, now, source, sequence
+                from . import rollup
+
+                brief = data["briefing"] = daily.read(
+                    store, rows, now, source, sequence, days=int(params.get("days", "1"))
                 )
+                brief["overall"] = rollup.progress(rows)
+                if keys := parse_qs(query).get("watch"):
+                    brief["watch"] = rollup.watch(store, keys, now)
+                if project and rows:
+                    cache = milestones or web_overview.MilestoneCache()
+                    report = cache.read(store, project, now, source, sequence)
+                    brief["forecast"] = report["forecast"]
+                    groups = report["milestones"]
+                    if plan_revision and report["unassigned"]["total"]:
+                        groups.append(report["unassigned"])
+                    brief["goals"] = [
+                        {
+                            k: g[k]
+                            for k in (
+                                "id",
+                                "name",
+                                "done",
+                                "total",
+                                "percent",
+                                "blocked",
+                                "finished_today",
+                                "forecast",
+                            )
+                        }
+                        for g in groups
+                    ]
         if mode in ("work", "forecast") and data["rows"]:
             key = selected or data["rows"][0]["key"]
             feature = store.read(key)
@@ -258,9 +508,20 @@ def view(
                 )
             else:
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
+                if not sample:
+                    store.identify(detail)
+                if continuity.enabled():
+                    detail["resume"] = continuity.summary(feature, detail, viewer, now)
+                detail["description"] = description(feature)
+                detail["attachments"] = artifacts.listing(store.db, feature.key)
+                detail["file_limits"] = file_limits.summary(
+                    file_limits.effective(store.db, feature, now, measure=False), detail["attachments"]
+                )
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
-                detail["catchup"] = seen.details(store.db, root, feature, now)
+                detail["catchup"] = (
+                    None if vault.selected(path) else seen.details(store.db, root, feature, now)
+                )
                 detail["pickup"] = pickup(feature, detail["sessions"])
                 detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
                 if live_revision is not None:
@@ -270,6 +531,12 @@ def view(
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
                 hierarchy_offset = int(params.get("hierarchyOffset", 0))
                 detail["hierarchy"] = hierarchy.read(store, feature.key, offset=hierarchy_offset)
+                if graph_requested:
+                    from . import dependencies
+
+                    detail["hierarchy"]["dependencies"] = dependencies.read(
+                        store.db, feature.key, now, snapshots, warnings, int(params["dependencies"])
+                    )
                 detail["events"] = changelog.history(
                     feature, int(params.get("history", 30)), dashboard=True
                 )["entries"]
@@ -307,8 +574,32 @@ def pickup(feature, sessions):
     return dict(sessions=sessions, highlights=list(latest.values()))
 
 
+def edit_thread(path, payload):
+    require(
+        isinstance(payload, dict)
+        and isinstance(payload.get("key"), str)
+        and payload["key"]
+        and isinstance(payload.get("op"), str),
+        "Choose a local thread.",
+    )
+    store = Store(path, existing=True)
+    store.origin = "Web"
+    with closing(store.db):
+        user = local_user()
+        return store.write(
+            payload["key"],
+            "thread",
+            user,
+            user=user,
+            **{
+                k: payload.get(k)
+                for k in ("op", "target", "text", "request_id", "task", "file", "revision", "reason")
+            },
+        )[0]["payload"]
+
+
 def edit_task(path, payload):
-    """Only accept the four task operations exposed by the local form."""
+    """Only accept the issue and task operations exposed by the local form."""
     require(isinstance(payload, dict), "Expected a JSON object.")
 
     def field(key, limit=200):
@@ -318,9 +609,22 @@ def edit_task(path, payload):
 
     key, action = field("key"), field("action")
     task, revision = payload.get("task"), payload.get("revision")
-    require(key and type(revision) is int and action in ("link", "wait", "start", "pause"), "Invalid edit.")
-    require((action == "link" and task is None) or (type(task) is int and task > 0), "Choose a task.")
+    require(
+        key
+        and type(revision) is int
+        and action in ("correct", "describe", "link", "wait", "start", "pause"),
+        "Invalid edit.",
+    )
+    require(
+        (action in ("correct", "describe", "link") and task is None) or (type(task) is int and task > 0),
+        "Choose a task.",
+    )
     data = dict(id=task, expected_events=revision)
+    if action == "correct":
+        data.update(title=field("title", 300), reason=field("reason", 300))
+    if action == "describe":
+        require(task is None and isinstance(payload.get("description"), str), "Expected issue description.")
+        data = dict(description=payload["description"], expected_events=revision)
     if action == "link":
         data.update(refs=[field("url", 4096)], category=field("category") or "link", label=field("label"))
     if action == "wait":
@@ -334,10 +638,19 @@ def edit_task(path, payload):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 5
+
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
-        personal = self.path in ("/api/seen", "/api/priority") and not self.server.sample
-        if not personal and (not self.server.edit or self.path != "/api/task"):
+        personal = (
+            self.path in ("/api/seen", "/api/priority")
+            and not self.server.sample
+            and not vault.selected(self.server.database)
+        )
+        if not personal and (
+            not self.server.edit
+            or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views", "/api/photo")
+        ):
             self.send_error(404)
             return
         if (
@@ -350,15 +663,47 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            require(0 < length <= 32768, "Invalid edit size.")
+            limit = (
+                7 * 1024 * 1024
+                if self.path == "/api/photo" and vault.selected(self.server.database)
+                else 32768
+            )
+            require(0 < length <= limit, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
-            if self.path == "/api/seen":
+            if self.path == "/api/photo":
+                require(
+                    vault.selected(self.server.database) and not self.server.sample,
+                    "Protected workspace required.",
+                )
+                store = Store(self.server.database, existing=True)
+                with closing(store.db):
+                    result = photos.web_edit(store, local_user(), payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+                return
+            if self.path == "/api/thread":
+                entry = edit_thread(self.server.database, payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(json.dumps(entry).encode())
+                return
+            if self.path in ("/api/inbox", "/api/views"):
+                store = Store(self.server.database, existing=True)
+                with closing(store.db):
+                    apply = inbox.update if self.path == "/api/inbox" else dashboards.change
+                    apply(store.db, local_user(), store.clock(), payload)
+            elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
             elif self.path == "/api/priority":
                 priorities.save(self.server.database, local_user(), payload)
             else:
                 edit_task(self.server.database, payload)
-        except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:
+        except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:
             self.send_response(409)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -388,12 +733,14 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
+            if route.path == "/" and vault.selected(self.server.database):
+                body = body.replace(b"<html ", b"<html data-protected ", 1)
         elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
             from . import updates
 
             mime = "application/json"
             automatic = route.query == "auto=1"
-            if automatic and (self.server.sample or os.environ.get("DAILIES_UPDATE_CHECK") == "0"):
+            if automatic and (self.server.sample or os.environ.get("DAILIES_UPDATE_CHECK") != "1"):
                 body = b'{"status":"disabled"}'
             else:
                 body = json.dumps(updates.check(automatic)).encode()
@@ -412,7 +759,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.shared,
                     sample_time=self.server.sample_time,
                 )
-            except (ValueError, sqlite3.Error, OSError):
+            except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
             if result is not None and self.server.edit:
                 result["editable"] = True
@@ -437,9 +784,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer normally resolves the bound address with getfqdn.
+        # Local dashboards use the numeric loopback address exclusively.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def server(path, port, sample, shared=None, *, sample_time=None, edit=False):
     require(0 <= port <= 65535, "Choose a port from 0 to 65535.")
-    http = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    http = LoopbackServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.edit = edit and not sample
     http.sample = sample
@@ -465,9 +820,22 @@ def populate_demo(store):
     review_demo(store)
 
 
-def serve(path, *, demo, port, no_open, team_folder=None, edit=False):
+def serve(
+    path,
+    *,
+    demo,
+    port,
+    no_open,
+    team_folder=None,
+    edit=False,
+    run=None,
+    team_trust=None,
+    recipient_key=None,
+):
     require(not (demo and edit), "The demo is read-only.")
     require(not (team_folder and demo), "Choose a real team folder or the isolated demo.")
+    require(not recipient_key or team_trust, "Use --recipient-key with --team-trust.")
+    require(not team_trust or team_folder, "Use --team-trust with --team-folder.")
     with TemporaryDirectory() as folder:
         if demo:
             path = Path(folder) / "demo.db"
@@ -477,8 +845,15 @@ def serve(path, *, demo, port, no_open, team_folder=None, edit=False):
                 populate_demo(sample)
             team_folder = folder
             team_demo(folder, started)
-        shared = team.Folder(team_folder) if team_folder else None
+        shared = (
+            team.Folder(team_folder, trust=team_trust, recipient_key=recipient_key, workspace=path)
+            if team_folder
+            else None
+        )
         with server(path, port, demo, shared, sample_time=started if demo else None, edit=edit) as http:
+            if run:
+                run(http)
+                return 0
             url = f"http://127.0.0.1:{http.server_port}/"
             if demo:
                 url += "#view=team&tour=team"

@@ -64,13 +64,281 @@ Feature totals include their own tasks and their descendants. Read the top summa
 
 The folder contains readable JSON summaries with the publisher name, tracker ID, revision, timestamps for issue changes and publication, latest local PR and review check times when present, issue keys, titles, projects, status, recognized references, parent links within scope, progress, blocker counts and up to three current task names per issue. A fresh publication can still contain old PR evidence. Check those timestamps before relying on the update. The export omits notes, full timelines, repository path fields and raw test reports. Check titles and task names before publishing.
 
-A checksum detects damaged files. Display names are self-reported. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
+A checksum detects damaged files. In regular sharing mode, contributors report their own names. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
+
+## Require signed snapshots
+
+Use a dedicated exchange folder and a trust file kept on the recipient's local
+machine, outside the synced folder. Distribute trusted public keys, tracker IDs,
+and revision floors through your team's independent trusted channel. Keep
+private keys outside the shared folder. Signing with a key file requires POSIX
+owner-only file permissions.
+
+On the publisher's machine, create a dedicated key and publish a signed Portal
+summary. A signed snapshot includes readable JSON and an Ed25519 signature.
+Use a folder with permissions appropriate for its contents.
+
+```sh
+dailies policy keygen ./portal-publisher.key
+dailies share --folder ./portal-exchange --project Portal --as Riley \
+  --exchange portal-pilot --signing-key ./portal-publisher.key --json
+```
+
+The key command prints the public key. The share command prints the publisher
+`source` UUID and `revision`. Add the authenticated values to a local YAML file.
+Replace the example UUID and key with the values your team verified.
+
+```yaml
+version: 1
+exchange: portal-pilot
+publishers:
+  "00000000-0000-4000-8000-000000000000":
+    public_key: "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"
+    owner: Riley
+    projects: [Portal]
+    minimum_revision: 2
+```
+
+```sh
+dailies web --team-folder ./portal-exchange --team-trust ./portal-trust.yaml
+dailies depends PORTAL-51 --team-folder ./portal-exchange --team-trust ./portal-trust.yaml --json
+```
+
+In signed mode the receiver accepts matching source IDs and names with authorized
+projects, valid signatures and revisions at or above the configured floor.
+The dashboard shows **Signed snapshots required**. If the trust file is missing
+or invalid, the reader withholds all team reports. Remove an entry from the local
+trust file to withdraw that publisher. The running viewer reloads the trust file.
+The viewer keeps the newest usable revision in memory during a session.
+[Record a local checkpoint](#keep-a-checkpoint-across-restarts) to retain that
+revision in the receiving workspace, and maintain the trusted minimum revision
+for any new or restored workspace. A restore can carry
+the same tracker UUID, so pause the replaced publisher before reusing a key.
+
+## Encrypt summaries for selected recipients
+
+Install the preview with the `encrypted-team` extra and a provider that supports
+ML-KEM. Use a separate shared folder for encrypted summaries. Keep the publisher
+signing key, recipient private keys, local recipient list and trust file outside
+that folder. The key-file commands require POSIX owner-only file permissions.
+
+Each recipient creates their own key and shares the printed public key through
+the team's trusted channel. Keep access to the private key limited to that
+recipient.
+
+```sh
+dailies team-keygen ./maya-recipient.key --json
+```
+
+On the publishing machine, list the approved recipient public keys in a local
+YAML file. Each item is the full `public_key` value printed for that recipient.
+
+```yaml
+- "MAYA_PUBLIC_KEY"
+- "SAM_PUBLIC_KEY"
+```
+
+```sh
+dailies share --folder ./portal-encrypted --project Portal --as Riley \
+  --exchange portal-pilot --signing-key ./portal-publisher.key --recipients ./recipients.yaml
+```
+
+A recipient uses the publisher trust file from [the signed setup](#require-signed-snapshots)
+and their own private key:
+
+```sh
+dailies web --team-folder ./portal-encrypted --team-trust ./portal-trust.yaml \
+  --recipient-key ./maya-recipient.key
+dailies depends PORTAL-51 --team-folder ./portal-encrypted --team-trust ./portal-trust.yaml \
+  --recipient-key ./maya-recipient.key --json
+```
+
+The dashboard shows **Encrypted snapshots required**. Only named recipients can
+open the report content. The file exposes the exchange, source, revision and key
+fingerprints. The preview uses the library's hybrid ML-KEM-768/X25519 HPKE suite
+to wrap an AES-256-GCM content key per recipient. The existing Ed25519 publisher
+signature authenticates the envelope. [Cryptography HPKE reference](https://cryptography.io/en/51.0.1/hazmat/primitives/hpke/)
+
+To remove access to future summaries, update the local recipient list and
+publish a new encrypted revision. Previous files remain readable with the old
+recipient key. When a reader sees an authenticated newer revision that omits its
+key, it withholds the superseded report in that session. [Record the newer generation as a checkpoint](#keep-a-checkpoint-across-restarts)
+so the existing receiving workspace keeps withholding the superseded report after a restart. Use a new key and restart the dashboard when rotating its
+recipient identity.
+
+## Keep a checkpoint across restarts
+
+From the existing receiving workspace, record verified snapshots in the local
+database. The command writes publisher source IDs, revision numbers and
+digests. The dashboard and dependency queries read them automatically for the
+same exchange when they use that database and trust file.
+
+```sh
+dailies team-checkpoint --team-folder ./portal-exchange --team-trust ./portal-trust.yaml --json
+```
+
+For an encrypted folder, use its receiving identity with
+`--recipient-key ./maya-recipient.key`. Each recipient has a distinct
+checkpoint scope. A newer authenticated publication that omits that key can
+be recorded as a withheld revision even when its contents are unavailable.
+
+A restarted reader withholds earlier snapshots and a different authenticated
+report claiming the recorded revision. Use a newer verified revision to move
+past a disputed one. Recording a checkpoint updates local metadata. Opening the
+dashboard or querying a dependency leaves that metadata alone.
+
+The publisher trust channel still supplies the minimum revision when setting up a
+new workspace or recovering an older database. Keep the receiving workspace
+outside the shared folder.
 
 ## If a report looks wrong
 
 - **Stale** means the last publication is over 24 hours old. Check the displayed publication time, ask the contributor to publish again and allow time for sync.
+- **Invalid snapshot** can appear while the sync client replaces a file. The viewer retries incomplete reads and preserves the last valid copy in memory. Only regular snapshot files are accepted.
 - **Missing, delayed or incomplete** means Dailies may be showing an earlier valid copy. Check local file availability and the publisher's clock. The running viewer can retain a verified copy in memory. A fresh viewer can only read files present on disk.
-- **Conflicting snapshots** means different copies claim the same publisher and revision. Choose the original tracker, reconcile changes there and publish a newer revision. A valid earlier revision may be shown while the conflict is unresolved.
+- **Conflicting snapshots** means different copies claim the same publisher and revision. The reader withholds that revision and every later one from the same source while it sees the disagreement. It can still show a consistent earlier report and other contributors. Pause both publishers. Verify which tracker should continue, preserve the conflicting files for review outside the watched folder, reconcile the work and publish from one tracker. A higher revision alone cannot identify the right copy. If a sync provider silently overwrites a file or a reader loses its cache, a conflict can disappear. Signed mode checks publisher keys and scope against a local trust file. Device enrollment and recovery are separate controls.
 - A snapshot is limited to 16 MiB. For a larger selection, split projects across dedicated folders. Each dashboard reads one folder.
 
 For printable updates, see [reports](reports.md). For shared development standards, see [team rules](teams.md).
+
+## Share roadmap order
+
+Agree on a tracker reference and one planner for each issue. A teammate who reports implementation progress can leave planning fields blank. In a test folder with permission to share the selected project, each contributor can run
+
+```sh
+dailies share --folder ./team --project Portal --as Riley --roadmap
+dailies web --team-folder ./team
+```
+
+Choose **Team → Order within features**. Parents stay with children. Rank, priority, start and due each sort siblings independently, with the shared identifier breaking ties. Everyone with the same snapshots and filters sees the same sequence. A refresh, clock difference or private pin cannot win a planning disagreement.
+
+Expand **Review** to compare sources. One published value counts even if others omit it. Different values leave that field unsorted with the other missing values. Incompatible start and due dates withhold both. Agree on a correction, update or clear the field at its source and publish again. This never rewrites a teammate’s tracker.
+
+The flag opts into version 2 snapshots. Only the four built-in planning fields are added. Ordinary shares still use version 1. Upgrade readers first since older clients may reject v2 or show a previous generation. Files are readable JSON with checksums. Use an access-controlled folder and remember previous generations and provider history can persist. Never sync a live database.
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Exchange progress batches
+
+This preview lets you rehearse offline delivery with synthetic issues. The
+publisher selects issue keys from one project. Each encrypted observation
+contains only the key, project, local event sequence, update time and completed
+and total task counts. The receiving vault keeps these observations separate
+from its own task history. The CLI shows the ten most recent observations in
+batch order. The web team view still uses the summary snapshots above.
+
+### Set up one stream
+
+Use a regular publishing workspace with sharing enabled and an existing
+[protected receiving workspace](recovery.md). Choose an existing exchange
+directory that supports hard links. Keep both workspaces, private keys, and
+the trusted YAML files outside it. Use the key setup above. Put just the
+recipient's public key in the publisher's recipients list. The source UUID
+comes from the publisher's share receipt. Generate a fresh stream UUID with
+`python -c "import uuid; print(uuid.uuid4())"`.
+
+Agree on the following local grant over an independently trusted channel.
+Use the same values on both machines. Replace all placeholders, including
+the expiration with a future Unix timestamp. Only grant one project and one
+recipient per stream. Protect these files from incoming changes. Possession
+of a writable grant file gives control over that device's trust settings.
+
+```yaml
+format: dailies.team.progress.v1
+exchange: portal
+source: "publisher UUID"
+stream: "new stream UUID"
+project: Portal
+epoch: 1
+public_key: "publisher public key in hex"
+recipient: "recipient fingerprint in hex"
+expires: 0
+enabled: true
+```
+
+### Publish and receive
+
+On the publisher, select up to 100 distinct issues. Each successful invocation
+with an issue selection queues a new position. The encrypted file has an
+opaque name. Written locally confirms only the local filesystem write.
+
+```sh
+dailies team-send --grant grant.yaml --signing-key publisher.key --recipients recipients.yaml --folder ./exchange --issue P-1 --issue P-2 --json
+```
+
+On the receiver, select the vault with DAILIES_DB. Use the actual filename
+from the publisher. Omit the file option to reconcile the local grant and
+inspect the stored stream.
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key --file ./exchange/progress-REPLACE.json
+dailies team-receive --grant grant.yaml --recipient-key reader.key --json
+```
+
+- **Current** means all observed positions are contiguous. The receiver cannot tell whether the publisher has newer work offline.
+- **Gap** means delivery is out of order. Request the position immediately after the cursor. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
+- **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
+- **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
+
+### Receive a folder in one pass
+
+Use the receiving vault and the same local grant and key as above. Choose
+the local sync directory for this stream. For a dedicated folder run
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./exchange --json
+```
+
+The command examines top-level `progress-*.json` files once, verifies their
+contents and orders them by authenticated position. Other names and nested
+files stay outside the scan. Repeating a scan is safe. A changed grant at
+commit time rolls back the scan. A newly reconciled membership epoch still
+takes effect independently.
+
+| Receipt field | How to use it |
+| --- | --- |
+| Verified | Authenticated files for this grant, including replays. |
+| Advanced | Positions gained since the previous contiguous cursor. |
+| Missing | First position needed to close a gap. Request a replay and scan again. |
+| Withheld | Positions stored beyond the visible cursor. |
+| Deferred | Files beyond the 64-position receive window. Keep them available for the next scan. |
+| Skipped | Unreadable, invalid or out-of-scope files. Check local availability and the selected grant. |
+| Dispute | Earliest conflicting position. Resolve it with the publisher before relying on later progress. |
+
+**Review** means the verified sequence is contiguous but some candidate files
+were skipped. Gaps and conflicts take precedence. An empty scan gives the
+stored view. A folder scan allows up to 8,192 entries and a 64 MiB read budget,
+charging an unreadable candidate the full 256 KiB allowance. For larger folders,
+select a smaller directory or use individual files.
+
+Each stream epoch supports 4,096 batches of up to 256 KiB each and a receive
+window of 64 positions. Plan a fresh epoch before reaching that limit.
+The current pilot relies on local grant distribution, explicit file or folder selection
+and explicit replay. Offline devices learn changes when their local grant is
+updated. Restoring a database requires obtaining the latest grant separately.
+Device enrollment, automatic acknowledgements, verified compaction, independent
+protocol review and cross-platform qualification remain open.
+
+### Follow a progress folder
+
+Run this in the receiving terminal with the same protected workspace and local
+grant as the one-pass example. Keep your vault, grant and key outside the exchange.
+
+```bash
+dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./exchange --follow --interval 10 --json
+```
+
+The first line is a receipt. Each subsequent JSON line reports a change.
+Omit `--json` for readable output. Press **Ctrl+C** to stop. A missing folder
+reports **offline** once. Restore the folder at the same path to resume.
+A late batch can close a gap without restarting the command.
+
+Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
+It verifies the whole folder on changes and at the first poll after five
+minutes. Unchanged receipts stay quiet. A conflict or suspension ends the
+watch. If the local grant changes, review it and restart explicitly. To record
+a revocation, run the receiver once with the new grant without a folder.
+Expiry is checked even while offline. This foreground command neither starts
+a service nor sends a reply. Treat receipt output as private project data.

@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 57 commands with `dailies` or `python -m dailies`.
+Use these 93 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev0 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -24,6 +24,14 @@ Preview native assistant hooks. Select --install to write.
 
 ```text
 dailies integrate [-h] [--path PATH | --user] [--merge] [--install | --print | --check] [ASSISTANT ...]
+```
+
+### environment
+
+Compare installed assistant skills and hooks across user and project scopes.
+
+```text
+dailies environment [-h] [--path PATH] [--skill-scope {either,user,project}] [--hook-scope {either,user,project}] [--check] [--json] [ASSISTANT ...]
 ```
 
 ### run
@@ -81,7 +89,7 @@ dailies watch [-h] [--attention] [--project PROJECT] [--user USER] [--active] [-
 Open the local, live dashboard (read-only by default).
 
 ```text
-dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
+dailies web [-h] [--edit] [--json] [--demo] [--port PORT] [--no-open] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [{start,status,stop}]
 ```
 
 ### list
@@ -89,7 +97,87 @@ dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 Show all features.
 
 ```text
-dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active]
+dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--status {open,in-progress,done,planning,ready,active,blocked,waiting,paused,stale,workflow-pending,delivery-pending,tasks-done,delivered}] [--sort {roadmap,priority,start,due}]
+```
+
+### rollup
+
+Combine task progress and remaining effort for watched issues.
+
+```text
+dailies rollup [-h] [--json] ISSUE [ISSUE ...]
+```
+
+### search
+
+Find local work and decisions.
+
+```text
+dailies search [-h] [--json] [--project PROJECT] [--page PAGE] term
+```
+
+### decision
+
+Record, compare or withdraw issue decisions.
+
+```text
+dailies decision [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add TEXT | --show ID | --redact ID] [--supersede ID] [--page PAGE] FEATURE
+```
+
+### thread
+
+Read or update local issue discussions.
+
+```text
+dailies thread [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--show ID | --reply ID | --correct ID | --resolve ID | --reopen ID | --follow ID | --mute ID | --reset ID | --new TITLE] [--revision REVISION] [--reason REASON] [--text TEXT] [--request-id REQUEST_ID] [--task TASK | --file FILE] [--page PAGE] FEATURE
+```
+
+### inbox
+
+Review personal requests and discussion replies.
+
+```text
+dailies inbox [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--read ID | --unread ID | --snooze ID] [--minutes MINUTES] [--page PAGE] [--filter {all,unread,snoozed,needs-you}]
+```
+
+### profile
+
+Set a local name, photo, role and quiet hours.
+
+```text
+dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--photo FILE | --gravatar | --remove-photo]
+```
+
+### views
+
+Save, inspect or reuse local dashboards.
+
+```text
+dailies views [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--save YAML | --validate YAML | --restore N | --pin N | --unpin | --share | --diff N N] [--base BASE] [--revision REVISION] [--title TITLE] [--project PROJECT | --issue ISSUE] [--page PAGE] [view_id]
+```
+
+### kit
+
+Inspect pinned local guides and checklists.
+
+```text
+dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--export EXPORT] [--signing-key SIGNING_KEY] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
+```
+
+### kit-review
+
+Verify a portable passive kit without opening a workspace.
+
+```text
+dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--roster ROSTER] [--authority PUBLIC_KEY] [--checkpoint REVISION] [--json] file
+```
+
+### kit-roster
+
+Sign a project publisher roster offline.
+
+```text
+dailies kit-roster [-h] --signing-key SIGNING_KEY --output OUTPUT [--json] file
 ```
 
 ### attention
@@ -182,6 +270,14 @@ Show proposal and approval timestamps.
 dailies milestones history [-h] [--json] PROJECT
 ```
 
+### briefing
+
+Summarize completed work, scope changes and what needs attention.
+
+```text
+dailies briefing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--project PROJECT] [--days {1,3,7}]
+```
+
 ## Plan and update
 
 ### plan
@@ -189,7 +285,39 @@ dailies milestones history [-h] [--json] PROJECT
 Create a feature with optional issue links.
 
 ```text
-dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] FEATURE title
+dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] [--description DESCRIPTION] FEATURE title
+```
+
+### describe
+
+Replace the issue description without changing progress.
+
+```text
+dailies describe [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--clear] FEATURE [description]
+```
+
+### correct
+
+Correct an issue or task title at a known issue revision.
+
+```text
+dailies correct [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] --title TITLE --reason REASON --revision EXPECTED_EVENTS FEATURE
+```
+
+### attach
+
+List, add, save or remove local issue files.
+
+```text
+dailies attach [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add FILE | --verify | --check FILE | --limits | --usage | --remove ID | --get ID | --pin ID | --restore ID | --compare ID ID] [--base ID] [--resolve ID] [--reason REASON] [--reserve-mib RESERVE_MIB] [--output FILE] FEATURE
+```
+
+### roadmap
+
+Set planning dates, shared priority, rank and local custom fields.
+
+```text
+dailies roadmap [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--rank RANK] [--priority {P0,P1,P2,P3,P4}] [--start YYYY-MM-DD] [--due YYYY-MM-DD] [--field NAME=TEXT] [--clear NAME] FEATURE
 ```
 
 ### link
@@ -198,6 +326,14 @@ Link issue keys, URLs or other references.
 
 ```text
 dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE refs [refs ...]
+```
+
+### depends
+
+Show upstream conditions and blocked issues, or change a private dependency.
+
+```text
+dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE] [--condition CONDITION] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [--offset OFFSET] FEATURE
 ```
 
 ### hierarchy
@@ -231,7 +367,7 @@ dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEAT
 Add a timeline comment.
 
 ```text
-dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--check-in] FEATURE detail
+dailies note [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--markdown] [--task ID] [--check-in] FEATURE detail
 ```
 
 ### wait
@@ -374,6 +510,22 @@ Agent session history and handoffs.
 dailies sessions [-h] [--json] FEATURE
 ```
 
+### handoff
+
+Preview a local plan without notes or session details.
+
+```text
+dailies handoff [-h] [--json] [--pin PIN] FEATURE
+```
+
+### shift
+
+Record a local shift request, response or acknowledgment.
+
+```text
+dailies shift [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--receipt RECEIPT] [--pin PIN] [--mode {verify,transfer}] [--to TO] [--message MESSAGE] FEATURE [{status,request,receive,accept,clarify,decline,cancel,reassign,return,ack}]
+```
+
 ## Review and deliver
 
 ### config
@@ -445,7 +597,7 @@ dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--fr
 Show or import checks required before pushing.
 
 ```text
-dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
+dailies preflight [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE] [--pr PR] [--worktree PATH] [--repository HOST/OWNER/REPO] [--coverage-json FILE] [--baseline-json FILE] [--scope SCOPE] [--junit-xml FILE] FEATURE
 ```
 
 ### review
@@ -526,9 +678,41 @@ List accepted rollouts for this project.
 dailies policy history [-h] [--json] PROJECT
 ```
 
+### permissions
+
+Simulate team approval rules without granting access.
+
+```text
+dailies permissions [-h] --proposer PROPOSER [--reviewer REVIEWER] [--json] file project change
+```
+
+### scheme
+
+Preview workflow bindings, gates and state migrations offline.
+
+```text
+dailies scheme [-h] [--repo REPO] [--move FROM TO] [--role ROLE] [--evidence EVIDENCE] [--previous PREVIOUS] [--map OLD NEW] [--json] file project
+```
+
+### sharing
+
+Pause or review outbound publication for the local workspace.
+
+```text
+dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] {status,history,pause,resume} [ID]
+```
+
+### withdraw
+
+List note IDs or withdraw a note from local history.
+
+```text
+dailies withdraw [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--status ID | --note ID] FEATURE
+```
+
 ### backup
 
-Back up the local database into a new file.
+Back up to a new file or a .backup.vault directory for protected workspaces.
 
 ```text
 dailies backup [-h] [--json] file
@@ -546,7 +730,71 @@ dailies restore [-h] [--json] file
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
 
+### storage
+
+Measure local database files and free space. Open only for --breakdown.
+
+```text
+dailies storage [-h] [--reserve-mib RESERVE_MIB] [--record-day | --import-day | --breakdown] [--json]
+```
+
+### storage-check
+
+Inspect local storage without applying a migration.
+
+```text
+dailies storage-check [-h] [--json]
+```
+
+### vault-create
+
+Create a new private SQLCipher workspace using the OS key service.
+
+```text
+dailies vault-create [-h] DIR.vault
+```
+
+### vault-import
+
+Convert an offline schema 6 snapshot to a new encrypted archive.
+
+```text
+dailies vault-import [-h] [--json] snapshot DIR.backup.vault
+```
+
 ## Report and integrate
+
+### report
+
+Write a dashboard snapshot to a new local folder.
+
+```text
+dailies report [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --revision REVISION --output OUTPUT view_id
+```
+
+### client-board
+
+Build an offline board from a curated YAML file.
+
+```text
+dailies client-board [-h] -o OUTPUT [--json] file
+```
+
+### client-feedback
+
+Review offline client notes for a curated board.
+
+```text
+dailies client-feedback [-h] [--report REPORT] [--link ISSUE] [--note N] [--accept REVIEW_DIGEST] [--json] file feedback
+```
+
+### client-priority
+
+Review or accept a downloaded client priority request.
+
+```text
+dailies client-priority [-h] [--accept REVIEW_DIGEST] [-o OUTPUT] [--json] file request
+```
 
 ### publish
 
@@ -561,7 +809,39 @@ dailies publish [-h] --output OUTPUT [--template TEMPLATE] [--watch] [--interval
 Publish selected project summaries to a team folder.
 
 ```text
-dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--json]
+dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--roadmap] [--exchange NAME] [--signing-key FILE] [--recipients FILE] [--json]
+```
+
+### team-keygen
+
+Create an owner-only encrypted-folder recipient key.
+
+```text
+dailies team-keygen [-h] [--json] file
+```
+
+### team-checkpoint
+
+Record verified folder revisions in this workspace.
+
+```text
+dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
+```
+
+### team-send
+
+Queue and write an encrypted progress batch.
+
+```text
+dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS --folder FOLDER (--issue ISSUE | --replay REPLAY) [--json]
+```
+
+### team-receive
+
+Receive an encrypted progress batch in a protected workspace.
+
+```text
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
 ```
 
 ### events
@@ -577,7 +857,15 @@ dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--
 Deliver events to a named consumer via stdin. Append -- COMMAND.
 
 ```text
-dailies hook [-h] [--timeout TIMEOUT] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+```
+
+### receipt
+
+Inspect the last scanned sequence for a named hook.
+
+```text
+dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] name
 ```
 
 ### record

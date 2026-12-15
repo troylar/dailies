@@ -189,9 +189,10 @@ def browser_sample():
                 "web": "view=work&key=GH-52&history=8",
                 "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
-                "web-hierarchy": "view=work&key=PORTAL-200&project=Platform",
+                "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
                 "web-briefing": "view=briefing&project=Portal",
+                "briefing-week": "view=briefing&project=Portal&days=7",
                 "web-activity": "view=activity&hours=1",
                 "web-forecast": "view=forecast&key=REL-17&project=Launch+checks&hypothetical=1",
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
@@ -253,6 +254,13 @@ def capture_readme(page):
         )
 
 
+WITHDRAWAL = [
+    dict(hook="Project journal", status="pending", attempted=1733213100),
+    dict(hook="Review queue", status="filtered", attempted=1733213100),
+    dict(hook="Team archive", status="hook accepted", attempted=1733213100),
+]
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -284,6 +292,9 @@ def capture(pages, sample):
                 return
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]
+            if mode == "withdrawal":
+                route.fulfill(json={"recipients": WITHDRAWAL})
+                return
             key = {
                 "work": {
                     "UI-92": "web-review",
@@ -292,7 +303,7 @@ def capture(pages, sample):
                 }.get(query.get("key", [""])[0], "web"),
                 "portfolio": "web-milestones",
                 "team": "web-team",
-                "briefing": "web-briefing",
+                "briefing": "briefing-week" if query.get("days") == ["7"] else "web-briefing",
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
@@ -386,6 +397,21 @@ def capture(pages, sample):
                     has_text="API-24 · email-checks"
                 ).click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=name != "web-changelog")
+            if name == "web-hierarchy":
+                graph = browser_page.locator(".dependency-list")
+                assert "Unresolved" in graph.inner_text()
+                assert graph.locator('[data-key="SEC-18"]').count() == 1
+            if name == "web-briefing":
+                browser_page.locator("#briefing-days").select_option("7")
+                browser_page.get_by_role("heading", name="Catch up").wait_for()
+                change = browser_page.locator(".brief-grid .workspace-line:has(time)").first
+                assert change.locator("span").first.bounding_box()["width"] > 100
+                browser_page.locator('[data-journey="profile"]').press("Enter")
+                browser_page.locator("#milestone-title:focus").wait_for()
+                browser_page.evaluate("load(true)")
+                assert browser_page.locator("#milestone-title:focus").count()
+                browser_page.keyboard.press("Tab")
+                assert browser_page.locator("#milestone-detail [data-scope-issue]:focus").count()
             if name == "web-changelog":
                 browser_page.locator("#release-search").fill("#60")
                 assert browser_page.locator(".edition li").count() == 1
@@ -499,6 +525,14 @@ def capture(pages, sample):
         priority.select_option("normal")
         assert not sidebar.locator("h3").count()
 
+        browser_page.emulate_media(color_scheme="dark")
+        browser_page.evaluate("withdrawalStatus('DOC-14','fixture','help')")
+        report = browser_page.locator("#withdrawal-report")
+        report.locator("li").first.wait_for()
+        report.screenshot(path=IMAGES / "web-withdrawal.png")
+        browser_page.keyboard.press("Escape")
+        report.wait_for(state="detached")
+
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
@@ -528,6 +562,7 @@ def main():
         "web-review",
     ):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
+    pages["web-withdrawal"] = json.dumps([pages["web"], WITHDRAWAL, "dark"])
     pages["web-changelog"] = json.dumps({"scheme": "dark", "changelog": pages["web"]}, sort_keys=True)
     pages["web-picker"] = json.dumps({"scheme": "dark", "picker": pages["web"]}, sort_keys=True)
     pages["web-catchup"] = json.dumps({"scheme": "dark", "catchup": pages["web"]}, sort_keys=True)

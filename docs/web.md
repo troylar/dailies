@@ -6,6 +6,24 @@
 dailies web --demo
 ```
 
+## Background dashboard
+
+On macOS and Linux, start the dashboard once and close the terminal. The web address stays on this machine.
+
+```sh
+dailies web start
+dailies web status
+dailies web stop
+```
+
+**Start** opens a browser with a read-only issue view on a free loopback port. Repeat the command to reopen it. Use `--no-open` to print just the launch information, or `--json` on any of the three commands for scripts. For a fixed port, use `dailies web start --port 8765`. If that port is already in use, choose a different port or omit `--port`. For other startup errors, use `dailies web --no-open` in the foreground to see details.
+
+**Status** reports the managed instance for your local user and current database path. Keep the same `DAILIES_DB` when managing it from another shell. A demo also occupies this slot. Separate workspace paths can run independently. Only start with `--edit` if you want supported local edits to remain available until shutdown. As in the foreground, personal read positions and priority choices can be recorded in read-only mode. A loopback address does not authenticate other local users. Use a trusted single-user machine.
+
+**Stop** asks the matching worker to finish requests and exit. It never kills a process by port or PID. Stop before changing launch options, replacing a database, upgrading or leaving a shared device. Repeat the same team-folder launch to reopen it. Stop first to switch to another folder or change editing settings. Use an existing trusted local state directory outside synced folders. The private controls live under `~/.local/state/dailies/web/`. Do not sync or edit them. There is no automatic restart at login. Session policies may end background processes at logout.
+
+`dailies web` still runs in the foreground. Use Ctrl+C in that terminal to stop it. The background commands leave foreground servers alone. Windows service management is not supported.
+
 ## Explore the demo
 
 Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
@@ -31,6 +49,11 @@ To make a copy for another machine, build the standalone demo from the repositor
 python -m tools.demo_html Dailies-Demo.html
 ```
 
+Open **Briefing** in the standalone demo and select **Portal**. The three-day window
+includes an extra verification task for the profile recovery rollout. The seven-day
+window also includes the browser verification that finished earlier in the week.
+The billing guide received a check-in and stays out of the recap.
+
 Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, all six views and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
 
 ### Explore freely
@@ -41,7 +64,17 @@ Open **Portfolio** to see task progress across your projects and issues that nee
 
 [![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
 
-Open **Briefing** for all projects or use the project selector to narrow it. The opening count uses local midnight for existing issues and the initial plan for work started today. The briefing reports completed, added, reopened and removed open tasks. Use **Preview text** or **Copy standup**. If clipboard access is blocked, Dailies selects the text for you to copy.
+Open **Briefing** for all projects or use the project selector to narrow it. The opening
+count uses local midnight for existing issues and the initial plan for issues created
+during the selected window. The briefing reports completed, added, reopened and removed
+open tasks. When you return after time away, choose **Last 3 calendar days** or
+**Last 7 calendar days**. Both include today, show work by its last substantive update and
+keep current blockers in **Needs attention**. Routine check-ins stay in the issue's
+timeline. The overall progress and milestone cards continue to show current totals.
+
+Use **Preview text** or **Copy standup** for a shareable update. If clipboard access is
+blocked, Dailies selects the text for you to copy. Use the same window in the CLI with
+`dailies briefing --days 7 --project Portal`. Add `--json` for automation.
 
 [![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
 
@@ -79,6 +112,20 @@ dailies note APP-42 "Review ready"
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
 
+## Filter issues by status
+
+In **Issues**, choose **In progress** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.
+
+Choose **More** to combine statuses, such as Blocked and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. **All** removes the status filter alone. Switching views clears the selection. The Issues link retains applied status choices on reload.
+
+```sh
+dailies list --status in-progress
+dailies list --project Portal --status blocked --status paused --json
+dailies list --status open
+```
+
+A status filter changes only what you see. It cannot finish a task or approve a release. The existing `--active` switch specifically selects running work.
+
 ## Find recent work
 
 Choose **All projects** below search to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.
@@ -89,9 +136,84 @@ The issue list starts with **Recent changes** across all projects. Each issue sh
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Waiting on you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
 
+## Decision log
+
+Open **Search local work** or press **Ctrl+K** (**⌘K** on Mac). Search issue keys, titles, projects, contributors, references, PR titles and decision text. Exact issue keys and decision IDs sort first. Set a project to limit results. From Team this opens a local search across your projects. Search does not inspect other people's shared files.
+
+On an issue, choose **Decision log**. Open a result to get a local link in the address bar. **Earlier decision** and **Replacement decision** follow the chain. A superseded entry stays readable until explicitly withdrawn.
+
+![An earlier decision with a link to the replacement](images/decision-log.png)
+
+```sh
+dailies decision APP-42 --add "Expire invitations after 48 hours" --json
+dailies decision APP-42
+dailies search "invitations" --project Portal
+dailies decision APP-42 --show "$ID"
+dailies decision APP-42 --add "Expire invitations after 24 hours" --supersede "$ID"
+```
+
+Use the returned decision ID for `ID`. Append the returned fragment to the same workspace's current dashboard URL. Use `--page 2` for the next 30 results. Pass `--add -` to read a single line from standard input instead of putting the text in shell history. The limit is 2,000 printable characters.
+
+**Withdrawal is irreversible in the current store.** Inspect the exact issue and decision first. Only when authorized, run `dailies decision APP-42 --redact "$ID"`. The stable reference and attribution remain. The text is removed from the active decision table and search. An open finder refreshes every two seconds while visible. The generic event trail and handoff previews never include the decision body.
+
+This is logical withdrawal. It cannot erase older database copies, SQLite storage remnants, clipboard contents, command histories or prior exports. For new redactions, [local receipts](recovery.md#withdraw-a-note) let the same account reapply the withdrawal during restore. Verify the original ID shows **Withdrawn** and the replacement link still works. Without the receipt, an older backup can restore the text. Follow your organization's incident process for sensitive material. Never enter credentials.
+
+## Resume summary
+
+Returning after time away? Enable this local preview for one command in a POSIX shell. Substitute an existing key.
+
+```sh
+DAILIES_CONTINUITY=1 dailies show APP-7
+DAILIES_CONTINUITY=1 dailies web
+dailies attention --mine
+```
+
+![The oldest direct request beside the last recorded test result](images/resume-summary.png)
+
+In **Work**, choose **Waiting on you** to see the oldest direct request per issue. The viewer is `DAILIES_USER` or your OS username. Opening an issue never acknowledges a request. The preview prioritizes direct requests, a project pause, then unresolved attention items. It suggests the first unfinished task in recorded order when no active work or higher-priority action takes precedence.
+
+**Last change** skips routine check-ins and pulses. **Last recorded result** means the latest reported test outcome, workflow exit or review decision. A workflow exit says only how that step ended. Verify the recorded PR revision against the current checkout and review outstanding checks before resuming. Task completion alone never confirms delivery.
+
+Use `show KEY --json` with the same flag to read the `resume` object. Omit the flag or restart the web viewer without it to use the previous view. No data migration or external service is involved.
+
+## Local handoff drafts
+
+![Local draft with a pin and recorded task states](images/handoff-preview.png)
+
+With [Resume summary](#resume-summary) enabled, select **Preview handoff** on an issue. Save its local pin. After work changes, paste that pin into the same issue and choose **Compare pin**. The plan below the comparison remains the old version. **Use current plan** starts a fresh preview.
+
+```sh
+dailies handoff APP-7
+dailies handoff APP-7 --pin "$SAVED_PIN" --json
+```
+
+The CLI works without the preview flag. A pin identifies the local issue, event count, approved milestone revision and a digest of the selected content. The same history must still exist. The pin cannot restore deleted data or grant access. Other devices with independent trackers cannot resolve it.
+
+- **Included** · Issue key and title, task names and hierarchy, recorded states, task counts, milestone IDs, public planning fields, recorded PR references or numbered placeholders, heads and delivery confirmation.
+- **Omitted** · Notes, reasons, session details, raw results, file attachments, arbitrary URLs and custom fields. Review the visible names before sharing anything. They may contain sensitive information.
+- **Changes** · Compare leaf IDs added, removed or changed. A task becoming a group leaves the leaf count. Milestone revisions are project-wide. A note alone leaves the plan comparison unchanged. Recheck current heads and checks before relying on an earlier approval.
+
+Drafts are read-only. They never send a message, accept ownership, start a timer or confirm delivery. Run the comparison again for fresh results.
+
+## Roadmap order
+
+In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
+
+```sh
+dailies roadmap APP-7 --rank 100 --priority P1 --start 2027-02-01 --due 2027-02-12
+dailies roadmap APP-7 --field release=0.6 --field squad=mobile
+dailies list --sort roadmap
+dailies show APP-7
+dailies roadmap APP-7 --clear due --clear squad
+```
+
+Use existing issues. Leave gaps between ranks so 150 can follow 100 and precede 200. Ranks range from 1 to 1,000,000,000. P0 comes first and P4 last. Calendar dates use YYYY-MM-DD and never start a timer. The due date cannot precede the start. Omitted values stay unchanged.
+
+Custom fields are text in this preview. Use up to 16 names starting with a lowercase letter and containing lowercase letters, digits, underscores or hyphens (32 characters max). Values allow 1–128 printable characters. Changes remain in event history even after clearing. Custom values can appear in local views, JSON and event exports. Keep sensitive data out. [Team roadmap sharing](team-dashboard.md#share-roadmap-order) excludes custom fields.
+
 ## Sidebar priority
 
-Open an issue or feature and choose a priority next to its details. **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
+Open an issue or feature and choose a priority next to its details. For recent, oldest and project orders, **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Waiting on you** still apply. A real update can show **New** in any group.
 
 Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
 
@@ -144,7 +266,7 @@ Here `me` means the reporting human. To request a teammate’s input on this sto
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. **Copy handoff** includes the full text. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. In the default view, **Copy handoff** includes the full text, including notes. The opt-in resume view replaces it with **Preview handoff**, which excludes notes. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
 Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 
@@ -196,9 +318,9 @@ Select **What’s new** in the header (the megaphone on smaller screens) or clic
 
 Search for `wait`, `#60` or a version. Select a command to copy it, or an issue number to open its GitHub discussion. Escape clears a populated search in Chromium. Press it again to return to work. The installed history and [standalone demo](#open-the-demo-without-a-web-server) work offline.
 
-The live dashboard checks for stable releases while visible, at most once per day automatically per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
+The preview keeps automatic PyPI requests off by default. To opt in, run `DAILIES_UPDATE_CHECK=1 dailies web`. While visible, the dashboard then checks at most once per day per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
 
-The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. To skip automatic checks, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
+The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. On 0.5.0, automatic checks are on by default. To disable them, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
 
 ## Choose a port
 
@@ -208,8 +330,562 @@ dailies web --no-open --port 8765
 
 Open the printed URL on this computer. Omit `--port` to choose an available port. Dailies binds to `127.0.0.1` and serves the page and its assets locally. Anyone with local access to that port can read the displayed work. Stop the server with **Ctrl+C** when you finish. The demo uses an isolated temporary database.
 
+## Local identity
+
+The preview adds `workspace_id`, `issue_id` and a `task_id` on each task in `dailies show KEY --json` and the live work view’s issue response. Continue using the short issue key and numeric task ID in commands. One local store represents one personal workspace across repositories. Projects organize work inside it and share the same access boundary.
+
+Independent stores give identical keys different IDs. A backup or restore keeps the workspace, issue and task identities, including the existing event feed source and sequence. These IDs identify records within one store lineage. Divergent copies can reuse sequences. Never combine writers or treat these IDs as permission to sync. Demo responses omit private identifiers. The local database still uses schema 6.
+
 ## Web performance
 
 The issue list loads up to 60 rows at a time. The browser keeps the existing list when a refresh produces the same rows. Unchanged requests return an empty 304 response. The milestone view reuses the latest project’s task projection and replays only changed issues during the same local day.
 
 Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.
+
+The portfolio and briefing views read the current SQLite snapshot on each changed request. When the full list is already available, the default sidebar reuses it for counts and pagination. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
+
+The server keeps a single index of unchanged summaries from the latest scan. It admits up to 12,288 summaries, each at most 4,096 characters, with a combined limit of 8 MiB of UTF-8 source text. Decoded Python objects and concurrent requests use additional memory. Larger rows and overflow are decoded on demand. An identical revision with different text is always decoded again.
+
+The scale exercise also checks 10,000 synthetic summaries in a separate database with one real issue receiving updates. It compares the first and last warm responses with fresh reads, verifies unchanged requests and reports latency across 20 warm updates.
+
+For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
+
+Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI.
+
+### Withdrawing a note
+
+Use the [local note withdrawal command](recovery.md#withdraw-a-note) to replace the body of a specific issue or task note. Refresh the timeline and **Pick up here** to confirm the marker. Review earlier handoffs separately.
+
+In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This read-only window refreshes every five seconds while open. It shows the first recorded attempt to send the original note to each named hook. A failed refresh clears the last result. Press **Escape** to return to the issue.
+
+![Withdrawal delivery showing a pending hook, a filtered subscription and an accepted withdrawal](images/web-withdrawal.png)
+
+**Filtered** needs follow-up even if the hook has processed more recent work. **Hook accepted** means the process reported success. Confirm deletion separately with the recipient. See [how the delivery report works](hooks.md#check-withdrawal-delivery) for limitations and the matching CLI command.
+
+### Publication paused
+
+A notice above your local work shows how many publication pauses remain. Run `dailies sharing status` against the same database to inspect each ID. The dashboard remains available for local review. The Team view reads existing snapshots independently. [Review publication before resuming](recovery.md#pause-publication).
+
+## Watch a group of issues
+
+Open **Briefing**. The top bar shows completed tasks divided by current leaf tasks. Delivery is counted separately. Choose a project to see its approved milestones, today's finishes, blocked task counts and unassigned work. Select a milestone to open its issues and tasks in Portfolio. Review indicates an approved task has left scope.
+
+Use **+ Watch** below an issue in the sidebar. On a phone, open the menu first. Combine up to 25 issues, even across projects. Search and project filters change the list and the daily briefing. They leave the watchlist intact. In an ordinary workspace, bookmark the page to keep a view. Give each bookmark a name. The URL contains the issue keys and belongs on this machine. Keep it private. Protected workspaces keep the selection in the current page only.
+
+```sh
+dailies rollup API-24 WEB-14 QA-12
+dailies rollup API-24 WEB-14 QA-12 --json
+```
+
+Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%. Unplanned issues have no tasks to count. Missing keys are flagged. **Clear watchlist** returns to the overall view. The standup text still covers the daily project scope.
+
+**Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
+
+## Issue context
+
+Put the purpose under the title so someone returning after a few days can understand the work before reading its history. Explain who benefits and what will count as success.
+
+```sh
+dailies plan SHIFT-1 "Two-shift continuity" --description "Let Manila verify a fix while New York keeps ownership."
+dailies describe SHIFT-1 "Manila checks the exact revision New York sent. Both shifts can see when New York acknowledges the results."
+dailies show SHIFT-1 --json
+```
+
+Choose **+ Description** or **Edit description**. The default browser copies a terminal command. With `dailies web --edit`, saving checks that the issue hasn't changed. Use up to 2,000 characters across 32 lines. Keep short-lived progress in notes. Description revisions are routine issue notes, so they do not promote an issue in the work list. A legacy issue note starting with `Issue context · ` also supplies context.
+
+Clear the field or run `dailies describe SHIFT-1 --clear` to remove it from the heading. Earlier text stays in history and may appear in event exports or backups. Withdraw sensitive notes individually. Keep private data out of descriptions.
+
+## Local attachments
+
+Save a screenshot, test report or design file alongside the issue. Inspect its contents and filename first. Dailies stores a copy inside the database. It does not inspect binary files for personal data or remove image metadata.
+
+```sh
+dailies attach SHIFT-1 --add screenshot.png
+dailies attach SHIFT-1 --json
+dailies attach SHIFT-1 --get ID --output review.png
+dailies attach SHIFT-1 --remove ID
+```
+
+Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+
+By default keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
+
+## Shift receipts
+
+Rehearse handing work from one shift to the next on **one local database**. With `DAILIES_CONTINUITY=1 dailies web`, open **Preview handoff → Current local shift history** after the first request. The history shows the latest 20 receipts. The shareable plan text omits the local journal.
+
+Suppose Sam needs Maya to verify a fix. Use a disposable issue created with `--user Sam`. Review the plan first. Replace PIN with the reviewed pin and R1, R2 and so on with the latest receipt printed by the previous command.
+
+```sh
+dailies handoff APP-7
+dailies shift APP-7 request --mode verify --to Maya --user Sam --pin PIN --message "Check the empty cart"
+dailies shift APP-7 receive --user Maya --receipt R1
+dailies handoff APP-7 --pin PIN
+dailies shift APP-7 accept --user Maya --receipt R2 --pin PIN
+dailies shift APP-7 return --user Maya --receipt R3 --pin PIN --message "Empty cart verified"
+dailies shift APP-7 ack --user Sam --receipt R4 --pin PIN
+dailies shift APP-7
+```
+
+Verification keeps Sam accountable. A request using `--mode transfer` changes ownership on acceptance. The original sender acknowledges the results. Neither operation starts a timer. Participants are self-reported labels. This sends no message and grants no permission. Avoid sensitive content. The local journal persists in the database and backups.
+
+Before acceptance the sender can cancel or reassign, and the recipient can decline or request clarification after receipt. If the reviewed plan changed, the sender must review a fresh pin and reassign with `--to`, `--message`, `--receipt` and `--pin`. After a change to returned work, repeat the return with the current reviewed pin. A competing action using an old receipt fails. Read the latest state before deciding how to proceed.
+
+## File history
+
+Open **Local files** under an issue title to see which copy is current, the source and date of edits, and outstanding candidates. Read the full revision IDs with `dailies attach SHIFT-1 --json`. An ID always refers to one copy, even if you use the same filename again.
+
+| Goal | Command |
+| --- | --- |
+| Retain the exact copy reviewed | `dailies attach SHIFT-1 --pin ORIGINAL --reason "Review of build 38"` |
+| Save a change based on that copy | `dailies attach SHIFT-1 --add report.txt --base ORIGINAL` |
+| Compare two revisions | `dailies attach SHIFT-1 --compare CURRENT CANDIDATE` |
+| Accept a combined edit | `dailies attach SHIFT-1 --add merged.txt --base CURRENT --resolve CANDIDATE --reason "Keep both fixes"` |
+| Choose the candidate unchanged | `dailies attach SHIFT-1 --restore CANDIDATE --base CURRENT --resolve CANDIDATE --reason "Keep the updated screenshot"` |
+| Restore an earlier copy | `dailies attach SHIFT-1 --restore ORIGINAL --base CURRENT --reason "Return to the reviewed design"` |
+
+Replace the uppercase IDs with the ones from your local issue. Adding without a base starts an independent file. When someone has already updated your base, your change becomes a **candidate**. Compare it with the current copy before resolving. Resolution requires the current ID and keeps both parents. If another change arrives, review again. A restore makes a new revision. The original pin stays with the original copy and grants no approval.
+
+The CLI shows a unified diff for printable UTF-8 files up to 16 KiB and 300 lines each. Binary files, larger files and protected workspaces show metadata only. Add `--reserve-mib 500` to an add or restore to request a 500 MiB free-space floor. The local check budgets twice the file size plus 1 MiB before writing. Other applications can still use space during a save. Check the destination before saving a copy. A pin or version history prevents ordinary removal. The default 50 slots include all revisions, with one reserved per open candidate for resolution. Each revision has an independent ID. Identical new copies on the same issue reuse storage. This preview has no automatic purge, managed retention or cross-device exchange. Use the matching preview for every writer. Older clients do not understand retention or revision metadata.
+
+## Evidence storage
+
+Run `dailies attach SHIFT-1 --usage` or open **Local files**. Each new attachment has its own ID and history. Dailies compares exact content on the same issue before saving a second copy. Ten identical 10 MiB images use 10 MiB of file content, plus database overhead. A changed image requires another copy. Identical files on different issues or workspaces stay separate.
+
+Logical bytes count every revision. Stored bytes count each shared payload once plus any older inline files. Saved bytes are the difference. These figures exclude database pages, indexes, journals and backups. Use `dailies storage` for physical database allocation. An older inline file remains readable and keeps its original space. Deleting one reference leaves the other references intact. Removing the last eligible reference frees its content for database reuse. Pinned and versioned files remain protected against ordinary deletion.
+
+Run `dailies attach SHIFT-1 --verify` to read each revision and check its bytes against its recorded SHA-256 digest. This command also counts unreferenced shared payloads. It returns 1 when a discrepancy needs investigation. Missing content appears as **Unavailable** and contributes no bytes to the issue totals. Save a backup for investigation and compare against a trusted prior copy. Verification never deletes or repairs data and cannot authenticate an author or detect coordinated replacement of both the bytes and their recorded digest.
+
+## Attachment limits
+
+Use `dailies attach SHIFT-1 --limits` to see the source, count and space budgets. Before you save a new file, run `dailies attach SHIFT-1 --check screenshot.png`. It reads the proposed file locally and estimates additional file bytes without creating a revision. Check again if another writer saves something. The actual save checks available space and the current limits inside the database transaction.
+
+For a team profile, add the optional `attachments` mapping alongside `stages`. This example uses the defaults.
+
+```yaml
+version: 1
+teams:
+  studio:
+    revision: '1'
+    stages: [build, review, release]
+    attachments:
+      enabled: true
+      max_file_mib: 10
+      max_revisions: 50
+      max_issue_mib: 500
+      reserve_mib: 0
+      warn_percent: 80
+```
+
+Save as `studio.yaml`. Start a local plan with `dailies plan ST-1 "Review the prototype" --config studio.yaml --team studio`. Local plans retain their selected profile. For existing managed projects include the mapping in the [signed rollout](rollouts.md) alongside the required review rules. A changed policy needs a new revision. Current storage rules apply even when earlier delivery checks are retained.
+
+| Limit | Meaning |
+| --- | --- |
+| enabled | Set to false to pause new copies and restores. Existing content remains readable. |
+| max_file_mib | 1–64 MiB per file. Link a larger build to its exact external revision. |
+| max_revisions | 1–200 copies per issue. Each unresolved candidate also reserves one slot for its resolution. |
+| max_issue_mib | 1–12,800 MiB of file contents per issue. Duplicate content reuses bytes but still counts toward revisions. |
+| reserve_mib | Minimum free space to leave on the volume. A higher CLI reserve takes precedence. |
+| warn_percent | 1–100. Show a warning when either reserved and used revision slots or file bytes reach this percentage. |
+
+Lowering a limit never deletes existing evidence. A project above budget may require a reviewed policy change before resolving a conflict. This check covers issue attachments on this device. Other programs, backups, journals, provider quotas and remote devices can consume additional space.
+
+### Project attachment budgets
+
+Suppose a project has 30 issues. A 500 MiB limit on each one still allows nearly 15 GiB of local files. To cap the whole project at 2 GiB on this device, add `max_project_mib: 2048` under `attachments` in the team YAML above. Omit it for no project cap. Use a positive whole number of MiB up to 4,294,967,296.
+
+Use a [managed rollout](rollouts.md) to cover **every issue** in that project, including older plans. A standalone profile only checks writes made under that profile. Both count the retained attachments of **all** issues in the same project in this database. A managed baseline can prevent the cap from being removed or increased.
+
+1. Open **Local files → Check project budget** on an issue with a cap. The result is a point-in-time measurement. Choose **Recheck project budget** after another writer saves.
+2. In a terminal, run `dailies attach ST-1 --limits --json`. Under `project_usage`, inspect `stored_bytes`, `limit_bytes`, `remaining_bytes`, `over_bytes` and `warning`. This section is absent without a cap.
+3. Run `dailies attach ST-1 --check screenshot.png` before adding a file. This does not reserve bytes. Dailies checks the current budget again inside the save transaction.
+
+Each retained version counts. Identical pooled content within one issue counts once. A second issue storing the same file consumes its own bytes. Older inline copies count individually. At the limit you can reuse an existing payload if revision slots remain. Above the limit new saves and restores pause until usage or policy changes. Existing files remain available. Respect pins and retention rules.
+
+This budget covers local file contents only. Database overhead, profile photos, cloud quotas and copies on teammates’ devices are separate. Two disconnected devices can each use the full budget.
+
+## Corrections
+
+Use **Correct title** beside an issue or task to fix its wording. Explain
+the change so a teammate can follow it in the timeline. In read-only mode,
+copy the command to run locally. With `dailies web --edit`, save directly.
+
+Read `event_count` from `dailies show APP-7 --json`. If it is 12, for example,
+the following corrects task 2. Omit `--task 2` to change the issue title.
+
+```sh
+dailies correct APP-7 --task 2 --title 'Verify the handoff' --reason 'The receiving shift verifies the fix' --revision 12
+```
+
+Use the issue event count, not the team policy revision. If another update
+arrives, review it and read the count again. Each correction records the
+old and new titles, reason, time, actor and source. To undo one, submit
+another correction. Earlier handoffs keep the original wording and flag
+the change on comparison.
+
+Corrections leave task IDs, timing, status, test results, external records
+and approvals alone. Original text stays in history. For sensitive content,
+stop sharing and use the withdrawal process where supported. A title correction
+cannot erase exposed data.
+
+## Discussions
+
+Select **Discussions** on a local issue, **Discuss** on a task, or **Discuss
+revision** beside an attachment. Start the server with `dailies web --edit`
+to post. A discussion on an older file continues to reference that exact
+revision. You cannot remove a cited file through ordinary cleanup.
+
+```sh
+dailies thread APP-7 --new 'Shift handoff' --task 2 --text 'Which revision did you check?' --request-id handoff-7
+dailies thread APP-7 --json
+```
+
+The discussion editor supports paragraphs. In the CLI, quote text that contains line breaks. Messages support up to 2,000 printable characters, including line breaks in the limit.
+
+Use the returned message ID in place of ID below. For files, replace
+`--task 2` above with `--file REVISION_ID`. Use a unique request ID for
+each new message and reuse it on identical retries only.
+
+```sh
+dailies thread APP-7 --reply ID --text 'I verified revision 3.'
+dailies thread APP-7 --show ID
+dailies thread APP-7 --resolve ID
+```
+
+**Copy local link** opens the page containing the selected reply on the same
+local server. Use **In reply to** to see the parent. Read up to 20 entries
+per page with `--page 2` and reply up to eight levels deep. Use `--reopen`
+before replying to a resolved thread. Subject and body limits are 150 and
+2,000 printable characters on one line, respectively.
+
+Messages live in the local database and its backups. Only the operation
+and reference enter the event feed. Treat user labels as self-reported.
+Follow, mute and reset save local preferences for each viewer. They do
+not send notifications or share the thread. Keep sensitive material out
+of messages.
+
+To fix a message, choose **Correct message** and explain why. In the CLI,
+read its current revision with `dailies thread APP-7 --show ID --json`,
+then use `dailies thread APP-7 --correct ID --revision 1 --text 'I checked revision 4.' --reason 'Wrong version number'`
+if the message is still at version 1. A concurrent correction stops the
+save. The link stays the same. Original and intermediate versions remain
+in the database. Anyone with local edit access can correct a message.
+
+## Personal inbox
+
+Open **Inbox** in the issue sidebar. **Needs you** lists current waits
+addressed to your local user, even for deferred issues. **Following** shows
+one entry per discussion you started, replied to or explicitly followed.
+Open the subject to focus the exact task or latest reply from someone else.
+Opening an item leaves its read status alone.
+
+- **Mark read** clears that alert. The request stays visible under All and
+  Needs you until the task stops waiting on you. Only **End wait** or a
+  separate task change can end the wait.
+- **Snooze 1 hour** silences one item. Use **Snoozed** to wake it earlier.
+  A new reply gets its own unread status and replaces the earlier digest.
+- **Mute** in a discussion hides it from Following. **Reset** returns to
+  automatic participation. Muting a discussion cannot hide a direct wait.
+- The sidebar checks periodically while visible. Choose **Refresh** inside
+  the inbox to update its contents. The server must be running with
+  `dailies web --edit` to save changes.
+
+### Set local quiet hours
+
+Expand **Profile** in the inbox. Set a display name, optional role, time
+zone and quiet hours. The default is UTC with no quiet hours. A schedule
+from 22:00 to 07:00 silences the badge from 10 pm until 7 am in that zone,
+including daylight-saving changes. Inbox timestamps show the UTC offset for each event in your chosen zone. The inbox stays available. On return,
+one count covers outstanding unread items. There are no desktop alerts,
+email deliveries, remote photo requests or cross-device notifications.
+
+```sh
+dailies profile
+dailies profile --name 'Sam Kim' --role 'Reviewer' --zone Asia/Manila --quiet 22:00-07:00 --revision 0
+dailies inbox --filter needs-you
+dailies inbox --filter unread --page 1 --json
+```
+
+Use the revision reported by the first command. An untouched profile is
+version 0. To turn quiet hours off, supply `--quiet ''` and the current
+revision. Use `--reset --revision N` to restore all profile defaults.
+Use the full item ID from the inbox in these examples.
+
+```sh
+dailies inbox --read ID
+dailies inbox --unread ID
+dailies inbox --snooze ID --minutes 30
+dailies inbox --filter snoozed
+```
+
+Names and initials are local display preferences. Roles do not grant
+permissions. The CLI and browser use the same local user label by default.
+Use `DAILIES_USER` consistently to keep the same viewer when switching tools.
+Profiles and receipts are kept separately from issue events in the same
+database and its backups. Anyone with direct database access can read them.
+
+## Saved dashboards
+
+Open **Dashboards** from the issue sidebar or the daily briefing. With
+`dailies web --edit`, choose **New dashboard**. Give the layout a short
+ID such as `handoff` and a title. The editor starts with your current
+watchlist or selected project. Choose **Projects** or **Issues** and
+enter one exact name or key per line. Check the sections you want and
+move them with the arrows. Save to see live progress.
+
+- **Task progress** combines planned tasks once per issue. An issue with
+  no tasks contributes to the unplanned count. Delivery is separate.
+- **Issue status** counts the matching work in each current state.
+- **Needs you** lists the first 25 current waits directed to your user.
+  Open the inbox for a longer list.
+- **Work list** opens issues in the chosen order, 25 per page. Recent
+  uses substantive changes. Roadmap, priority, start and due use planning
+  fields, with missing values last.
+
+An open dashboard refreshes every 15 seconds while visible. Automatic
+updates pause when focus is inside the results. Use **Refresh** to check
+immediately. Review any partial scope warning before reporting progress.
+A renamed or missing project can leave an unmatched selection.
+
+### Reuse a layout from the CLI
+
+Save the following as `shift.yaml`. Replace the sample projects with your own.
+
+```yaml
+version: 1
+title: Shift handoff
+scope:
+  projects: [Day, Night]
+order: due
+widgets: [progress, requests, states, issues]
+```
+
+Use `issues: [APP-7, APP-9]` instead of `projects` to track specific issues.
+Choose 1–25 distinct selectors, up to 10,000 matching issues and up to
+100 dashboards per local viewer. The five orders are `recent`, `roadmap`,
+`priority`, `start` and `due`.
+
+```sh
+dailies views --validate shift.yaml
+dailies views handoff --save shift.yaml --base 0
+dailies views
+dailies views handoff --json
+```
+
+Edit the YAML and save against the latest revision. A competing edit stops
+the save. Keep your draft and compare it to the latest version before retrying.
+
+```sh
+dailies views handoff --save shift.yaml --base 1
+dailies views handoff --diff 1 2
+dailies views handoff --pin 1 --base 2
+dailies views handoff --revision 2
+dailies views handoff --unpin --base 2
+dailies views handoff --restore 1 --base 2
+```
+
+Pinning keeps a layout, with live data. Earlier and later layouts remain
+available. Restoring creates a new revision. A pin stays in effect until
+you unpin it. Open a saved dashboard directly with the local URL fragment
+`#view=work&dashboard=handoff`.
+
+### Share a template
+
+Expand **Share layout** or print the portable YAML with the CLI. It includes
+only the schema version, order and section names. Check the template before
+sharing it through an approved channel. No message is sent. A recipient
+chooses a local ID, title and scope.
+
+```sh
+dailies views handoff --share > layout.yaml
+dailies views review --save layout.yaml --title 'Release review' --project Day --base 0
+```
+
+Sharing templates is disabled for protected workspaces. Personal layouts
+live in your local database and backups. Viewer labels and filters are
+conveniences for a trusted local user. They do not enforce team permissions
+or grant access to another device. Imported team snapshots are excluded.
+
+## Dashboard reports
+
+Open **Dashboards**, choose a saved view and select **Timing & reports**.
+The preview shows a snapshot and the command for your layout revision.
+To keep a copy, choose a new directory under an existing private folder.
+
+```sh
+dailies report launch --revision 1 --output ./launch-review
+```
+
+Open `launch-review/report.html` offline or read `report.md`. Both files
+carry the same snapshot ID and UTC capture time. The revision pins the layout.
+The command reads live work at export time, so a later export can differ from
+the preview. Keep both files if you need the exact record.
+
+Every report includes delivery and timing across the selected scope.
+The work list includes issue titles across all pages when enabled. Requests
+include task titles when enabled. Review those titles before sharing. Notes,
+wait reasons and the underlying event log stay out of the report.
+Resolve missing selections first. A publication hold blocks export and a
+protected workspace disables reports. Existing directories are never reused.
+
+The median uses measured active time. Subsecond and idle-capped samples
+are excluded. The report counts missing measurements and skips whole issues
+when their history would exceed the remaining 100,000-event budget.
+The historical backtest estimates each measured task from the median of
+the last 3–10 comparable tasks completed before its start on the same issue.
+Test tasks have their own history. Mean absolute error measures the average
+distance between these retrospective estimates and observed times.
+It cannot tell you what forecast someone actually saw.
+
+## Local kits
+
+Keep a guide and checklist together on a dedicated issue. Use **Local files**
+to review revision IDs. The preview CLI checks a pinned YAML manifest against
+the same issue in one local snapshot. The YAML references local IDs. Use a portable kit bundle to share the reviewed text with a developer on another machine.
+
+1. Add a small UTF-8 `.md` or `.txt` file with `dailies attach KIT-1 --add guide.md`.
+2. Run `dailies attach KIT-1 --json`. Copy the revision's `id` and `sha256`.
+   Pin the exact revision with `dailies attach KIT-1 --pin ID --reason "Review candidate"`.
+   Pinned evidence cannot be removed through ordinary attachment removal.
+3. Create `kit.yaml` with the actual project name, expiry date and copied values.
+
+```yaml
+version: 1
+project: Store
+expires: 2028-01-01
+resources:
+  onboarding:
+    type: guide
+    revision: "REPLACE_WITH_REVISION_ID"
+    sha256: "REPLACE_WITH_DIGEST"
+```
+
+4. Attach and pin the manifest itself. Use its attachment ID for MANIFEST.
+
+```sh
+dailies kit KIT-1 MANIFEST
+dailies kit KIT-1 MANIFEST --preview onboarding
+dailies kit KIT-1 MANIFEST --json
+dailies kit KIT-1 MANIFEST --withdrawn SHA256
+```
+
+The default output is metadata. An explicit preview quotes untrusted text.
+Treat it as reading material. The command never installs files or runs code.
+It accepts 1–16 named guides or checklists, each up to 32 KiB, with the same
+size limit for the manifest. The unquoted date expires at midnight UTC.
+A previous pinned revision remains selectable by its exact ID. Two revisions
+of the same document cannot occupy different slots in one kit.
+
+Repeat `--withdrawn` for known withdrawn digests, including a manifest digest.
+These exclusions apply to that invocation only. A restored workspace blocks
+inspection until publication holds are reviewed. A match says nothing about
+the publisher or whether a newer withdrawal exists. Keep executable kits
+disabled. Inspect assistant files separately with `dailies environment`.
+
+### Review a portable kit
+
+After attaching and pinning the manifest and its guides, export a new JSON file. Send the digest separately through the team's established channel.
+
+```sh
+dailies kit KIT-1 MANIFEST --export review-kit.json
+dailies kit-review review-kit.json --project Store --expect SHA256
+dailies kit-review review-kit.json --project Store --preview onboarding --expect SHA256
+```
+
+Replace `SHA256` with the bundle digest from the first command. The bundle carries the pinned text, original content digests, manifest digest, project and expiry. It excludes issue-local revision IDs and paths. Review compares the exact bundle digest when provided, verifies each resource and enforces the UTC expiry. Use `--withdrawn` to reject a known withdrawn bundle, manifest or resource digest. The receiver can review it without creating or opening a Dailies database. Only guides and checklists are supported, and nothing is installed.
+
+### Sign a passive kit
+
+On a system with POSIX private-file permissions, create a dedicated Ed25519 key in an owner-only directory. Give reviewers the public key through a trusted channel and identify the project it is allowed to sign for.
+
+```sh
+dailies policy keygen ./kit-publisher.key
+dailies kit KIT-1 MANIFEST --export signed-kit.json --signing-key ./kit-publisher.key
+dailies kit-review signed-kit.json --project Store --trust PUBLIC_KEY
+```
+
+Use the public key printed by key generation. Review requires that exact key on signed bundles. If you expect a signed kit, always pass `--trust`. An unsigned replacement is then rejected. The signature covers the project, expiry, manifest digest and every resource. For a known revoked signing key, pass its printed **Signing key SHA-256** value to `--withdrawn`. Keep the private key outside the shared folder. Team key assignment, rotation and up-to-date withdrawals come from your team's trusted channel. The verifier uses [the existing Ed25519 library](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/).
+
+### Review against a signed publisher roster
+
+A project can authorize multiple kit publishers with one signed roster. The team
+authority uses a dedicated signing key and sends its public key and current roster
+revision to recipients through a trusted channel. Keep the authority and publisher
+private keys outside shared storage.
+
+Save a roster as YAML. Replace `PUBLISHER_KEY` with a kit publisher's raw public
+key from `dailies policy keygen`, and choose a future UTC expiry date.
+
+```yaml
+project: Store
+revision: 1
+expires: 2027-12-01
+publishers:
+  - "PUBLISHER_KEY"
+withdrawn: []
+```
+
+```sh
+dailies policy keygen ./kit-authority.key
+dailies kit-roster roster.yaml --signing-key ./kit-authority.key --output roster-1.json
+dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
+  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1
+```
+
+A new revision can add or remove publishers, including withdrawing all publishers
+with `publishers: []`. Keep known withdrawn key, bundle, manifest and resource digests
+in `withdrawn`. Recipients can add their own withdrawals with `--withdrawn`.
+Publish a new file and communicate the new revision each time. A reviewer supplying
+that revision rejects older files, wrong-project rosters, expired rosters and
+publishers outside the roster. The verifier works offline and uses the supplied
+checkpoint. The team's trusted channel provides confirmation that the checkpoint
+is current.
+
+## Profile photos
+
+Initials work offline. In a preview environment with the `protected` and
+`photos` extras installed, check `dailies info --json` for `"protected": true`.
+Use the [protected workspace rehearsal](recovery.md) with synthetic data.
+Ordinary SQLite workspaces use initials only.
+
+Open **Inbox → Profile** with `dailies web --edit`. Select **Choose photo**,
+check the centered crop and choose **Save photo** or **Discard**.
+You can replace or remove it later. The importer accepts one JPEG or PNG
+up to 5 MiB and 16 megapixels. It saves a 256 × 256 PNG in the local vault.
+The original file, metadata, email, lookup hash and URL stay out of the store.
+
+The CLI saves immediately. Read the current revision before each edit and
+replace the example numbers with your own.
+
+```sh
+dailies profile --json
+dailies profile --photo landscape.png --revision 0
+dailies profile --remove-photo --revision 1
+```
+
+| DAILIES_PHOTOS | Available sources in a protected workspace |
+| --- | --- |
+| `initials` | Hide saved photos and disable new imports. Removal remains available. |
+| `local` (default) | Initials or a local file. No external lookup. |
+| `gravatar` | Also show a one-time Gravatar import. |
+
+Set this variable for the process that starts the dashboard or CLI. Unknown
+values disable imports. This setting is a local preference. Anyone who can
+change the process environment can change it.
+
+For a voluntary lookup, use **Import from Gravatar** or run
+`DAILIES_PHOTOS=gravatar dailies profile --gravatar --revision 2` in an
+interactive terminal. The CLI prompts privately for your email. Before you
+confirm, consider that Gravatar will see your network address and a
+[hash of the normalized email](https://docs.gravatar.com/rest/hash/).
+That identifier can reveal who you are. The app makes one
+[image request](https://docs.gravatar.com/sdk/images/) after confirmation.
+A missing image or failed request leaves the current profile unchanged.
+Refreshing takes another explicit lookup. A discarded preview cannot recall
+a request that already reached the provider.
+
+Photos appear only for the current local viewer in this workspace. The same
+OS account can select another viewer. A photo proves no identity or permissions.
+A reset removes the saved thumbnail along with the other profile settings.
+Existing backups retain their earlier contents. Team exports and issue events
+exclude photos.

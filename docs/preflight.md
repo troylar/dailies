@@ -91,6 +91,21 @@ dailies preflight APP-42 --from receipt.yaml \
 
 Changed-line coverage uses the Git diff from the merge base to the exact head. If a changed file is absent from the coverage.py report, Preflight leaves the changed-line measurement open. Tooling for other languages can import the same normalized receipt. The reporter supplies the measurement provenance, including which commit produced each artifact.
 
+## Bind a receipt to a pull request
+
+Before a PR exists, use an ordinary branch receipt. Once a PR is available, record its full head and bind the next import to it.
+
+```sh
+dailies pr APP-42 'example/portal#14' open --head "$HEAD_SHA"
+dailies preflight APP-42 --from receipt.yaml --pr 'example/portal#14'
+```
+
+For github.com use the owner and repository. For other hosts record the same qualified reference in both commands, for example `git.example.org/bitbucket/WEB/portal#14`. The receipt repository and recorded PR head must match. A receipt can also carry the normalized `pr` directly. Keep unbound results separate. Multiple matching check sets leave the push decision unresolved.
+
+A changed head, closed or merged PR invalidates linked readiness. If repository observations exist for this PR, stale, conflicting or unavailable data and branch or revision differences also put readiness on hold. Without a provider observation only the locally recorded PR is compared. Refresh provider state explicitly. An unbound receipt makes no claim about a PR.
+
+**Reported results** come from the submitted receipt. **Checkout matched** means a current CLI invocation verified the clean branch and local revisions against that receipt for the repository name you supplied. It does not authenticate the reporter or establish that tests ran. The web view never inspects your checkout. The separate review checklist is evaluated for each reported PR head and required source. It adds no tasks to the plan.
+
 ## Check the current checkout
 
 ```sh

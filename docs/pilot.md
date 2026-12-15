@@ -1,0 +1,125 @@
+# Run a local pilot
+
+Can someone pick up yesterday’s work, verify the right plan and recover it
+after a failure? Use this rehearsal before bringing real project data into a
+pilot. Run it in Bash with Python and the preview CLI in the same environment.
+All three steps use one temporary workspace.
+
+## Support matrix
+
+| Area | Evidence available | Still requires validation |
+| --- | --- | --- |
+| CLI | CI targets Linux Python 3.11–3.15 and macOS 3.13 | Other operating systems, managed desktops and your installed assistants |
+| Dashboard | Local browser with synthetic work | Your browser, device policy and accessibility requirements |
+| Shift verification | A pinned plan and receipts in one local database | Identity verification and communication between devices |
+| Shared folder | Read-only views of published summaries | Transport permissions, freshness and authenticity |
+| Recovery | SQLite backup and restore to a new path | Protected storage, key loss and device replacement on your fleet |
+
+These rows describe test scope. Check CI for the actual candidate commit.
+Keep production acceptance and support commitments with your pilot owner.
+
+## 1. Leave a decision for the next shift
+
+The first shift has finished the copy change. The next person must verify it.
+Expect one of two tasks complete. Read the pending task before proceeding.
+
+## 2. Verify the same plan
+
+Sam requests verification. Maya receives and accepts the request, returns
+the result and Sam acknowledges it. Each command uses the previous receipt.
+The labels simulate two people on one machine. No message leaves it.
+
+Sam remains accountable. Verification leaves task completion as a separate
+decision. If a receipt is stale, inspect the [handoff](web.md#local-handoff-drafts)
+and reconcile changes before acting.
+
+## 3. Recover after an interruption
+
+Recover a snapshot to a new path and confirm the receipt survived. Leave
+publication paused. Verify the last review still names Sam as owner.
+
+## Run all three steps
+
+Copy the entire block into Bash. The subshell keeps your normal workspace
+selection intact. The expected final refusal reads **Publication paused**.
+
+<!-- walkthrough -->
+```sh
+(
+set -euo pipefail
+unset DAILIES_TEAM DAILIES_CONFIG DAILIES_SESSION DAILIES_FEATURE
+pilot=$(mktemp -d)
+# Step 1 · Leave a decision
+export DAILIES_DB="$pilot/work.db" DAILIES_USER=Sam DAILIES_CONTINUITY=1
+dailies plan PILOT-1 "Explain empty carts" --project Store
+dailies add PILOT-1 "Write the empty state"
+dailies add PILOT-1 "Check the empty cart on a phone"
+dailies start PILOT-1 1
+dailies done PILOT-1 1 "Copy ready to verify"
+dailies show PILOT-1
+dailies show PILOT-1 --json | python -c 'import json,sys; d=json.load(sys.stdin); assert (d["done"],d["total"])==(1,2)'
+
+# Step 2 · Hand off the same plan
+pin=$(dailies handoff PILOT-1 --json | python -c 'import json,sys; print(json.load(sys.stdin)["pin"])')
+receipt() {
+  python -c 'import json,sys; print(json.load(sys.stdin)["current"]["receipt"])'
+}
+r1=$(dailies shift PILOT-1 request --mode verify --to Maya --pin "$pin" --message "Verify empty cart" --json | receipt)
+r2=$(dailies shift PILOT-1 receive --user Maya --receipt "$r1" --json | receipt)
+dailies handoff PILOT-1 --pin "$pin"
+r3=$(dailies shift PILOT-1 accept --user Maya --receipt "$r2" --pin "$pin" --json | receipt)
+r4=$(dailies shift PILOT-1 return --user Maya --receipt "$r3" --pin "$pin" --message "Synthetic verification passed" --json | receipt)
+dailies shift PILOT-1 ack --receipt "$r4" --pin "$pin"
+dailies shift PILOT-1
+
+# Step 3 · Restore and verify
+dailies backup "$pilot/snapshot.db"
+export DAILIES_DB="$pilot/restored.db"
+dailies restore "$pilot/snapshot.db"
+dailies shift PILOT-1 --json | python -c 'import json,sys; state=json.load(sys.stdin)["current"]; assert state["operation"]=="ack" and state["owner"]=="Sam"'
+dailies sharing status --json | python -c 'import json,sys; assert json.load(sys.stdin)["publication"]=="paused"'
+if dailies events --feature PILOT-1 > "$pilot/feed"; then exit 1; fi
+test ! -s "$pilot/feed"
+echo "Recovery verified. Synthetic files remain in $pilot"
+)
+```
+
+## If something goes wrong
+
+1. Stop affected writers and publishers. Confirm the path with `dailies info`.
+   Run `dailies sharing pause` outside assistant sessions and retain its ID.
+   Already shared copies need separate handling by their custodians.
+2. Notify your designated incident owner privately. Give the UTC time,
+   candidate commit, platform, last confirmed action and impact. Keep database
+   files, private messages and raw logs out of public issues.
+3. Follow the [recovery guide](recovery.md). Compare receipts, task counts
+   and later work before choosing a copy. Keep the original for reconciliation
+   under your retention policy.
+4. Have the responsible operator review each pause and downstream destination
+   before resuming. Record who approved recovery and which checks passed.
+
+For signoff, record the candidate revision, environment, operator, each
+observed result, unresolved risks and the pilot owner’s decision. A passing
+rehearsal leaves [release qualification](releases.md#recovery-and-sustained-activity)
+open.
+
+## Rehearse records failures offline
+
+From a source checkout, run `python -m tools.records_drill`. The exercise
+opens a temporary database for one fictional stream. Folder, relay and
+direct are labels. It accepts no files or credentials and makes no connections.
+
+| Exercise | Expected observation |
+| --- | --- |
+| A direct attempt encounters folder-only policy | The attempt is denied. Nothing silently switches routes. |
+| Update 3 arrives first | Updates 1 and 2 are missing. A complete team view cannot fill an archive gap. |
+| The same update arrives by another route | The archive recognizes one duplicate and reconstructs three updates after reopening. |
+| The team receives competing versions of update 2 | The team view withholds reconstruction. The separate archive projection stays unchanged. |
+| One of two holds is released | The remaining hold still blocks disposition review. |
+
+The model assumes a known final sequence. An unseen final update cannot be
+detected without an independent expectation. Both projections live in one
+test file. This exercise cannot establish independent custody, network
+delivery, issuer identity, protected storage or deletion from backups.
+Before any enterprise pilot, obtain tenant and records-owner approval for
+the exact data, destinations, roles, retention schedule and recovery process.

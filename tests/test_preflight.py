@@ -207,6 +207,88 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(Error, "Unable to read"):
                 self.invoke("--worktree", str(self.root), "--repository", REPO)
 
+    def test_bound_revision(self):
+        from dailies import repository_evidence
+        from tests.test_repository_evidence import report
+
+        ref = "example/api#14"
+        base = receipt(
+            repository="github.com/example/api",
+            branch="fix/reset",
+            target_ref="refs/remotes/origin/release/2.1",
+        )
+        self.save(base)
+        with self.assertRaisesRegex(Error, "requires --from"):
+            self.invoke("--pr", ref)
+        with self.assertRaisesRegex(Error, "matching head"):
+            self.invoke("--pr", ref, "--from", str(self.source))
+        with self.assertRaisesRegex(Error, "Match the receipt"):
+            self.invoke("--pr", "another/repo#14", "--from", str(self.source))
+        self.add(dict(base, pr=ref))
+
+        def current():
+            return self.invoke()[1]["observations"][0]
+
+        self.assertFalse(current()["ready"])
+        self.store.write("APP-42", "pr", "Riley", ref=ref, head="a" * 40)
+        item = self.invoke("--pr", ref, "--from", str(self.source))[1]["observations"][0]
+        self.assertTrue(item["ready"])
+        self.assertEqual((item["results"], item["checkout"]), ("reported", "unchecked"))
+
+        def observe(data):
+            self.store.write("APP-42", "record", "Riley", topic=repository_evidence.TOPIC, payload=data)
+
+        observe(report(NOW - 5))
+        self.assertTrue(current()["ready"])
+        self.assertIsNone(
+            preflight.check_binding(
+                dict(base, pr=ref, target_ref="refs/heads/release/2.1"),
+                self.store.read("APP-42"),
+                {
+                    ("github.com/example/api", 14): dict(
+                        state="available", last_seen=dict(report(), pr_state="open")
+                    )
+                },
+            )
+        )
+        observe(dict(report(NOW - 4), pr_state="closed"))
+        self.assertIn("no longer open", current()["hold"])
+        changed = report(NOW - 3)
+        changed["target"]["commit"] = "c" * 40
+        observe(changed)
+        self.assertIn("differs", current()["hold"])
+        observe(report(NOW - 3))
+        self.assertIn("Refresh", current()["hold"])
+        observe(report(NOW - 2, name="github.com/EXAMPLE/api"))
+        self.assertIn("Refresh", current()["hold"])
+        self.store.write("APP-42", "pr", "Riley", ref=ref, head="b" * 40)
+        item = current()
+        self.assertFalse(item["ready"])
+        self.assertIn("head changed", item["hold"])
+        self.assertEqual(item["checks"][0]["state"], "stale")
+        self.assertEqual(
+            web.view(self.db, "key=APP-42", None, False)[2]["issue"]["preflight"]["observations"][0], item
+        )
+        self.assertEqual(self.store.read("APP-42").counts(), (0, 0))
+
+    def test_host_qualified_pr_and_lifecycle(self):
+        ref = REPO + "#42"
+        self.store.write("APP-42", "pr", "Riley", ref=ref, head="a" * 40)
+        self.save(receipt(pr=ref))
+        from dailies import repository_evidence
+        from tests.test_repository_evidence import report
+
+        observation = report(provider="bitbucket-data-center", name=REPO, number=42)
+        observation["head"].update(branch="feature", repository=REPO)
+        observation["target"]["branch"] = "main"
+        self.store.write("APP-42", "record", "Riley", topic=repository_evidence.TOPIC, payload=observation)
+        with self.assertRaisesRegex(Error, "Different PR"):
+            self.invoke("--pr", REPO + "#43", "--from", str(self.source))
+        item = self.invoke("--from", str(self.source))[1]["observations"][0]
+        self.assertTrue(item["ready"])
+        self.store.write("APP-42", "pr", "Riley", ref=ref, status="merged")
+        self.assertIn("no longer open", self.invoke()[1]["observations"][0]["hold"])
+
     def test_checkout_and_real_import(self):
         repo = self.root / "git"
         repo.mkdir()
@@ -271,6 +353,9 @@ class PreflightTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertTrue(result["ready_to_push"])
+        self.assertEqual(result["observations"][0]["checkout"], "matched")
+        self.assertEqual(result["observations"][0]["results"], "reported")
+        self.assertEqual(self.invoke()[1]["observations"][0]["checkout"], "unchecked")
         imported = result["observations"][0]["report"]
         self.assertEqual(imported["coverage"]["changed_lines"]["head"], [1, 1])
         self.assertEqual(imported["tests"], dict(passed=1, failed=0, skipped=1, duration_ms=400))

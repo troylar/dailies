@@ -81,3 +81,47 @@ Use `dailies pr` to record the observed merge separately. Confirm `dailies stage
 On an unmanaged project without a team file, `dailies defaults Portal build review ship` sets stages for future Portal features. Use `dailies stages KEY build review ship` on a feature with no existing stages. Record a delay with `dailies stage KEY review --wait "Awaiting reviewer"` and use `--resume` when the wait ends.
 
 [Why a stage is blocked](help.md) · [Share a status report](reports.md)
+
+## Preview workflow schemes
+
+Suppose Checkout and Payments both require peer review, while the Checkout documentation repository can go straight from building to release. Try the following from the repository root. The example uses fictional roles and checks.
+
+<!-- walkthrough -->
+```sh
+dailies scheme examples/schemes.yaml Checkout
+dailies scheme examples/schemes.yaml Checkout --repo studio/docs
+dailies scheme examples/schemes.yaml Payments --move build review --role developer --evidence scope-reviewed --evidence tests --evidence coverage
+```
+
+The first command shows the **reviewed** scheme. The second shows **standard**. The third rehearses a move to peer review. Omit `--evidence tests` to see the missing check. A failed rehearsal returns exit code 1.
+
+**Preview only.** The command reads the named YAML files without opening your Dailies database. Role and evidence names are hypothetical. No identity is verified, no gate is granted and no work moves. Passing the preview cannot deliver an issue. Current managed policy and delivery checks continue to apply.
+
+### Share one vocabulary
+
+Copy `examples/schemes.yaml` and edit it as a team. Keep files in UTF-8 within 64 KiB. Use explicit values and unique keys. Quote IDs that YAML would interpret as booleans, numbers or dates.
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `revision` | File format 1 and a team revision such as `studio-2` |
+| `schemes` | Reusable named sets of states and permitted moves |
+| `states` | Stable keys with editable labels and a category of `ready`, `in-progress` or `done` |
+| `moves` | One source and destination, eligible roles and all required checks |
+| `minimum` | Required checks added to every move, even with a repository override |
+| `default`, `bindings` | Team default, project assignments and project-specific repository overrides |
+
+Use exact names. Every move into a state in the done category also needs `delivery-receipt` in the simulation. A board column can group several states. Board layout, task completion, timers and waiting signals have no effect on the scheme. The existing `flow` command still describes timed work steps.
+
+Repeat `--repo` for work spanning repositories. Each repository falls back to the project's assignment, then the team default. If the resulting schemes disagree, preview each separately. Try `--repo studio/docs --repo studio/app` with Checkout to see the conflict. A project with two different assignments also fails.
+
+### Compare a revision or rehearse rollback
+
+Make a copy called `candidate.yaml`, set its revision to `studio-2` and rename the state ID `review` to `peer` in the reviewed scheme and its move endpoints. Keep its reporting category. Compare from the same project and repository scope.
+
+```sh
+dailies scheme candidate.yaml Checkout --previous examples/schemes.yaml --map review peer --json
+```
+
+Review `migration.changed_moves` and `migration.removed_moves` before sharing. The comparison checks every state in the previously selected scheme. It does not inspect live issues. Unchanged IDs map automatically. Use one `--map OLD NEW` per rename. Missing states, category changes, duplicate destinations and dropped minimum checks require resolution. A label-only change can keep the same ID.
+
+To rehearse rollback, copy the old content under a fresh revision, retain the current minimum checks and compare against the current file with the reverse mapping. The comparison checks only the two supplied revisions. JSON includes SHA-256 digests of their exact bytes for review. A digest alone provides no approval or proof of authorship. `authorized` is always false.
