@@ -957,16 +957,17 @@ def flow_eta(f, lane, t, samples):
     return "Step history", total
 
 
-def task_history(leaves):
+def task_sample(task):
     """Ignore bookkeeping clicks and idle-capped intervals."""
-    samples = [
-        seconds
-        for a in leaves
-        if a.status == "done"
-        and a.spans
-        and all(y - x < IDLE for x, y in a.spans)
-        and (seconds := merged(a.spans)) >= 1
-    ]
+    if task.status == "done" and task.spans and all(y - x < IDLE for x, y in task.spans):
+        seconds = merged(task.spans)
+        if seconds >= 1:
+            return seconds
+    return None
+
+
+def task_history(leaves):
+    samples = [seconds for a in leaves if (seconds := task_sample(a)) is not None]
     return len(samples), band(samples)
 
 

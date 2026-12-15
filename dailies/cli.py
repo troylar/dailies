@@ -50,7 +50,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions sharing withdraw backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "publish share events hook record observe",
+    "Report and integrate": "report publish share events hook record observe",
 }
 
 
@@ -437,6 +437,10 @@ Start here
     a.add_argument("term", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--page", type=int, default=1)
+    report = cmd("report", "Write a dashboard snapshot to a new local folder", False)
+    report.add_argument("view_id")
+    report.add_argument("--revision", type=int, required=True)
+    report.add_argument("--output", type=clean, required=True)
     dashboards.register(cmd("views", "Save, inspect or reuse local dashboards", False))
     inbox.register(
         cmd("profile", "Set local display name, role and quiet hours", False),
@@ -669,7 +673,7 @@ def main(args):
         return vault.create(opts["directory"])
     if vault.selected(path):
         require(
-            action not in ("publish", "share", "events", "hook")
+            action not in ("report", "publish", "share", "events", "hook")
             and not (action == "milestones" and opts["operation"] == "export")
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",
@@ -752,7 +756,9 @@ def main(args):
     )
     require(action != "sharing" or not memory, "Choose an existing workspace. Check dailies info.")
     store = Store(
-        ":memory:" if memory else path, read_only=query and not memory, existing=action == "sharing"
+        ":memory:" if memory else path,
+        read_only=query and not memory,
+        existing=action in ("sharing", "report"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -768,6 +774,14 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "report":
+        from . import dashboard_reports
+
+        result = dashboard_reports.export(
+            store, opts["user"], opts["view_id"], opts["revision"], opts["output"]
+        )
+        print(json.dumps(result) if as_json else f"Snapshot {result['capture_id']} · {result['output']}")
+        return
     if action == "views":
         require(
             not (opts["share"] and vault.selected(os.environ.get("DAILIES_DB", ""))),

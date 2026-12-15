@@ -374,6 +374,7 @@ function openDashboards(initial="") {
         <button data-change="${report.pin===report.revision?"unpin":"pin"}">${report.pin===report.revision?"Unpin":"Pin v"+report.revision}</button>
         <button data-clone>Make a copy</button>`:""}
         </div>
+        ${!protectedWorkspace?`<button class="text-action" data-insights>Timing &amp; reports</button><div data-analysis></div>`:""}
         ${!protectedWorkspace?`<details><summary>Share layout</summary><p>Copy this template to reuse the layout. It leaves out titles, project names, issues and results.</p><textarea readonly aria-label="Portable YAML" rows="5">${esc(report.template)}</textarea></details>`:""}
         <div data-live-dashboard>${dashboardWidgets(report)}</div>`;
     }
@@ -405,6 +406,21 @@ function openDashboards(initial="") {
     if(!btn||busy) return;
     const d=btn.dataset;
     if(d.board!==undefined){page=1;run(()=>show(d.board));}
+    if(d.insights!==undefined) run(async()=>{
+      const {id,revision}=current;
+      const result=await call({view:"insights",id,revision});
+      const t=result.timing;
+      const value=n=>n==null?"Insufficient data":n.toFixed(2)+" s";
+      body.querySelector("[data-analysis]").innerHTML=`
+        <h3>Timing evidence</h3><small>Snapshot · ${instant(result.captured)} · Layout v${revision}</small>
+        <p><b>${t.timed} of ${result.totals.done} completed tasks measured</b> · ${t.missing} without usable times<br>
+        Median active time · ${value(t.median_seconds)}</p>
+        <p>Historical backtest · ${t.predictions} comparisons<br>Mean absolute error · ${value(t.mae_seconds)}</p>
+        <small>Each comparison uses 3–10 earlier timed completions of the same type on the same issue. A backtest reconstructs estimates after the fact. ${t.omitted_issues} issues omitted from timing.</small>
+        <h3>Create a new HTML and Markdown snapshot</h3>
+        <p>Review your scope. The report includes all pages of the selected sections and summary metrics. Choose a new local directory in the terminal. The command captures current values when run.</p>
+        <code>dailies report ${esc(id)} --revision ${revision} --output ./${esc(id)}-report</code>`;
+    });
     if(d.new!==undefined) edit(null);
     if(d.edit!==undefined||d.clone!==undefined) edit(current,d.clone!==undefined);
     if(d.direction){

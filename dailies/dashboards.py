@@ -170,7 +170,7 @@ def change(db, viewer, now, payload):
         )
 
 
-def render(db, viewer, doc, now, page=1):
+def render(db, viewer, doc, now, page=1, *, members=None):
     """Constrain the query before looking at counts, issue labels or ordering."""
     validate(doc)
     require(type(page) is int and 1 <= page <= LIMIT // PAGE, "Invalid dashboard page.")
@@ -216,14 +216,20 @@ def render(db, viewer, doc, now, page=1):
             for wait in row["requests"]:
                 if wait["on"].casefold() == viewer.casefold():
                     count += 1
-                    if len(requests) < PAGE:
+                    if members is not None or len(requests) < PAGE:
                         requests.append(dict(key=row["key"], task=wait["task"], title=wait["name"]))
+    if members is not None:
+        members.extend(rows)
     offset = (page - 1) * PAGE
     values = dict(
         progress=rollup.progress(rows),
         states=dict(sorted(states.items())),
         requests=dict(total=count, items=requests),
-        issues=dict(page=page, more=len(rows) > offset + PAGE, items=rows[offset : offset + PAGE]),
+        issues=dict(
+            page=page,
+            more=members is None and len(rows) > offset + PAGE,
+            items=rows if members is not None else rows[offset : offset + PAGE],
+        ),
     )
     return dict(
         captured=now,

@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Dashboard reports": 173,
             "Saved dashboards": 172,
             "Personal inbox": 170,
             "Discussions": 161,
@@ -67,6 +68,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Dashboard reports",
+                "Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.",
+                "dailies report --help",
+            ),
             (
                 "Saved dashboards",
                 "Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.",

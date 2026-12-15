@@ -638,3 +638,34 @@ Sharing templates is disabled for protected workspaces. Personal layouts
 live in your local database and backups. Viewer labels and filters are
 conveniences for a trusted local user. They do not enforce team permissions
 or grant access to another device. Imported team snapshots are excluded.
+
+## Dashboard reports
+
+Open **Dashboards**, choose a saved view and select **Timing & reports**.
+The preview shows a snapshot and the command for your layout revision.
+To keep a copy, choose a new directory under an existing private folder.
+
+```sh
+dailies report launch --revision 1 --output ./launch-review
+```
+
+Open `launch-review/report.html` offline or read `report.md`. Both files
+carry the same snapshot ID and UTC capture time. The revision pins the layout.
+The command reads live work at export time, so a later export can differ from
+the preview. Keep both files if you need the exact record.
+
+Every report includes delivery and timing across the selected scope.
+The work list includes issue titles across all pages when enabled. Requests
+include task titles when enabled. Review those titles before sharing. Notes,
+wait reasons and the underlying event log stay out of the report.
+Resolve missing selections first. A publication hold blocks export and a
+protected workspace disables reports. Existing directories are never reused.
+
+The median uses measured active time. Subsecond and idle-capped samples
+are excluded. The report counts missing measurements and skips whole issues
+when their history would exceed the remaining 100,000-event budget.
+The historical backtest estimates each measured task from the median of
+the last 3–10 comparable tasks completed before its start on the same issue.
+Test tasks have their own history. Mean absolute error measures the average
+distance between these retrospective estimates and observed times.
+It cannot tell you what forecast someone actually saw.

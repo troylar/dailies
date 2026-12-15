@@ -190,6 +190,16 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             return 200, "", hook_scope.report(store, params.get("key", ""), params.get("note", ""))
+    if mode == "insights":
+        from . import dashboard_reports
+
+        require(not sample and not vault.selected(path) and path.is_file(), "Insights unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            _, report = dashboard_reports.capture(
+                store, local_user(), params.get("id"), int(params.get("revision", 0))
+            )
+            return 200, "", {key: report[key] for key in ("timing", "captured", "totals")}
     if mode == "views":
         require(not sample and (vault.selected(path) or path.is_file()), "Local dashboards unavailable.")
         store = Store(path, read_only=True)

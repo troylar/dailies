@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Dashboard reports
+
+Review timing coverage and historical estimate errors. Capture HTML and Markdown together from one dashboard revision.
+
+`dailies report --help`
+
+[Capture a report](docs/web.md#dashboard-reports) · [#173](https://github.com/troylar/dailies/issues/173)
+
 ### Saved dashboards
 
 Group projects or watched issues in a live dashboard. Pin a layout revision and reuse its sections without sharing work data.

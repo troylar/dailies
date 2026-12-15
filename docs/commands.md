@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 79 commands with `dailies` or `python -m dailies`.
+Use these 80 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -723,6 +723,14 @@ dailies vault-import [-h] [--json] snapshot DIR.backup.vault
 ```
 
 ## Report and integrate
+
+### report
+
+Write a dashboard snapshot to a new local folder.
+
+```text
+dailies report [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --revision REVISION --output OUTPUT view_id
+```
 
 ### publish
 
