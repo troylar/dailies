@@ -40,7 +40,7 @@ If you finish six of nine tasks, the dashboard shows 66% because it drops the fr
 - Two tests running together for ten minutes contribute ten active minutes. Each test still has its own duration.
 - A review wait that overlaps coding contributes to review time. Only the portion with no active work counts toward waiting only.
 - A session can span breaks. Its elapsed duration is separate from effort. Stage, PR and workflow durations can overlap.
-- Manual timers become stale after 90 minutes of silence. Send `dailies pulse APP-42 unit-tests` for a known running step. The command wrapper sends its own pulses. Pause and restart long task claims at natural checkpoints.
+- Manual timers become stale after 90 minutes of silence. Send `dailies pulse APP-42 unit-tests` for a known running step. New `dailies time` runs send their own pulses every five minutes and become stale after more than 15 minutes without a pulse. Older runs keep their original deadline. [Check an interrupted command](help.md#a-timed-command-was-interrupted) before retrying. Pause and restart long task claims at natural checkpoints.
 
 Separate active task time, time waiting for a decision and elapsed wall time. A task and a hooked command can describe the same minutes. Adding them would double count work. Check the [source and timing limits](agents.md#how-much-can-i-trust-the-data) before comparing agents.
 
