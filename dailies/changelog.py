@@ -16,8 +16,13 @@ RELEASES = [
         date="2026-12-14",
         status="Preview",
         title="Keep blocker labels readable",
-        issues={"Attention layout": 73, "Issue updates": 75, "Sidebar priorities": 77},
+        issues={"Attention layout": 73, "Issue updates": 75, "Sidebar priorities": 77, "Skill updates": 79},
         changes=[
+            (
+                "Skill updates",
+                "Check installed skill versions and refresh recognized older copies during upgrades. Customized files stay yours.",
+                "dailies update --skills",
+            ),
             (
                 "Sidebar priorities",
                 "Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.",

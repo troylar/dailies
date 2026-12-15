@@ -7,7 +7,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from .assistants import PROVIDERS, inspect_skill, provider_id
+from .assistants import PROVIDERS, inspect_file, provider_id
 from .rollouts import private_file
 from .tracker import require
 
@@ -159,7 +159,7 @@ def setup(providers, path, user, install, check, snippet, merge=False):
     require(root.is_dir() and str(root).isprintable(), "Choose an existing directory.")
     paths = USER if user else PROJECT
     files = {Path(paths[name]): config(name).encode() for name in names}
-    states = {p: inspect_skill(root, p, body) for p, body in files.items()}
+    states = {p: inspect_file(root, p, body)[0] for p, body in files.items()}
     updates = {}
     for name in names:
         relative = Path(paths[name])
