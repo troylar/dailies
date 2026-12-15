@@ -303,6 +303,21 @@ class NativeHooks(unittest.TestCase):
             raw = self.store.db.execute("SELECT * FROM live_tools").fetchall()
             self.assertNotIn("provider-session", repr(raw))
 
+    def test_automatic_callbacks_need_a_session_and_existing_tracker(self):
+        payload = dict(tool_name="bash", cwd=".")
+        with patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""):
+            self.send("before", payload, "copilot")
+            self.assertIsNone(live_tools.revision(self.store.db))
+            payload["sessionId"] = "copilot-session"
+            missing = self.path / "uninitialized.db"
+            with patch.dict(os.environ, DAILIES_DB=str(missing)):
+                self.send("before", payload, "copilot")
+                self.assertFalse(missing.exists())
+            with patch.object(live_tools, "branch_refs", return_value=[]) as refs:
+                self.send("before", payload, "copilot")
+                refs.assert_called_once_with(os.getcwd())
+            self.assertIsNotNone(live_tools.revision(self.store.db))
+
     def test_automatic_pr_verification_and_link(self):
         self.store.write("UI-126", "pr", "Sam", ref="sample/demo#13", status="open")
         origin = "https://github.com/sample/demo/tree/change/one"
