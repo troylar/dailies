@@ -2219,6 +2219,13 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #personal-inbox article a:hover { color:var(--green); }
 
 #dashboards { width:min(790px,95vw); max-height:88dvh; overflow-wrap:anywhere; }
+#dashboard-remaining { border-block:1px solid var(--line); padding:12px 0; margin-block:8px; overflow-wrap:anywhere; }
+.watch-order strong span { display:inline-block; max-width:100%; }
+#dashboard-remaining [data-recalculate] { float:right; }
+#dashboard-remaining [data-estimate] > p { clear:both; }
+#dashboard-remaining [aria-busy="true"]::before { content:"Checking remaining work…"; display:block; }
+#dashboard-remaining .estimate-items summary { padding:12px 0; color:var(--green); cursor:pointer; }
+#dashboard-remaining .estimate-items p { margin:6px 0; }
 #dashboards [data-close] { float:right; }
 #dashboards button { display:inline-flex; padding:8px; width:auto; height:auto; font-size:14px; }
 #dashboards section { border-top:1px solid var(--surface-border); margin-top:18px; }

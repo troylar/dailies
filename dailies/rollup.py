@@ -125,12 +125,12 @@ def watch(store, keys, now):
     )
 
 
-def display(store, keys, as_json):
-    store.db.execute("BEGIN")
-    group = watch(store, keys, store.clock())
+def display(group, as_json):
     if as_json:
         print(json.dumps(group))
         return
+    if source := group.get("dashboard"):
+        print(f"{source['id']} · layout v{source['revision']} · current task snapshot")
     done, total = group["done"], group["total"]
     percent = f"{100 * done // total}%" if total else "No tasks"
     print(

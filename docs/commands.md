@@ -105,7 +105,7 @@ dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--statu
 Combine task progress and remaining effort for watched issues.
 
 ```text
-dailies rollup [-h] [--json] ISSUE [ISSUE ...]
+dailies rollup [-h] [--json] [--dashboard DASHBOARD] [--revision REVISION] [--user USER] [ISSUE ...]
 ```
 
 ### search

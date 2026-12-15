@@ -491,6 +491,16 @@ def capture(pages, sample):
         panel.screenshot(path=IMAGES / "web-order.png")
         toggle.press("Space")
         assert not panel.locator("details[open]").count()
+        snapshot = browser_page.evaluate(
+            """() => {
+                const node = document.createElement('section');
+                node.innerHTML = remainingSnapshot({...data.briefing.watch,
+                    dashboard: {revision: 2, captured: 1700000000}});
+                return [node.textContent, node.querySelector('#dashboard-order').textContent];
+            }"""
+        )
+        assert "layout v2" in snapshot[0] and "31m–37m" in snapshot[0]
+        assert "Time by issue (5)" in snapshot[0] and "See task order" in snapshot[1]
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")

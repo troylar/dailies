@@ -365,6 +365,19 @@ function dashboardWidgets(report) {
   });
   return `${report.unmatched?`<p class="partial">Partial scope · ${report.unmatched} selections have no matching work.</p>`:""}${sections.join("")}`;
 }
+function remainingSnapshot(group) {
+  const source = group.dashboard, left = group.total-group.done;
+  return `<small>Snapshot · layout v${source.revision} · ${instant(source.captured)}</small>
+    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${group.delivered} of ${group.issues} ${group.issues===1?"issue":"issues"} delivered</p>
+    <div class="journey-time">${watchOrder(group.order, "dashboard-order")}${watchTiming(group)}</div>
+    ${group.missing.length ? `<p class="partial">Missing · ${esc(group.missing.join(", "))}</p>` : ""}
+    <details class="estimate-items" ${document.querySelector("#dashboards .estimate-items")?.open ? "open" : ""}>
+      <summary>Time by issue (${group.issues})</summary>
+      ${group.members.map(row=>`<p><b>${esc(row.key)}</b> ${esc(row.title)}
+        <small>${esc(row.status)} · ${row.eta ? watchRange(row.eta) : esc(row.reason)}</small></p>`).join("")}
+    </details>`;
+}
+
 function openDashboards(initial="") {
   if (!data || data.demo || window.dailiesSnapshot || $("dialog[open]")) return;
   const modal=document.createElement("dialog");
@@ -428,6 +441,11 @@ function openDashboards(initial="") {
         <button data-change="${report.pin===report.revision?"unpin":"pin"}">${report.pin===report.revision?"Unpin":"Pin v"+report.revision}</button>
         <button data-clone>Make a copy</button>`:""}
         </div>
+        <button class="text-action" data-remaining aria-controls="dashboard-remaining" aria-expanded="false">Remaining work</button>
+        <div id="dashboard-remaining" hidden>
+          <button class="text-action" data-recalculate>Update estimate</button>
+          <div data-estimate></div>
+        </div>
         ${!protectedWorkspace?`<button class="text-action" data-insights>Timing &amp; reports</button><div data-analysis></div>`:""}
         ${!protectedWorkspace?`<details><summary>Share layout</summary><p>Copy this template to reuse the layout. It leaves out titles, project names, issues and results.</p><textarea readonly aria-label="Portable YAML" rows="5">${esc(report.template)}</textarea></details>`:""}
         <div data-live-dashboard>${dashboardWidgets(report)}</div>`;
@@ -460,6 +478,28 @@ function openDashboards(initial="") {
     if(!btn||busy) return;
     const d=btn.dataset;
     if(d.board!==undefined){page=1;run(()=>show(d.board));}
+    if(d.remaining!==undefined || d.recalculate!==undefined) {
+      const panel=body.querySelector("#dashboard-remaining");
+      if (d.remaining!==undefined) {
+        panel.hidden=!panel.hidden;
+        btn.setAttribute("aria-expanded", String(!panel.hidden));
+        if(panel.hidden) return;
+      }
+      const target=panel.querySelector("[data-estimate]");
+      run(async()=>{
+        target.setAttribute("aria-busy","true");
+        try {
+          const result=await call({id:current.id,revision:current.revision,remaining:1});
+          target.innerHTML=remainingSnapshot(result);
+        } catch(error) {
+          target.replaceChildren();
+          throw error;
+        } finally {
+          target.removeAttribute("aria-busy");
+        }
+      });
+      return;
+    }
     if(d.insights!==undefined) run(async()=>{
       const {id,revision}=current;
       const result=await call({view:"insights",id,revision});
@@ -1925,22 +1965,32 @@ function watchRange(values) {
   return esc(low === high ? low : low + "–" + high);
 }
 
-function watchOrder(order) {
+function watchOrder(order, toggleId = "order-toggle") {
   if (!order) return "";
   const problems = Object.entries(order.problems);
   const heading = problems.length ? "Check dependencies" :
-    order.seconds ? "With dependencies · " + watchRange(order.seconds) : "Task order · time unknown";
+    order.seconds ? "With dependencies · <span>" + watchRange(order.seconds) + "</span>" : "Task order · time unknown";
   const lines = problems.length
     ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
     : [`First · <b>${esc(order.first.join(", "))}</b>`,
        ...order.after.map(({key, needs}) =>
          `<b>${esc(key)}</b> after ${esc(needs.join(", "))}`)];
   return `<div class="watch-order"><strong>${heading}</strong>
-    <details ${document.querySelector("#order-toggle")?.parentElement.open ? "open" : ""}>
-      <summary id="order-toggle">${problems.length ? "Review affected issues" : "See task order"}</summary>
+    <details ${document.getElementById(toggleId)?.parentElement.open ? "open" : ""}>
+      <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>
       <ul>${lines.map(line => `<li>${line}</li>`).join("")}</ul>
       <small>Task order only. Confirm conditions and delivery separately.</small>
     </details></div>`;
+}
+
+function watchTiming(watch) {
+  return watch.serial
+    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${watchRange(watch.serial)} sequential</span> · <span>${watchRange(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    : watch.missing.length || watch.unplanned
+      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
+    : watch.unfinished
+      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
+      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`;
 }
 
 function progressView(brief) {
@@ -1953,20 +2003,13 @@ function progressView(brief) {
       <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
       <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
-  const timing = watch && (watch.serial
-    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${watchRange(watch.serial)} sequential</span> · <span>${watchRange(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
-    : watch.missing.length || watch.unplanned
-      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
-    : watch.unfinished
-      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
-      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
   return `<section class="journey" aria-label="Combined progress">
     <div class="ledger-title"><h2>${esc(label)}</h2>
       ${!window.dailiesSnapshot&&!data.demo?'<button class="text-action" id="save-watch">Dashboards</button>':""}
       ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
     ${summary}
     ${watch?"":projectEffort(brief.forecast)}
-    ${watch?`<div class="journey-time">${watchOrder(watch.order)}${timing}</div>
+    ${watch?`<div class="journey-time">${watchOrder(watch.order)}${watchTiming(watch)}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
         <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?watchRange(row.eta):esc(row.reason)}</small></span>

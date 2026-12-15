@@ -631,7 +631,12 @@ Start here
     a = cmd("users", "List contributors to locally tracked features", False)
     a.add_argument("--project", action="append", type=clean)
     a = cmd("rollup", "Combine task progress and remaining effort for watched issues", False)
-    a.add_argument("keys", nargs="+", type=clean, metavar="ISSUE")
+    a.add_argument("keys", nargs="*", type=clean, metavar="ISSUE")
+    a.add_argument(
+        "--dashboard", type=clean, help="estimate a saved dashboard instead of listing issue keys"
+    )
+    a.add_argument("--revision", type=int, help="use this layout revision instead of the pin or latest")
+    a.add_argument("--user", type=clean, help="local dashboard owner")
     a = cmd("briefing", "Summarize completed work, scope changes and what needs attention", False)
     a.add_argument("--project", type=clean)
     a.add_argument("--days", type=int, choices=web_overview.BRIEFING_DAYS, default=1)
@@ -1028,7 +1033,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "rollup":
         from . import rollup
 
-        return rollup.display(store, opts["keys"], as_json)
+        store.db.execute("BEGIN")
+        if opts["dashboard"]:
+            require(not opts["keys"], "Use --dashboard or issue keys separately.")
+            viewer = opts["user"] or os.environ.get("DAILIES_USER") or getpass.getuser()
+            group = dashboards.remaining(store, viewer, opts["dashboard"], opts["revision"], store.clock())
+        else:
+            require(
+                opts["keys"] and opts["revision"] is None and not opts["user"],
+                "Supply issue keys or use --dashboard with optional --user and --revision.",
+            )
+            group = rollup.watch(store, opts["keys"], store.clock())
+        return rollup.display(group, as_json)
     if action == "sharing":
         return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
     if action == "withdraw":

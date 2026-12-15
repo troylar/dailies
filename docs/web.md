@@ -675,6 +675,21 @@ updates pause when focus is inside the results. Use **Refresh** to check
 immediately. Review any partial scope warning before reporting progress.
 A renamed or missing project can leave an unmatched selection.
 
+### Remaining work on a saved dashboard
+
+Open **Dashboards**, choose a layout and select **Remaining work**. The snapshot shows task counts, delivery and the same [dependency timing as Briefing](#watch-a-group-of-issues). Expand **See task order** for prerequisites or **Time by issue** for individual estimates and gaps. Your Briefing watchlist stays unchanged.
+
+Use **Update estimate** to recalculate after work changes. Check the timestamp. The snapshot stays fixed while the dashboard sections below it refresh. The main **Refresh** button reloads the layout and closes the snapshot.
+
+```sh
+dailies rollup --dashboard handoff
+dailies rollup --dashboard handoff --revision 2 --json
+```
+
+The CLI uses the pinned layout or the latest revision when there is no pin. Select **Earlier layout** or **Later layout** in the dashboard to estimate that specific revision. Layouts select current tasks, even for older revisions. JSON adds `dashboard.id`, `dashboard.revision` and `dashboard.captured` (Unix seconds). Use `--user` for a different local dashboard label. These labels are preferences, not access controls.
+
+For an issue layout, missing keys are flagged and prevent a combined estimate. For a project layout, all selected projects must match and their combined membership must fit within 25 issues. Narrow a larger scope with a separate dashboard. The estimate reads the whole selection independently of pagination and widget choices. It never changes shared templates or published reports.
+
 ### Reuse a layout from the CLI
 
 Save the following as `shift.yaml`. Replace the sample projects with your own.

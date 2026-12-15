@@ -321,6 +321,10 @@ class Vault(unittest.TestCase):
             self.assertIn("Check project", self.command("views", "local", "--user", "Sam"))
             with patch.dict(os.environ, DAILIES_USER="Sam"):
                 self.assertNotIn("template", web.view(target, "view=views&id=local", None, False)[2])
+                group = web.view(target, "view=views&id=local&remaining=1", None, False)[2]
+                self.assertNotIn("template", group)
+                self.assertEqual([m["key"] for m in group["members"]], ["X"])
+                self.assertIn("local · layout v1", self.command("rollup", "--dashboard", "local"))
             with self.assertRaises(Error):
                 self.command("views", "local", "--user", "Sam", "--share")
             self.assertIn("Asia/Manila", self.command("inbox", "--user", "Sam", "--json"))

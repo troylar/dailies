@@ -264,6 +264,14 @@ Open Help → Local storage to measure the database and its journals. Compare fr
 
 [Measure local storage](recovery.md#local-storage) · [#138](https://github.com/troylar/dailies/issues/138)
 
+### Saved estimates
+
+Open Remaining work on a saved dashboard to see time and dependency order for up to 25 issues. Use the displayed layout or a pinned revision.
+
+`dailies rollup --dashboard handoff`
+
+[Check remaining work](web.md#remaining-work-on-a-saved-dashboard) · [#260](https://github.com/troylar/dailies/issues/260)
+
 ### Task order
 
 See which watched issues can run together and how dependencies change remaining task time. Check unclear links before trusting an estimate.

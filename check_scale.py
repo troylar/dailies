@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from dailies import (
     dashboard,
+    dashboards,
     decisions,
     display,
     handoff,
@@ -274,6 +275,31 @@ def exercise():
                     f"update median {statistics.median(timings[1:]):.1f} ms, p95 {warm_p95:.1f} ms"
                 )
             assert project.run()["milestones"][0]["active"] == 3
+            # Time all 25 watched histories independently of dashboard pagination.
+            selection = [f"A-{i}" for i in range(25)]
+            dashboards.change(
+                store.db,
+                web.local_user(),
+                store.clock(),
+                dict(
+                    op="save",
+                    id="watch",
+                    base=0,
+                    definition=dict(
+                        title="Scale sample",
+                        scope={"issues": selection},
+                        order="recent",
+                        version=1,
+                        widgets=["progress"],
+                    ),
+                ),
+            )
+            started = time.perf_counter()
+            status, _, saved = web.view(path, "view=views&id=watch&remaining=1", None, False)
+            print(f"Saved dashboard 2,500 tasks {(time.perf_counter() - started) * 1000:.1f} ms")
+            assert status == 200 and len(json.dumps(saved).encode()) < 64 * 1024
+            assert saved["issues"] == 25 and saved["total"] == 2500 and saved["done"] == 2250
+            assert saved["order"]["after"] == [{"key": "A-20", "needs": ["A-0"]}]
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10
             for name, values in [("Write", writes), ("Read delta + 30-row window", reads)]:
