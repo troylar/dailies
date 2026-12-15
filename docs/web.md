@@ -439,6 +439,20 @@ Save as `studio.yaml`. Start a local plan with `dailies plan ST-1 "Review the pr
 
 Lowering a limit never deletes existing evidence. A project above budget may require a reviewed policy change before resolving a conflict. This check covers issue attachments on this device. Other programs, backups, journals, provider quotas and remote devices can consume additional space.
 
+### Project attachment budgets
+
+Suppose a project has 30 issues. A 500 MiB limit on each one still allows nearly 15 GiB of local files. To cap the whole project at 2 GiB on this device, add `max_project_mib: 2048` under `attachments` in the team YAML above. Omit it for no project cap. Use a positive whole number of MiB up to 4,294,967,296.
+
+Use a [managed rollout](rollouts.md) to cover **every issue** in that project, including older plans. A standalone profile only checks writes made under that profile. Both count the retained attachments of **all** issues in the same project in this database. A managed baseline can prevent the cap from being removed or increased.
+
+1. Open **Local files → Check project budget** on an issue with a cap. The result is a point-in-time measurement. Choose **Recheck project budget** after another writer saves.
+2. In a terminal, run `dailies attach ST-1 --limits --json`. Under `project_usage`, inspect `stored_bytes`, `limit_bytes`, `remaining_bytes`, `over_bytes` and `warning`. This section is absent without a cap.
+3. Run `dailies attach ST-1 --check screenshot.png` before adding a file. This does not reserve bytes. Dailies checks the current budget again inside the save transaction.
+
+Each retained version counts. Identical pooled content within one issue counts once. A second issue storing the same file consumes its own bytes. Older inline copies count individually. At the limit you can reuse an existing payload if revision slots remain. Above the limit new saves and restores pause until usage or policy changes. Existing files remain available. Respect pins and retention rules.
+
+This budget covers local file contents only. Database overhead, profile photos, cloud quotas and copies on teammates’ devices are separate. Two disconnected devices can each use the full budget.
+
 ## Corrections
 
 Use **Correct title** beside an issue or task to fix its wording. Explain

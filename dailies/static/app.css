@@ -2107,6 +2107,12 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .issue-files summary { cursor: pointer; font-weight: 600; color: var(--green); }
 .issue-files div { padding-block: .4rem; }
 .issue-files code { font-size: .85em; }
+#issue-discussions + #issue-decisions { margin-inline-start:1rem; }
+.project-budget { border-block-start:1px solid var(--line); }
+.project-budget progress { display:block; width:100%; height:.6rem; margin:.4rem 0; --budget-fill:var(--progress-fill); }
+.project-budget .file-pending + progress { --budget-fill:light-dark(#994116,#ffb588); }
+.project-budget progress::-webkit-progress-value { background:var(--budget-fill); }
+.project-budget progress::-moz-progress-bar { background:var(--budget-fill); }
 .issue-files section { border-block-start:1px solid var(--line); margin-block:1rem; }
 .issue-files .file-version { padding:.6rem 0 .6rem 1rem; border-inline-start:2px solid var(--line); }
 .file-version small,.file-version code { display:block; margin-block:.3rem; }

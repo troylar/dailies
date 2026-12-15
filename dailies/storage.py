@@ -366,7 +366,9 @@ class Store:
                 item = artifacts.change(
                     self.db,
                     key,
-                    rules=file_limits.effective(self.db, feature, t),
+                    rules=file_limits.effective(
+                        self.db, feature, t, measure=bool(data.get("add") or data.get("restore"))
+                    ),
                     author=data.get("user") or actor,
                     at=t,
                     origin=self.origin,

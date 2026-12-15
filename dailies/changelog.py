@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
             "Hook receipts": 182,
@@ -72,6 +73,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Project budgets",
+                "Set a local attachment budget across issues. Check remaining space in Local files before saving.",
+                "dailies attach APP-7 --limits",
+            ),
             (
                 "Storage breakdown",
                 "Inspect reusable database pages and see how much space attachments and profile photos occupy.",

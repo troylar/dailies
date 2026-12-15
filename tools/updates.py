@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Project budgets": ("Set a project limit", "web.md#project-attachment-budgets"),
         "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),
         "Profile photos": ("Choose a photo", "web.md#profile-photos"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),

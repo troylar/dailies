@@ -180,6 +180,15 @@ def view(
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
         return 200, tag, dict(team=board, configured=bool(shared), demo=sample)
+    if mode == "attachment-budget":
+        require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            feature = store.read(params.get("key", ""))
+            require(feature.key, "Unknown issue.")
+            rules = file_limits.effective(store.db, feature, now)
+            return 200, "", dict(usage=rules.get("project_usage"), source=rules["source"])
     if mode == "storage":
         from . import space
 
@@ -420,7 +429,7 @@ def view(
                 detail["description"] = description(feature)
                 detail["attachments"] = artifacts.listing(store.db, feature.key)
                 detail["file_limits"] = file_limits.summary(
-                    file_limits.effective(store.db, feature, now), detail["attachments"]
+                    file_limits.effective(store.db, feature, now, measure=False), detail["attachments"]
                 )
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")

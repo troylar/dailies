@@ -356,9 +356,9 @@ def budget(store, key, path, as_json):
         rules["source"],
         "·",
         "New files paused"
-        if rules["hold"] or not rules["enabled"]
+        if rules["hold"] or not rules["enabled"] or report.get("project_usage", {}).get("over_bytes")
         else "Near limit"
-        if report["warning"]
+        if report["warning"] or report.get("project_usage", {}).get("warning")
         else "Within limits",
     )
     print(
@@ -367,5 +367,15 @@ def budget(store, key, path, as_json):
     print(
         f"{len(items)} of {rules['max_revisions']} revisions · {report['reserved_slots']} reserved for conflicts · {report['stored_bytes']:,} bytes stored"
     )
+    if budget := report.get("project_usage"):
+        print(
+            "Project on this device ·",
+            f"{budget['stored_bytes']:,} of {budget['limit_bytes']:,} bytes",
+            "·",
+            f"{budget['over_bytes']:,} bytes over limit"
+            if budget["over_bytes"]
+            else f"{budget['remaining_bytes']:,} bytes left",
+            "· Budget warning" if budget["warning"] else "",
+        )
     if path:
         print(f"Would add {report['estimate']['additional_bytes']:,} bytes of file data")

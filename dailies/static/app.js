@@ -1223,6 +1223,30 @@ function attachment(item) {
     ? match[1] + " #" + match[2] : label || (category === "link" ? url.split("/")[2] : category);
   return `<a class="attachment" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${icon(category==="pr" ? "pr" : "link")}${esc(text)} ↗</a>`;
 }
+async function inspectBudget(button,key) {
+  const report=button.nextElementSibling;
+  button.disabled=true;
+  report.textContent="Measuring project attachments…";
+  try {
+    const query=new URLSearchParams({view:"attachment-budget",key});
+    const response=await fetch("/api/work?"+query,{headers:{"X-Dailies":"1"}});
+    if(!response.ok) throw new Error();
+    const {usage,source}=await response.json();
+    if(!usage) {
+      report.textContent="No project budget currently applies.";
+      return;
+    }
+    const {limit_bytes:limit,stored_bytes:used,over_bytes:over,remaining_bytes:left}=usage;
+    report.innerHTML=`<strong class="${usage.warning?"file-pending":""}">${over?spaceSize(over)+" over budget":left?spaceSize(left)+" left":"Budget reached"}</strong>
+      <progress aria-label="Project attachment usage" aria-valuetext="${used.toLocaleString()} of ${limit.toLocaleString()} bytes" max="${limit}" value="${Math.min(limit,used)}"></progress>
+      <small>${spaceSize(used)} of ${spaceSize(limit)} · ${esc(source)} · This device</small>`;
+    button.textContent="Recheck project budget";
+  } catch {
+    report.textContent="Project usage unavailable. Try again.";
+  } finally {
+    button.disabled=false;
+  }
+}
 function fileHistory(issue) {
   const files=issue.attachments || [];
   const limits=issue.file_limits;
@@ -1243,6 +1267,10 @@ function fileHistory(issue) {
     <summary>Local files · ${groups.size}${pending?` <span class="file-pending"> · ${pending} awaiting review</span>`:""}</summary>
     <p>${files.length} of ${limits?.max_revisions??50} revision slots used · ${stored.toLocaleString()} bytes stored locally${stored<total?" · "+(total-stored).toLocaleString()+" bytes saved":""}</p>
     ${limits?`<p class="${limits.warning || limits.hold || !limits.enabled?"file-pending":""}">${limits.hold || !limits.enabled?"New files paused · ":limits.warning?"Near storage limit · ":""}${esc(limits.source)} · ${limits.max_file_mib} MiB per file · ${limits.max_issue_mib} MiB per issue · ${limits.reserve_mib} MiB free space required${limits.reserved_slots?" · "+limits.reserved_slots+" reserved for conflicts":""}</p>`:""}
+    ${limits?.max_project_mib && !window.dailiesSnapshot?`<div class="project-budget">
+      <button type="button" class="text-action" data-budget="${esc(issue.key)}">Check project budget</button>
+      <div role="status">${spaceSize(limits.max_project_mib*1048576)} for local attachments across this project</div>
+    </div>`:""}
     ${Array.from(groups.values(), revisions=>`<section>
       ${revisions.map(file=>`<div class="file-version">
         <div><strong>${esc(file.name)}</strong> <b class="${file.status==="candidate"?"file-pending":""}">${file.unavailable?"Unavailable":esc(titles[file.status]||"Current")}</b></div>
@@ -2721,6 +2749,7 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if(d.budget) return inspectBudget(button,d.budget);
   if(d.watch || button.id==="clear-watch") {
     if(!d.watch) watched.clear();
     else if(watched.has(d.watch)) watched.delete(d.watch);

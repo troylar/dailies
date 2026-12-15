@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Project budgets
+
+Set a local attachment budget across issues. Check remaining space in Local files before saving.
+
+`dailies attach APP-7 --limits`
+
+[Set a project limit](docs/web.md#project-attachment-budgets) · [#190](https://github.com/troylar/dailies/issues/190)
+
 ### Storage breakdown
 
 Inspect reusable database pages and see how much space attachments and profile photos occupy.

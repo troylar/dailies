@@ -14,6 +14,7 @@ BOUNDS = dict(
     max_file_mib=(1, 64),
     max_revisions=(1, 200),
     max_issue_mib=(1, 12800),
+    max_project_mib=(1, 2**32),
     reserve_mib=(0, 2**32),
     warn_percent=(1, 100),
 )
@@ -21,11 +22,14 @@ BOUNDS = dict(
 
 def validate(settings):
     policy.check(
-        isinstance(settings, dict) and not settings.keys() - DEFAULT.keys(), "Unknown attachment limit."
+        isinstance(settings, dict) and not settings.keys() - (DEFAULT.keys() | BOUNDS.keys()),
+        "Unknown attachment limit.",
     )
     values = DEFAULT | settings
     policy.check(type(values["enabled"]) is bool, "attachments.enabled must be true or false.")
     for name, (low, high) in BOUNDS.items():
+        if name not in values:
+            continue
         policy.check(
             type(values[name]) is int and low <= values[name] <= high,
             f"Choose an integer from {low} to {high} for attachments.{name}.",
@@ -35,11 +39,33 @@ def validate(settings):
 def baseline(required, candidate):
     values = DEFAULT | candidate
     for name, value in required.items():
-        ok = values[name] >= value if name == "reserve_mib" else values[name] <= value
+        ok = values[name] >= value if name == "reserve_mib" else name in values and values[name] <= value
         policy.check(ok, f"Attachment baseline would be weakened: {name}.")
 
 
-def effective(db, feature, now):
+def project_usage(db, project, cap, warn):
+    """Count retained local payloads in a single snapshot, never reading file bodies."""
+    stored = 0
+    for table in ("attachments", "file_blobs"):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            # Each inline legacy copy costs bytes. Pooled revisions hold an empty
+            # placeholder and share one row per issue and digest in file_blobs.
+            stored += db.execute(
+                f"""SELECT coalesce(sum(length(content)),0) FROM {table}
+                    WHERE feature IN (SELECT feature FROM summaries WHERE project=?)""",
+                (project,),
+            ).fetchone()[0]
+    limit = cap * MIB
+    return dict(
+        stored_bytes=stored,
+        limit_bytes=limit,
+        remaining_bytes=max(0, limit - stored),
+        over_bytes=max(0, stored - limit),
+        warning=stored * 100 >= limit * warn,
+    )
+
+
+def effective(db, feature, now, *, measure=True):
     binding = rollouts.current(db, feature.project)
     settings = feature.profile
     source = "Plan" if "attachments" in settings else "Defaults"
@@ -50,7 +76,12 @@ def effective(db, feature, now):
         settings = body["rules"]
         source = f"Rollout {body['rollout']}"
         hold = binding["hold"] or ("Policy expired" if now >= body["expires"] else None)
-    return dict(DEFAULT | settings.get("attachments", {}), source=source, hold=hold)
+    rules = dict(DEFAULT | settings.get("attachments", {}), source=source, hold=hold)
+    if measure and "max_project_mib" in rules:
+        rules["project_usage"] = project_usage(
+            db, feature.project, rules["max_project_mib"], rules["warn_percent"]
+        )
+    return rules
 
 
 def summary(rules, items):
@@ -81,6 +112,12 @@ def check(db, rules, items, size, shared, *, candidate=False, resolve=False, res
     )
     extra = 0 if shared else size
     require(report["stored_bytes"] + extra <= rules["max_issue_mib"] * MIB, "Issue storage limit reached.")
+    if "max_project_mib" in rules:
+        budget = rules["project_usage"]
+        require(
+            budget["stored_bytes"] + extra <= budget["limit_bytes"],
+            "Project attachment limit exceeded on this device. Check --limits before retrying.",
+        )
     file = db.execute("PRAGMA database_list").fetchone()[2]
     floor = max(reserve, rules["reserve_mib"])
     if file:

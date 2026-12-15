@@ -11,12 +11,24 @@ from contextlib import closing, redirect_stdout
 from datetime import date
 from importlib.util import find_spec
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import yaml
 
-from dailies import cli, dashboard, policy, recovery, reports, rollouts, sharing, vault
+from dailies import (
+    artifacts,
+    cli,
+    dashboard,
+    file_limits,
+    policy,
+    recovery,
+    reports,
+    rollouts,
+    sharing,
+    vault,
+    web,
+)
 from dailies.policy import ConfigError
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -77,6 +89,91 @@ class PolicyPilot(unittest.TestCase):
 
     def apply(self, store, path, **kw):
         return rollouts.activate(store, "Portal", path, **kw)
+
+    def test_project_budget_across_issues(self):
+        cap = dict(rules(), attachments={"max_project_mib": 2})
+        self.apply(self.a, self.bundle(41, cap, file="cap"), **self.first)
+        for key in ("A", "B", "C"):
+            self.a.write(key, "plan", "Sam", title=key, project="Other" if key == "C" else "Portal")
+
+        def usage():
+            return web.view(self.db, "view=attachment-budget&key=A", None, False)[2]["usage"]
+
+        self.assertEqual(usage()["stored_bytes"], 0)
+        self.assertIsNone(web.view(self.db, "view=attachment-budget&key=C", None, False)[2]["usage"])
+        sample = self.path / "file.txt"
+        sample.write_bytes(b"a" * file_limits.MIB)
+        for key in ("C", "A", "B", "A"):
+            self.a.write(key, "attach", "Sam", add=str(sample))
+        self.assertEqual(usage()["stored_bytes"], 2 * file_limits.MIB)
+        self.assertEqual(usage()["remaining_bytes"], 0)
+        self.assertTrue(usage()["warning"])
+        with patch.object(file_limits, "project_usage", side_effect=AssertionError):
+            web.view(self.db, "view=work&key=A", None, False)
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["attach", "A", "--limits"])
+            cli.main(["attach", "A", "--limits", "--json"])
+            self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["project_usage"], usage())
+            self.assertIn("0 bytes left", out.getvalue())
+        old = artifacts.listing(self.a.db, "A")[0]["id"]
+        sample.write_text("one more byte")
+        before = self.a.latest_sequence()
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            self.a.write("A", "attach", "Sam", add=str(sample), base=old, reason="Update")
+        self.assertEqual(self.a.latest_sequence(), before)
+        self.assertTrue(all(i["status"] == "current" for i in artifacts.listing(self.a.db, "A")))
+        self.apply(self.a, self.bundle(44, dict(rules("8"), attachments={"max_project_mib": 1})))
+        self.assertEqual(usage()["over_bytes"], file_limits.MIB)
+        with redirect_stdout(io.StringIO()) as out:
+            artifacts.budget(self.a, "A", None, False)
+            self.assertIn("bytes over limit", out.getvalue())
+            self.assertIn("New files paused", out.getvalue())
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            self.a.write("B", "attach", "Sam", add=str(sample))
+        self.assertEqual(artifacts.verified(self.a.db, "A", old), b"a" * file_limits.MIB)
+        self.a.write("A", "attach", "Sam", remove=old)
+        self.assertEqual(usage()["over_bytes"], file_limits.MIB)
+        self.a.write("A", "attach", "Sam", remove=artifacts.listing(self.a.db, "A")[0]["id"])
+        self.assertEqual(usage()["over_bytes"], 0)
+
+    def test_project_budget_race_and_legacy(self):
+        profile = dict(rules(), attachments={"max_project_mib": 1})
+        self.apply(self.a, self.bundle(41, profile, file="cap"), **self.first)
+        for key in ("A", "B"):
+            self.a.write(key, "plan", "Sam", title=key, project="Portal")
+        with self.a.db as db:
+            artifacts.ensure_table(db)
+            db.execute("INSERT INTO attachments VALUES('legacy','A','old.txt','digest',?)", (b"a",))
+        sample = self.path / "file.txt"
+        sample.write_bytes(b"a" * file_limits.MIB)
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            artifacts.budget(self.a, "B", sample, True)
+        sample.write_bytes(b"a" * (file_limits.MIB - 1))
+
+        barrier = Barrier(2)
+
+        def writer(key):
+            store = Store(self.db, clock=lambda: self.now)
+            with closing(store.db):
+                barrier.wait(10)
+                try:
+                    store.write(key, "attach", "Sam", add=str(sample))
+                except Error as exc:
+                    self.assertIn("Project attachment", str(exc))
+                    return False
+                return True
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(writer, ["A", "B"])), 1)
+        self.assertEqual(
+            file_limits.project_usage(self.a.db, "Portal", 1, 80)["stored_bytes"], file_limits.MIB
+        )
+        for candidate in (rules(), dict(rules(), attachments={"max_project_mib": 2})):
+            with self.assertRaisesRegex(ConfigError, "Attachment baseline"):
+                rollouts.enforce_baseline(profile, candidate)
+        for value in [None, True, 0, 2**32 + 1]:
+            with self.assertRaises(ConfigError):
+                policy.validate(dict(rules(), attachments={"max_project_mib": value}))
 
     def test_storage_rules_override_kept_delivery_profile(self):
         self.apply(self.a, self.one, **self.first)
