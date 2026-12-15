@@ -16,8 +16,13 @@ RELEASES = [
         date="2026-12-14",
         status="Preview",
         title="Keep blocker labels readable",
-        issues={"Attention layout": 73, "Issue updates": 75},
+        issues={"Attention layout": 73, "Issue updates": 75, "Sidebar priorities": 77},
         changes=[
+            (
+                "Sidebar priorities",
+                "Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.",
+                "dailies web",
+            ),
             (
                 "Issue updates",
                 "Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.",
@@ -339,7 +344,7 @@ def entry(f, e):
     if kind in labels:
         name = f"#{e['id']} {f.tasks[e['id']].name}" if e.get("id") else ""
         text = " · ".join(s for s in (name, e.get("outcome"), e.get("detail")) if s)
-        kind = labels[kind]
+        kind = "Check-in" if e.get("check_in") else labels[kind]
         if e.get("on"):
             kind = "Waiting on " + e["on"]
         if "wait_seconds" in e:

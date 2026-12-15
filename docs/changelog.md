@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Keep blocker labels readable** · 2026-12-14
 
+### Sidebar priorities
+
+Pin important issues, give low-priority work its own place, and record routine check-ins without moving older work up the sidebar.
+
+`dailies web`
+
+[Organize the issue list](web.md#sidebar-priority) · [#77](https://github.com/troylar/dailies/issues/77)
+
 ### Issue updates
 
 Scan event types, outcomes and sources in the handoff and timeline. Open long evidence, see recorded commits and linked tasks, and follow pull request links. Wait updates identify when a previous wait ended.

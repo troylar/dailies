@@ -31,6 +31,7 @@ const paths = {
   help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4 3q-1 .4-1 2M12 17v.1",
   people: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 20a8 6 0 0 1 16 0M17 5a4 4 0 0 1 0 7m2 3q3 1 3 5",
   link: "M9 15l6-6m-5-1 3-3a4.25 4.25 0 0 1 6 6l-3 3m-2 2-3 3a4.25 4.25 0 0 1-6-6l3-3",
+  pin: "M8 4h8l-2 5 3 4v2H7v-2l3-4-2-5Zm4 11v6",
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2",
   check: "m5 12 5 5L20 7",
   play: "M7 4v16l12-8Z",
@@ -161,6 +162,21 @@ function issueState(row) {
     ? '<span class="running-label"><i class="live-ring" aria-hidden="true"></i>Running</span>' : "";
   return running + (status ? `<span class="rail-status ${row.mine ? "warning" : tone(row.status)}">${esc(status)}</span>` : "");
 }
+const sidebarPriorities = {normal:"Normal order", pinned:"Pinned", deprioritized:"Deprioritized"};
+const demoPriorities = new Map();
+let savingPriority = false;
+function issuePriority(issue) {
+  return (data.demo ? demoPriorities.get(issue.key) : issue.priority) || "normal";
+}
+function priorityPicker(issue) {
+  const current = issuePriority(issue);
+  return `<label class="project priority-picker" title="Set this issue’s position in your sidebar">
+    <i>${icon("pin")}</i>
+    <select id="issue-priority" aria-label="Sidebar priority" aria-busy="${savingPriority}">
+      ${Object.entries(sidebarPriorities).map(([value, label]) =>
+        `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`).join("")}
+    </select><i>${icon("down")}</i></label>`;
+}
 function showList() {
   const { rows, projects, count, pageSize } = data;
   $("#count").textContent = count;
@@ -177,17 +193,25 @@ function showList() {
     renderedProjects = options;
   }
   project.value = current;
+
   const grouped = new Map();
+  const pinned = [], deprioritized = [];
   const byProject = sortControl.value === "project";
   for (const row of rows) {
-    const group = byProject ? row.project : "";
-    if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group).push(row);
+    const priority = view === "work" ? issuePriority(row) : "normal";
+    if (priority === "pinned") pinned.push(row);
+    else if (priority === "deprioritized") deprioritized.push(row);
+    else {
+      const group = byProject ? row.project || "Unassigned" : "";
+      if (!grouped.has(group)) grouped.set(group, []);
+      grouped.get(group).push(row);
+    }
   }
-  const groups = [...grouped]
+  const sections = [["Pinned", pinned], ...grouped, ["Deprioritized", deprioritized]];
+  const groups = sections.filter(([, members]) => members.length)
     .map(
       ([name, members]) => `
-    <section>${byProject ? "<h3>" + esc(name || "Unassigned") + "</h3>" : ""}
+    <section>${name ? "<h3>" + esc(name) + "</h3>" : ""}
     ${members
       .map(
         (
@@ -1393,7 +1417,9 @@ function render() {
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
+      ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
+    <div id="priority-message" role="status"></div>
     ${catchup(issue)}
     ${pickup(issue)}
     ${summary(issue)}
@@ -1508,6 +1534,42 @@ async function load(force = false) {
     if (request === controller) request = null;
   }
 }
+document.addEventListener("change", async (event) => {
+  const picker = event.target;
+  if (picker.id !== "issue-priority" || !data.issue) return;
+  const issue = data.issue;
+  if (savingPriority) {
+    picker.value = issuePriority(issue);
+    return;
+  }
+  const priority = picker.value;
+  if (data.demo) {
+    demoPriorities.set(issue.key, priority);
+    showList();
+    return;
+  }
+  savingPriority = true;
+  picker.setAttribute("aria-busy", "true");
+  try {
+    const reply = await fetch("/api/priority", {
+      method:"POST", headers:{"Content-Type":"application/json","X-Dailies":"1"},
+      body:JSON.stringify({key:issue.key, priority}),
+    });
+    if (!reply.ok) throw new Error();
+    if (priority === "pinned" && selected === issue.key) page = 0;
+    await load(true);
+  } catch {
+    if (selected === issue.key) {
+      const current = $("#issue-priority");
+      if (current) current.value = issuePriority(issue);
+      const message = $("#priority-message");
+      if (message) message.textContent = "Could not save sidebar priority. Try again.";
+    }
+  } finally {
+    savingPriority = false;
+    $("#issue-priority")?.setAttribute("aria-busy", "false");
+  }
+});
 function drawer(open) {
   document.body.classList.toggle("browse", open);
   if (open) $("#search").focus();

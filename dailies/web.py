@@ -17,6 +17,7 @@ from . import (
     changelog,
     hierarchy,
     preflight,
+    priorities,
     reports,
     repository_evidence,
     seen,
@@ -38,7 +39,7 @@ from .demo import (
 )
 from .demo import demo as seed_demo
 from .storage import Store
-from .tracker import Error, require, web_url
+from .tracker import Error, is_routine, require, web_url
 
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -54,7 +55,7 @@ def local_user():
     return os.environ.get("DAILIES_USER") or getpass.getuser()
 
 
-def portfolio(store, params, now, viewer, root):
+def portfolio(store, params, now, viewer, root, priorities_by_issue):
     """Page through summaries. Only replay events for the selected issue."""
     project = params.get("project", "")
     search = params.get("q", "").casefold().strip()
@@ -82,14 +83,23 @@ def portfolio(store, params, now, viewer, root):
     page = min(page, max(0, total - 1) // PAGE_SIZE)
     # A delayed import may have a newer sequence but an older event timestamp.
     # Order the entire filtered set before taking a page, with a deterministic tie break.
+    updated = "COALESCE(json_extract(body, '$.change_at'), json_extract(body, '$.updated'))"
+    sequence = "COALESCE(json_extract(body, '$.change_seq'), revision)"
     ordering = {
-        "recent": "json_extract(body, '$.updated') DESC, revision DESC",
-        "oldest": "json_extract(body, '$.updated') ASC, revision ASC",
-        "project": "project COLLATE NOCASE, project, json_extract(body, '$.updated') DESC, revision DESC",
+        "recent": f"{updated} DESC, {sequence} DESC",
+        "oldest": f"{updated} ASC, {sequence} ASC",
+        "project": f"project COLLATE NOCASE, project, {updated} DESC, {sequence} DESC",
     }
     sort = params.get("sort", "recent")
     require(sort in ordering, "Unknown issue order.")
-    query = f"SELECT feature,revision,body FROM summaries{where} ORDER BY {ordering[sort]} LIMIT ? OFFSET ?"
+    filter_values = values.copy()
+    rank = ""
+    if priorities_by_issue:
+        rank = """CASE WHEN feature IN (SELECT value FROM json_each(?)) THEN 0
+                      WHEN feature IN (SELECT value FROM json_each(?)) THEN 2 ELSE 1 END, """
+        for state in priorities.STATES:
+            values.append(json.dumps([key for key, value in priorities_by_issue.items() if value == state]))
+    query = f"SELECT feature,revision,body FROM summaries{where} ORDER BY {rank}{ordering[sort]} LIMIT ? OFFSET ?"
     records = store.db.execute(query, [*values, PAGE_SIZE, page * PAGE_SIZE])
     summaries = {key: dict(json.loads(body), sequence=seq) for key, seq, body in records}
     rows = reports.choose(summaries, False, now, preserve_order=True)
@@ -97,10 +107,10 @@ def portfolio(store, params, now, viewer, root):
     if mine and selected and selected not in summaries:
         # A change in order can move a matching issue off the current page.
         if not store.db.execute(
-            f"SELECT 1 FROM summaries{where} AND feature=?", [*values, selected]
+            f"SELECT 1 FROM summaries{where} AND feature=?", [*filter_values, selected]
         ).fetchone():
             selected = None
-    fields = ("key", "title", "project", "status", "done", "total", "updated")
+    fields = ("key", "title", "project", "status", "done", "total")
     return {
         "viewer": viewer,
         "waitingCount": count,
@@ -112,6 +122,8 @@ def portfolio(store, params, now, viewer, root):
         "rows": [
             dict(
                 {name: row[name] for name in fields},
+                updated=row.get("change_at", row["updated"]),
+                priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
                 running=bool(row["working"]) or row.get("tool_expires", 0) >= now,
                 mine=any(w["on"].casefold() == viewer.casefold() for w in row.get("requests", [])),
@@ -163,6 +175,13 @@ def view(
             ).fetchone()[0]
         viewer = "Riley" if sample else local_user()
         root = None if sample else seen.folder(path, source, viewer)
+        priority_enabled = mode == "work" and root is not None
+        saved_priorities = {}
+        if priority_enabled:
+            try:
+                saved_priorities = priorities.read(seen.folder(path, source, viewer, area="priorities"))
+            except (OSError, ValueError, RecursionError):
+                priority_enabled = False
         revision = (
             source,
             sequence,
@@ -171,11 +190,14 @@ def view(
             query,
             viewer,
             seen.version(root) if root else None,
+            priority_enabled,
+            saved_priorities,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
-        data = portfolio(store, params, now, viewer, root)
+        data = portfolio(store, params, now, viewer, root, saved_priorities)
+        data["priorityEnabled"] = priority_enabled
         selected = data.pop("selected")
         data["demo"] = sample
         data["now"] = now
@@ -228,6 +250,7 @@ def view(
             else:
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
                 detail["revision"] = len(feature.events)
+                detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = seen.details(store.db, root, feature, now)
                 detail["pickup"] = pickup(feature, detail["sessions"])
                 detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
@@ -264,7 +287,7 @@ def pickup(feature, sessions):
             "end": "step",
             "pr": "review",
         }.get(event["kind"])
-        if group and group not in latest:
+        if group and group not in latest and not is_routine(event):
             latest[group] = changelog.web_entry(feature, event, position)
             if group == "review":
                 latest[group]["label"] = "Pull request"
@@ -302,8 +325,8 @@ def edit_task(path, payload):
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
-        bookmark = self.path == "/api/seen" and not self.server.sample
-        if not bookmark and (not self.server.edit or self.path != "/api/task"):
+        personal = self.path in ("/api/seen", "/api/priority") and not self.server.sample
+        if not personal and (not self.server.edit or self.path != "/api/task"):
             self.send_error(404)
             return
         if (
@@ -318,8 +341,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             require(0 < length <= 32768, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
-            if bookmark:
+            if self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
+            elif self.path == "/api/priority":
+                priorities.save(self.server.database, local_user(), payload)
             else:
                 edit_task(self.server.database, payload)
         except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:

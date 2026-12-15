@@ -17,6 +17,10 @@ PR_STATES = ("draft", "open", "review", "changes", "approved", "merged", "closed
 LINK_TYPES = ("link", "pr", "branch", "commit", "build", "doc")
 
 
+def is_routine(event):
+    return event["kind"] == "pulse" or event.get("action") == "pulse" or event.get("check_in") is True
+
+
 def web_url(value):
     """Resolve GitHub PR shorthand or an explicit browser URL, never a guessed remote."""
     match = re.fullmatch(r"([\w.-]+/[\w.-]+)#([0-9]+)", value)
@@ -547,7 +551,8 @@ class Feature:
         if kind == "note":
             if data.get("id") is not None:
                 self.task(data["id"])
-            emit(id=data.get("id"), detail=data["detail"])
+            fields = {"check_in": True} if data.get("check_in") else {}
+            emit(id=data.get("id"), detail=data["detail"], **fields)
         if kind == "add":
             self._add(data, emit)
         if kind in ("start", "wait", "pause", "done", "result", "drop", "reopen"):

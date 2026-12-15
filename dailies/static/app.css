@@ -538,6 +538,17 @@ h1 {
   width: 16px;
   height: 16px;
 }
+.meta .priority-picker { margin: 0; }
+.priority-picker select {
+  padding: 5px 26px 5px 28px;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+.priority-picker i:first-child { left: 6px; }
+.priority-picker i:last-child { right: 6px; }
+#priority-message:not(:empty) { color: var(--tone-warn); margin-top: 8px; font-size: 13px; }
 #copy:hover {
   color: var(--green);
 }

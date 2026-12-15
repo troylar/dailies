@@ -273,6 +273,11 @@ Start here
             a.add_argument("--on", type=clean, help="who needs to respond, or me for the reporting user")
         if verb == "note":
             a.add_argument("--task", dest="id", type=int)
+            a.add_argument(
+                "--check-in",
+                action="store_true",
+                help="record a routine check without moving the issue up the sidebar",
+            )
         else:
             a.add_argument("id", type=int, metavar="TASK", nargs="?" if verb == "pause" else None)
         if verb == "result":
