@@ -296,6 +296,37 @@ WITHDRAWAL = [
 ]
 
 
+def discussion_sample():
+    with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        source = ROOT / "examples" / "client-discussion.yaml"
+        output = Path(tmp) / "discussion.html"
+        client_board.export(str(source), str(output), True)
+        return output.read_text(encoding="utf-8")
+
+
+def capture_discussion(browser, source):
+    page = browser.new_page(viewport={"width": 1160, "height": 820}, color_scheme="dark", offline=True)
+    page.set_content(source)
+    page.locator(".parent").press("Enter")
+    assert page.locator("#published-access").evaluate("node=>node===document.activeElement")
+    page.get_by_role("button", name="Reply to team · units").press("Enter")
+    assert page.locator("#note").evaluate("node=>node===document.activeElement")
+    page.locator("#note").fill("Yes, please show both.")
+    page.locator("#panel").screenshot(path=IMAGES / "client-discussion.png")
+    page.set_viewport_size({"width": 375, "height": 820})
+    page.locator(".open").last.press("Enter")
+    assert page.locator("#reply-context").is_hidden()
+    page.locator(".open").first.press("Enter")
+    assert page.locator("#note").input_value() == "Yes, please show both."
+    assert page.locator("#reply-label").inner_text() == "Replying to team · units"
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.locator("#add").press("Enter")
+    assert page.evaluate("feedbackNotes()") == [
+        {"story": "HB-38", "text": "Yes, please show both.", "replyTo": "units"}
+    ]
+    page.close()
+
+
 def receipt_sample():
     """Build the real handoff from the public example. No workspace access."""
     with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
@@ -352,6 +383,7 @@ def capture(pages, sample):
             else:
                 page.locator("pre").screenshot(path=path)
         capture_receipt(page, sample["client-receipt"])
+        capture_discussion(browser, sample["client-discussion"])
         browser_page = browser.new_page(
             viewport={"width": 1440, "height": 1080},
             locale="en-US",
@@ -661,10 +693,12 @@ def main():
     pages = dict(sources())
     sample = browser_sample()
     sample["client-receipt"] = receipt_sample()
+    sample["client-discussion"] = discussion_sample()
     if args.refresh:
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
     pages["client-receipt"] = sample["client-receipt"]
+    pages["client-discussion"] = sample["client-discussion"]
     assets = {route: sample[route] for route in web.ASSETS}
     for name in (
         "web",

@@ -1,0 +1,27 @@
+name: Harbor / Booking portal
+revision: 14
+stories:
+  - id: HB-38
+    title: Show accessible rooms
+    status: Needs your input
+    description: Help guests find a room they can enter comfortably.
+    update: We can add door widths to the search results.
+    note: ""
+    messages:
+      - id: access
+        author: client
+        text: Can guests check the door width before booking?
+      - id: units
+        author: team
+        replyTo: access
+        text: Should we show measurements in both inches and centimeters?
+  - id: HB-41
+    title: Change a reservation
+    status: In review
+    description: Let guests change the arrival date online.
+    update: We are checking the price difference before confirmation.
+    note: ""
+    messages:
+      - id: credit
+        author: team
+        text: Should the confirmation show a credit when the new stay costs less?

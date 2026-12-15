@@ -64,6 +64,30 @@ def text(value: object, limit: int, *, optional: bool = False) -> bool:
     return (optional and value == "") or (policy.label(value) and len(value) <= limit)
 
 
+def validate_messages(messages: object, published: set[str]) -> None:
+    """A reply must follow its parent on this story. IDs identify one message per board."""
+    require(isinstance(messages, list) and len(messages) <= 20, "Use up to 20 shared messages per story.")
+    earlier = set()
+    for row in messages:
+        require(
+            isinstance(row, dict)
+            and row.keys() - {"replyTo"} == {"id", "author", "text"}
+            and isinstance(row["id"], str)
+            and ID.fullmatch(row["id"])
+            and row["id"] not in published
+            and row["author"] in ("client", "team")
+            and text(row["text"], 800),
+            "Choose a unique message ID, client or team author and up to 800 printable characters.",
+        )
+        if "replyTo" in row:
+            require(
+                isinstance(row["replyTo"], str) and row["replyTo"] in earlier,
+                "Reply to an earlier message on the same story.",
+            )
+        earlier.add(row["id"])
+        published.add(row["id"])
+
+
 def read(file: Path) -> dict:
     with file.open("rb") as stream:
         body = stream.read(65_537)
@@ -84,11 +108,13 @@ def read(file: Path) -> dict:
     stories = document["stories"]
     require(isinstance(stories, list) and 1 <= len(stories) <= 40, "Provide 1–40 curated stories.")
     ids = set()
+    published = set()
     for story in stories:
         require(
-            isinstance(story, dict) and story.keys() == FIELDS,
+            isinstance(story, dict) and story.keys() - {"messages"} == FIELDS,
             "Each story needs id, title, status, description, update and note.",
         )
+        validate_messages(story.get("messages", []), published)
         ident = story["id"]
         require(
             isinstance(ident, str) and ID.fullmatch(ident) and ident not in ids,
@@ -271,6 +297,14 @@ def screenshot(encoded: object) -> bytes:
         raise policy.ConfigError(message) from exc
 
 
+def reply_label(item: dict) -> str:
+    """Review context comes only from the matching, curated board."""
+    if "replyTo" not in item:
+        return ""
+    context = item["context"]
+    return f"Reply to {context['author']} · {item['replyTo']} · {context['text']}"
+
+
 def review_html(board: dict, items: list, images: dict) -> str:
     escape = html.escape
     rows = []
@@ -279,9 +313,11 @@ def review_html(board: dict, items: list, images: dict) -> str:
         if index in images:
             data = base64.b64encode(images[index]).decode("ascii")
             picture = f'<img alt="Client screenshot for {escape(item["story"])}" src="data:image/png;base64,{data}">'
+        label = reply_label(item)
+        context = f"<p><b>{escape(label)}</b></p>" if label else ""
         rows.append(
             f"<article><h2>{escape(item['story'])} · {escape(item['title'])}</h2>"
-            f"<p>{escape(item['text'])}</p>{picture}</article>"
+            f"{context}<p>{escape(item['text'])}</p>{picture}</article>"
         )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
@@ -318,22 +354,27 @@ def feedback(
         isinstance(document, dict)
         and document.keys() == {"version", "board", "baseRevision", "boardDigest", "notes"}
         and type(document["version"]) is int
-        and document["version"] in (1, 2),
+        and document["version"] in (1, 2, 3),
         "Download feedback from a client board.",
     )
     check_board(document, board)
     notes = document["notes"]
     require(isinstance(notes, list) and 1 <= len(notes) <= 20, "Provide 1–20 client notes.")
     titles = {story["id"]: story["title"] for story in board["stories"]}
+    messages = {
+        (story["id"], row["id"]): row for story in board["stories"] for row in story.get("messages", [])
+    }
+    allowed = {"story", "text"}
+    if document["version"] >= 2:
+        allowed.add("screenshot")
+    if document["version"] == 3:
+        allowed.add("replyTo")
     items = []
     images = {}
     for index, entry in enumerate(notes):
         require(
             isinstance(entry, dict)
-            and (
-                entry.keys() == {"story", "text"}
-                or (document["version"] == 2 and entry.keys() == {"story", "text", "screenshot"})
-            )
+            and {"story", "text"} <= entry.keys() <= allowed
             and isinstance(entry["story"], str)
             and entry["story"] in titles,
             "Each note must name one story on the exported board.",
@@ -349,6 +390,14 @@ def feedback(
             "Include a screenshot or up to 1,200 printable note characters. Line breaks are allowed.",
         )
         item = dict(story=entry["story"], title=titles[entry["story"]], text=value)
+        if "replyTo" in entry:
+            target = entry["replyTo"]
+            require(
+                isinstance(target, str) and (item["story"], target) in messages,
+                "Reply to a published message on the selected story.",
+            )
+            parent = messages[item["story"], target]
+            item.update(replyTo=target, context=dict(author=parent["author"], text=parent["text"]))
         if "screenshot" in entry:
             require(len(images) < 3, "Provide at most three screenshots per feedback file.")
             images[index] = screenshot(entry["screenshot"])
@@ -390,6 +439,8 @@ def feedback(
         print(f"{board['name']} · revision {board['revision']} · client feedback")
         for item in items:
             print(f"  {item['story']} · {item['title']}")
+            if label := reply_label(item):
+                print(f"    {label}")
             for line in item["text"].split("\n"):
                 print(f"    {line}")
             if "screenshot" in item:
@@ -402,10 +453,12 @@ def describe_link(result: dict) -> str:
     if "message" in result:
         state = "Already linked" if result.get("duplicate") else "Linked"
         return f"{state} · {result['issue']} · {result['link']}"
+    label = reply_label(result)
+    context = f"{label}\n" if label else ""
     image = " · Includes screenshot" if result.get("screenshot") else ""
     return (
         f"Link preview · {result['story']} → {result['issue']}{image}\n"
-        f"{result['text']}\nReview digest · {result['digest']}"
+        f"{context}{result['text']}\nReview digest · {result['digest']}"
     )
 
 
@@ -461,6 +514,8 @@ def record_feedback(store, feature, at, actor, *, user, feedback_revision, item,
         changes = feature.change("record", at, actor, user, topic=artifacts.TOPIC, payload=stored)
         changes[0].update(detail="Client feedback screenshot", check_in=True)
     title = f"Client feedback · {item['story']} · board revision {feedback_revision}"
+    if "replyTo" in item:
+        title += f" · reply to {item['replyTo']}"
     body = item["text"].strip() or "Client screenshot"
     message = discussions.change(
         store.db,

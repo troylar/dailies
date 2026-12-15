@@ -114,6 +114,44 @@ Use `--receipt PREVIOUS REQUEST` only for the same audience and the exact next b
 
 The receipt lists the previous revision and moved stories with their IDs, titles and old and new ranks. With `--json`, read `receipt.previous` and `receipt.moves`. The request and feedback formats stay the same. The receipt compares files. Confirm the decision maker and recipient through your existing process before sharing. Anyone with the HTML can read its contents.
 
+### Reply to a client or team message
+
+A guest asks whether a wheelchair will fit through the door. The team asks which units to display. To respond to that question, choose **Reply** beside the team message, write your answer, and choose **Add reply**. **In reply to** takes you to the earlier message. **Cancel reply** keeps your draft and screenshot as a new note.
+
+![The team asks which measurements to display and the client drafts a reply](images/client-discussion.png)
+
+Try the booking example offline.
+
+<!-- walkthrough -->
+```sh
+dailies client-board examples/client-discussion.yaml -o discussion.html
+```
+
+Open `discussion.html`, reply to **Team · units**, then choose **Download feedback**. Send the file through the approved channel. The reviewer uses the same YAML the client received.
+
+```sh
+dailies client-feedback examples/client-discussion.yaml dailies-client-feedback.json --report review.html
+```
+
+**Preparing the next board.** Copy only messages approved for this audience into the story's optional `messages` list. Use a fresh revision when content changes. Keep the existing `note` field, even if it is empty. To continue an exchange, give the approved response a stable ID, keep its parent on the story and add your next question.
+
+```yaml
+messages:
+  - id: access
+    author: client
+    text: Can guests check the door width before booking?
+  - id: units
+    author: team
+    replyTo: access
+    text: Should we show measurements in both inches and centimeters?
+```
+
+- Use up to 20 messages per story with 1–800 printable characters per message. Each ID must be unique across the board and contain 1–32 letters from A–Z or a–z, digits, dashes or underscores. A parent must appear earlier on the same story.
+- The labels `client` and `team` describe the exchange. They do not authenticate anyone. Everyone with the HTML can read all included stories and messages. Use separate curated boards for audiences with different access.
+- Each story keeps its own draft and reply target in the open tab. Finish the reply and download feedback before leaving. A locally added note becomes a reply target only if the team publishes it with an ID in the next board.
+- A download with replies uses feedback version 3 and carries `replyTo` only on replies. It excludes the parent text. Ordinary notes still use version 2. The review command reads versions 1–3 and resolves the quoted message from the exact matching board. In review JSON, look for `replyTo` and `context` on each reply.
+- Check the quoted parent before accepting a local link. The new discussion records the story ID, board revision and parent ID in its title. The body contains only the client's feedback. If a message is missing or the revision changed, recover the original board before reviewing the file.
+
 ### Return notes from an offline board
 
 Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text.

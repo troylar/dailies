@@ -250,6 +250,88 @@ class ClientBoard(unittest.TestCase):
         self.assertFalse(self.db.exists())
         return out.getvalue()
 
+    def conversation(self):
+        messages = [
+            dict(id="door", author="client", text="Will a wheelchair fit?"),
+            dict(id="width", author="team", text="Show the width in <cm>?", replyTo="door"),
+        ]
+        self.document["stories"][2]["messages"] = messages
+        return messages
+
+    def test_scoped_reply_review_and_link(self):
+        from contextlib import closing
+
+        from dailies import discussions
+        from dailies.storage import Store
+
+        messages = self.conversation()
+        self.run_export()
+        note = dict(story="HB-38", text="Yes please", replyTo="width")
+        request = self.feedback(version=3, notes=[note, dict(story="HB-52", text="Later")])
+        result = json.loads(
+            self.read_feedback(request, "--report", str(self.root / "review.html"), "--json")
+        )
+        reply, other = result["notes"]
+        self.assertEqual(reply["replyTo"], "width")
+        self.assertNotIn("replyTo", other)
+        self.assertIn("Show the width in &lt;cm&gt;?", (self.root / "review.html").read_text())
+        for output in (self.read_feedback(request), self.link_feedback(request, output_json=False)):
+            self.assertIn("Reply to team · width", output)
+            self.assertIn(messages[1]["text"], output)
+        preview = self.link_feedback(request)
+        self.assertFalse(self.db.exists())
+        with closing((store := Store(self.db)).db):
+            store.write("WORK-1", "plan", "Reviewer", title="Issue under review")
+            linked = self.link_feedback(request, "--accept", preview["digest"])
+            recorded = discussions.get(store.db, "WORK-1", linked["message"])
+            self.assertIn("width", recorded["title"])
+            self.assertEqual(recorded["text"], "Yes please")
+            self.feedback(version=3, notes=[dict(note, replyTo="door")])
+            with self.assertRaisesRegex(Error, "digest changed"):
+                self.link_feedback(request, "--accept", preview["digest"])
+        messages[1]["text"] = "A different question"
+        with self.assertRaisesRegex(Error, "different board"):
+            self.read_feedback(request)
+
+    def test_reject_unpublished_message_targets(self):
+        self.conversation()
+        for version, story, target in [
+            (2, "HB-38", "width"),
+            (3, "HB-52", "width"),
+            (3, "HB-38", "missing"),
+            (3, "HB-38", []),
+        ]:
+            request = self.feedback(version=version, notes=[dict(story=story, text="Yes", replyTo=target)])
+            with self.assertRaises(Error):
+                self.read_feedback(request)
+        self.assertFalse(self.db.exists())
+
+    def test_validate_curated_messages(self):
+        messages = self.conversation()
+        original = messages[0]
+        for invalid in (
+            None,
+            [original] * 21,
+            [original, original],
+            [messages[1]],
+            [dict(original, author="admin")],
+            [dict(original, replyTo="door")],
+            [dict(original, text="")],
+            [dict(original, id="!")],
+            [dict(original, internal="private")],
+            [dict(original, author=[])],
+            [dict(original, replyTo=[])],
+            [None],
+        ):
+            self.document["stories"][2]["messages"] = invalid
+            with self.assertRaises(Error):
+                self.run_export()
+        self.document["stories"][2]["messages"] = messages
+        self.document["stories"][0]["messages"] = [original]
+        with self.assertRaises(Error):
+            self.run_export()
+        self.assertFalse(self.output.exists())
+
     def test_feedback_displays_story_and_handles_multiline_text(self):
         request = self.feedback()
         self.assertIn("    Include the unit.", self.read_feedback(request))

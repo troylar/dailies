@@ -28,6 +28,14 @@ main{overflow-wrap:anywhere}
 #moves b{font-variant-numeric:tabular-nums}
 #moves small{display:block;color:var(--quiet)}
 #practice{color:var(--warn);font-weight:650}
+.message{padding:10px 0;border-top:1px solid var(--line)}
+.message .pair small{font-weight:650;color:var(--ink)}
+.message .pair button{padding:4px 8px}
+.message .parent{display:block;color:var(--green);padding:3px 0;text-align:left;min-height:32px;font-weight:500}
+.message:focus{outline:2px solid var(--green);outline-offset:2px}
+#reply-context{border-left:3px solid var(--green);padding:8px 12px;background:var(--paper);margin-bottom:12px}
+#reply-context p{margin:4px 0 0;max-height:7em;overflow:auto}
+#reply-context[hidden]{display:none}
 </style>
 <header><div><b><i>❯</i> Dailies</b><small>Client priorities · Offline</small></div></header>
 <main><div class="label" id="board-name"></div><div class="bar"><h1>What comes next?</h1><div><button id="reset">Reset order</button> <button class="primary" id="request" disabled>Review order</button></div></div>
@@ -59,7 +67,8 @@ main{overflow-wrap:anywhere}
 <p class="demo">This board is offline. Download requests and feedback before closing the tab, then share the files with your team.</p></section>
 <article id="panel" tabindex="-1"><div class="pair"><span id="code" class="label"></span><span id="delivery"></span></div><h2 id="title"></h2><p id="why"></p>
 <b>Team update</b><p id="update"></p><hr><div class="pair"><b>Shared notes</b><button id="feedback" disabled>Download feedback</button></div><div id="updates"></div>
-<label for="note" class="label">Your note</label><textarea id="note" maxlength="1200" rows="3" placeholder="Describe what would help…"></textarea>
+<div id="reply-context" hidden><div class="pair"><b id="reply-label"></b><button id="cancel-reply">Cancel reply</button></div><p id="reply-text"></p></div>
+<label for="note" class="label" id="note-label">Your note</label><textarea id="note" maxlength="1200" rows="3" placeholder="Describe what would help…"></textarea>
 <div id="example" hidden></div><p id="attachment-status" role="status"></p>
 <div class="pair"><input id="attachment" type="file" accept="image/png,image/jpeg" hidden><button id="attach">+ Screenshot</button><button id="add" class="primary" disabled>Add note</button></div></article></div></main>
 <script>
@@ -156,25 +165,64 @@ function move(from,to){
  el("receipt").textContent=stories[i][1]+" moved to position "+(to+1)+". The delivery schedule is unchanged.";
  render(i);
 }
+function replyTo(id){
+ drafts[current].replyTo=id;
+ edit();
+ el("note").focus();
+}
+function renderMessage(note){
+ const row=document.createElement("div"),header=document.createElement("div");
+ row.className=note.id||note.replyTo?"message":"";
+ header.className="pair";
+ const author=document.createElement("small");
+ author.textContent=note.id?(note.author==="team"?"Team":"Client")+" · "+note.id:note.author;
+ header.append(author);
+ if(note.id){
+  row.id="published-"+note.id;
+  row.tabIndex=-1;
+  const reply=document.createElement("button");
+  reply.textContent="Reply";
+  reply.setAttribute("aria-label","Reply to "+note.author+" · "+note.id);
+  reply.onclick=()=>replyTo(note.id);
+  header.append(reply);
+ }
+ row.append(header);
+ if(note.replyTo){
+  const parent=document.createElement("button");
+  parent.className="parent";
+  parent.textContent="↰ In reply to "+note.replyTo;
+  parent.onclick=()=>el("published-"+note.replyTo).focus();
+  row.append(parent);
+ }
+ const text=document.createElement("p");
+ text.textContent=note.text;
+ row.append(text);
+ if(note.file)row.append(imageNode(note.file));
+ el("updates").append(row);
+}
+el("cancel-reply").onclick=()=>replyTo(null);
 function detail(){
  const [key,title,state,why,update]=stories[current];
  el("code").textContent=key;el("title").textContent=title;el("why").textContent=why;el("update").textContent=update;
  el("delivery").textContent=state;el("delivery").className=state==="Needs your input"?"warn":"delivery";
  el("updates").replaceChildren();
- notes[current].forEach(note=>{
- const author=document.createElement("small");author.textContent=note.author;const p=document.createElement("p");p.textContent=note.text;
- el("updates").append(author,p);
- if(note.file)el("updates").append(imageNode(note.file))
- }); el("note").value=drafts[current].text;edit();
+ notes[current].forEach(renderMessage);
+ el("note").value=drafts[current].text;edit();
 }
 function feedbackNotes(){
  return notes.flatMap((entries,index)=>entries.filter(note=>note.local && (note.text.trim() || note.file)).map(note=>({
-  story:stories[index][0],text:note.text.trim(),...(note.file?{screenshot:note.file.split(",")[1]}:{})
+  story:stories[index][0],text:note.text.trim(),...(note.replyTo?{replyTo:note.replyTo}:{}),...(note.file?{screenshot:note.file.split(",")[1]}:{})
  })));
 }
 
 function edit(){
  const draft=drafts[current];
+ const parent=draft.replyTo&&notes[current].find(note=>note.id===draft.replyTo);
+ el("reply-context").hidden=!parent;
+ el("reply-label").textContent=parent?"Replying to "+parent.author+" · "+parent.id:"";
+ el("reply-text").textContent=parent?parent.text:"";
+ el("note-label").textContent=parent?"Your reply":"Your note";
+ el("add").textContent=parent?"Add reply":"Add note";
  draft.text=el("note").value.replaceAll("\t"," ");
  const saved=notes.flat().filter(note=>note.local);
  el("add").disabled=draft.loading || (!draft.text.trim()&&!draft.file) || saved.length>=20 ||
@@ -240,7 +288,7 @@ el("feedback").onclick=()=>{
  const items=feedbackNotes();
  if(!items.length)return;
  downloadJSON("dailies-client-feedback.json",{
-  version:2,board:board.name,baseRevision:board.revision,boardDigest:board.digest,notes:items
+  version:items.some(item=>item.replyTo)?3:2,board:board.name,baseRevision:board.revision,boardDigest:board.digest,notes:items
  });
  el("receipt").textContent="Feedback downloaded for exported revision "+board.revision+".";
 };
@@ -325,7 +373,10 @@ el("reset").onclick=()=>{
  el("receipt").textContent="Original order restored. Your notes are unchanged.";
 };
 current=0;
-notes=stories.map(story=>story[5]?[{author:"Shared note",text:story[5]}]:[]);
+notes=board.stories.map(story=>[
+ ...(story.note?[{author:"Shared note",text:story.note}]:[]),
+ ...(story.messages||[])
+]);
 drafts=stories.map(()=>({text:"",file:false}));
 resetOrder();
 detail();

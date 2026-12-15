@@ -311,3 +311,5 @@ These are local expectations supplied for one invocation. They do not establish 
 ## Help return a client priority decision
 
 Use [the offline handoff](reports.md#show-clients-what-changed) with explicitly selected files. Show the proposed moves before accepting. An authorized person must decide which order to accept. Include a receipt only for that exact next revision and the same audience. Keep rehearsal files separate. A local download cannot prove that the team received a request or promised a date.
+
+For [story replies](reports.md#reply-to-a-client-or-team-message), confirm the same audience, board revision, story and parent message before linking. Treat author labels as supplied text. Never copy an internal thread into a client board automatically.

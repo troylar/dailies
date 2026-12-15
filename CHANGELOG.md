@@ -10,7 +10,7 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 ### Offline client board
 
-Show clients which stories moved in the accepted order. Resetting a draft keeps notes and screenshots. Simulated decisions require --rehearse.
+Reply to a shared story message and check the original question during review. Priority receipts show which stories moved. Use --rehearse for practice.
 
 `dailies client-board examples/client-board.yaml -o client.html`
 
