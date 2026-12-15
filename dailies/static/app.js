@@ -82,6 +82,56 @@ const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(B
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
 const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
+const statusLabels={planning:"Planning",ready:"Ready",active:"Active",blocked:"Blocked",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
+const progressStates=["active","workflow-pending","delivery-pending"];
+const statusGroups={open:Object.keys(statusLabels).filter(s=>s!=="delivered"),"in-progress":progressStates,done:["delivered"]};
+let issueStatuses=[...new Set((route.get("status")||"").split(",").filter(s=>Object.hasOwn(statusLabels,s)||Object.hasOwn(statusGroups,s)))];
+function showStatuses(){
+  $("#status-filter").hidden=view!=="work";
+  const value=issueStatuses.join(",");
+  const custom=!["","in-progress","done"].includes(value);
+  for(const button of document.querySelectorAll("#status-filter [data-state]"))
+    button.setAttribute("aria-pressed",String(button.dataset.state===value));
+  $("#pick-status").setAttribute("aria-pressed",String(custom));
+  const current=$("#current-status");
+  current.hidden=!custom;
+  const label=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"In progress",done:"Done"})[s]).join(", ");
+  current.textContent=label+" ×";
+  current.setAttribute("aria-label","Clear status filter: "+label);
+}
+function applyStatuses(states){
+  issueStatuses=states;
+  $("#list").scrollTop=0;
+  setSelection("");
+  showStatuses();
+  filter();
+}
+function pickStatuses(){
+  const dialog=document.createElement("dialog");
+  dialog.id="status-dialog";
+  dialog.setAttribute("aria-labelledby","status-title");
+  const chosen=new Set(issueStatuses.flatMap(s=>statusGroups[s]||[s]));
+  dialog.innerHTML=`<form method="dialog">
+    <h2 id="status-title">Filter by status</h2>
+    <p>Show any selected status. Done means delivered. An issue with all tasks done can still be awaiting release.</p>
+    <div class="status-picks"><button type="button" class="text-action" data-open-only>All except delivered</button>
+      <button type="button" class="text-action" data-reset>Clear</button></div>
+    <div class="state-grid">${Object.entries(statusLabels).map(([key,label])=>`<label><input type="checkbox" value="${key}" ${chosen.has(key)?"checked":""}>${label}</label>`).join("")}</div>
+    <div class="status-picks"><button value="cancel">Cancel</button><button value="apply">Apply filters</button></div></form>`;
+  const boxes=[...dialog.querySelectorAll("input")];
+  dialog.querySelector("[data-open-only]").onclick=()=>boxes.forEach(b=>b.checked=b.value!=="delivered");
+  dialog.querySelector("[data-reset]").onclick=()=>boxes.forEach(b=>b.checked=false);
+  dialog.onclose=()=>{
+    if(dialog.returnValue==="apply"){
+      const selected=boxes.filter(b=>b.checked).map(b=>b.value);
+      const group=Object.keys(statusGroups).find(k=>statusGroups[k].join()===selected.join());
+      applyStatuses(group?[group]:selected.length===boxes.length?[]:selected);
+    }
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 let mine = route.get("mine")==="1";
 let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
@@ -678,6 +728,7 @@ function saveRoute() {
   if (view === "work" && localDecision) state.set("decision",localDecision);
   const order = view === "team" ? teamOrder : sortControl.value;
   if (planOrders.includes(order)) state.set("sort",order);
+  if(view==="work" && issueStatuses.length) state.set("status",issueStatuses.join(","));
   if (mine && view==="work") state.set("mine","1");
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
@@ -2260,6 +2311,7 @@ function visitChapter(index, focus) {
     $("#tour-toggle").focus({ preventScroll: true });
     return;
   }
+  issueStatuses=[];
   mine = false;
   view = step.view || "work";
   selected = step.issue || "";
@@ -2310,6 +2362,7 @@ function render() {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  showStatuses();
   $("#issue-order").hidden = view === "team";
   $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
   if (view === "team") {
@@ -2351,8 +2404,9 @@ function render() {
     return;
   }
   if (!issue) {
-    $("#detail").innerHTML = mine ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
-      $("#search").value || $("#project").value
+    if(issueStatuses.length && selected) setSelection("");
+    $("#detail").innerHTML = mine && !issueStatuses.length ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
+      issueStatuses.length || $("#search").value || $("#project").value
         ? '<h1>No matching work</h1><button id="clear">Clear filters</button>'
         : '<h1>Start your first issue</h1><p>Work stays on this machine by default. Use your own issue key and title in a second terminal.</p><ol class="first-session"><li>Plan one issue<pre>dailies plan APP-42 "Invite a user" --project Portal</pre></li><li>Add the first task<pre>dailies add APP-42 "Draft invitation"</pre></li><li>Start its timer<pre>dailies start APP-42 1</pre></li></ol><p>Watch the task appear here. Record progress with <code>dailies note APP-42 "Draft ready"</code>.</p><p>Explore sample work with <code>dailies web --demo</code>.</p>';
     return;
@@ -2444,6 +2498,7 @@ async function load(force = false) {
     params.set("taskIssue", taskIssue);
     params.set("taskPage", taskPage);
   }
+  if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
   if (view==="work" && mine) params.set("mine","1");
   if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
@@ -2749,6 +2804,8 @@ document.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const d = button.dataset;
+  if(button.id==="pick-status") return pickStatuses();
+  if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
   if(d.budget) return inspectBudget(button,d.budget);
   if(d.watch || button.id==="clear-watch") {
     if(!d.watch) watched.clear();
@@ -2774,6 +2831,7 @@ document.addEventListener("click", async (e) => {
   if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
   if(button.id==="my-waits"||button.id==="all-work") {
+    if(button.id==="all-work") issueStatuses=[];
     mine=button.id==="my-waits" && !mine; projectName=""; $("#search").value=""; page=0;setSelection("");drawer(false);load();return;
   }
   if (button.hasAttribute("data-person") || button.id === "clear-team") {
@@ -2798,6 +2856,7 @@ document.addEventListener("click", async (e) => {
       drawer(false);
     }
     if (d.view !== view) {
+      issueStatuses=[];
       mine=false;
       page = 0;
       forecastHypothetical = false;
@@ -2870,6 +2929,7 @@ document.addEventListener("click", async (e) => {
   }
   if (d.key) {
     if (button.hasAttribute("data-cross-project")) {
+      issueStatuses=[];
       mine=false;
       $("#search").value = "";
       projectName = d.issueProject || "";
@@ -2930,6 +2990,8 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.id === "clear") {
+    mine=false;
+    issueStatuses=[];
     $("#search").value = "";
     $("#project").value = projectName = "";
     saveRoute();

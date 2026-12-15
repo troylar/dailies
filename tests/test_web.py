@@ -61,6 +61,42 @@ class WebTests(unittest.TestCase):
             self.assertEqual(issue["status"], "active")
             self.assertEqual(issue["at"], started)
 
+    def test_status_filter_before_paging_and_live_expiry(self):
+        store = Store(self.path)
+        with closing(store.db), patch.object(web, "PAGE_SIZE", 1):
+            for key in ("A", "B", "C", "D"):
+                store.write(
+                    key, "plan", "Sam", title="Account " + key, project="Design" if key != "D" else "Other"
+                )
+                store.write(key, "add", "Sam", name="Review")
+            store.write("A", "done", "Sam", id=1)
+            store.write("B", "stages", "Sam", names=["release"])
+            store.write("B", "done", "Sam", id=1)
+            store.write("C", "start", "Sam", id=1)
+
+            def read(query):
+                return web.view(self.path, query, None, False)[2]
+
+            self.assertEqual(read("status=done")["count"], 0)
+            self.assertEqual(read("status=tasks-done")["issue"]["key"], "A")
+            self.assertEqual(read("status=in-progress")["count"], 2)
+            self.assertEqual(read("status=in-progress&key=D")["issue"]["key"], "C")
+            self.assertEqual(read("status=in-progress&key=B")["issue"]["key"], "B")
+            self.assertEqual(read("status=active,ready&project=Design&q=Account")["count"], 1)
+            self.assertEqual(read("status=open&sort=oldest&page=2")["issue"]["key"], "B")
+            with patch.object(web.time, "time", return_value=store.clock() + 86400):
+                self.assertEqual(read("status=stale")["issue"]["key"], "C")
+                self.assertEqual(read("status=active")["count"], 0)
+            store.write("B", "stage", "Sam", name="release")
+            self.assertEqual(read("status=in-progress&page=1&key=B")["page"], 0)
+            self.assertEqual(read("status=done")["issue"]["key"], "B")
+            self.assertEqual(read("status=open")["count"], 3)
+            with self.assertRaisesRegex(Error, "Unknown issue status"):
+                read("status=made-up")
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+                cli.main(["list", "--status", "done", "--status", "tasks-done", "--json"])
+                self.assertEqual({row["key"] for row in json.loads(out.getvalue())}, {"A", "B"})
+
     def test_sidebar_orders_all_projects_before_paging(self):
         writer = Store(self.path)
         with closing(writer.db), patch.object(web, "PAGE_SIZE", 2):

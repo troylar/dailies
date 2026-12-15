@@ -94,6 +94,20 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
             lambda body: web_activity.matches(json.loads(body), search),
         )
         where += (" AND " if where else " WHERE ") + "matches(body)"
+    filters = params.get("status", "") if params.get("view", "work") == "work" else ""
+    if filters:
+        statuses = reports.status_selection(filters.split(","))
+        # Mirror reports.choose before pagination. An expired timer can
+        # change status without another event arriving.
+        where += (
+            (" AND " if where else " WHERE ")
+            + """
+            CASE WHEN json_extract(body,'$.status') != 'paused' AND (
+                EXISTS(SELECT 1 FROM json_each(body,'$.running') WHERE json_extract(value,'$.expires') < ?)
+                OR EXISTS(SELECT 1 FROM json_each(body,'$.steps') WHERE json_extract(value,'$.expires') < ?)
+            ) THEN 'stale' ELSE json_extract(body,'$.status') END IN (SELECT value FROM json_each(?))"""
+        )
+        values.extend([now, now, json.dumps(sorted(statuses))])
     total = store.db.execute("SELECT count(*) FROM summaries" + where, values).fetchone()[0]
     # A resolved request can remove the last row on the page during live refresh.
     page = min(page, max(0, total - 1) // PAGE_SIZE)
@@ -124,7 +138,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
     summaries = {key: dict(json.loads(body), sequence=seq) for key, seq, body in records}
     rows = reports.choose(summaries, False, now, preserve_order=True)
     selected = params.get("key")
-    if mine and selected and selected not in summaries:
+    if (mine or filters) and selected and selected not in summaries:
         # A change in order can move a matching issue off the current page.
         if not store.db.execute(
             f"SELECT 1 FROM summaries{where} AND feature=?", [*filter_values, selected]

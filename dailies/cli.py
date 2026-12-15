@@ -469,6 +469,11 @@ Start here
     a.add_argument("--page", type=int, default=1)
     a = cmd("list", "Show all features", False)
     filters(a)
+    from .reports import STATUS_FILTERS
+
+    a.add_argument(
+        "--status", choices=STATUS_FILTERS, action="append", help="repeat to include any selected status"
+    )
     a.add_argument("--sort", choices=roadmap.SORTS)
     roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
     a = cmd("repo", "Read or import revision-specific repository evidence")
@@ -1041,6 +1046,11 @@ def execute(store, action, key, actor, opts, as_json, argv):
             require(key in cache, "Unknown feature in this selection: " + key)
         now = store.clock()
         projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
+        if opts.get("status"):
+            from .reports import status_selection
+
+            statuses = status_selection(opts["status"])
+            projects = [row for row in projects if row["status"] in statuses]
         if opts.get("sort"):
             projects.sort(key=lambda row: roadmap.order(row.get("roadmap", {}), opts["sort"], row["key"]))
         if action == "attention":

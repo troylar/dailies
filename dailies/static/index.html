@@ -64,6 +64,13 @@
             <option value="">All projects</option></select
           ><i data-icon="down"></i
         ></label>
+        <div id="status-filter" role="group" aria-label="Issue status" hidden>
+          <button data-state="">All</button>
+          <button data-state="in-progress">In progress</button>
+          <button data-state="done" title="Delivered issues">Done</button>
+          <button id="pick-status" aria-haspopup="dialog" aria-label="More status filters">More</button>
+          <button id="current-status" hidden></button>
+        </div>
         <label class="project" id="issue-order">
           <i data-icon="clock"></i>
           <select id="sort" aria-label="Sort issues">

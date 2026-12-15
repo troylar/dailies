@@ -306,6 +306,34 @@ def pulls(projects, t, opened=False):
     return sorted(rows, key=lambda p: (p["status"] in ("merged", "closed"), -p["updated"]))
 
 
+# Stable filter identifiers are independent of board labels. Delivery is
+# explicit. Completing planned tasks alone leaves an issue open.
+ISSUE_STATES = (
+    "planning",
+    "ready",
+    "active",
+    "blocked",
+    "waiting",
+    "paused",
+    "stale",
+    "workflow pending",
+    "delivery pending",
+    "tasks done",
+    "delivered",
+)
+STATUS_FILTERS = {
+    "open": ISSUE_STATES[:-1],
+    "in-progress": ("active", "workflow pending", "delivery pending"),
+    "done": ("delivered",),
+    **{state.replace(" ", "-"): (state,) for state in ISSUE_STATES},
+}
+
+
+def status_selection(filters):
+    require(all(name in STATUS_FILTERS for name in filters), "Unknown issue status.")
+    return {state for name in filters for state in STATUS_FILTERS[name]}
+
+
 def choose(cache, active, t, users=None, *, preserve_order=False):
     rows = []
     for row in cache.values():

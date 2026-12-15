@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Issue filters": ("Filter by status", "web.md#filter-issues-by-status"),
         "Project budgets": ("Set a project limit", "web.md#project-attachment-budgets"),
         "Storage breakdown": ("Inspect database pages", "recovery.md#database-pages"),
         "Profile photos": ("Choose a photo", "web.md#profile-photos"),

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Issue filters
+
+Narrow the Issues sidebar by status or combine several states across the backlog.
+
+`dailies list --status in-progress --status blocked`
+
+[Filter by status](web.md#filter-issues-by-status) · [#192](https://github.com/troylar/dailies/issues/192)
+
 ### Project budgets
 
 Set a local attachment budget across issues. Check remaining space in Local files before saving.

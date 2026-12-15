@@ -79,6 +79,20 @@ dailies note APP-42 "Review ready"
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
 
+## Filter issues by status
+
+In **Issues**, choose **In progress** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.
+
+Choose **More** to combine statuses, such as Blocked and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. **All** removes the status filter alone. Switching views clears the selection. The Issues link retains applied status choices on reload.
+
+```sh
+dailies list --status in-progress
+dailies list --project Portal --status blocked --status paused --json
+dailies list --status open
+```
+
+A status filter changes only what you see. It cannot finish a task or approve a release. The existing `--active` switch specifically selects running work.
+
 ## Find recent work
 
 Choose **All projects** below search to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.

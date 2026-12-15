@@ -97,7 +97,7 @@ dailies web [-h] [--edit] [--demo] [--port PORT] [--no-open] [--team-folder DIR]
 Show all features.
 
 ```text
-dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--sort {roadmap,priority,start,due}]
+dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--status {open,in-progress,done,planning,ready,active,blocked,waiting,paused,stale,workflow-pending,delivery-pending,tasks-done,delivered}] [--sort {roadmap,priority,start,due}]
 ```
 
 ### rollup

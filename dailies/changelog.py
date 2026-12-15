@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Issue filters": 192,
             "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
@@ -73,6 +74,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Issue filters",
+                "Narrow the Issues sidebar by status or combine several states across the backlog.",
+                "dailies list --status in-progress --status blocked",
+            ),
             (
                 "Project budgets",
                 "Set a local attachment budget across issues. Check remaining space in Local files before saving.",
