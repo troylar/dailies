@@ -198,6 +198,10 @@ class WebTests(unittest.TestCase):
                 result = data()
                 self.assertEqual([row["key"] for row in result["rows"]], ["NEW", "OLD"])
                 self.assertEqual(result["rows"][1]["updated"], 101)
+                for view in ("portfolio", "briefing"):
+                    self.assertEqual(
+                        web.view(self.path, "view=" + view, None, False)[2]["rows"], result["rows"]
+                    )
                 self.assertFalse(result["rows"][1]["unread"])
                 issue = result["issue"]
                 self.assertEqual(issue["catchup"]["total"], 0)
@@ -261,7 +265,7 @@ class WebTests(unittest.TestCase):
         with closing(store.db) as db:
             store.write("S", "plan", "Sam", title="Checkout", project="Portal")
             template = json.loads(db.execute("SELECT body FROM summaries").fetchone()[0])
-            limit = web.web_overview.SUMMARY_CAPACITY
+            limit = 2048
             with db:
                 db.executemany(
                     "INSERT INTO summaries(feature, project, revision, body) VALUES (?,?,?,?)",
@@ -277,19 +281,76 @@ class WebTests(unittest.TestCase):
             initial = read()
             self.assertEqual(initial["projects"][0]["issues"], limit + 1)
             self.assertEqual(read(), initial)
-            info = cache._decode.cache_info()
-            self.assertEqual((info.currsize, info.hits), (limit, limit))
+            self.assertEqual(len(cache._summaries), limit + 1)
+            # A single issue replacement at the same sequence must not reuse old content.
+            with db:
+                db.execute("UPDATE summaries SET body=json_set(body,'$.total',7) WHERE feature='S'")
+            previous = cache._summaries
+            current = read()
+            self.assertEqual(
+                sum(previous.get(body) is row for body, row in cache._summaries.items()), limit
+            )
+            self.assertEqual(current["projects"][0]["total"], 7)
+            self.assertEqual(len(cache._summaries), limit + 1)
+
+    def test_summary_budget_and_oversized_entries(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("A", "plan", "Sam", title="Small")
+            store.write("B", "plan", "Sam", title="Second")
+            store.write("C", "plan", "Sam", title="Third")
+            with db:
+                db.execute(
+                    "UPDATE summaries SET body=json_set(body,'$.title',?) WHERE feature='C'", ("x" * 4097,)
+                )
+
+            def scan():
+                return cache.summaries(store, ())[0]
+
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", 0):
+                self.assertEqual(len(scan()), 3)
+                self.assertFalse(cache._summaries)
+            with patch.object(web.web_overview, "SUMMARY_CAPACITY", 1):
+                self.assertEqual(len(scan()), 3)
+                self.assertEqual(len(cache._summaries), 1)
+            rows = scan()
+            self.assertEqual(len(cache._summaries), 2)
+            self.assertIs(scan()["A"], rows["A"])
+            self.assertIsNot(scan()["C"], rows["C"])
+            with patch.object(store, "refresh", side_effect=RuntimeError):
+                with self.assertRaises(RuntimeError):
+                    scan()
+            self.assertIs(scan()["A"], rows["A"])
+
+    def test_overview_sidebar_matches_sql_across_scopes_and_pages(self):
+        store = Store(self.path)
+        with (
+            closing(store.db),
+            patch.object(web, "PAGE_SIZE", 2),
+            patch.dict(os.environ, DAILIES_USER="Riley"),
+        ):
+            for key, project, at in (
+                ("A", "One", 100),
+                ("B", "One", 120),
+                ("C", "One", 120),
+                ("D", "Two", 130),
+            ):
+                store.write(key, "plan", "Sam", title="Issue " + key, project=project, now=at)
+            store.write("D", "add", "Sam", name="Send", now=131)
+            store.write("D", "wait", "Sam", id=1, user="Riley", on="me", detail="Review", now=132)
+            for suffix in ("", "&project=One", "&project=One&page=9", "&project=None", "&page=1"):
+                query = "view=portfolio" + suffix
+                fast = web.view(self.path, query, None, True, sample_time=150)[2]
+                # Whitespace forces the SQL path with an empty normalized search.
+                original = web.view(self.path, query + "&q=%20", None, True, sample_time=150)[2]
+                self.assertEqual(fast, original)
+                self.assertEqual(fast["waitingCount"], 1)
+            with self.assertRaises(Error):
+                web.view(self.path, "view=portfolio&page=-1", None, True)
 
     def test_summary_reuse_tracks_content_and_keeps_live_status_fresh(self):
         cache = web.web_overview.DailyCache()
-        decode = cache.decoder()
-        body = '{"key":"A","title":"Original"}'
-        self.assertIs(decode(body), decode(body))
-        self.assertEqual(decode(body.replace("Original", "Restored"))["title"], "Restored")
-        large = json.dumps({"title": "a" * 4096})
-        self.assertEqual(decode(large), json.loads(large))
-        self.assertIsNot(decode(large), decode(large))
-
         now = datetime(2026, 12, 11, 12).timestamp()
         writer = Store(self.path, clock=lambda: now)
         with closing(writer.db):

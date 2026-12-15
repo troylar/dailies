@@ -25,8 +25,50 @@ from dailies.milestones import Project
 from dailies.storage import Store
 
 
+def large_portfolio(path: Path) -> None:
+    """Isolate read cost with 10,000 projections and one real writer."""
+    store = Store(path)
+    cache = web_overview.DailyCache()
+    elapsed = []
+    with closing(store.db) as db:
+        store.write("LIVE", "plan", "Sam", title="Live issue", project="Portal")
+        template = json.loads(db.execute("SELECT body FROM summaries").fetchone()[0])
+        with db:
+            db.executemany(
+                "INSERT INTO summaries(feature,project,revision,body) VALUES (?,?,?,?)",
+                (
+                    (str(i), "Portal", i + 100, json.dumps(dict(template, key=str(i), title=f"Issue {i}")))
+                    for i in range(9999)
+                ),
+            )
+        for i in range(21):
+            store.write("LIVE", "add", "Sam", name=f"Task {i}")
+            now = time.time()
+            start = time.perf_counter()
+            args = (path, "view=portfolio", None, True)
+            result = web.view(*args, daily=cache, sample_time=now)
+            elapsed.append(1000 * (time.perf_counter() - start))
+            status, tag, payload = result
+            assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
+            assert payload["count"] == 10000 and len(payload["rows"]) == web.PAGE_SIZE
+            assert payload["overview"]["projects"][0]["total"] == i + 1
+            if i in (1, 20):
+                assert result == web.view(*args, sample_time=now)
+            assert web.view(path, "view=portfolio", tag, True, daily=cache, sample_time=now) == (
+                304,
+                tag,
+                None,
+            )
+    warm = elapsed[1:]
+    print(
+        f"10,000 summaries, one writer: cold {elapsed[0]:.1f} ms, median {statistics.median(warm):.1f} ms, "
+        f"p95 {statistics.quantiles(warm, n=20, method='inclusive')[-1]:.1f} ms"
+    )
+
+
 def exercise():
     with tempfile.TemporaryDirectory() as folder:
+        large_portfolio(Path(folder) / "portfolio.db")
         path = Path(folder) / "scale.db"
         with closing(Store(path).db) as db:
             # Load fixture history directly, then use the real v0 -> v2 index rebuild.

@@ -3,7 +3,6 @@
 import json
 from collections import Counter, defaultdict
 from datetime import date, datetime
-from functools import lru_cache
 from itertools import islice
 from threading import Lock
 
@@ -11,7 +10,8 @@ from . import reports
 from .milestones import Project, ProjectScope, day_scope
 
 MAX_ITEMS = 12
-SUMMARY_CAPACITY = 2048
+SUMMARY_CAPACITY = 12_288
+SUMMARY_BUDGET = 8 * 1024 * 1024
 MILESTONE_TASK_PAGE = 20
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
 
@@ -160,22 +160,36 @@ class DailyCache:
         self.identity = None
         self.revision = 0
         self.deltas = {}
-        # One bounded cache per server. Identical sequences can have different
-        # content after restore, so key on the exact JSON. Treat rows as read-only.
-        self._decode = lru_cache(maxsize=SUMMARY_CAPACITY)(json.loads)
+        self._summaries = {}
 
-    def decoder(self):
-        """Give each scan its own admission budget so its tail cannot evict its prefix."""
-        remaining = SUMMARY_CAPACITY
+    def summaries(self, store, scope):
+        """Reuse exact JSON across snapshots. Concurrent readers build independent indexes."""
+        previous = self._summaries
+        current = {}
+        fields = {}
+        remaining = SUMMARY_BUDGET
 
         def decode(body):
             nonlocal remaining
-            if not remaining or len(body) > 4096:
+            if len(current) >= SUMMARY_CAPACITY or len(body) > 4096:
                 return json.loads(body)
-            remaining -= 1
-            return self._decode(body)
+            size = len(body.encode("utf-8"))
+            if size > remaining:
+                return json.loads(body)
+            remaining -= size
+            row = previous.get(body)
+            if row is None:
+                # Share the repeated top-level field names within this scan.
+                # The per-scan pool cannot grow across imports or restores.
+                row = {fields.setdefault(k, k): v for k, v in json.loads(body).items()}
+            current[body] = row
+            return row
 
-        return decode
+        rows = {}
+        revisions = {}
+        store.refresh(rows, projects=scope, decode=decode, revisions=revisions)
+        self._summaries = current
+        return rows, revisions
 
     def read(self, store, rows, now, source, sequence):
         with self.lock:

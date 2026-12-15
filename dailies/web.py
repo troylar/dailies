@@ -147,6 +147,59 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
             f"SELECT 1 FROM summaries{where} AND feature=?", [*filter_values, selected]
         ).fetchone():
             selected = None
+    return issue_page(
+        rows,
+        viewer,
+        root,
+        now,
+        projects=projects,
+        page=page,
+        total=total,
+        count=count,
+        selected=selected,
+        priorities_by_issue=priorities_by_issue,
+        mine=mine,
+    )
+
+
+def overview_page(rows, revisions, params, viewer, root, now):
+    """Build the default sidebar from the same snapshot as the full portfolio."""
+    page = int(params.get("page", 0))
+    require(0 <= page < 10**7, "Invalid page")
+    project = params.get("project", "")
+    projects = sorted({row["project"] for row in rows})
+    who = viewer.casefold()
+    waiting = sum(
+        1 for row in rows if row.get("requests") and any(w["on"].casefold() == who for w in row["requests"])
+    )
+    members = [r for r in rows if r["project"] == project] if project else rows
+    ordered = sorted(
+        members,
+        key=lambda r: (r.get("change_at", r["updated"]), r.get("change_seq", revisions[r["key"]])),
+        reverse=True,
+    )
+    total = len(ordered)
+    page = min(page, max(0, total - 1) // PAGE_SIZE)
+    start = page * PAGE_SIZE
+    visible = [dict(r, sequence=revisions[r["key"]]) for r in ordered[start : start + PAGE_SIZE]]
+    return issue_page(
+        visible,
+        viewer,
+        root,
+        now,
+        projects=projects,
+        page=page,
+        total=total,
+        count=waiting,
+        selected=params.get("key"),
+        priorities_by_issue={},
+        mine=False,
+    )
+
+
+def issue_page(
+    rows, viewer, root, now, *, projects, page, total, count, selected, priorities_by_issue, mine
+):
     fields = ("key", "title", "project", "status", "done", "total")
     return {
         "viewer": viewer,
@@ -353,7 +406,19 @@ def view(
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
-        data = portfolio(store, params, now, viewer, root, saved_priorities)
+        if mode in ("portfolio", "briefing"):
+            scope = (project,) if mode == "briefing" and project else ()
+            daily = daily or web_overview.DailyCache()
+            summaries, revisions = daily.summaries(store, scope)
+            rows = reports.choose(summaries, False, now)
+        if (
+            (mode == "portfolio" or (mode == "briefing" and not project))
+            and not params.get("q")
+            and params.get("sort", "recent") == "recent"
+        ):
+            data = overview_page(rows, revisions, params, viewer, root, now)
+        else:
+            data = portfolio(store, params, now, viewer, root, saved_priorities)
         if pauses:
             data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
@@ -372,11 +437,6 @@ def view(
                     store.db, now, now - hours * 3600, project, search
                 )
         if mode in ("portfolio", "briefing"):
-            summaries = {}
-            scope = (project,) if mode == "briefing" and project else ()
-            daily = daily or web_overview.DailyCache()
-            store.refresh(summaries, projects=scope, decode=daily.decoder())
-            rows = reports.choose(summaries, False, now)
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()
                 task_scope = None

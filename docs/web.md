@@ -327,7 +327,11 @@ The issue list loads up to 60 rows at a time. The browser keeps the existing lis
 
 Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.
 
-The server reuses up to 2,048 decoded summaries of at most 4,096 characters each. Each refresh caches only the first 2,048 eligible summaries it reads. It decodes larger summaries and remaining rows on demand so a long backlog cannot flush the entire cache on each pass. Each refresh reads the current SQLite snapshot and recalculates clock-dependent status.
+The portfolio and briefing views read the current SQLite snapshot on each changed request. When the full list is already available, the default sidebar reuses it for counts and pagination. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
+
+The server keeps a single index of unchanged summaries from the latest scan. It admits up to 12,288 summaries, each at most 4,096 characters, with a combined limit of 8 MiB of UTF-8 source text. Decoded Python objects and concurrent requests use additional memory. Larger rows and overflow are decoded on demand. An identical revision with different text is always decoded again.
+
+The scale exercise also checks 10,000 synthetic summaries in a separate database with one real issue receiving updates. It compares the first and last warm responses with fresh reads, verifies unchanged requests and reports latency across 20 warm updates.
 
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
 
