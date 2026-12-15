@@ -47,7 +47,7 @@ from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
 from .storage import description as issue_description
-from .tracker import LINK_TYPES, PR_STATES, Error, require
+from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
@@ -665,7 +665,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
         if stopping():
             raise KeyboardInterrupt
         child = spawn(argv)
-        heartbeat = time.monotonic() + 300
+        heartbeat = time.monotonic() + COMMAND_HEARTBEAT
         while not stopping():
             try:
                 code = child.wait(timeout=1)
@@ -673,7 +673,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
             except subprocess.TimeoutExpired:
                 if time.monotonic() >= heartbeat:
                     store.write(key, "pulse", actor, **ident)
-                    heartbeat = time.monotonic() + 300
+                    heartbeat = time.monotonic() + COMMAND_HEARTBEAT
         if stopping():
             raise KeyboardInterrupt
         if code < 0:

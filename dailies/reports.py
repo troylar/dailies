@@ -15,6 +15,7 @@ from .tracker import (
     pr_key,
     require,
     session_status,
+    step_expiry,
     task_eta,
     web_url,
 )
@@ -68,7 +69,8 @@ def overview(f, t):
             steps.append(
                 {
                     "lane": lane,
-                    "expires": a["last"] + IDLE,
+                    "expires": step_expiry(a),
+                    "last": a["last"],
                     "pos": f"{flow.names.index(a['name']) + 1}/{len(flow.names)}  " if flow.names else "",
                     "name": a["name"],
                     "seconds": a["seconds"],
@@ -449,7 +451,7 @@ def attention_items(rows, t, mine=None):
                 add(kind, reason, since, 0)
         for step in r["steps"]:
             if t > step["expires"]:
-                add("stale", step["lane"] + "/" + step["name"], step["expires"] - IDLE)
+                add("stale", step["lane"] + "/" + step["name"], step.get("last", step["expires"] - IDLE))
         for s in r["sessions"]:
             if s["status"] == "handoff":
                 add("handoff", s["session"] + " · " + s["reason"], s["last"])

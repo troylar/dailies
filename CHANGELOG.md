@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](docs/web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Missed heartbeats
+
+New timed commands show as stale after 15 minutes without a heartbeat. Manual timers and older runs keep their 90-minute window.
+
+`dailies activity APP-42`
+
+[Check a silent command](docs/help.md#a-timed-command-was-interrupted) · [#238](https://github.com/troylar/dailies/issues/238)
+
 ### Interrupted timers
 
 A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.
