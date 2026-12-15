@@ -761,7 +761,7 @@ dailies client-board [-h] -o OUTPUT [--json] file
 Review offline client notes for a curated board.
 
 ```text
-dailies client-feedback [-h] [--json] file feedback
+dailies client-feedback [-h] [--report REPORT] [--json] file feedback
 ```
 
 ### client-priority

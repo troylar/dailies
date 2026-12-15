@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>Client priorities · Dailies</title>
 <style>
 :root{color-scheme:light dark;--ink:light-dark(#172f38,#e7f1f4);--quiet:light-dark(#48616b,#b2c8d0);--paper:light-dark(#fcfcf9,#14222d);--sheet:light-dark(#f0f5f2,#192f39);--line:light-dark(#cddcd9,#365360);--green:light-dark(#066956,#90e4c5);--warn:light-dark(#904700,#ffc18a);--select:light-dark(#def4eb,#21463f)}
@@ -15,6 +15,7 @@
 #compare ol{padding-left:22px;margin-top:6px}
 #compare li{margin:4px 0}
 @media(max-width:480px){#compare{grid-template-columns:1fr;gap:4px}}
+.feedback-image{display:block;max-width:100%;max-height:320px;width:auto;height:auto;border-radius:8px;margin:8px 0 14px}
 </style>
 <header><div><b><i>❯</i> Dailies</b><small>Client priorities · Offline</small></div></header>
 <main><div class="label" id="board-name"></div><div class="bar"><h1>What comes next?</h1><div><button id="reset">Reset</button> <button class="primary" id="request" disabled>Request this order</button></div></div>
@@ -40,7 +41,8 @@
 <article id="panel" tabindex="-1"><div class="pair"><span id="code" class="label"></span><span id="delivery"></span></div><h2 id="title"></h2><p id="why"></p>
 <b>Team update</b><p id="update"></p><hr><div class="pair"><b>Shared notes</b><button id="feedback" disabled>Download feedback</button></div><div id="updates"></div>
 <label for="note" class="label">Your note</label><textarea id="note" maxlength="1200" rows="3" placeholder="Describe what would help…"></textarea>
-<div id="example" hidden></div><div class="pair"><button id="attach">+ Sample screenshot</button><button id="add" class="primary" disabled>Add note</button></div></article></div></main>
+<div id="example" hidden></div><p id="attachment-status" role="status"></p>
+<div class="pair"><input id="attachment" type="file" accept="image/png,image/jpeg" hidden><button id="attach">+ Screenshot</button><button id="add" class="primary" disabled>Add note</button></div></article></div></main>
 <script>
 const el=id=>document.getElementById(id);
 const board=__DAILIES_CLIENT_BOARD__;
@@ -85,7 +87,13 @@ function renderReview(){
   fillOrder("accepted-order",accepted);
  }
 }
-const sample='<div class="sample"><svg viewBox="0 0 110 68" role="img" aria-label="Fictional booking screen"><rect width="110" height="68" rx="4" fill="#f1f5ee"/><path fill="#1e3840" d="M0 0h110v13H0z"/><path stroke="#71928a" stroke-width="4" d="M9 23h58M9 33h88M9 43h48"/><rect x="62" y="50" width="37" height="11" rx="3" fill="#05715c"/></svg><small>booking.png · Example only</small></div>';
+function imageNode(data){
+ const img=document.createElement("img");
+ img.className="feedback-image";
+ img.alt="Attached screenshot";
+ img.src=data;
+ return img;
+}
 function render(focus){
  const changed=!sameOrder(order,accepted);
  el("change").textContent=pending ? (pending.revision===revision?"Request pending":"Review needed") : changed?"Draft order":"Accepted · revision "+revision;
@@ -117,27 +125,72 @@ function detail(){
  el("updates").replaceChildren();
  notes[current].forEach(note=>{
  const author=document.createElement("small");author.textContent=note.author;const p=document.createElement("p");p.textContent=note.text;
- if(note.file)p.insertAdjacentHTML("beforeend",sample);
- el("updates").append(author,p)
+ el("updates").append(author,p);
+ if(note.file)el("updates").append(imageNode(note.file))
  }); el("note").value=drafts[current].text;edit();
 }
 function feedbackNotes(){
- return notes.flatMap((entries,index)=>entries.filter(note=>note.local && note.text.trim()).map(note=>({
-  story:stories[index][0],text:note.text
+ return notes.flatMap((entries,index)=>entries.filter(note=>note.local && (note.text.trim() || note.file)).map(note=>({
+  story:stories[index][0],text:note.text.trim(),...(note.file?{screenshot:note.file.split(",")[1]}:{})
  })));
 }
 
 function edit(){
  const draft=drafts[current];
  draft.text=el("note").value.replaceAll("\t"," ");
- el("add").disabled=(!draft.text.trim()&&!draft.file) || notes.flat().filter(note=>note.local).length>=20;
+ const saved=notes.flat().filter(note=>note.local);
+ el("add").disabled=draft.loading || (!draft.text.trim()&&!draft.file) || saved.length>=20 ||
+  (!!draft.file && saved.filter(note=>note.file).length>=3);
+ el("attach").disabled=draft.loading;
  el("feedback").disabled=!feedbackNotes().length;
  el("example").hidden=!draft.file;
- el("example").innerHTML=sample;
- el("attach").textContent=draft.file?"Remove screenshot":"+ Sample screenshot";
+ el("example").replaceChildren(...(draft.file?[imageNode(draft.file)]:[]));
+ el("attach").textContent=draft.file?"Remove screenshot":"+ Screenshot";
 }
 el("note").oninput=edit;
-el("attach").onclick=()=>{drafts[current].file=!drafts[current].file;edit()};
+el("attach").onclick=()=>{
+ if(drafts[current].file){
+  drafts[current].file=null;
+  el("attachment-status").textContent="";
+  edit();
+ }else el("attachment").click();
+};
+el("attachment").onchange=async()=>{
+ const input=el("attachment");
+ const file=input.files[0];
+ input.value="";
+ if(!file)return;
+ const draft=drafts[current];
+ const story=current;
+ let bitmap;
+ draft.loading=true;
+ edit();
+ try{
+  if(file.size>5*1024*1024 || !["image/png","image/jpeg"].includes(file.type))throw new Error();
+  bitmap=await createImageBitmap(file);
+  if(!bitmap.width || !bitmap.height || bitmap.width*bitmap.height>16_000_000)throw new Error();
+  const canvas=document.createElement("canvas");
+  const scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const drawing=canvas.getContext("2d",{alpha:false});
+  drawing.fillStyle="white";
+  drawing.fillRect(0,0,canvas.width,canvas.height);
+  drawing.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const image=canvas.toDataURL("image/jpeg",0.9);
+  if(!image.startsWith("data:image/jpeg;base64,") || image.split(",")[1].length>1398100)throw new Error();
+  if(drafts[story]===draft){
+   draft.file=image;
+   el("attachment-status").textContent="Screenshot ready · "+stories[story][0];
+  }
+ }catch{
+  el("attachment-status").textContent="Choose a PNG or JPEG up to 5 MiB and 16 megapixels.";
+ }finally{
+  if(bitmap)bitmap.close();
+  draft.loading=false;
+  edit();
+ }
+};
 el("add").onclick=()=>{
  if(el("add").disabled)return;
  notes[current].push({...drafts[current],author:"You",local:true});
@@ -149,7 +202,7 @@ el("feedback").onclick=()=>{
  const items=feedbackNotes();
  if(!items.length)return;
  downloadJSON("dailies-client-feedback.json",{
-  version:1,board:board.name,baseRevision:board.revision,boardDigest:board.digest,notes:items
+  version:2,board:board.name,baseRevision:board.revision,boardDigest:board.digest,notes:items
  });
  el("receipt").textContent="Feedback downloaded for exported revision "+board.revision+".";
 };
@@ -224,6 +277,7 @@ function reset(){
  notes=stories.map(story=>story[5]?[{author:"Shared note",text:story[5]}]:[]);
  drafts=stories.map(()=>({text:"",file:false}));
  el("receipt").textContent="";
+ el("attachment-status").textContent="";
  render();
  detail();
 }

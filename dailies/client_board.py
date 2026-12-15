@@ -1,6 +1,10 @@
 """Render an offline priority board from a deliberately authored client handoff."""
 
+import base64
+import binascii
 import hashlib
+import html
+import io
 import json
 import re
 from pathlib import Path
@@ -32,6 +36,9 @@ def register(sub):
     )
     feedback_reader.add_argument("file", help="curated board YAML")
     feedback_reader.add_argument("feedback", help="downloaded client feedback JSON")
+    feedback_reader.add_argument(
+        "--report", help="write a new offline HTML review with cleaned screenshots"
+    )
     feedback_reader.add_argument("--json", action="store_true")
 
 
@@ -189,14 +196,73 @@ def review(file: str, request: str, accept: str | None, output: str | None, as_j
             print(f"Review digest · {review_digest}")
 
 
-def feedback(file: str, feedback: str, as_json: bool) -> None:
+def screenshot(encoded: object) -> bytes:
+    message = "Use one preview PNG or JPEG per note, up to 1 MiB and 1,024 pixels per side."
+    require(isinstance(encoded, str) and 0 < len(encoded) <= 1_398_104, message)
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        require(False, message)
+    require(0 < len(raw) <= 1024 * 1024, message)
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise policy.ConfigError(
+            "Install the optional Dailies photos extra to review screenshots."
+        ) from exc
+    try:
+        with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG")) as image:
+            require(
+                0 < image.width <= 1024
+                and 0 < image.height <= 1024
+                and not getattr(image, "is_animated", False),
+                message,
+            )
+            # Copy pixels into a new image so metadata and original bytes are omitted.
+            clean = Image.new("RGB", image.size)
+            clean.paste(image.convert("RGB"))
+            rendered = io.BytesIO()
+            clean.save(rendered, format="PNG")
+            return rendered.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise policy.ConfigError(message) from exc
+
+
+def review_html(board: dict, items: list, images: dict) -> str:
+    escape = html.escape
+    rows = []
+    for index, item in enumerate(items):
+        picture = ""
+        if index in images:
+            data = base64.b64encode(images[index]).decode("ascii")
+            picture = f'<img alt="Client screenshot for {escape(item["story"])}" src="data:image/png;base64,{data}">'
+        rows.append(
+            f"<article><h2>{escape(item['story'])} · {escape(item['title'])}</h2>"
+            f"<p>{escape(item['text'])}</p>{picture}</article>"
+        )
+    return (
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
+        'content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" '
+        'content="default-src &apos;none&apos;; img-src data:; style-src &apos;unsafe-inline&apos;">'
+        "<title>Client feedback · Dailies</title>"
+        "<style>:root{color-scheme:light dark}body{max-width:760px;margin:auto;padding:5vw;"
+        "font:16px/1.55 system-ui}h1{font:clamp(2rem,5vw,4rem) Georgia,serif}"
+        "article{border-top:1px solid gray;padding-bottom:1rem}p{white-space:pre-wrap;"
+        "overflow-wrap:anywhere}img{max-width:100%;height:auto;border:1px solid gray}</style>"
+        f"<main><h1>{escape(board['name'])}</h1><p>Client feedback · Revision {board['revision']}</p>"
+        + "".join(rows)
+        + "</main></html>"
+    )
+
+
+def feedback(file: str, feedback: str, report: str | None, as_json: bool) -> None:
     board = read(Path(file).expanduser())
-    document = read_json(Path(feedback).expanduser(), 128 * 1024, "client feedback")
+    document = read_json(Path(feedback).expanduser(), 17 * 256 * 1024, "client feedback")
     require(
         isinstance(document, dict)
         and document.keys() == {"version", "board", "baseRevision", "boardDigest", "notes"}
         and type(document["version"]) is int
-        and document["version"] == 1,
+        and document["version"] in (1, 2),
         "Download feedback from a client board.",
     )
     check_board(document, board)
@@ -204,10 +270,14 @@ def feedback(file: str, feedback: str, as_json: bool) -> None:
     require(isinstance(notes, list) and 1 <= len(notes) <= 20, "Provide 1–20 client notes.")
     titles = {story["id"]: story["title"] for story in board["stories"]}
     items = []
-    for note in notes:
+    images = {}
+    for index, note in enumerate(notes):
         require(
             isinstance(note, dict)
-            and note.keys() == {"story", "text"}
+            and (
+                note.keys() == {"story", "text"}
+                or (document["version"] == 2 and note.keys() == {"story", "text", "screenshot"})
+            )
             and isinstance(note["story"], str)
             and note["story"] in titles,
             "Each note must name one story on the exported board.",
@@ -215,18 +285,38 @@ def feedback(file: str, feedback: str, as_json: bool) -> None:
         value = note["text"]
         require(
             isinstance(value, str)
-            and 1 <= len(value) <= 1200
-            and value.strip()
-            and value.replace("\n", "").isprintable(),
-            "Use 1–1,200 printable characters per note. Line breaks are allowed.",
+            and len(value) <= 1200
+            and (
+                (value.strip() and value.replace("\n", "").isprintable())
+                or (not value and "screenshot" in note)
+            ),
+            "Include a screenshot or up to 1,200 printable note characters. Line breaks are allowed.",
         )
-        items.append(dict(story=note["story"], title=titles[note["story"]], text=value))
+        item = dict(story=note["story"], title=titles[note["story"]], text=value)
+        if "screenshot" in note:
+            require(len(images) < 3, "Provide at most three screenshots per feedback file.")
+            images[index] = screenshot(note["screenshot"])
+            item["screenshot"] = dict(format="png", bytes=len(images[index]))
+        items.append(item)
     privacy.screen(items, "client feedback")
+    if report:
+        destination = Path(report).expanduser()
+        require(destination.suffix.lower() == ".html", "Choose a new .html review file.")
+        rollouts.private_file(
+            destination, lambda temp: temp.write_text(review_html(board, items, images), encoding="utf-8")
+        )
     if as_json:
-        print(json.dumps(dict(board=board["name"], revision=board["revision"], notes=items)))
+        result = dict(board=board["name"], revision=board["revision"], notes=items)
+        if report:
+            result["report"] = report
+        print(json.dumps(result))
     else:
         print(f"{board['name']} · revision {board['revision']} · client feedback")
         for item in items:
             print(f"  {item['story']} · {item['title']}")
             for line in item["text"].split("\n"):
                 print(f"    {line}")
+            if "screenshot" in item:
+                print("    Screenshot available in the HTML review")
+        if report:
+            print(f"Offline review · {report}")

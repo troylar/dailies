@@ -197,6 +197,9 @@ class ClientBoard(unittest.TestCase):
         self.assertEqual(result["notes"][0]["title"], "Show accessible rooms")
         self.assertEqual(result["notes"][0]["text"].count("\n"), 1)
         self.assertEqual(result["revision"], 12)
+        destination = self.root / "text-only.html"
+        self.read_feedback(request, "--report", str(destination))
+        self.assertNotIn("<img ", destination.read_text())
 
     def test_feedback_rejects_other_boards_control_text_and_attachments(self):
         for changes in (
@@ -210,3 +213,58 @@ class ClientBoard(unittest.TestCase):
             with self.assertRaises(Error):
                 self.read_feedback(self.feedback(**changes))
         self.assertFalse(self.db.exists())
+
+    def test_feedback_screenshot_renders_clean_pixels_without_metadata(self):
+        import base64
+        import io
+
+        try:
+            from PIL import Image, PngImagePlugin
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+
+        raw = io.BytesIO()
+        info = PngImagePlugin.PngInfo()
+        info.add_text("comment", "private metadata fixture")
+        Image.new("RGB", (16, 8)).save(raw, "PNG", pnginfo=info)
+        note = dict(
+            story="HB-38",
+            text="<em>Review layout</em>",
+            screenshot=base64.b64encode(raw.getvalue()).decode(),
+        )
+        request = self.feedback(version=2, notes=[note])
+        report = self.root / "review.html"
+        result = json.loads(self.read_feedback(request, "--report", str(report), "--json"))
+        self.assertEqual(result["notes"][0]["screenshot"]["format"], "png")
+        self.assertNotIn(note["screenshot"], report.read_text())
+        self.assertIn("&lt;em&gt;", report.read_text())
+        clean = client_board.screenshot(note["screenshot"])
+        self.assertNotIn(b"private metadata fixture", clean)
+        self.assertIn("Screenshot available", self.read_feedback(request))
+        self.assertIn(
+            "Offline review", self.read_feedback(request, "--report", str(self.root / "alt.html"))
+        )
+        with self.assertRaises(Error):
+            self.read_feedback(request, "--report", str(self.root / "wrong.txt"))
+        with self.assertRaisesRegex(Error, "three screenshots"):
+            self.read_feedback(self.feedback(version=2, notes=[note] * 4))
+
+    def test_invalid_screenshot_and_optional_provider(self):
+        import base64
+        import io
+        import sys
+
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+
+        for value in ("", "???", "YQ==", base64.b64encode(b"x" * (1024 * 1024 + 1)).decode()):
+            with self.assertRaises((Error, ConfigError)):
+                client_board.screenshot(value)
+        body = io.BytesIO()
+        Image.new("RGB", (1025, 1)).save(body, "PNG")
+        with self.assertRaises(ConfigError):
+            client_board.screenshot(base64.b64encode(body.getvalue()).decode())
+        with patch.dict(sys.modules, {"PIL": None}), self.assertRaisesRegex(ConfigError, "photos extra"):
+            client_board.screenshot("YQ==")
