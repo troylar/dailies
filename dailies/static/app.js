@@ -1915,11 +1915,21 @@ function dayChange(counts) {
 
 const rateText = row => row.total ? pct(row)+"%" : "—";
 const rangeText = values => esc([values[0],values[2]].map(duration).join("–"));
+function watchRange(values) {
+  const format = seconds => {
+    if (seconds > 0 && seconds < 10) return seconds.toFixed(2) + "s";
+    if (seconds < 3600 && (seconds < 60 || Math.floor(seconds) % 60)) return timerText(seconds);
+    return duration(seconds);
+  };
+  const low = format(values[0]), high = format(values[2]);
+  return esc(low === high ? low : low + "–" + high);
+}
+
 function watchOrder(order) {
   if (!order) return "";
   const problems = Object.entries(order.problems);
   const heading = problems.length ? "Check dependencies" :
-    order.seconds ? "With dependencies · " + rangeText(order.seconds) : "Task order · time unknown";
+    order.seconds ? "With dependencies · " + watchRange(order.seconds) : "Task order · time unknown";
   const lines = problems.length
     ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
     : [`First · <b>${esc(order.first.join(", "))}</b>`,
@@ -1944,7 +1954,7 @@ function progressView(brief) {
       <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
   const timing = watch && (watch.serial
-    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${rangeText(watch.serial)} sequential</span> · <span>${rangeText(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${watchRange(watch.serial)} sequential</span> · <span>${watchRange(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
     : watch.missing.length || watch.unplanned
       ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
     : watch.unfinished
@@ -1959,7 +1969,7 @@ function progressView(brief) {
     ${watch?`<div class="journey-time">${watchOrder(watch.order)}${timing}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
-        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?rangeText(row.eta):esc(row.reason)}</small></span>
+        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?watchRange(row.eta):esc(row.reason)}</small></span>
         <b>${row.done}/${row.total}</b></button>
         <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
       ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}

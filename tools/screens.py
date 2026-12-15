@@ -485,6 +485,8 @@ def capture(pages, sample):
         lines = panel.inner_text().splitlines()
         assert lines.index("WEB-14 after API-24, UI-92") < lines.index("QA-12 after WEB-14")
         assert "31m–37m" in panel.inner_text()
+        assert browser_page.evaluate("watchRange([205, 205, 205])") == "3m 25s"
+        assert browser_page.evaluate("watchRange([1.5, 10, 42])") == "1.50s–42s"
         panel.evaluate("node => node.scrollIntoView({block:'center'})")
         panel.screenshot(path=IMAGES / "web-order.png")
         toggle.press("Space")
