@@ -107,6 +107,17 @@ class EncryptedTeam(unittest.TestCase):
         self.publish()
         self.assertEqual(restarted.read(1780000000)[0][0]["revision"], 3)
 
+    def test_encrypted_reader_withholds_an_earlier_plaintext_generation(self):
+        earlier = team.publish(self.writer, self.folder, ["Portal"], "Riley")
+        encrypted = self.publish()
+        self.authorize(encrypted)
+        reader = self.view(self.sam)
+        reports, warnings = reader.read(1780000000)
+        self.assertEqual([report["revision"] for report in reports], [2])
+        self.assertTrue(any(Path(earlier["file"]).name in warning for warning in warnings))
+        Path(encrypted["file"]).unlink()
+        self.assertEqual(self.view(self.sam).read(1780000000)[0], [])
+
     def test_envelope_authenticity_and_receiver_scope(self):
         receipt = self.publish()
         self.authorize(receipt)
