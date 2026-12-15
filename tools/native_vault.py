@@ -3,15 +3,17 @@
 import os
 import subprocess
 import sys
+from contextlib import closing
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from dailies import protected_copy, recovery, vault
+from dailies import protected_copy, recovery, team_batches, vault, vault_import
+from dailies.storage import Store
 
 
-def interrupted_restore(archive, target, after):
+def interrupted_copy(source, target, after):
     publish = protected_copy.publish
 
     def interrupt(staged, final):
@@ -20,7 +22,60 @@ def interrupted_restore(archive, target, after):
         os._exit(78)
 
     with patch.object(protected_copy, "publish", interrupt):
-        recovery.snapshot(archive, target, restore=True)
+        if vault.archive(target):
+            vault_import.convert(source, target)
+        else:
+            recovery.snapshot(source, target, restore=True)
+
+
+def interrupt_at_publication(source, target, after):
+    process = get_context("spawn").Process(target=interrupted_copy, args=(source, target, after))
+    process.start()
+    process.join(30)
+    if process.is_alive():
+        process.kill()
+        process.join()
+    assert process.exitcode == 78
+    (file,) = target.iterdir()
+    assert file.stat().st_nlink == 1
+    return file
+
+
+def conversion_drill(snapshot, run):
+    original = snapshot.read_bytes()
+    for after in (False, True):
+        archive = snapshot.parent / f"convert-{after}.backup.vault"
+        workspace = snapshot.parent / f"reopen-{after}.vault"
+        file = interrupt_at_publication(snapshot, archive, after)
+        try:
+            assert snapshot.read_bytes() == original
+            if after:
+                assert file.suffix == ".snapshot"
+                run("restore", str(archive), workspace=workspace)
+                (restored,) = workspace.glob("*.cipher")
+                try:
+                    assert "Offline example" in run("list", "--json", workspace=workspace)
+                    with closing(Store(workspace, read_only=True).db) as db:
+                        assert db.execute("SELECT * FROM progress_grants").fetchall() == [
+                            ("pilot", 3, "fixture")
+                        ]
+                        assert db.execute("SELECT * FROM progress_outbox").fetchall() == [
+                            ("pilot", 1, "fixture", b"sample")
+                        ]
+                finally:
+                    vault.backend().delete_password(vault.SERVICE, restored.stem)
+            else:
+                assert file.suffix == ".staged"
+                try:
+                    run("restore", str(archive), workspace=workspace)
+                except subprocess.CalledProcessError as error:
+                    assert "Encrypted copy failed" in error.stderr
+                    assert not workspace.exists()
+                else:
+                    raise AssertionError("Restored incomplete conversion")
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", file.stem)
+    print("Interrupted before and after conversion publication. Offline snapshot unchanged.")
 
 
 def interruption_drill(backup, run):
@@ -28,17 +83,10 @@ def interruption_drill(backup, run):
     original = archive.read_bytes()
     for after in (False, True):
         target = backup.parent / f"cutover-{after}.vault"
-        process = get_context("spawn").Process(target=interrupted_restore, args=(backup, target, after))
-        process.start()
-        process.join(30)
-        if process.is_alive():
-            process.kill()
-            process.join()
-        assert process.exitcode == 78
-        (file,) = target.iterdir()
+        file = interrupt_at_publication(backup, target, after)
         try:
             if after:
-                assert file.suffix == ".cipher" and file.stat().st_nlink == 1
+                assert file.suffix == ".cipher"
                 assert "Synthetic activity" in run("list", "--json", workspace=target)
             else:
                 assert file.suffix == ".staged"
@@ -104,7 +152,13 @@ def exercise():
         converted = Path(folder) / "converted.backup.vault"
         reopened = Path(folder) / "converted.vault"
         run("plan", "OLD-1", "Offline example", workspace=source)
+        with closing(Store(source).db) as db:
+            with db:
+                team_batches.publisher_tables(db)
+                db.execute("INSERT INTO progress_grants VALUES ('pilot', 3, 'fixture')")
+                db.execute("INSERT INTO progress_outbox VALUES ('pilot', 1, 'fixture', ?)", (b"sample",))
         run("backup", str(snapshot), workspace=source)
+        conversion_drill(snapshot, run)
         before = snapshot.read_bytes()
         run("vault-import", str(snapshot), str(converted), workspace=source)
         (file,) = converted.glob("*.snapshot")
