@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Environment check
+
+Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.
+
+`dailies environment`
+
+[Compare setup](assistants.md#compare-user-and-project-setup) · [#140](https://github.com/troylar/dailies/issues/140)
+
 ### Storage usage
 
 Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.

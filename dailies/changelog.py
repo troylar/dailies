@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Environment check": 140,
             "Storage usage": 138,
             "Watchlists": 135,
             "Team conflicts": 134,
@@ -51,6 +52,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Environment check",
+                "Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.",
+                "dailies environment",
+            ),
             (
                 "Storage usage",
                 "Open Help → Local storage to measure the database and its journals. Compare free space with a reserve without changing settings.",

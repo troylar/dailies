@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 68 commands with `dailies` or `python -m dailies`.
+Use these 69 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -24,6 +24,14 @@ Preview native assistant hooks. Select --install to write.
 
 ```text
 dailies integrate [-h] [--path PATH | --user] [--merge] [--install | --print | --check] [ASSISTANT ...]
+```
+
+### environment
+
+Compare installed assistant skills and hooks across user and project scopes.
+
+```text
+dailies environment [-h] [--path PATH] [--skill-scope {either,user,project}] [--hook-scope {either,user,project}] [--check] [--json] [ASSISTANT ...]
 ```
 
 ### run

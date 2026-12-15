@@ -21,6 +21,7 @@ from . import (
     continuity,
     decisions,
     display,
+    environment,
     integrations,
     live_tools,
     policy,
@@ -35,7 +36,7 @@ from .storage import SCHEMA_VERSION, Store
 from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
-    "Get started": "init integrate run changelog update",
+    "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
     "Plan and update": "plan roadmap link hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
@@ -131,6 +132,7 @@ Start here
     share.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
+    environment.register(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
         "update", help="Check PyPI for a newer stable release or install an exact update"
@@ -577,6 +579,8 @@ def main(args):
         if not key and not opts["demo"]:
             return changelog.show(as_json, latest=latest, search=search)
         require(not (latest or search), "Use --latest and --search for product releases only.")
+    if action == "environment":
+        return environment.show(as_json=as_json, **opts)
     if action == "integrate":
         return integrations.setup(**opts)
     if action == "observe":

@@ -257,3 +257,27 @@ If Dailies reports **Blocked note** or another [sensitive content warning](recov
 ### Report combined progress
 
 When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
+
+## Compare user and project setup
+
+Before switching repositories, compare assistant files without installing anything. Run this from the root of an existing project.
+
+```sh
+dailies environment
+dailies environment claude codex --path . --skill-scope project --hook-scope user --check
+dailies environment opencode kiro ghcp --json
+```
+
+The first command checks all five clients. The second expects the selected skills in the project and hooks under the current user. The default for each is `either`, meaning one matching scope per component. Add `--check` to return exit code 1 if any selected component needs review. Git location is informational. The comparison does not open the tracker, launch clients, execute hooks or edit files.
+
+| Result | What to do |
+| --- | --- |
+| match | A recognized current file is present in the requested scope. Confirm the client actually loads it. |
+| both scopes | Check for duplicate callbacks or competing instructions. Resolve ownership before installing anything. |
+| wrong scope | The current file is in the other scope. Compare your project requirements. |
+| missing | No file was found in either location. Review setup instructions for that client. |
+| review | Compare a known earlier version, legacy registration, customized file or unverified location manually. |
+
+The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. A Claude or Codex settings file may include unrelated settings alongside current Dailies registrations. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
+
+These are local expectations supplied for one invocation. They do not establish signed team policy, executable trust, runtime loading or successful tool activity. Use `dailies activity KEY` to inspect recorded work. Keep local comparisons private.
