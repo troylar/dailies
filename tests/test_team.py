@@ -222,6 +222,28 @@ class TeamTests(unittest.TestCase):
         with patch.object(team, "MAX_BYTES", 3), self.assertRaises(Error):
             team.read_file(path)
 
+    def test_opened_snapshot_must_match_checked_file(self):
+        path = self.share()
+        folder = team.Folder(self.path)
+        original, _ = folder.read(NOW)
+        self.assertEqual(len(original), 1)
+        other = self.base / "other.json"
+        other.write_bytes(path.read_bytes())
+        other_stat = other.stat()
+        os.utime(path, (NOW - 1, NOW - 1))
+        with patch.object(team.os, "fstat", return_value=other_stat):
+            current, warnings = folder.read(NOW)
+        self.assertEqual(current, original)
+        self.assertIn("invalid snapshot", warnings[0])
+        self.assertEqual(folder.read(NOW), (original, []))
+
+    def test_snapshot_reader_rejects_non_regular_entry(self):
+        path = self.share()
+        path.unlink()
+        path.mkdir()
+        with self.assertRaisesRegex(Error, "regular snapshot"):
+            team.read_file(path)
+
     def test_cli_and_conditional_team_refresh(self):
         output = io.StringIO()
         with patch.dict(os.environ, {"DAILIES_DB": str(self.base / "A")}), redirect_stdout(output):

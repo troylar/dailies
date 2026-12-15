@@ -69,6 +69,7 @@ A checksum detects damaged files. Display names are self-reported. Use folder pe
 ## If a report looks wrong
 
 - **Stale** means the last publication is over 24 hours old. Check the displayed publication time, ask the contributor to publish again and allow time for sync.
+- **Invalid snapshot** can appear while the sync client replaces a file. The viewer retries incomplete reads and preserves the last valid copy in memory. Only regular snapshot files are accepted.
 - **Missing, delayed or incomplete** means Dailies may be showing an earlier valid copy. Check local file availability and the publisher's clock. The running viewer can retain a verified copy in memory. A fresh viewer can only read files present on disk.
 - **Conflicting snapshots** means different copies claim the same publisher and revision. The reader withholds that revision and every later one from the same source while it sees the disagreement. It can still show a consistent earlier report and other contributors. Pause both publishers. Verify which tracker should continue, preserve the conflicting files for review outside the watched folder, reconcile the work and publish from one tracker. A higher revision alone cannot identify the right copy. If a sync provider silently overwrites a file or a reader loses its cache, a conflict can disappear. This folder view cannot authenticate or revoke a device.
 - A snapshot is limited to 16 MiB. For a larger selection, split projects across dedicated folders. Each dashboard reads one folder.

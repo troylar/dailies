@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 from pathlib import Path
 from threading import Lock
@@ -190,8 +191,20 @@ def publish(store, folder, projects, owner, include_roadmap=False):
 
 
 def read_file(path):
-    require(path.is_file() and not path.is_symlink(), "Expected a regular snapshot file.")
-    with path.open("rb") as stream:
+    expected = path.lstat()
+    require(stat.S_ISREG(expected.st_mode), "Expected a regular snapshot file.")
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(opened.st_mode) and os.path.samestat(expected, opened),
+            "Snapshot changed before it could be opened.",
+        )
         raw = stream.read(MAX_BYTES + 1)
     require(len(raw) <= MAX_BYTES, "Team snapshot too large.")
     bundle = json.loads(raw, object_pairs_hook=policy.unique_object)
@@ -223,7 +236,9 @@ class Folder:
                 paths = sorted(self.path.glob("dailies-*.json"))
                 require(len(paths) <= 3 * MAX_SOURCES, "Too many snapshot files.")
                 signature = tuple(
-                    (p.name, s.st_mtime_ns, s.st_size, s.st_ino) for p in paths for s in [p.lstat()]
+                    (p.name, s.st_dev, s.st_ino, s.st_mode, s.st_ctime_ns, s.st_mtime_ns, s.st_size)
+                    for p in paths
+                    for s in [p.lstat()]
                 )
             except (OSError, ValueError):
                 return list(self.latest.values()), ["Shared folder unavailable. Showing previous reports."]
