@@ -1,0 +1,194 @@
+"""Encrypted progress streams use isolated, synthetic publisher and recipient data."""
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from importlib.util import find_spec
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli, kits, rollouts, team, team_batches, team_crypto, vault
+from dailies.tracker import Error
+
+
+class Batches(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.db = self.enterContext(closing(sqlite3.connect(self.root / "testing.db")))
+        self.private = self.root / "reader.key"
+        identity = team_crypto.keygen(self.private)
+        self.receiver = team_crypto.recipient_key(self.private)
+        keys = self.root / "recipients.yaml"
+        keys.write_text(json.dumps([identity["public_key"]]))
+        self.keys = team_crypto.recipient_list(keys)
+        signing = self.root / "publisher.key"
+        public = rollouts.generate(signing)["public_key"]
+        self.publisher = kits.sealing_key(signing)
+        self.grant = dict(
+            format=team_batches.FORMAT,
+            exchange="pilot",
+            source="a" * 8 + "-1111-2222-3333-444444444444",
+            stream="b" * 8 + "-1111-2222-3333-444444444444",
+            project="Portal",
+            epoch=1,
+            recipient=identity["recipient"],
+            public_key=public,
+            expires=2000000000,
+            enabled=True,
+        )
+        self.one = self.batch(1, None)
+        self.two = self.batch(2, self.one)
+        self.three = self.batch(3, self.two)
+
+    def batch(self, position, previous, **changes):
+        row = dict(seq=position, project="Portal", key="P-9", done=position, total=10, at=1780000000)
+        return dict(
+            source=self.grant["source"],
+            grant=team.digest(self.grant),
+            revision=position,
+            previous=team.digest(previous) if previous else None,
+            events=[dict(row, **changes)],
+        )
+
+    def seal(self, doc):
+        body = dict(format=team_batches.FORMAT, exchange="pilot", snapshot=doc)
+        return team.encoded(team_crypto.seal(body, self.publisher, self.keys))
+
+    def accept(self, doc):
+        return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
+
+    def test_restarts_gap_replay_and_conflict(self):
+        for doc, cursor, status in [
+            (self.three, 0, "gap"),
+            (self.one, 1, "gap"),
+            (self.two, 3, "current"),
+            (self.two, 3, "current"),
+        ]:
+            self.db.close()
+            self.db = self.enterContext(closing(sqlite3.connect(self.root / "testing.db")))
+            result = self.accept(doc)
+            self.assertEqual(
+                (result["cursor"], result["observations"], result["status"]), (cursor, cursor, status)
+            )
+        self.assertEqual([r["seq"] for r in result["recent"]], [3, 2, 1])
+        duplicate = self.batch(4, self.three)
+        duplicate["events"] = self.one["events"]
+        self.assertEqual(self.accept(duplicate)["observations"], 3)
+        self.assertEqual(self.accept(self.batch(2, self.one, done=0))["dispute"], 2)
+        self.assertEqual(self.accept(self.three)["observations"], 1)
+        self.assertEqual(self.accept(self.batch(1, None, done=0))["cursor"], 0)
+
+    def test_failed_transaction_and_disputed_event(self):
+        self.accept(self.one)
+        self.db.execute("""CREATE TRIGGER interrupt BEFORE UPDATE ON progress_streams
+                         BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.accept(self.two)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress_events").fetchone()[0], 1)
+        self.db.execute("DROP TRIGGER interrupt")
+        self.assertEqual(self.accept(self.two)["cursor"], 2)
+        self.three["events"].append(dict(self.one["events"][0], done=0))
+        self.assertEqual(self.accept(self.three)["dispute"], 3)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress_events").fetchone()[0], 2)
+
+    def test_scope_sequence_and_membership(self):
+        with self.assertRaisesRegex(Error, "Unreadable"):
+            team_batches.receive(self.db, self.grant, self.receiver, b"{")
+        with self.assertRaisesRegex(Error, "receive window"):
+            self.accept(self.batch(66, self.one, done=1))
+        with self.assertRaisesRegex(Error, "observation"):
+            self.accept(self.batch(1, None, project="Other"))
+        self.accept(self.one)
+        self.assertEqual(self.accept(self.batch(2, self.three))["status"], "conflict")
+        removed = dict(self.grant, enabled=False, epoch=2)
+        self.assertEqual(
+            team_batches.receive(self.db, removed, self.receiver, self.seal(self.two))["status"],
+            "suspended",
+        )
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.accept(self.three)
+        with self.assertRaisesRegex(Error, "Stale"):
+            team_batches.receive(self.db, dict(removed, enabled=True), self.receiver)
+        self.assertEqual(
+            team_batches.receive(self.db, dict(self.grant, epoch=3, expires=1), self.receiver)["status"],
+            "suspended",
+        )
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
+    def test_cli_vault(self):
+        workspace = self.root / "receiver.vault"
+        grant = self.root / "grant.yaml"
+        grant.write_text(json.dumps(self.grant))
+        folder = self.root / "incoming"
+        folder.mkdir()
+        file = folder / "batch.json"
+        file.write_bytes(self.seal(self.one))
+        ring = self.enterContext(patch.object(vault, "backend")).return_value
+        keys = {}
+        ring.get_password.side_effect = lambda service, name: keys.get(name)
+        ring.set_password.side_effect = lambda service, name, value: keys.update({name: value})
+        with patch.dict(os.environ, DAILIES_DB=str(workspace)), redirect_stdout(io.StringIO()):
+            vault.create(workspace)
+            args = ["team-receive", "--grant", str(grant), "--recipient-key", str(self.private), "--json"]
+            self.assertEqual(cli.main([*args, "--file", str(file)]), 0)
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(args), 0)
+            self.assertEqual(json.loads(output.getvalue())["observations"], 1)
+            with redirect_stdout(io.StringIO()) as human:
+                self.assertEqual(cli.main(args[:-1]), 0)
+            self.assertIn("Portal · P-9 · 1/10 done", human.getvalue())
+
+    def test_cli_outbox_replay_and_revocation(self):
+        from dailies.storage import Store
+
+        publisher = self.root / "publisher.db"
+        with closing((store := Store(publisher)).db):
+            self.grant["source"] = store.db.execute(
+                "SELECT value FROM metadata WHERE key='source'"
+            ).fetchone()[0]
+            store.write("P-1", "plan", "Sam", project="Portal", title="Private description")
+            store.write("P-1", "add", "Sam", name="Private task")
+        grant = self.root / "grant.yaml"
+        grant.write_text(json.dumps(self.grant))
+        folder = self.root / "batches"
+        folder.mkdir()
+        args = [
+            "team-send",
+            "--grant",
+            str(grant),
+            "--signing-key",
+            str(self.root / "publisher.key"),
+            "--recipients",
+            str(self.root / "recipients.yaml"),
+            "--folder",
+            str(folder),
+            "--json",
+        ]
+        with patch.dict(os.environ, DAILIES_DB=str(publisher)):
+            with (
+                patch.object(rollouts, "private_file", side_effect=OSError),
+                self.assertRaisesRegex(Error, "--replay 1"),
+            ):
+                cli.main([*args, "--issue", "P-1"])
+            for _ in range(2):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli.main([*args, "--replay", "1"]), 0)
+                raw = Path(json.loads(output.getvalue())["file"]).read_bytes()
+                self.assertNotIn(b"Private", raw)
+                result = team_batches.receive(self.db, self.grant, self.receiver, raw)
+                self.assertEqual(result["observations"], 1)
+                self.assertEqual(result["recent"][0]["total"], 1)
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--issue", "P-1"])
+            self.assertEqual(json.loads(output.getvalue())["position"], 2)
+            grant.write_text(json.dumps(dict(self.grant, epoch=2, enabled=False)))
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--replay", "1"])
+            self.assertEqual(json.loads(output.getvalue())["status"], "suspended")
+            grant.write_text(json.dumps(self.grant))
+            with self.assertRaisesRegex(Error, "Stale"):
+                cli.main([*args, "--replay", "1"])

@@ -232,6 +232,14 @@ See project and milestone progress in Briefing. Catch up on the last three or se
 
 [Follow progress](docs/web.md#watch-a-group-of-issues) · [#135](https://github.com/troylar/dailies/issues/135)
 
+### Progress batches
+
+Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.
+
+`dailies team-receive --help`
+
+[Exchange progress](docs/team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
+
 ### Team checkpoints
 
 Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.

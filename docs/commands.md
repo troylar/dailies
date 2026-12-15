@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 91 commands with `dailies` or `python -m dailies`.
+Use these 93 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -826,6 +826,22 @@ Record verified folder revisions in this workspace.
 
 ```text
 dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
+```
+
+### team-send
+
+Queue and write an encrypted progress batch.
+
+```text
+dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS --folder FOLDER (--issue ISSUE | --replay REPLAY) [--json]
+```
+
+### team-receive
+
+Receive an encrypted progress batch in a protected workspace.
+
+```text
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE] [--json]
 ```
 
 ### events

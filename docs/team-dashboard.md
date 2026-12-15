@@ -219,3 +219,73 @@ The flag opts into version 2 snapshots. Only the four built-in planning fields a
 ## Incident review
 
 [Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.
+
+## Exchange progress batches
+
+This preview lets you rehearse offline delivery with synthetic issues. The
+publisher selects issue keys from one project. Each encrypted observation
+contains only the key, project, local event sequence, update time and completed
+and total task counts. The receiving vault keeps these observations separate
+from its own task history. The CLI shows the ten most recent observations in
+batch order. The web team view still uses the summary snapshots above.
+
+### Set up one stream
+
+Use a regular publishing workspace with sharing enabled and an existing
+[protected receiving workspace](recovery.md). Choose an existing exchange
+directory that supports hard links. Keep both workspaces, private keys, and
+the trusted YAML files outside it. Use the key setup above. Put just the
+recipient's public key in the publisher's recipients list. The source UUID
+comes from the publisher's share receipt. Generate a fresh stream UUID with
+`python -c "import uuid; print(uuid.uuid4())"`.
+
+Agree on the following local grant over an independently trusted channel.
+Use the same values on both machines. Replace all placeholders, including
+the expiration with a future Unix timestamp. Only grant one project and one
+recipient per stream. Protect these files from incoming changes. Possession
+of a writable grant file gives control over that device's trust settings.
+
+```yaml
+format: dailies.team.progress.v1
+exchange: portal
+source: "publisher UUID"
+stream: "new stream UUID"
+project: Portal
+epoch: 1
+public_key: "publisher public key in hex"
+recipient: "recipient fingerprint in hex"
+expires: 0
+enabled: true
+```
+
+### Publish and receive
+
+On the publisher, select up to 100 distinct issues. Each successful invocation
+with an issue selection queues a new position. The encrypted file has an
+opaque name. Written locally confirms only the local filesystem write.
+
+```sh
+dailies team-send --grant grant.yaml --signing-key publisher.key --recipients recipients.yaml --folder ./exchange --issue P-1 --issue P-2 --json
+```
+
+On the receiver, select the vault with DAILIES_DB. Use the actual filename
+from the publisher. Omit the file option to reconcile the local grant and
+inspect the stored stream.
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key --file ./exchange/progress-REPLACE.json
+dailies team-receive --grant grant.yaml --recipient-key reader.key --json
+```
+
+- **Current** means all observed positions are contiguous. The receiver cannot tell whether the publisher has newer work offline.
+- **Gap** means delivery is out of order. Request the position immediately after the cursor. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
+- **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
+- **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
+
+Each stream epoch supports 4,096 batches of up to 256 KiB each and a receive
+window of 64 positions. Plan a fresh epoch before reaching that limit.
+The current pilot relies on local grant distribution, manual file selection
+and explicit replay. Offline devices learn changes when their local grant is
+updated. Restoring a database requires obtaining the latest grant separately.
+Device enrollment, automatic acknowledgements, verified compaction, independent
+protocol review and cross-platform qualification remain open.

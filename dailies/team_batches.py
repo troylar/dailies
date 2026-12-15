@@ -1,0 +1,371 @@
+"""Receive a bounded stream of encrypted progress observations into a local vault."""
+
+import json
+import re
+import time
+from contextlib import closing
+from pathlib import Path
+
+from . import policy, privacy, team, team_crypto, vault
+from .storage import Store
+from .tracker import Error, require
+
+FORMAT = "dailies.team.progress.v1"
+MAX_BATCH = 256 * 1024
+MAX_PENDING = 64
+MAX_BATCHES = 4096
+
+
+def positive(value):
+    return type(value) is int and 0 < value < 2**53
+
+
+def fingerprint(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+
+
+def contract(grant):
+    require(
+        isinstance(grant, dict)
+        and set(grant)
+        == {
+            "format",
+            "exchange",
+            "source",
+            "stream",
+            "project",
+            "epoch",
+            "recipient",
+            "public_key",
+            "expires",
+            "enabled",
+        }
+        and grant["format"] == FORMAT
+        and team.label(grant["exchange"])
+        and team.EXCHANGE.fullmatch(grant["exchange"])
+        and team.label(grant["source"])
+        and team.SOURCE.fullmatch(grant["source"])
+        and team.label(grant["stream"])
+        and team.SOURCE.fullmatch(grant["stream"])
+        and team.label(grant["project"])
+        and positive(grant["epoch"])
+        and fingerprint(grant["recipient"])
+        and fingerprint(grant["public_key"])
+        and positive(grant["expires"])
+        and type(grant["enabled"]) is bool,
+        "Invalid progress stream grant.",
+    )
+    return team.digest([grant["exchange"], grant["stream"]])
+
+
+def validate(doc, grant):
+    require(
+        set(doc) == {"source", "revision", "grant", "previous", "events"}
+        and doc["source"] == grant["source"]
+        and doc["grant"] == team.digest(grant)
+        and positive(doc["revision"])
+        and doc["revision"] <= MAX_BATCHES
+        and (doc["previous"] is None if doc["revision"] == 1 else fingerprint(doc["previous"]))
+        and isinstance(doc["events"], list)
+        and 0 < len(doc["events"]) <= 100,
+        "Invalid batch sequence, grant or contents.",
+    )
+    for event in doc["events"]:
+        require(
+            isinstance(event, dict)
+            and set(event) == {"seq", "project", "key", "done", "total", "at"}
+            and positive(event["seq"])
+            and event["project"] == grant["project"]
+            and team.label(event["key"])
+            and type(event["done"]) is int
+            and type(event["total"]) is int
+            and 0 <= event["done"] <= event["total"] < 2**53
+            and team.valid_time(event["at"]),
+            "Invalid progress observation.",
+        )
+    privacy.screen(doc["events"], "progress observations")
+
+
+def open_batch(raw, grant, recipient):
+    require(len(raw) <= MAX_BATCH, "Progress batch exceeds 256 KiB.")
+    try:
+        envelope = json.loads(raw, object_pairs_hook=policy.unique_object)
+    except (ValueError, RecursionError) as exc:
+        raise Error("Unreadable progress batch.") from exc
+    header = team_crypto.verify(
+        envelope, grant["exchange"], {grant["source"]: bytes.fromhex(grant["public_key"])}
+    )
+    require(set(envelope["recipients"]) == {grant["recipient"]}, "Unexpected progress audience.")
+    bundle = team_crypto.open_bundle(envelope, header, recipient, MAX_BATCH)
+    require(
+        set(bundle) == {"exchange", "format", "snapshot"} and bundle["format"] == FORMAT,
+        "Unsupported progress batch.",
+    )
+    validate(bundle["snapshot"], grant)
+    return bundle["snapshot"]
+
+
+def tables(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_streams(
+        scope TEXT PRIMARY KEY, epoch INTEGER, grant_hash TEXT, cursor INTEGER, dispute INTEGER)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_batches(
+        scope TEXT, position INTEGER, digest TEXT, body TEXT, PRIMARY KEY(scope, position))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_events(
+        scope TEXT, seq INTEGER, position INTEGER, body TEXT, PRIMARY KEY(scope, seq))""")
+    db.execute("CREATE INDEX IF NOT EXISTS progress_order ON progress_events(scope,position,seq)")
+
+
+def admit(db, scope, grant):
+    state = db.execute(
+        "SELECT epoch,grant_hash,cursor,dispute FROM progress_streams WHERE scope=?", (scope,)
+    ).fetchone()
+    epoch, identity = grant["epoch"], team.digest(grant)
+    if state and state[0] >= epoch:
+        require(state[:2] == (epoch, identity), "Stale or conflicting stream grant.")
+        return state[2:]
+    # Every membership change starts a fresh sequence and retires the old projection.
+    db.execute("DELETE FROM progress_events WHERE scope=?", (scope,))
+    db.execute("DELETE FROM progress_batches WHERE scope=?", (scope,))
+    db.execute("INSERT OR REPLACE INTO progress_streams VALUES (?,?,?,0,NULL)", (scope, epoch, identity))
+    return 0, None
+
+
+def enqueue(db, scope, doc, cursor, dispute):
+    position, digest = doc["revision"], team.digest(doc)
+    row = db.execute(
+        "SELECT digest FROM progress_batches WHERE scope=? AND position=?", (scope, position)
+    ).fetchone()
+    if row:
+        if row[0] != digest:
+            return min(dispute or position, position)
+    else:
+        require(
+            position <= cursor + MAX_PENDING, "Batch outside receive window. Replay missing batches first."
+        )
+        db.execute(
+            "INSERT INTO progress_batches VALUES (?,?,?,?)",
+            (scope, position, digest, team.encoded(doc).decode()),
+        )
+    return dispute
+
+
+def apply_batch(db, scope, position, doc):
+    if position > 1:
+        previous = db.execute(
+            "SELECT digest FROM progress_batches WHERE scope=? AND position=?", (scope, position - 1)
+        ).fetchone()
+        if doc["previous"] != previous[0]:
+            return False
+    db.execute("SAVEPOINT batch_events")
+    for event in doc["events"]:
+        body = team.encoded(event).decode()
+        row = db.execute(
+            "SELECT body FROM progress_events WHERE scope=? AND seq=?", (scope, event["seq"])
+        ).fetchone()
+        if row and row[0] != body:
+            db.execute("ROLLBACK TO batch_events")
+            db.execute("RELEASE batch_events")
+            return False
+        db.execute(
+            "INSERT OR IGNORE INTO progress_events VALUES (?,?,?,?)", (scope, event["seq"], position, body)
+        )
+    db.execute("RELEASE batch_events")
+    db.execute("UPDATE progress_batches SET body=NULL WHERE scope=? AND position=?", (scope, position))
+    return True
+
+
+def receive(db, grant, recipient, raw=None):
+    """Apply one envelope or reconcile the local membership grant. Caller owns the database."""
+    scope = contract(grant)
+    require(recipient[2] == grant["recipient"], "Select the granted recipient key.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        tables(db)
+        cursor, dispute = admit(db, scope, grant)
+        if not grant["enabled"] or grant["expires"] <= time.time():
+            return {"status": "suspended", "cursor": cursor}
+    # A newer local grant must survive an unreadable or misdirected delivery.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        cursor, dispute = admit(db, scope, grant)
+        require(grant["expires"] > time.time(), "Expired progress grant.")
+        if raw is not None:
+            doc = open_batch(raw, grant, recipient)
+            dispute = enqueue(db, scope, doc, cursor, dispute)
+        if dispute:
+            cursor = min(cursor, dispute - 1)
+        while dispute is None or cursor + 1 < dispute:
+            row = db.execute(
+                "SELECT body FROM progress_batches WHERE scope=? AND position=?", (scope, cursor + 1)
+            ).fetchone()
+            if row is None:
+                break
+            if not apply_batch(db, scope, cursor + 1, json.loads(row[0])):
+                dispute = cursor + 1
+                break
+            cursor += 1
+        db.execute("UPDATE progress_streams SET cursor=?,dispute=? WHERE scope=?", (cursor, dispute, scope))
+        pending = db.execute(
+            "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
+        ).fetchone()[0]
+        count = db.execute(
+            "SELECT count(*) FROM progress_events WHERE scope=? AND position<=?", (scope, cursor)
+        ).fetchone()[0]
+        recent = db.execute(
+            "SELECT body FROM progress_events WHERE scope=? AND position<=? ORDER BY position DESC,seq DESC LIMIT 10",
+            (scope, cursor),
+        )
+        return dict(
+            status="conflict" if dispute else "gap" if pending else "current",
+            cursor=cursor,
+            withheld=pending,
+            dispute=dispute,
+            observations=count,
+            recent=[json.loads(body) for (body,) in recent],
+        )
+
+
+def command(path, grant, recipient_key, file=None):
+    require(vault.selected(path), "Select an existing protected receiving workspace.")
+    workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
+    raw = None
+    if file:
+        incoming = Path(file).expanduser()
+        for private in (workspace, authority, key):
+            team.outside_shared(private, incoming.parent, "Keep receiver state outside the batch folder.")
+        raw = team.read_regular(incoming, MAX_BATCH)
+    local = policy.load_yaml(team.read_regular(authority, team.MAX_TRUST).decode())
+    recipient = team_crypto.recipient_key(key)
+    with closing(Store(workspace, existing=True).db) as db:
+        return receive(db, local, recipient, raw)
+
+
+def observations(db, project, issues):
+    require(0 < len(issues) <= 100 and len(set(issues)) == len(issues), "Select 1–100 distinct issues.")
+    rows = []
+    for issue in issues:
+        row = db.execute(
+            "SELECT revision,body FROM summaries WHERE feature=? AND project=?", (issue, project)
+        ).fetchone()
+        require(row, "Select an existing issue in the granted project.")
+        summary = json.loads(row[1])
+        rows.append(
+            dict(
+                seq=row[0],
+                project=project,
+                key=issue,
+                done=summary["done"],
+                total=summary["total"],
+                at=summary["updated"],
+            )
+        )
+    return rows
+
+
+def queue(db, scope, grant, signer, recipients, issues, replay):
+    from . import rollouts
+
+    if replay is not None:
+        require(positive(replay), "Choose a positive replay position.")
+        row = db.execute(
+            "SELECT payload FROM progress_outbox WHERE scope=? AND position=?", (scope, replay)
+        ).fetchone()
+        require(row, "No queued batch at that position.")
+        return replay, row[0]
+    last = db.execute(
+        "SELECT position,digest FROM progress_outbox WHERE scope=? ORDER BY position DESC LIMIT 1", (scope,)
+    ).fetchone()
+    position = last[0] + 1 if last else 1
+    doc = dict(
+        source=grant["source"],
+        revision=position,
+        grant=team.digest(grant),
+        previous=last[1] if last else None,
+        events=observations(db, grant["project"], issues),
+    )
+    validate(doc, grant)
+    bundle = dict(format=FORMAT, exchange=grant["exchange"], snapshot=doc)
+    payload = rollouts.encoded(team_crypto.seal(bundle, signer, recipients))
+    require(len(payload) <= MAX_BATCH, "Progress batch exceeds 256 KiB. Select fewer issues.")
+    db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", (scope, position, team.digest(doc), payload))
+    return position, payload
+
+
+def send(path, grant, signing_key, recipients, folder, issue, replay):
+    from . import kits, rollouts, sharing
+
+    target = Path(folder).expanduser()
+    require(target.is_dir(), "Select an existing batch folder.")
+    workspace, authority, key, keys = (
+        Path(value).expanduser() for value in (path, grant, signing_key, recipients)
+    )
+    for private in (workspace, authority, key, keys):
+        team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    raw = team.read_regular(authority, team.MAX_TRUST)
+    local = policy.load_yaml(raw.decode())
+    scope = contract(local)
+    signer = kits.sealing_key(key)
+    audience = team_crypto.recipient_list(keys)
+    require(
+        signer.public_key().public_bytes_raw().hex() == local["public_key"]
+        and set(audience[1]) == {local["recipient"]},
+        "Check the granted publisher and recipient keys.",
+    )
+    store = Store(workspace, existing=True)
+    with closing(store.db) as db:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            generation = sharing.permit(store)
+            require(
+                db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+                == local["source"],
+                "Grant belongs to a different publisher.",
+            )
+            db.execute("""CREATE TABLE IF NOT EXISTS progress_grants(
+                     scope TEXT PRIMARY KEY, epoch INTEGER, digest TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS progress_outbox(
+                    scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
+            old = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
+            identity = team.digest(local)
+            require(
+                not old or old[0] < local["epoch"] or old == (local["epoch"], identity),
+                "Stale or conflicting publisher grant.",
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO progress_grants VALUES (?,?,?)", (scope, local["epoch"], identity)
+            )
+            if old and old[0] != local["epoch"]:
+                db.execute("DELETE FROM progress_outbox WHERE scope=?", (scope,))
+            if not local["enabled"] or local["expires"] <= time.time():
+                return {"status": "suspended"}
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            sharing.permit(store, generation)
+            require(
+                db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()[0]
+                == identity,
+                "Publication grant changed. Recheck membership.",
+            )
+            position, payload = queue(db, scope, local, signer, audience, issue, replay)
+        # A failed folder write leaves an exact encrypted copy available for retry.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            sharing.permit(store, generation)
+            require(
+                team.read_regular(authority, team.MAX_TRUST) == raw
+                and local["expires"] > time.time()
+                and db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()[0]
+                == identity,
+                "Publication grant changed. Recheck membership.",
+            )
+            output = target / f"progress-{team_crypto.fingerprint(payload)}.json"
+            try:
+                rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
+            except FileExistsError:
+                require(
+                    team.read_regular(output, MAX_BATCH) == payload,
+                    "Existing batch differs. Review the folder.",
+                )
+            except OSError as exc:
+                raise Error(f"Batch queued. Retry with --replay {position}.") from exc
+        return dict(status="written locally", position=position, file=str(output))
