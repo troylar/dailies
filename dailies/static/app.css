@@ -1081,6 +1081,13 @@ pre {
 .now.blocked {
   color: var(--attention-strong);
 }
+.now.blocked:not(.wait-call) {
+  align-items: flex-start;
+}
+.now.blocked:not(.wait-call) > strong {
+  flex: none;
+  white-space: nowrap;
+}
 .axis span:last-child {
   display: inline;
 }

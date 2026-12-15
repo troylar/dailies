@@ -390,6 +390,26 @@ def capture(pages, sample):
         browser_page.locator(".now").first.wait_for()
         assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser_page.screenshot(path=IMAGES / "web-mobile.png")
+        for width in (320, 768, 1440):
+            browser_page.set_viewport_size({"width": width, "height": 844})
+            assert browser_page.evaluate("""() => {
+                const reason = "Review is blocked until the failing checks pass. ".repeat(18);
+                const issue = {tasks: [], blocked: [reason, "f".repeat(256)], delivery: {}};
+                const progress = document.querySelector(".progress");
+                progress.insertAdjacentHTML("beforeend", attentionBar(issue));
+                const notice = progress.lastElementChild;
+                const [, label, evidence] = notice.children;
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                const labelBox = label.getBoundingClientRect();
+                const evidenceBox = evidence.getBoundingClientRect();
+                const separated = innerWidth <= 700
+                    ? evidenceBox.top >= labelBox.bottom : evidenceBox.left >= labelBox.right;
+                const fits = text.getClientRects().length === 1 && separated &&
+                    evidence.scrollWidth <= evidence.clientWidth + 1;
+                notice.remove();
+                return fits;
+            }"""), f"Attention callout at {width}px"
         readme = browser.new_page(
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )

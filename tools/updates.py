@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Attention layout": ("Read requests and blockers", "web.md#waiting-on-you"),
         "Upgrade from 0.3": ("Upgrade safely", "recovery.md#upgrade-from-03"),
         "Changelog": ("Browse releases", "web.md#whats-new"),
         "Updates": ("Check for updates", "start.md#check-for-updates"),

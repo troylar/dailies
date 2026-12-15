@@ -12,6 +12,20 @@ from .tracker import require
 
 RELEASES = [
     dict(
+        version="0.5.1.dev0",
+        date="2026-12-14",
+        status="Preview",
+        title="Keep blocker labels readable",
+        issues={"Attention layout": 73},
+        changes=[
+            (
+                "Attention layout",
+                "The Needs attention label stays intact when an issue has long blocker notes. The evidence wraps below the label on phones.",
+                "dailies web",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.0",
         date="2026-12-14",
         status="Released",
