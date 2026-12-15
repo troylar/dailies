@@ -46,7 +46,7 @@ from .demo import (
     team_demo,
 )
 from .demo import demo as seed_demo
-from .storage import Store
+from .storage import Store, description
 from .tracker import Error, is_routine, require, web_url
 
 ASSETS = {
@@ -359,6 +359,7 @@ def view(
                     store.identify(detail)
                 if continuity.enabled():
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
+                detail["description"] = description(feature)
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["catchup"] = (
@@ -417,7 +418,7 @@ def pickup(feature, sessions):
 
 
 def edit_task(path, payload):
-    """Only accept the four task operations exposed by the local form."""
+    """Only accept the issue and task operations exposed by the local form."""
     require(isinstance(payload, dict), "Expected a JSON object.")
 
     def field(key, limit=200):
@@ -427,9 +428,18 @@ def edit_task(path, payload):
 
     key, action = field("key"), field("action")
     task, revision = payload.get("task"), payload.get("revision")
-    require(key and type(revision) is int and action in ("link", "wait", "start", "pause"), "Invalid edit.")
-    require((action == "link" and task is None) or (type(task) is int and task > 0), "Choose a task.")
+    require(
+        key and type(revision) is int and action in ("describe", "link", "wait", "start", "pause"),
+        "Invalid edit.",
+    )
+    require(
+        (action in ("describe", "link") and task is None) or (type(task) is int and task > 0),
+        "Choose a task.",
+    )
     data = dict(id=task, expected_events=revision)
+    if action == "describe":
+        require(task is None and isinstance(payload.get("description"), str), "Expected issue description.")
+        data = dict(description=payload["description"], expected_events=revision)
     if action == "link":
         data.update(refs=[field("url", 4096)], category=field("category") or "link", label=field("label"))
     if action == "wait":

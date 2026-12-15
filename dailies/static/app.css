@@ -2080,3 +2080,25 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #space-report p { margin:6px 0; font-size:13px; }
 
 #space-form button { width:auto; height:auto; white-space:nowrap; }
+
+.issue-context {
+  max-width: 76ch;
+  margin: .8rem 0 1rem;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#task-editor textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: .5rem;
+  padding: .75rem;
+  font: inherit;
+  line-height: 1.5;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+  resize: vertical;
+}

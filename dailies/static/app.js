@@ -1801,12 +1801,14 @@ function render() {
   ];
   $("#detail").innerHTML = `
     <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}">${issue.status==="active"?liveMark:'<i class="dot"></i>'}${esc(issue.status)}</span></div>
+    ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     <div class="meta">
       <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
       <span>${icon("folder")}${esc(issue.project || "Unassigned")}</span>
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
+      ${!data.demo && !window.dailiesSnapshot ? actionButton("describe",null,issue.description?"Edit description":"+ Description") : ""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-decisions" class="text-action">Decision log</button>' : ""}
@@ -2096,13 +2098,14 @@ function openEditor(action,id) {
   const {key, revision, tasks} = data.issue;
   const task=tasks.find(t=>t.id===id);
   const waiting=task?.status==="waiting";
-  const title=({link:"Attach a link",wait:waiting?"Assign this wait":"Start a wait",start:"Start timer",pause:waiting?"End wait":"Pause timer"})[action];
+  const title=({describe:"Save description",link:"Attach a link",wait:waiting?"Assign this wait":"Start a wait",start:"Start timer",pause:waiting?"End wait":"Pause timer"})[action];
   const hint=waiting && action==="pause" ? "The wait will end and this task will return to To do." :
     action==="start" ? "Active time starts now. Previously recorded work stays in the total." :
     action==="pause" ? "Active time will stop until the task resumes." :
     action==="wait" ? "Active time stops. Waiting time is recorded separately until work resumes or the wait ends." : "";
   editor.innerHTML=`<form>
     <h2>${title}</h2><p>${esc(key)}${task?" · #"+task.id+" "+esc(task.name):""}</p>
+    ${action==="describe" ? `<label>Issue description<textarea name="description" rows="7" maxlength="2000" placeholder="What problem does this solve? Give an example and explain when it’s done.">${esc(data.issue.description || "")}</textarea></label><p>Leave empty to clear. Earlier descriptions stay in note history.</p>` : ""}
     ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
       <label>URL or owner/repo#123<input name="url" placeholder="https://…" maxlength="4096" required></label>
       <label>Label (optional)<input name="label" maxlength="200" placeholder="e.g. Feature branch"></label>` : ""}
@@ -2116,7 +2119,8 @@ function openEditor(action,id) {
   const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
   function command() {
     const f=fields();
-    const args=action==="link" ? [quote(f.url),"--kind",f.category,...(id?["--task",id]:[]),...(f.label?["--label",quote(f.label)]:[])] :
+    const args=action==="describe" ? (f.description ? ["--",quote(f.description)] : ["--clear"]) :
+      action==="link" ? [quote(f.url),"--kind",f.category,...(id?["--task",id]:[]),...(f.label?["--label",quote(f.label)]:[])] :
       action==="wait" ? [id,quote(f.reason),...(f.on?["--on",quote(f.on)]:[])] : [id];
     return ["dailies",action,quote(key),...args].join(" ");
   }

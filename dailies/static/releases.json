@@ -5,6 +5,7 @@
     "status": "Preview",
     "title": "Plan through delivery",
     "issues": {
+      "Issue context": 153,
       "Issue dependencies": 150,
       "Storage trends": 148,
       "Keyboard navigation": 146,
@@ -43,6 +44,11 @@
       "Dashboard refresh": 85
     },
     "changes": [
+      [
+        "Issue context",
+        "Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.",
+        "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'"
+      ],
       [
         "Issue dependencies",
         "Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.",

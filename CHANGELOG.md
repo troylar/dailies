@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Issue context
+
+Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.
+
+`dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'`
+
+[Explain an issue](docs/web.md#issue-context) · [#153](https://github.com/troylar/dailies/issues/153)
+
 ### Issue dependencies
 
 Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.

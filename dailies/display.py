@@ -199,6 +199,8 @@ def lines(d, mode, w):
             yield "  " + event_text(e)
         return
     yield title(d)
+    if d.get("description"):
+        yield d["description"]
     if resume := d.get("resume"):
         yield f"  {resume['label']}   {resume['action']}"
         yield f"  Last change   {clock(resume['changed'], '%Y-%m-%d %H:%M')} · {resume['by']}"

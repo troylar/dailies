@@ -329,3 +329,17 @@ dailies rollup API-24 WEB-14 QA-12 --json
 Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%. Unplanned issues have no tasks to count. Missing keys are flagged. **Clear watchlist** returns to the overall view. The standup text still covers the daily project scope.
 
 **Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
+
+## Issue context
+
+Put the purpose under the title so someone returning after a few days can understand the work before reading its history. Explain who benefits and what will count as success.
+
+```sh
+dailies plan SHIFT-1 "Two-shift continuity" --description "Let Manila verify a fix while New York keeps ownership."
+dailies describe SHIFT-1 "Manila checks the exact revision New York sent. Both shifts can see when New York acknowledges the results."
+dailies show SHIFT-1 --json
+```
+
+Choose **+ Description** or **Edit description**. The default browser copies a terminal command. With `dailies web --edit`, saving checks that the issue hasn't changed. Use up to 2,000 characters across 32 lines. Keep short-lived progress in notes. Description revisions are routine issue notes, so they do not promote an issue in the work list. A legacy issue note starting with `Issue context · ` also supplies context.
+
+Clear the field or run `dailies describe SHIFT-1 --clear` to remove it from the heading. Earlier text stays in history and may appear in event exports or backups. Withdraw sensitive notes individually. Keep private data out of descriptions.

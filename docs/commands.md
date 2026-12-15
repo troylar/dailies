@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 70 commands with `dailies` or `python -m dailies`.
+Use these 71 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -221,7 +221,15 @@ dailies milestones history [-h] [--json] PROJECT
 Create a feature with optional issue links.
 
 ```text
-dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] FEATURE title
+dailies plan [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--config CONFIG] [--team TEAM] [--project PROJECT] [--ref REFS] [--description DESCRIPTION] FEATURE title
+```
+
+### describe
+
+Replace the issue description without changing progress.
+
+```text
+dailies describe [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--clear] FEATURE [description]
 ```
 
 ### roadmap

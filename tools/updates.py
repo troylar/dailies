@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Issue context": ("Explain an issue", "web.md#issue-context"),
         "Issue dependencies": ("Track dependencies", "hierarchy.md#dependencies"),
         "Storage trends": ("Track daily growth", "recovery.md#daily-growth"),
         "Keyboard navigation": ("Explore milestones", "milestones.md#remaining-task-time"),

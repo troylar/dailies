@@ -15,6 +15,20 @@ from .tracker import IDLE, Error, Feature, historical, is_routine, require
 SCHEMA_VERSION = 6
 
 
+PREFIX = "Issue context · "
+
+
+def description(feature):
+    """Read only dedicated revisions and explicitly marked legacy issue notes."""
+    for event in reversed(feature.events):
+        if event["kind"] != "note" or event.get("id") is not None:
+            continue
+        text = event["detail"]
+        if event.get("context") or text.startswith(PREFIX):
+            return "" if event.get("withdrawn") or event.get("cleared") else text.removeprefix(PREFIX)
+    return ""
+
+
 class Store:
     def __init__(
         self, path, *, clock=None, read_only=False, existing=False, _create_vault=False, _staged=False
@@ -317,8 +331,12 @@ class Store:
                 changes[0].update({flag: True, "detail": detail})
                 self.append(feature, changes)
                 return changes
+            context = data.pop("description", None) if action in ("plan", "describe") else None
             was_finished = feature.delivery.finished
-            if action == "decision":
+            if action == "describe":
+                require(feature.key and context is not None, "Choose an existing issue and a description.")
+                changes = []
+            elif action == "decision":
                 metadata = decisions.change(self.db, key, t, actor, self.origin, **data)
                 changes = feature.change(
                     "record", t, actor, data.get("user", ""), topic=decisions.TOPIC, payload=metadata
@@ -358,6 +376,26 @@ class Store:
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)",
                     (project, json.dumps(data["names"])),
                 )
+            if context is not None:
+                require(
+                    isinstance(context, str)
+                    and len(context) <= 2000
+                    and context.replace("\n", "").isprintable()
+                    and context.count("\n") < 32
+                    and (context.strip() or action == "describe" and context == ""),
+                    "Use up to 2,000 printable characters and 32 lines.",
+                )
+                revision = feature.change(
+                    "note",
+                    t,
+                    actor,
+                    data.get("user", ""),
+                    detail=PREFIX + context.strip() if context else "Issue description cleared",
+                    check_in=True,
+                    markdown=True,
+                )
+                revision[0].update(context=True, cleared=not context, nonce=uuid.uuid4().hex)
+                changes += revision
             if was_finished and action == "stage" and data.get("reopen"):
                 binding = rollouts.current(self.db, feature.project)
                 if binding:

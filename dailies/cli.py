@@ -33,12 +33,13 @@ from . import (
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
+from .storage import description as issue_description
 from .tracker import LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
-    "Plan and update": "plan roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "plan describe roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
@@ -290,6 +291,11 @@ Start here
     a.add_argument("title", type=clean)
     a.add_argument("--project", type=clean)
     a.add_argument("--ref", dest="refs", action="append", type=clean, default=[])
+    a.add_argument("--description", help="purpose and expected outcome")
+    a = cmd("describe", "Replace the issue description without changing progress")
+    group = a.add_mutually_exclusive_group(required=True)
+    group.add_argument("description", nargs="?", default=argparse.SUPPRESS)
+    group.add_argument("--clear", action="store_const", const="", dest="description")
     a = cmd("link", "Link issue keys, URLs or other references")
     a.add_argument("refs", nargs="+", type=clean)
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
@@ -928,6 +934,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         data = display.snapshot(f, action, now, hist, opts.get("date"))
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
+        if action == "show":
+            data["description"] = issue_description(f)
         if action == "show" and continuity.enabled():
             viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
             data["resume"] = continuity.summary(f, data, viewer, now)
