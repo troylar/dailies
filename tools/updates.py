@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Profile photos": ("Choose a photo", "web.md#profile-photos"),
         "Hook receipts": ("Check delivery", "hooks.md#delivery-receipts"),
         "Local kits": ("Inspect a kit", "web.md#local-kits"),
         "Dashboard reports": ("Capture a report", "web.md#dashboard-reports"),

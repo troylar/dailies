@@ -26,6 +26,7 @@ from . import (
     hook_scope,
     inbox,
     live_tools,
+    photos,
     preflight,
     priorities,
     reports,
@@ -212,18 +213,21 @@ def view(
             if "definition" in result and not vault.selected(path):
                 result["template"] = dashboards.template(result["definition"])
             return 200, "", result
+    if mode == "photo":
+        require(not sample and photos.mode(vault.selected(path)) != "initials", "Photo unavailable.")
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            return 200, "", dict(image=photos.read(store.db, local_user()))
     if mode == "inbox":
         require(not sample and (vault.selected(path) or path.is_file()), "Inbox unavailable.")
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
-            return (
-                200,
-                "",
-                inbox.query(
-                    store.db, local_user(), now, params.get("filter", "all"), int(params.get("page", 1))
-                ),
+            report = inbox.query(
+                store.db, local_user(), now, params.get("filter", "all"), int(params.get("page", 1))
             )
+            report["profile"]["photo_mode"] = photos.mode(store.workspace)
+            return 200, "", report
     if mode == "thread":
         require(not sample and (vault.selected(path) or path.is_file()), discussions.UNAVAILABLE)
         store = Store(path, read_only=True)
@@ -548,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         if not personal and (
             not self.server.edit
-            or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views")
+            or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views", "/api/photo")
         ):
             self.send_error(404)
             return
@@ -562,8 +566,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            require(0 < length <= 32768, "Invalid edit size.")
+            limit = (
+                7 * 1024 * 1024
+                if self.path == "/api/photo" and vault.selected(self.server.database)
+                else 32768
+            )
+            require(0 < length <= limit, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
+            if self.path == "/api/photo":
+                require(
+                    vault.selected(self.server.database) and not self.server.sample,
+                    "Protected workspace required.",
+                )
+                store = Store(self.server.database, existing=True)
+                with closing(store.db):
+                    result = photos.web_edit(store, local_user(), payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+                return
             if self.path == "/api/thread":
                 entry = edit_thread(self.server.database, payload)
                 self.send_response(200)

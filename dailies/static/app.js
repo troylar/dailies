@@ -445,9 +445,128 @@ $("#saved-views").onclick=()=>openDashboards();
 
 const inboxButton=$("#inbox-button");
 let inboxChecked=0, inboxVersion=0;
+let activePhoto;
+function monogram(p) {
+  return `<span class="monogram" aria-hidden="true">${esc(p.initials)}</span>`;
+}
+async function paintPhoto(target,encoded) {
+  if(!encoded) return;
+  const paint=Symbol();
+  target.photoPaint=paint;
+  const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=256;
+  canvas.getContext("2d").drawImage(bitmap,0,0);
+  bitmap.close();
+  if(target.photoPaint===paint) target.replaceChildren(canvas);
+}
+function showPhoto(target,p) {
+  if(!p.has_photo || p.photo_mode==="initials") {activePhoto=null;return;}
+  const identity=JSON.stringify([p.viewer,p.revision]);
+  if(activePhoto?.identity!==identity) {
+    const request=fetch("/api/work?view=photo",{headers:{"X-Dailies":"1"}}).then(r=>r.json());
+    activePhoto={identity,request};
+  }
+  const pending=activePhoto, mark=Symbol();
+  target.photoPaint=mark;
+  pending.request.then(({image})=>target.photoPaint===mark && paintPhoto(target,image)).catch(()=>{
+    if(activePhoto===pending) activePhoto=null;
+  });
+}
+function photoControls(p) {
+  if(!data.editable || !protectedWorkspace) return "";
+  const enabled=p.photo_mode!=="initials";
+  if(!enabled && !p.has_photo) return "";
+  return `<section class="portrait">
+    <div data-portrait>${monogram(p)}</div><div><b>Workspace photo</b>
+    <small>Only in this protected workspace and its backups.</small>
+    ${enabled?`<label class="choose-photo">${p.has_photo?"Replace photo":"Choose photo"}<input type="file" accept="image/jpeg,image/png" data-local></label><small>JPEG or PNG · up to 5 MiB</small>`:""}
+    ${p.has_photo?'<button class="text-action" data-remove>Remove photo</button>':""}
+    ${p.photo_mode==="gravatar"?`<details><summary>Import from Gravatar</summary>
+      <small>Gravatar receives your email’s SHA-256 hash and your network address. This can identify you. Each click requests one image.</small>
+      <label>Email for this lookup<input type="email" required autocomplete="off" data-email></label>
+      <button data-lookup>Send hash once and preview</button></details>`:""}
+    <div data-confirm hidden><button data-save>Save photo</button>
+      <button class="text-action" data-discard>Discard</button></div>
+    <small role="status"></small></div></section>`;
+}
+function editPhoto(root,p,done) {
+  if(!root) return;
+  const find=selector=>root.querySelector(selector);
+  const tile=find(".monogram"), file=find("[data-local]"), confirm=find("[data-confirm]");
+  const status=find("[role=status]");
+  let preview=null;
+  function clear() {
+    preview=null;
+    confirm.hidden=true;
+    if(file) file.value="";
+    tile.photoPaint=null;
+    tile.textContent=p.initials;
+    if(p.has_photo) showPhoto(tile,p);
+    status.textContent="";
+  }
+  clear();
+  async function request(op,prepare) {
+    const buttons=root.querySelectorAll("input,button");
+    buttons.forEach(button=>button.disabled=true);
+    status.textContent="Working…";
+    try {
+      const values=await prepare();
+      if(!root.isConnected) return;
+      const reply=await fetch("/api/photo",{method:"POST",headers:{"Content-Type":"application/json","X-Dailies":"1"},
+        body:JSON.stringify({op,revision:p.revision,...values})});
+      const result=await reply.json();
+      if(!reply.ok) throw new Error(result.error);
+      if(result.image) {
+        await paintPhoto(tile,result.image);
+        preview=result.image;
+        confirm.hidden=false;
+        status.textContent="Preview only · centered crop";
+      } else {
+        activePhoto=null;
+        await done();
+      }
+    } catch(error) {
+      clear();
+      status.textContent=error.message;
+    } finally {buttons.forEach(button=>button.disabled=false);}
+  }
+  if(file) file.onchange=()=>{
+    const source=file.files[0];
+    if(!source) return;
+    request("preview",async()=>{
+      if(source.size>5242880) throw new Error("Choose a file up to 5 MiB.");
+      const image=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(",")[1]);
+        reader.onerror=()=>reject(new Error("Could not read this image."));
+        reader.readAsDataURL(source);
+      });
+      file.value="";
+      return {image};
+    });
+  };
+  const lookup=find("[data-lookup]");
+  if(lookup) lookup.onclick=()=>{
+    const email=find("[data-email]");
+    if(!email.reportValidity()) return;
+    request("gravatar",async()=>{
+      const bytes=new TextEncoder().encode(email.value.trim().toLowerCase());
+      email.value="";
+      const hash=await crypto.subtle.digest("SHA-256",bytes);
+      return {digest:Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join(""),consent:true};
+    });
+  };
+  const remove=find("[data-remove]");
+  if(remove) remove.onclick=()=>request("remove",()=>({}));
+  find("[data-save]").onclick=()=>request("save",()=>({image:preview}));
+  find("[data-discard]").onclick=clear;
+}
 function inboxBadge(report) {
   const p=report.profile;
-  inboxButton.innerHTML=`<span class="monogram">${esc(p.initials)}</span>Inbox <b>${p.quiet_now?"Quiet hours":report.alerts||""}</b>`;
+  inboxButton.innerHTML=`${monogram(p)}Inbox <b>${p.quiet_now?"Quiet hours":report.alerts||""}</b>`;
+  showPhoto(inboxButton.querySelector(".monogram"),p);
   inboxButton.title=p.quiet_now?"Alerts paused · "+p.zone:"Open your inbox and profile";
 }
 async function getInbox(filter,page) {
@@ -497,9 +616,10 @@ function openInbox() {
       const field=(name,label,hint,limit=80)=>`<label>${label}<input name="${name}" maxlength="${limit}" placeholder="${esc(hint)}" value="${esc(p[name])}"></label>`;
       const control=(op,id,title)=>`<button class="text-action" data-op="${op}" data-id="${esc(id)}">${title}</button>`;
       panel.innerHTML=`
-        <details><summary><span class="monogram">${esc(p.initials)}</span>
+        <details><summary>${monogram(p)}
           ${esc(p.name||p.viewer)}${p.role?" · "+esc(p.role):""} · Profile</summary>
           <p>Local settings for ${esc(p.viewer)}. Names and roles do not grant access. Initials work offline.</p>
+          ${photoControls(p)}
           ${data.editable?`<form>${field("name","Display name",p.viewer)}${field("role","Role","Optional")}
             ${field("zone","Time zone","Asia/Manila",100)}${field("quiet","Quiet hours","22:00-07:00",11)}
             <small>Use 24-hour local time. Leave blank for no quiet hours.</small>
@@ -516,6 +636,12 @@ function openInbox() {
         </article>`).join("")||"<p>No items in this view.</p>"}
         <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
         <button data-move="0">Refresh</button>${report.more?'<button data-move="1">Next</button>':""}</div>`;
+      showPhoto(panel.querySelector("summary .monogram"),p);
+      editPhoto(panel.querySelector(".portrait"),p,async()=>{
+        await refresh();
+        panel.querySelector("details").open=true;
+        panel.querySelector("summary").focus();
+      });
       const form=panel.querySelector("form");
       if(form) form.onsubmit=event=>{
         event.preventDefault();

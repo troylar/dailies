@@ -715,3 +715,52 @@ These exclusions apply to that invocation only. A restored workspace blocks
 inspection until publication holds are reviewed. A match says nothing about
 the publisher or whether a newer withdrawal exists. Keep executable kits
 disabled. Inspect assistant files separately with `dailies environment`.
+
+## Profile photos
+
+Initials work offline. In a preview environment with the `protected` and
+`photos` extras installed, check `dailies info --json` for `"protected": true`.
+Use the [protected workspace rehearsal](recovery.md) with synthetic data.
+Ordinary SQLite workspaces use initials only.
+
+Open **Inbox → Profile** with `dailies web --edit`. Select **Choose photo**,
+check the centered crop and choose **Save photo** or **Discard**.
+You can replace or remove it later. The importer accepts one JPEG or PNG
+up to 5 MiB and 16 megapixels. It saves a 256 × 256 PNG in the local vault.
+The original file, metadata, email, lookup hash and URL stay out of the store.
+
+The CLI saves immediately. Read the current revision before each edit and
+replace the example numbers with your own.
+
+```sh
+dailies profile --json
+dailies profile --photo landscape.png --revision 0
+dailies profile --remove-photo --revision 1
+```
+
+| DAILIES_PHOTOS | Available sources in a protected workspace |
+| --- | --- |
+| `initials` | Hide saved photos and disable new imports. Removal remains available. |
+| `local` (default) | Initials or a local file. No external lookup. |
+| `gravatar` | Also show a one-time Gravatar import. |
+
+Set this variable for the process that starts the dashboard or CLI. Unknown
+values disable imports. This setting is a local preference. Anyone who can
+change the process environment can change it.
+
+For a voluntary lookup, use **Import from Gravatar** or run
+`DAILIES_PHOTOS=gravatar dailies profile --gravatar --revision 2` in an
+interactive terminal. The CLI prompts privately for your email. Before you
+confirm, consider that Gravatar will see your network address and a
+[hash of the normalized email](https://docs.gravatar.com/rest/hash/).
+That identifier can reveal who you are. The app makes one
+[image request](https://docs.gravatar.com/sdk/images/) after confirmation.
+A missing image or failed request leaves the current profile unchanged.
+Refreshing takes another explicit lookup. A discarded preview cannot recall
+a request that already reached the provider.
+
+Photos appear only for the current local viewer in this workspace. The same
+OS account can select another viewer. A photo proves no identity or permissions.
+A reset removes the saved thumbnail along with the other profile settings.
+Existing backups retain their earlier contents. Team exports and issue events
+exclude photos.

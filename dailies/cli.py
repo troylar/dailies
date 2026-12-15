@@ -451,7 +451,7 @@ Start here
     kit.add_argument("--preview", type=clean, metavar="SLOT")
     dashboards.register(cmd("views", "Save, inspect or reuse local dashboards", False))
     inbox.register(
-        cmd("profile", "Set local display name, role and quiet hours", False),
+        cmd("profile", "Set a local name, photo, role and quiet hours", False),
         cmd("inbox", "Review personal requests and discussion replies", False),
     )
     discussions.register(cmd("thread", "Read or update local issue discussions"), clean)
@@ -679,6 +679,8 @@ def main(args):
         return policy_cli.show(vault_import.convert(opts["snapshot"], opts["destination"]), as_json)
     if action == "vault-create":
         return vault.create(opts["directory"])
+    if action == "profile" and (opts["photo"] is not None or opts["gravatar"] or opts["remove_photo"]):
+        require(vault.selected(path), "Photos require an enabled protected workspace.")
     if vault.selected(path):
         require(
             action not in ("report", "publish", "share", "events", "hook")

@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Profile photos": 186,
             "Hook receipts": 182,
             "Local kits": 180,
             "Dashboard reports": 173,
@@ -70,6 +71,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Profile photos",
+                "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
+                "dailies profile --help",
+            ),
             (
                 "Hook receipts",
                 "Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.",

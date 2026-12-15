@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Profile photos
+
+Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.
+
+`dailies profile --help`
+
+[Choose a photo](web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
+
 ### Hook receipts
 
 Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.

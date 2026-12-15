@@ -6,7 +6,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import discussions, privacy
+from . import discussions, photos, privacy
 from .seen import digest
 from .tracker import Error, require
 
@@ -29,7 +29,13 @@ def register(profile, inbox):
     profile.add_argument(
         "--revision", type=int, help="current profile revision, required to change settings"
     )
-    profile.add_argument("--reset", action="store_true")
+    profile.add_argument("--reset", action="store_true", help="clear personal settings and the saved photo")
+    images = profile.add_mutually_exclusive_group()
+    images.add_argument(
+        "--photo", metavar="FILE", help="import a local JPEG or PNG in a protected workspace"
+    )
+    images.add_argument("--gravatar", action="store_true", help="confirm one interactive Gravatar lookup")
+    images.add_argument("--remove-photo", action="store_true", help="return to initials")
     group = inbox.add_mutually_exclusive_group()
     for action in ("read", "unread", "snooze"):
         group.add_argument("--" + action, metavar="ID", help=action + " one inbox item")
@@ -44,7 +50,13 @@ def writing(action, opts):
         if action == "profile"
         else ("read", "unread", "snooze", "minutes")
     )
-    return opts.get("reset") or any(opts[key] is not None for key in keys)
+    return (
+        opts.get("reset")
+        or opts.get("photo") is not None
+        or opts.get("remove_photo")
+        or opts.get("gravatar")
+        or any(opts[key] is not None for key in keys)
+    )
 
 
 def ensure(db):
@@ -106,6 +118,8 @@ def save(db, viewer, now, fields):
     reset = fields.get("reset", False)
     require(type(reset) is bool and reset != bool(values), "Choose profile fields or reset.")
     privacy.screen(values, "profile")
+    if reset and current.get("has_photo"):
+        db.execute("DELETE FROM profile_images WHERE viewer=?", (viewer,))
     prefs = DEFAULT.copy() if reset else current | values
     for key in ("name", "role"):
         value = prefs[key]
@@ -248,7 +262,10 @@ def command(store, action, opts, as_json):
     db, now = store.db, store.clock()
     if writing(action, opts):
         if action == "profile":
-            update(db, viewer, now, dict(opts, op="profile"))
+            if opts["photo"] is not None or opts["gravatar"] or opts["remove_photo"]:
+                photos.command(store, viewer, opts)
+            else:
+                update(db, viewer, now, dict(opts, op="profile"))
         else:
             ops = [op for op in ("read", "unread", "snooze") if opts[op]]
             require(ops, "Choose a notification to snooze.")
@@ -259,6 +276,8 @@ def command(store, action, opts, as_json):
         if action == "profile"
         else query(db, viewer, now, opts["filter"], opts["page"])
     )
+    if action == "profile":
+        result["photo_mode"] = photos.mode(store.workspace)
     if as_json:
         print(json.dumps(result))
         return
@@ -266,6 +285,8 @@ def command(store, action, opts, as_json):
         print(
             result["initials"], result["name"] or viewer, result["role"], "· revision", result["revision"]
         )
+        if result.get("has_photo"):
+            print("Photo saved ·", result["photo_mode"])
         print(result["zone"], "· quiet hours", result["quiet"] or "off")
         return
     print(
