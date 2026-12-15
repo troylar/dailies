@@ -236,3 +236,17 @@ A pause applies to the entire selected local workspace. It blocks `share`, `publ
 **Restored copies** of ordinary databases now start with their own review pause, including when the backup predates this feature. A backup taken during an incident also carries the existing pauses. Verify withdrawal receipts, downstream checkpoints, approved destinations and outstanding retention obligations before releasing each pause. Directly opening a backup skips restore checks. Keep backups private.
 
 **Boundaries.** This operational control applies to this version of Dailies. Other clients, direct database access, shell redirection, prior exports and third-party systems remain outside it. A local operator label cannot prove authorization. Follow your incident process for access restrictions, holds and remote remediation.
+
+### Confirm restored policies
+
+Run `dailies sharing status` in the restored workspace. The JSON field `pending_projects` lists projects awaiting confirmation for an active restore pause. For each project, obtain its current signed package and independently confirm the rollout number with the policy maintainer. A backup can contain an older, still valid package.
+
+For example, if the maintainer confirms rollout 43 for Portal, run
+
+```sh
+dailies policy preview Portal portal-43.json --checkpoint 43
+dailies policy apply Portal portal-43.json --checkpoint 43
+dailies sharing status
+```
+
+Preview leaves the hold in place. A rollback uses a newly signed, higher rollout containing the earlier rules. Confirm each managed project, including projects with no open issues. Only then can you release the restore pause by ID. Review all other pauses separately. Keep publication paused if you cannot confirm current rules or device authorization. A local checkpoint does not verify device membership or revoke a lost device.

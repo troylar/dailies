@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Policy confirmation
+
+After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.
+
+`dailies sharing status`
+
+[Review restored rules](recovery.md#confirm-restored-policies) · [#132](https://github.com/troylar/dailies/issues/132)
+
 ### Publication pause
 
 Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.

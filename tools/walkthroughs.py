@@ -33,7 +33,7 @@ status=0
 dailies gate WEB-8 --json > gate.json || status=$?
 test "$status" = 1
 python -c 'import json; d=json.load(open("gate.json")); assert not d["passed"] and d["rollout"]==43 and not d["hold"]'
-dailies sharing status --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["publication"]=="paused" and d["active"]==1 and d["pauses"][0]["reason"]=="restore"'
+dailies sharing status --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["publication"]=="paused" and d["active"]==1 and d["pauses"][0]["reason"]=="restore" and d["pending_projects"]==[]'
 if dailies events --feature WEB-8 > feed.txt 2> pause.txt; then exit 1; fi
 test ! -s feed.txt
 grep -q 'Publication paused' pause.txt

@@ -3,7 +3,7 @@
 import json
 import uuid
 
-from . import privacy
+from . import privacy, rollouts
 from .display import clock
 from .tracker import require
 
@@ -47,6 +47,15 @@ def pause(store, reason, actor):
     return uid
 
 
+def pending_projects(db):
+    """Only the latest rollout matters, even when an older recovered entry remains."""
+    return [
+        project
+        for (project,) in db.execute("SELECT DISTINCT project FROM policy_rollouts ORDER BY project")
+        if rollouts.current(db, project).get("recovered")
+    ]
+
+
 def command(store, actor, operation, reference, as_json):
     db = store.db
     change = operation in ("pause", "resume")
@@ -61,6 +70,14 @@ def command(store, actor, operation, reference, as_json):
                 reference = pause(store, "incident", actor)
             else:
                 ensure_table(db)
+                restore = db.execute(
+                    "SELECT 1 FROM sharing_pauses WHERE id=? AND reason='restore' AND closed IS NULL",
+                    (reference,),
+                ).fetchone()
+                require(
+                    not restore or not pending_projects(db),
+                    "Confirm all recovered project policies with --checkpoint. Check dailies sharing status.",
+                )
                 result = db.execute(
                     "UPDATE sharing_pauses SET closed=?,reviewer=? WHERE id=? AND closed IS NULL",
                     (store.clock(), actor, reference),
@@ -85,11 +102,28 @@ def command(store, actor, operation, reference, as_json):
                     f"SELECT id,reason,opened,reporter,closed,reviewer FROM sharing_pauses {where} ORDER BY rowid DESC"
                 )
             ]
+        pending = (
+            pending_projects(db)
+            if any(r["reason"] == "restore" and r["closed"] is None for r in records)
+            else []
+        )
     status = "disabled" if store.workspace else "paused" if count else "available"
     if as_json:
-        print(json.dumps(dict(publication=status, active=count, reference=reference, pauses=records)))
+        print(
+            json.dumps(
+                dict(
+                    publication=status,
+                    active=count,
+                    reference=reference,
+                    pauses=records,
+                    pending_projects=pending,
+                )
+            )
+        )
         return
     print(f"Publication {status} · {count} active")
+    for project in pending:
+        print(f"  Confirm policy with --checkpoint · {project}")
     for item in records:
         start = clock(item["opened"], "%Y-%m-%d %H:%M:%S")
         print(f"{item['id']}  {item['reason']} · {start} · {item['reporter']}")

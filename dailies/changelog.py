@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Policy confirmation": 132,
             "Publication pause": 130,
             "Delivery timeline": 128,
             "Withdrawal delivery": 126,
@@ -47,6 +48,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Policy confirmation",
+                "After a restore, see which projects still need a trusted policy checkpoint before you can resume sharing.",
+                "dailies sharing status",
+            ),
             (
                 "Publication pause",
                 "Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.",

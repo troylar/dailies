@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import yaml
 
-from dailies import cli, dashboard, policy, recovery, reports, rollouts, vault
+from dailies import cli, dashboard, policy, recovery, reports, rollouts, sharing, vault
 from dailies.policy import ConfigError
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -100,6 +100,45 @@ class PolicyPilot(unittest.TestCase):
 
     def gate(self, store, key="W"):
         return reports.overview(store.read(key), self.now)["gate"]
+
+    def test_restore_pause_requires_all_policy_confirmations(self):
+        other = self.path / "second-package"
+        rollouts.sign("Mobile", self.config(rules()), "web", 41, EXPIRES, "Review", self.key, other, [])
+        rollouts.activate(self.a, "Mobile", other, **self.first)
+        self.apply(self.a, self.one, **self.first)
+        self.ready(self.a)
+        backup = self.path / "old.db"
+        recovery.snapshot(self.db, backup)
+        self.apply(self.a, self.two)
+        self.apply(self.a, self.three)
+        restored = self.path / "new.db"
+        with patch("dailies.storage.time.time", return_value=self.now):
+            recovery.snapshot(backup, restored, restore=True)
+        store = self.open(restored)
+
+        def manage(action="status", uid=None, as_json=True):
+            with redirect_stdout(io.StringIO()) as output:
+                sharing.command(store, "Sam", action, uid, as_json)
+            return json.loads(output.getvalue()) if as_json else output.getvalue()
+
+        uid = manage()["pauses"][0]["id"]
+        incident = manage("pause")["reference"]
+        self.assertEqual(manage("resume", incident)["pending_projects"], ["Mobile", "Portal"])
+        with self.assertRaisesRegex(ConfigError, "checkpoint"):
+            self.apply(store, self.one, checkpoint=43)
+        self.apply(store, self.three, checkpoint=43, preview=True)
+        with self.assertRaisesRegex(Error, "checkpoint"):
+            manage("resume", uid)
+        self.apply(store, self.three, checkpoint=43)
+        self.assertEqual(manage()["pending_projects"], ["Mobile"])
+        self.assertIn("Mobile", manage(as_json=False))
+        with self.assertRaisesRegex(Error, "checkpoint"):
+            manage("resume", uid)
+        rollouts.activate(store, "Mobile", other, checkpoint=41)
+        with self.assertRaisesRegex(Error, "paused"):
+            sharing.permit(store)
+        self.assertEqual(manage("resume", uid)["publication"], "available")
+        sharing.permit(store)
 
     def test_disconnected_clients_rollback_and_replay(self):
         for store in (self.a, self.b):
