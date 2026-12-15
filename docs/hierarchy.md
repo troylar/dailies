@@ -45,6 +45,8 @@ Open **Hierarchy** on PILOT to see **Depends on**. Open SUPPORT to see **Blocks*
 
 Use `local:KEY` for an existing local issue. A GitHub issue URL or shorthand, a full Jira browse URL or an agreed `dailies:slug` can precede the other team's report. A bare tracker number or title cannot establish identity. Use `dailies link SUPPORT https://jira.example.org/browse/OPS-41` only if SUPPORT actually represents that issue.
 
+If two saved references later resolve to the same local issue, **Depends on** shows one issue with all recorded conditions. A dispute across those references stays visible. Remove a condition using its original reference. JSON keeps the first `target` and `condition` and includes a `requirements` list for grouped references.
+
 To consult existing team reports, choose an authorized folder explicitly with `dailies depends PILOT --team-folder DIR` or `dailies web --team-folder DIR`. This reads existing summary files. Dependency conditions stay in your local history and are excluded from team summaries. Avoid private content in the condition. This feature adds no network exchange or verification of a publisher's identity.
 
 - **Unresolved** means no qualifying match. **Ambiguous** means the identity needs review. Use a specific local key after checking the intended issue.

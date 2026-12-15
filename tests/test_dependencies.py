@@ -82,6 +82,40 @@ class Dependencies(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Multiple"):
             self.add("C", REF)
 
+    def test_late_alias_groups_conditions_without_discarding_evidence(self):
+        self.add("A", "local:B")
+        self.show("A", "--add", REF, "--condition", "Confirm API documentation")
+        self.assertEqual(len(self.read()["needs"]), 2)
+        self.local.write("B", "link", "Riley", refs=[REF])
+        peer = self.make(self.root / "peer.db", "Peer", [REF])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        args = ("--team-folder", str(self.folder))
+        (node,) = self.read("A", *args)["needs"]
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["state"], "Disputed")
+        self.assertEqual([item["target"] for item in node["requirements"]], ["local:B", REF])
+        self.assertIn("Confirm API documentation", self.show("A", *args))
+        self.assertEqual(self.read("B")["blocks"], ["A"])
+        self.show("A", "--remove", REF)
+        (node,) = self.read()["needs"]
+        self.assertNotIn("requirements", node)
+        self.assertEqual(node["target"], "local:B")
+
+    def test_grouped_aliases_keep_dispute_ahead_of_stale_reports(self):
+        other = "https://jira.example.org/browse/API-43"
+        self.add("A", REF)
+        self.add("A", other)
+        self.add("A", "local:B")
+        self.local.write("B", "link", "Riley", refs=[REF, other])
+        record = {"status": "planning", "done": 0, "total": 0, "key": "Peer"}
+        stale = {"source": "one", "owner": "Sam", "published": self.now - team.STALE - 1}
+        fresh = {"source": "two", "owner": "Lee", "published": self.now}
+        stale["issues"] = [dict(record, refs=[other])]
+        fresh["issues"] = [dict(record, refs=[REF], status="ready")]
+        (node,) = dependencies.read(self.local.db, "A", self.now, [stale, fresh])["needs"]
+        self.assertEqual(node["state"], "Disputed")
+        self.assertEqual(len(node["requirements"]), 3)
+
     def test_invalid_changes(self):
         seq = self.local.latest_sequence()
         for args in [

@@ -142,6 +142,7 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     )
     statuses = {row["key"]: row["status"] for row in reports.choose(local_rows, False, now)}
     needs = []
+    by_local = {}
     for target, condition in edges.items():
         candidates = aliases[target]
         local = None
@@ -165,7 +166,20 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
             node["reports"] = len(remote[target])
             node["reporters"] = sorted({r["reporter"] for r in remote[target]})[:3]
             node["published"] = max(r["published"] for r in remote[target])
-        needs.append(node)
+        if local in by_local:
+            first = by_local[local]
+            requirements = first.setdefault(
+                "requirements", [{"target": first["target"], "condition": first["condition"]}]
+            )
+            requirements.append({"target": target, "condition": condition})
+            if state in ("Disputed", "Stale"):
+                # Keep the strongest warning across all references to this issue.
+                if first["state"] != "Disputed":
+                    first["state"] = state
+        else:
+            needs.append(node)
+            if local is not None:
+                by_local[local] = node
     blocked = sorted(reverse[key])
     return dict(
         key=key,
@@ -196,6 +210,8 @@ def command(store, key, actor, user, as_json, *, add, remove, condition, team_fo
     print("Depends on ·", len(report["needs"]))
     for row in report["needs"]:
         print(" ", row["target"], "·", row["condition"], "·", row["state"], row["local"] or "")
+        for requirement in row.get("requirements", ())[1:]:
+            print("   ", requirement["target"], "·", requirement["condition"])
         if row.get("reports"):
             print(
                 "   ",

@@ -1703,6 +1703,7 @@ function dependencyView(graph) {
   return `<section class="dependency-list"><h2>Depends on · ${needs.length}</h2>
     ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
       <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
+      ${row.requirements ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small></li>`).join("")}</ul>` : ""}
       ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
       </div>`).join("")}
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
