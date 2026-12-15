@@ -129,6 +129,9 @@ Drafting expands `all` into the current leaf task IDs. Inspect the diff before a
 ## Remaining task time
 
 Select a project in **Briefing** or **Portfolio**, or run `dailies milestones show PROJECT`.
+In Briefing, tab to a milestone and press Enter. Portfolio opens with focus on the
+milestone heading. Press Tab to reach its first issue when one is available.
+
 The project includes unassigned tasks. Each milestone counts only its current leaves.
 A task can belong to only one milestone. Splitting one issue across two goals never
 makes its tasks run faster in the project estimate.

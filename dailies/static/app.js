@@ -1164,7 +1164,7 @@ function projectEffort(f) {
 function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
-  return `<h3>${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+  return `<h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
@@ -2123,7 +2123,11 @@ document.addEventListener("click", async (e) => {
     resetMilestoneTasks();
     saveRoute();
     await load();
-    $("#milestone-detail")?.scrollIntoView({block:"start"});
+    const heading = $("#milestone-title");
+    if (heading && view === "portfolio" && expanded === d.journey && document.activeElement === document.body) {
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:"start"});
+    }
     return;
   }
   if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);

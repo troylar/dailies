@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Keyboard navigation": ("Explore milestones", "milestones.md#remaining-task-time"),
         "Milestone estimates": ("Understand remaining task time", "milestones.md#remaining-task-time"),
         "Environment check": ("Compare setup", "assistants.md#compare-user-and-project-setup"),
         "Storage usage": ("Measure local storage", "recovery.md#local-storage"),

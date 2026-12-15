@@ -396,6 +396,13 @@ def capture(pages, sample):
                     has_text="API-24 · email-checks"
                 ).click()
             browser_page.screenshot(path=IMAGES / f"{name}.png", full_page=name != "web-changelog")
+            if name == "web-briefing":
+                browser_page.locator('[data-journey="profile"]').press("Enter")
+                browser_page.locator("#milestone-title:focus").wait_for()
+                browser_page.evaluate("load(true)")
+                assert browser_page.locator("#milestone-title:focus").count()
+                browser_page.keyboard.press("Tab")
+                assert browser_page.locator("#milestone-detail [data-scope-issue]:focus").count()
             if name == "web-changelog":
                 browser_page.locator("#release-search").fill("#60")
                 assert browser_page.locator(".edition li").count() == 1

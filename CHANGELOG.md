@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Keyboard navigation
+
+Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.
+
+`dailies web --demo`
+
+[Explore milestones](docs/milestones.md#remaining-task-time) · [#146](https://github.com/troylar/dailies/issues/146)
+
 ### Milestone estimates
 
 Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.

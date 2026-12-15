@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Keyboard navigation": 146,
             "Milestone estimates": 144,
             "Environment check": 140,
             "Storage usage": 138,
@@ -53,6 +54,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Keyboard navigation",
+                "Press Enter on a milestone in Briefing to focus its heading in Portfolio. Tab continues into its issues.",
+                "dailies web --demo",
+            ),
             (
                 "Milestone estimates",
                 "Compare remaining task time across milestones in Briefing and Portfolio. See why a range is missing when work is on hold or history is thin.",
