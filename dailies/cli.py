@@ -40,7 +40,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy backup restore storage-check vault-create",
+    "Manage local data": "policy backup restore storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -149,6 +149,12 @@ Start here
         "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
     )
     create.add_argument("directory", type=clean, metavar="DIR.vault")
+    conversion = sub.add_parser(
+        "vault-import", help="Convert an offline schema 6 snapshot to a new encrypted archive"
+    )
+    conversion.add_argument("snapshot", type=clean)
+    conversion.add_argument("destination", type=clean, metavar="DIR.backup.vault")
+    conversion.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -558,6 +564,10 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "vault-import":
+        from . import vault_import
+
+        return policy_cli.show(vault_import.convert(opts["snapshot"], opts["destination"]), as_json)
     if action == "vault-create":
         return vault.create(opts["directory"])
     if vault.selected(path):

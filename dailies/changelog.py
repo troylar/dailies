@@ -17,6 +17,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Offline conversion": 114,
             "Encrypted backup": 112,
             "Protected workspaces": 110,
             "Storage check": 106,
@@ -38,13 +39,18 @@ RELEASES = [
         },
         changes=[
             (
+                "Offline conversion",
+                "Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.",
+                "dailies vault-import --help",
+            ),
+            (
                 "Encrypted backup",
                 "Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.",
                 "dailies backup --help",
             ),
             (
                 "Protected workspaces",
-                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Migration remains unavailable.",
+                "Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. No automatic migration.",
                 "dailies vault-create --help",
             ),
             (

@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Offline conversion
+
+Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.
+
+`dailies vault-import --help`
+
+[Convert an offline copy](recovery.md#offline-conversion) · [#114](https://github.com/troylar/dailies/issues/114)
+
 ### Encrypted backup
 
 Back up an encrypted workspace with an independent OS key and restore into a new directory under the same login.
@@ -18,7 +26,7 @@ Back up an encrypted workspace with an independent OS key and restore into a new
 
 ### Protected workspaces
 
-Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. Migration remains unavailable.
+Try a fresh encrypted local workspace with SQLCipher and your OS key service. Use sample data only. No automatic migration.
 
 `dailies vault-create --help`
 

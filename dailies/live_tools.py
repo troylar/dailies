@@ -109,13 +109,17 @@ def match(db, refs, pr_url=None):
     return next(iter(linked)) if len(linked) == 1 else None
 
 
+def ensure_receipts(db):
+    db.execute("CREATE TABLE IF NOT EXISTS live_tool_receipts (token TEXT PRIMARY KEY)")
+
+
 def anonymous_attempt(db, item, now):
     """Pair sequential calls. A batch of overlapping calls has unknown durations."""
     group = item["key"]
     # Timestamped retransmissions must not increment or drain a pending group.
     # Only keep opaque fingerprints, bounded independently of event history.
     if item["token"]:
-        db.execute("CREATE TABLE IF NOT EXISTS live_tool_receipts (token TEXT PRIMARY KEY)")
+        ensure_receipts(db)
         if not db.execute("INSERT OR IGNORE INTO live_tool_receipts VALUES (?)", (item["token"],)).rowcount:
             return None
         db.execute("DELETE FROM live_tool_receipts WHERE rowid <= last_insert_rowid() - ?", (RETRY_WINDOW,))
@@ -149,23 +153,25 @@ def anonymous_attempt(db, item, now):
     return None
 
 
+def ensure_tables(db):
+    db.execute(TABLE)
+    db.execute(PENDING)
+    db.execute(PULLS)
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
+    db.execute(
+        """CREATE INDEX IF NOT EXISTS live_tool_branch_links
+           ON events(json_extract(event, '$.attachment.url'))
+           WHERE json_extract(event, '$.attachment.category') = 'branch'"""
+    )
+    db.execute(f"CREATE INDEX IF NOT EXISTS live_tool_pauses ON events(feature,seq) WHERE {PAUSE_EVENT}")
+
+
 def record(db, item, directory, scope, provider, now):
     starting = item["outcome"] == "running"
     refs = json.dumps(branch_refs(directory)) if starting else "[]"
     with db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute(TABLE)
-        db.execute(PENDING)
-        db.execute(PULLS)
-        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
-        db.execute(
-            """CREATE INDEX IF NOT EXISTS live_tool_branch_links
-               ON events(json_extract(event, '$.attachment.url'))
-               WHERE json_extract(event, '$.attachment.category') = 'branch'"""
-        )
-        db.execute(
-            f"CREATE INDEX IF NOT EXISTS live_tool_pauses ON events(feature,seq) WHERE {PAUSE_EVENT}"
-        )
+        ensure_tables(db)
         key = anonymous_attempt(db, item, now) if item["anonymous"] else item["key"]
         if key is None:
             return

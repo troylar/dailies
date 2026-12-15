@@ -151,7 +151,7 @@ Check for `"protected": true` and schema 6 before entering sample work. Select t
 
 The workspace uses a random 256-bit key kept in the OS key service, an encrypted SQLCipher database and in-memory SQLite temp storage. The client checks the key and schema on open. Missing keys, missing data, unavailable providers and unexpected schemas stop access. Keep the original directory and account intact. Do not remove journals or initialize a replacement. A failed creation can leave a directory or key entry. Do not reuse that path.
 
-Plaintext backup and restore, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or migration support.
+Plaintext backup and restore, sharing, reports, event streams, outbound hooks, milestone exports and automatic upgrade installation are disabled for this workspace. The web view omits reading positions and pins to avoid writing their usual side files. Local assistant observations require access to the same OS service. Stop running processes when locking the workspace. Existing connections, authorized programs under your login, shell history, copied text, terminal output and browser history can still expose readable content. The preview has no remote revocation, automatic session lock, managed key rotation or automatic migration.
 
 ## Encrypted backup
 
@@ -169,3 +169,21 @@ DAILIES_DB="$HOME/Recovered.vault" dailies list
 The backup reads a consistent transaction, creates a separately keyed copy, reopens it, checks SQLite and SQLCipher integrity and compares every table. Only the verified copy gets a finished filename. Restoration repeats these checks, rebuilds issue summaries and applies the same policy recovery holds used for ordinary restores. The archive stays separate from active workspaces.
 
 Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.
+
+## Offline conversion
+
+Use this preview with synthetic data and a trusted offline schema 6 backup you created yourself. Do not point it at a running database, an unfamiliar attachment or a shared folder. You need the protected dependencies and a working OS key service. Reserve room for both the new archive and the restored workspace.
+
+1. Stop writers, including watch processes, hooks and the local web server. Confirm the selected ordinary database with `dailies info --json`. Follow the [backup steps](#before-an-upgrade) above. That original backup is readable plaintext and needs a private location.
+2. Check the offline file using `DAILIES_DB="$HOME/Before.db" dailies storage-check --json`. Require schema 6, no sidecars and a passed quick check. The report still says `ready: false` because it cannot authorize a cutover.
+3. Use the commands below in separate CLI processes. Replace the paths with your own unused absolute paths. The importer only reads the named snapshot. It stages rows in new application-defined tables, checks the copy and exposes the finished archive only after verification.
+4. Compare events, links, decisions, waits, milestones and issue counts. Check the policy hold and repeat reviews where required. Keep the original and archive intact on any discrepancy.
+
+```text
+dailies vault-import "$HOME/Before.db" "$HOME/Before.backup.vault" --json
+DAILIES_DB="$HOME/After.vault" dailies restore "$HOME/Before.backup.vault" --json
+DAILIES_DB="$HOME/After.vault" dailies info --json
+DAILIES_DB="$HOME/After.vault" dailies list --json
+```
+
+There is no in-place replacement. No old client, hook or running process is switched by this command. A writer still using the original could create divergent history. Keep sharing disabled, retain the original files under your organization’s retention policy and check every client before considering a switch. The archive depends on its original OS key service. If conversion is interrupted, leave the incomplete directory alone and retry with a new name. If restoration is interrupted, restore again from the verified archive to another unused directory.

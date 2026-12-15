@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 63 commands with `dailies` or `python -m dailies`.
+Use these 64 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -592,6 +592,14 @@ Create a new private SQLCipher workspace using the OS key service.
 
 ```text
 dailies vault-create [-h] DIR.vault
+```
+
+### vault-import
+
+Convert an offline schema 6 snapshot to a new encrypted archive.
+
+```text
+dailies vault-import [-h] [--json] snapshot DIR.backup.vault
 ```
 
 ## Report and integrate

@@ -53,6 +53,26 @@ def exercise():
         finally:
             vault.backend().delete_password(vault.SERVICE, restored.stem)
         print("Native service creation, reopen, locked state and independent backup recovery passed.")
+        source = Path(folder) / "legacy.db"
+        snapshot = Path(folder) / "offline.db"
+        converted = Path(folder) / "converted.backup.vault"
+        reopened = Path(folder) / "converted.vault"
+        run("plan", "OLD-1", "Offline example", workspace=source)
+        run("backup", str(snapshot), workspace=source)
+        before = snapshot.read_bytes()
+        run("vault-import", str(snapshot), str(converted), workspace=source)
+        (file,) = converted.glob("*.snapshot")
+        try:
+            run("restore", str(converted), workspace=reopened)
+        finally:
+            vault.backend().delete_password(vault.SERVICE + ".backup", file.stem)
+        (file,) = reopened.glob("*.cipher")
+        try:
+            assert "Offline example" in run("list", "--json", workspace=reopened)
+            assert snapshot.read_bytes() == before
+        finally:
+            vault.backend().delete_password(vault.SERVICE, file.stem)
+        print("Offline snapshot conversion and fresh process recovery passed.")
 
 
 if __name__ == "__main__":

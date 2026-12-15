@@ -223,3 +223,52 @@ class Vault(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("tampered.vault"))):
             with self.assertRaisesRegex(Error, "copy failed"):
                 self.command("restore", str(snapshot))
+
+    def test_import(self):
+        from dailies import live_tools, recovery, vault_import
+
+        path = self.root.with_name("old.db")
+        source = self.root.with_name("legacy.db")
+        archive = self.root.with_name("original.backup.vault")
+        target = self.root.with_name("restored.vault")
+        old = Store(path)
+        with closing(old.db):
+            old.write("X", "plan", "Sam", title="Legacy synthetic", project="Example", refs=["demo/app#1"])
+            old.write("X", "decision", "Sam", add="Example decision")
+            old.write("X", "add", "Sam", name="Review")
+            old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
+            live_tools.ensure_tables(old.db)
+            live_tools.ensure_receipts(old.db)
+            with self.assertRaisesRegex(Error, "offline"):
+                self.command("vault-import", str(path), str(archive))
+            recovery.snapshot(path, source)
+        before = source.read_bytes()
+        result = json.loads(self.command("vault-import", str(source), str(archive), "--json"))
+        self.assertTrue(result["protected"])
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            self.command("restore", str(archive))
+            self.assertIn("Approve the example", self.command("show", "X"))
+            self.assertIn("Example decision", self.command("decision", "X"))
+            self.assertIn("demo/app#1", self.command("show", "X", "--json"))
+        self.assertEqual(source.read_bytes(), before)
+        with self.assertRaisesRegex(Error, "unused"):
+            vault_import.convert(source, archive)
+        failed = self.root.with_name("rejected.backup.vault")
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("CREATE TABLE unknown_item(id INTEGER)")
+        with self.assertRaisesRegex(Error, "Conversion stopped"):
+            vault_import.convert(source, failed)
+        self.assertFalse(list(failed.glob("*.snapshot")))
+
+    def test_minimal_import(self):
+        from dailies import recovery, vault_import
+
+        path = self.root.with_name("old.db")
+        source = self.root.with_name("legacy.db")
+        archive = self.root.with_name("original.backup.vault")
+        with closing(Store(path).db):
+            recovery.snapshot(path, source)
+        with patch("dailies.vault_import.copy", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(Error, "Conversion stopped"):
+                vault_import.convert(source, archive)
+        vault_import.convert(source, archive)

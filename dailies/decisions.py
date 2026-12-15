@@ -15,13 +15,17 @@ def available(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='decisions'").fetchone()
 
 
-def change(db, key, at, actor, origin, *, add=None, supersede=None, redact=None, **_):
-    """Caller holds the same write transaction as the matching metadata event."""
-    require(bool(add) != bool(redact) and (not supersede or add), "Choose one decision operation.")
+def ensure_table(db):
     db.execute("""CREATE TABLE IF NOT EXISTS decisions(
         id TEXT PRIMARY KEY,feature TEXT NOT NULL,created REAL NOT NULL,actor TEXT NOT NULL,
         origin TEXT,body TEXT,previous TEXT UNIQUE)""")
     db.execute("CREATE INDEX IF NOT EXISTS decision_issue ON decisions(feature,created)")
+
+
+def change(db, key, at, actor, origin, *, add=None, supersede=None, redact=None, **_):
+    """Caller holds the same write transaction as the matching metadata event."""
+    require(bool(add) != bool(redact) and (not supersede or add), "Choose one decision operation.")
+    ensure_table(db)
     if redact:
         result = db.execute(
             "UPDATE decisions SET body=NULL WHERE feature=? AND id=? AND body IS NOT NULL", (key, redact)

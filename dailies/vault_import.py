@@ -1,0 +1,83 @@
+"""Convert only an offline local snapshot into a new encrypted recovery archive."""
+
+import os
+import shutil
+from contextlib import closing
+from pathlib import Path
+
+from . import decisions, live_tools, protected_copy, readiness, vault
+from .storage import SCHEMA_VERSION, Store
+from .tracker import Error, require
+
+INVALID = "Choose a trusted, offline schema 6 Dailies backup. Stop writers and create a fresh snapshot."
+
+
+def tables(db):
+    rows = db.execute("PRAGMA original.table_list").fetchall()
+    require(all(row[2] == "table" for row in rows), INVALID)
+    require(not db.execute("SELECT 1 FROM original.sqlite_master WHERE type='trigger'").fetchone(), INVALID)
+    names = {row[1] for row in rows} - {"sqlite_schema"}
+    if "decisions" in names:
+        decisions.ensure_table(db)
+    if "live_tools" in names:
+        live_tools.ensure_tables(db)
+    if "live_tool_receipts" in names:
+        live_tools.ensure_receipts(db)
+    local = {row[0] for row in db.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+    require(local == names, INVALID)
+    return sorted(local)
+
+
+def copy(source, destination):
+    with closing(Store(destination, _create_vault=True, _staged=True).db) as db:
+        db.execute("PRAGMA journal_mode=DELETE")
+        db.execute("ATTACH DATABASE ? AS original KEY ''", (source.absolute().as_uri() + "?mode=ro",))
+        with db:
+            db.execute("BEGIN")
+            require(db.execute("PRAGMA original.user_version").fetchone() == (SCHEMA_VERSION,), INVALID)
+            for name in tables(db):
+                # These identifiers come only from the fresh application's schema.
+                target = db.execute(f'PRAGMA main.table_xinfo("{name}")').fetchall()
+                legacy = db.execute(f'PRAGMA original.table_xinfo("{name}")').fetchall()
+                require(target == legacy, INVALID)
+                db.execute(f'DELETE FROM main."{name}"')
+                db.execute(f'INSERT INTO main."{name}" SELECT * FROM original."{name}" ORDER BY rowid')
+            require(db.execute("SELECT value FROM main.metadata WHERE key='source'").fetchone(), INVALID)
+            expected = protected_copy.fingerprint(db, "original")
+        db.execute("DETACH DATABASE original")
+    return expected
+
+
+def convert(snapshot, directory):
+    source = Path(snapshot).expanduser()
+    destination = Path(directory).expanduser()
+    require(
+        vault.archive(destination)
+        and destination.is_absolute()
+        and not destination.exists()
+        and not vault.selected(destination.parent),
+        "Choose an unused absolute .backup.vault directory outside any workspace.",
+    )
+    report = readiness.inspect(source)
+    require(report["integrity"] == "quick-check passed" and not vault.selected(source), INVALID)
+    try:
+        before, sides = readiness.inventory(source)
+        require(
+            not sides and shutil.disk_usage(destination.parent).free >= 2 * before.st_size,
+            "Check staging space and stop writers.",
+        )
+        expected = copy(source, destination)
+        after, sides = readiness.inventory(source)
+        require(
+            not sides
+            and os.path.samestat(before, after)
+            and before.st_mtime_ns == after.st_mtime_ns
+            and before.st_size == after.st_size,
+            INVALID,
+        )
+        protected_copy.finish(destination, expected, False)
+    except Exception:
+        raise Error(
+            "Conversion stopped. Check schema, key access, writers and destination space. Keep the original."
+        ) from None
+    return {"file": str(destination), "result": "converted", "protected": True}

@@ -27,7 +27,7 @@ def inspect(path):
         integrity="unchecked",
         schema=None,
         supported_schema=SCHEMA_VERSION,
-        blockers=["Protected migration and recovery across OS accounts are unavailable."],
+        blockers=["Automatic cutover and recovery across OS accounts are unavailable."],
     )
     blocks = report["blockers"]
     file = Path(path).expanduser()
@@ -86,7 +86,7 @@ def show(path, as_json):
     if as_json:
         print(json.dumps(report))
         return
-    print("Protected migration unavailable ·", report["integrity"])
+    print("Automatic cutover unavailable ·", report["integrity"])
     if "bytes" in report:
         print(f"{report['bytes']:,} bytes in use · {report['free_bytes']:,} bytes available")
     for reason in report["blockers"]:

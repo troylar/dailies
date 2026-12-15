@@ -41,6 +41,10 @@ def copy(source, destination, restore):
             db.execute("SELECT sqlcipher_export('main','original')").fetchall()
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("DETACH DATABASE original")
+    finish(destination, expected, restore)
+
+
+def finish(destination, expected, restore):
     store = Store(destination, _staged=True)
     with closing(store.db) as db:
         require(
