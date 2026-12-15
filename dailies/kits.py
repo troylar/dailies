@@ -2,15 +2,22 @@
 
 import hashlib
 import json
+import os
 import re
+import stat
 from datetime import date, datetime, timezone
 from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from . import artifacts, policy, privacy, rollouts, sharing
 from .tracker import Error, require
 
 MAX_BUNDLE = 2 * 1024 * 1024
 PORTABLE = "dailies.passive-kit.v1"
+SIGNATURE = "dailies.passive-kit.signature.v1"
+SIGNING_DOMAIN = SIGNATURE.encode("ascii") + b"\0"
 
 
 def register(sub):
@@ -19,6 +26,9 @@ def register(sub):
     review.add_argument("--project", required=True)
     review.add_argument("--preview")
     review.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
+    review.add_argument(
+        "--trust", metavar="PUBLIC_KEY", help="require a signature from this exact Ed25519 key"
+    )
     review.add_argument("--expect", metavar="SHA256", help="expected exact bundle digest")
     review.add_argument("--json", action="store_true")
 
@@ -117,8 +127,67 @@ def inspect(store, key, manifest, withdrawn, preview, *, collect=None):
         return report
 
 
+def sealing_key(file):
+    path = Path(file).expanduser()
+    owner_id = getattr(os, "getuid", None)
+    require(owner_id, "Local signing needs POSIX private-key permissions.")
+    owner = owner_id()
+    original = path.lstat()
+    message = "Choose an owner-only regular kit signing key."
+    require(
+        stat.S_ISREG(original.st_mode) and original.st_uid == owner and not original.st_mode & 0o077,
+        message,
+    )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(opened.st_mode)
+            and os.path.samestat(original, opened)
+            and opened.st_uid == owner
+            and not opened.st_mode & 0o077,
+            message,
+        )
+        raw = stream.read(33)
+    require(len(raw) == 32, "Invalid Ed25519 kit signing key.")
+    return Ed25519PrivateKey.from_private_bytes(raw)
+
+
+def seal(bundle, key):
+    signature = key.sign(SIGNING_DOMAIN + rollouts.encoded(bundle))
+    return dict(format=SIGNATURE, bundle=bundle, signature=signature.hex())
+
+
+def unseal(envelope, trust, withdrawn):
+    if not (isinstance(envelope, dict) and envelope.get("format") == SIGNATURE):
+        require(not trust, "A trusted key requires a signed kit.")
+        return envelope, None
+    require(
+        trust and re.fullmatch("[0-9a-f]{64}", trust), "Supply the trusted Ed25519 public key with --trust."
+    )
+    require(
+        envelope.keys() == {"format", "bundle", "signature"}
+        and isinstance(envelope["bundle"], dict)
+        and isinstance(envelope["signature"], str)
+        and re.fullmatch("[0-9a-f]{128}", envelope["signature"]),
+        "Invalid kit signature envelope.",
+    )
+    key = bytes.fromhex(trust)
+    signer = hashlib.sha256(key).hexdigest()
+    require(signer not in withdrawn, "Withdrawn kit signing key.")
+    try:
+        Ed25519PublicKey.from_public_bytes(key).verify(
+            bytes.fromhex(envelope["signature"]), SIGNING_DOMAIN + rollouts.encoded(envelope["bundle"])
+        )
+    except (ValueError, InvalidSignature, RecursionError) as exc:
+        raise Error("Kit signature verification failed.") from exc
+    return envelope["bundle"], signer
+
+
 def command(store, key, opts, as_json):
     output = opts["export"]
+    signing = opts["signing_key"]
+    require(not signing or output, "Use --signing-key with --export.")
     require(not output or not opts["preview"], "Export and preview separately.")
     entries = [] if output else None
     result = inspect(store, key, opts["manifest"], opts["withdrawn"], opts["preview"], collect=entries)
@@ -132,6 +201,10 @@ def command(store, key, opts, as_json):
             resources=entries,
             manifest_sha256=result["manifest_sha256"],
         )
+        if signing:
+            key = sealing_key(signing)
+            bundle = seal(bundle, key)
+            result["signer_digest"] = hashlib.sha256(key.public_key().public_bytes_raw()).hexdigest()
         body = rollouts.encoded(bundle)
         require(len(body) <= MAX_BUNDLE, "Kit bundle exceeds 2 MiB.")
         rollouts.private_file(path, lambda temporary: temporary.write_bytes(body))
@@ -143,7 +216,9 @@ def show(result, as_json):
     if as_json:
         print(json.dumps(result))
         return
-    print(NOTICE)
+    print(result["notice"])
+    if result.get("signer_digest"):
+        print("Signing key SHA-256", result["signer_digest"])
     print("Local kit ·", result["project"], "· expires", result["expires"], "UTC")
     if result.get("file"):
         print("Saved", result["file"])
@@ -163,7 +238,7 @@ def show(result, as_json):
             print("│", line)
 
 
-def review(file, project, preview, withdrawn, expect, as_json):
+def review(file, project, preview, withdrawn, expect, trust, as_json):
     validate_withdrawn(withdrawn)
     with Path(file).expanduser().open("rb") as stream:
         body = stream.read(MAX_BUNDLE + 1)
@@ -175,6 +250,7 @@ def review(file, project, preview, withdrawn, expect, as_json):
         bundle = json.loads(body.decode("utf-8"), object_pairs_hook=policy.unique_object)
     except (ValueError, RecursionError) as exc:
         raise Error("Invalid UTF-8 kit JSON.") from exc
+    bundle, signer = unseal(bundle, trust, withdrawn)
     require(
         isinstance(bundle, dict)
         and bundle.keys() == {"format", "project", "expires", "resources", "manifest_sha256"}
@@ -198,6 +274,11 @@ def review(file, project, preview, withdrawn, expect, as_json):
     result = dict(
         project=project, expires=str(expires), notice=NOTICE, bundle_digest=bundle_digest, resources=results
     )
+    if signer:
+        result["signer_digest"] = signer
+        result["notice"] = (
+            "Signature verified with the supplied key. Check project authority and current withdrawals."
+        )
     for item in entries:
         require(
             isinstance(item, dict)

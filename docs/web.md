@@ -779,6 +779,18 @@ dailies kit-review review-kit.json --project Store --preview onboarding --expect
 
 Replace `SHA256` with the bundle digest from the first command. The bundle carries the pinned text, original content digests, manifest digest, project and expiry. It excludes issue-local revision IDs and paths. Review compares the exact bundle digest when provided, verifies each resource and enforces the UTC expiry. Use `--withdrawn` to reject a known withdrawn bundle, manifest or resource digest. The receiver can review it without creating or opening a Dailies database. Only guides and checklists are supported, and nothing is installed.
 
+### Sign a passive kit
+
+On a system with POSIX private-file permissions, create a dedicated Ed25519 key in an owner-only directory. Give reviewers the public key through a trusted channel and identify the project it is allowed to sign for.
+
+```sh
+dailies policy keygen ./kit-publisher.key
+dailies kit KIT-1 MANIFEST --export signed-kit.json --signing-key ./kit-publisher.key
+dailies kit-review signed-kit.json --project Store --trust PUBLIC_KEY
+```
+
+Use the public key printed by key generation. Review requires that exact key on signed bundles. If you expect a signed kit, always pass `--trust`. An unsigned replacement is then rejected. The signature covers the project, expiry, manifest digest and every resource. For a known revoked signing key, pass its printed **Signing key SHA-256** value to `--withdrawn`. Keep the private key outside the shared folder. Team key assignment, rotation and up-to-date withdrawals come from your team's trusted channel. The verifier uses [the existing Ed25519 library](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/).
+
 ## Profile photos
 
 Initials work offline. In a preview environment with the `protected` and

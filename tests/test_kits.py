@@ -147,3 +147,71 @@ class Kits(unittest.TestCase):
             bundle.write_bytes(body)
             with self.assertRaisesRegex(Error, message):
                 self.cmd(*args)
+
+    def signing_fixture(self):
+        from dailies import rollouts
+
+        key = self.root / "publisher.key"
+        public = rollouts.generate(key)["public_key"]
+        bundle = self.root / "signed.json"
+        receipt = json.loads(
+            self.cmd(
+                "kit", "A", self.manifest(), "--export", str(bundle), "--signing-key", str(key), "--json"
+            )
+        )
+        return key, public, bundle, receipt
+
+    def test_signed_kit_verification_and_tampering(self):
+        from dailies import rollouts
+
+        _, public, bundle, receipt = self.signing_fixture()
+        args = ("kit-review", str(bundle), "--project", "Store")
+        with self.assertRaisesRegex(Error, "trusted Ed25519"):
+            self.cmd(*args)
+        other = rollouts.generate(self.root / "other.key")["public_key"]
+        with self.assertRaisesRegex(Error, "verification failed"):
+            self.cmd(*args, "--trust", other)
+        result = json.loads(
+            self.cmd(*args, "--trust", public, "--expect", receipt["bundle_digest"], "--json")
+        )
+        self.assertEqual(result["signer_digest"], receipt["signer_digest"])
+        self.assertIn("Signing key SHA-256", self.cmd(*args, "--trust", public))
+        with self.assertRaisesRegex(Error, "Withdrawn kit signing"):
+            self.cmd(*args, "--trust", public, "--withdrawn", receipt["signer_digest"])
+        data = json.loads(bundle.read_text())
+        bundle.write_text(json.dumps(data["bundle"]))
+        with self.assertRaisesRegex(Error, "requires a signed kit"):
+            self.cmd(*args, "--trust", public)
+        data["bundle"]["project"] = "Elsewhere"
+        bundle.write_text(json.dumps(data))
+        with self.assertRaisesRegex(Error, "verification failed"):
+            self.cmd(*args, "--trust", public)
+        data["signature"] = "wrong"
+        bundle.write_text(json.dumps(data))
+        with self.assertRaisesRegex(Error, "signature envelope"):
+            self.cmd(*args, "--trust", public)
+
+    def test_key_file_must_be_private_and_exact(self):
+        from dailies import kits
+
+        key = self.root / "key"
+        key.touch(mode=0o600)
+        args = ("kit", "A", self.manifest(), "--signing-key", str(key))
+        with self.assertRaisesRegex(Error, "with --export"):
+            self.cmd(*args)
+        with self.assertRaisesRegex(Error, "Invalid Ed25519"):
+            kits.sealing_key(key)
+        with patch.object(kits.os, "getuid", None), self.assertRaisesRegex(Error, "POSIX"):
+            kits.sealing_key(key)
+        key.chmod(0o644)
+        with self.assertRaisesRegex(Error, "owner-only"):
+            kits.sealing_key(key)
+        key.chmod(0o600)
+        stranger = self.root / "replacement"
+        stranger.touch(mode=0o600)
+        replacement = stranger.stat()
+        with (
+            patch.object(kits.os, "fstat", return_value=replacement),
+            self.assertRaisesRegex(Error, "owner-only"),
+        ):
+            kits.sealing_key(key)

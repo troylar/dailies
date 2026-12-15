@@ -469,6 +469,7 @@ Start here
     kit.add_argument(
         "--export", help="write a new portable JSON bundle of the pinned guides and checklists"
     )
+    kit.add_argument("--signing-key", help="local private Ed25519 key for a portable bundle")
     kit.add_argument("manifest", type=clean, help="pinned YAML attachment ID")
     kit.add_argument("--withdrawn", action="append", default=[], metavar="SHA256")
     kit.add_argument("--preview", type=clean, metavar="SLOT")

@@ -161,7 +161,7 @@ dailies views [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--s
 Inspect pinned local guides and checklists.
 
 ```text
-dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--export EXPORT] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
+dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--export EXPORT] [--signing-key SIGNING_KEY] [--withdrawn SHA256] [--preview SLOT] FEATURE manifest
 ```
 
 ### kit-review
@@ -169,7 +169,7 @@ dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--exp
 Verify a portable passive kit without opening a workspace.
 
 ```text
-dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--expect SHA256] [--json] file
+dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--json] file
 ```
 
 ### attention
