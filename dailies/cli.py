@@ -30,6 +30,7 @@ from . import (
     policy_cli,
     roadmap,
     sharing,
+    shifts,
     vault,
 )
 from .demo import demo
@@ -43,7 +44,7 @@ GROUPS = {
     "Find work": "demo info watch web list rollup search decision attention show users milestones",
     "Plan and update": "plan describe attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
-    "Trace the day": "today timeline session sessions handoff",
+    "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions sharing withdraw backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
@@ -464,6 +465,7 @@ Start here
     cmd("handoff", "Preview a local plan without notes or session details").add_argument(
         "--pin", type=clean
     )
+    shifts.register(cmd("shift", "Record a local shift request, response or acknowledgment"))
     cmd("sessions", "Agent session history and handoffs")
     a = cmd("session", "Track one session per user and agent on a feature")
     a.add_argument("operation", choices=("start", "end", "pulse", "stop", "handoff"))
@@ -686,6 +688,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "shift" and opts["operation"] == "status")
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
@@ -766,6 +769,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         result["link"] = decisions.link(key, result["decision"])
         print(json.dumps(result) if as_json else "Decision " + result["action"] + " · " + result["link"])
         return
+    if action == "shift":
+        return shifts.command(store, key, actor, opts.pop("user"), as_json, **opts)
     if action == "handoff":
         from . import handoff
 

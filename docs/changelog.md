@@ -32,6 +32,14 @@ Explain why an issue matters above its chart. Edit the description without movin
 
 [Explain an issue](web.md#issue-context) · [#153](https://github.com/troylar/dailies/issues/153)
 
+### Shift receipts
+
+Record a verification request or ownership transfer on one device. Check the reviewed plan before accepting work and keep a receipt for each step.
+
+`dailies shift APP-7`
+
+[Record a local handoff](web.md#shift-receipts) · [#152](https://github.com/troylar/dailies/issues/152)
+
 ### Issue dependencies
 
 Record what must happen upstream. Open Hierarchy to see dependencies and the issues you block, without changing task totals.

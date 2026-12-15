@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 73 commands with `dailies` or `python -m dailies`.
+Use these 74 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -444,6 +444,14 @@ Preview a local plan without notes or session details.
 
 ```text
 dailies handoff [-h] [--json] [--pin PIN] FEATURE
+```
+
+### shift
+
+Record a local shift request, response or acknowledgment.
+
+```text
+dailies shift [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--receipt RECEIPT] [--pin PIN] [--mode {verify,transfer}] [--to TO] [--message MESSAGE] FEATURE [{status,request,receive,accept,clarify,decline,cancel,reassign,return,ack}]
 ```
 
 ## Review and deliver

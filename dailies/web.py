@@ -29,6 +29,7 @@ from . import (
     roadmap,
     seen,
     sharing,
+    shifts,
     team,
     team_view,
     vault,
@@ -215,6 +216,7 @@ def view(
                 200,
                 "",
                 dict(
+                    shift=shifts.status(store.read(params["key"])),
                     pin=report["pin"],
                     text=handoff.render(report),
                     comparison=handoff.comparison(report),

@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from . import roadmap
+from . import dependencies, roadmap
 from .tracker import Feature, require
 
 PIN = re.compile(r"v1-([1-9][0-9]{0,17})-([0-9]{1,18})-([0-9a-f]{64})")
@@ -52,8 +52,12 @@ def project(db, feature, revision):
     )
 
 
-def token(issue_id, doc):
-    raw = json.dumps([issue_id, doc], sort_keys=True, separators=(",", ":")).encode()
+def token(issue_id, doc, edges):
+    # Retain prior pins for plans without requirements. Never render the condition text.
+    content = [issue_id, doc]
+    if edges:
+        content.append(edges)
+    raw = json.dumps(content, sort_keys=True, separators=(",", ":")).encode()
     return f"v1-{doc['events']}-{doc['milestone_revision']}-{hashlib.sha256(raw).hexdigest()}"
 
 
@@ -87,19 +91,28 @@ def preview(store, key, pin=None):
         or 0
     )
     latest = project(store.db, issue, revision)
+    latest_edges = dependencies.current(issue.events)
+    draft_edges = latest_edges
     draft = latest
     if pin is not None:
         match = PIN.fullmatch(pin)
         require(match and int(match[1]) <= len(issue.events), "Unknown handoff pin.")
         draft = project(store.db, Feature(issue.events[: int(match[1])]), int(match[2]))
-        require(token(identity["issue_id"], draft) == pin, "Pin does not match this local plan.")
+        draft_edges = dependencies.current(issue.events[: int(match[1])])
+        require(
+            token(identity["issue_id"], draft, draft_edges) == pin, "Pin does not match this local plan."
+        )
     delta = changes(draft, latest)
+    if pin is not None and any(event.get("context") for event in issue.events[int(match[1]) :]):
+        delta["description_changed"] = True
+    if draft_edges != latest_edges:
+        delta["dependencies_changed"] = True
     return dict(
-        pin=token(identity["issue_id"], draft),
+        pin=token(identity["issue_id"], draft, draft_edges),
         draft=draft,
         delta=delta,
         outdated=any(delta.values()),
-        current_pin=token(identity["issue_id"], latest),
+        current_pin=token(identity["issue_id"], latest, latest_edges),
         current_prs=latest["prs"],
         current_milestone=revision,
     )
@@ -138,6 +151,10 @@ def comparison(report):
             lines.append(key.title() + " tasks · " + ", ".join(f"#{n}" for n in d[key]))
     if d["milestone_changed"]:
         lines.append(f"Current milestone plan v{report['current_milestone']}")
+    if d.get("description_changed"):
+        lines.append("Description changed. Review the current issue.")
+    if d.get("dependencies_changed"):
+        lines.append("Dependencies changed. Review current requirements in Hierarchy.")
     if d["roadmap_changed"]:
         lines.append("Roadmap changed")
     if d["delivery_changed"]:

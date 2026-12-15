@@ -551,6 +551,7 @@ function previewPlan(key) {
   dialog.innerHTML = `<button class="text-action" id="close-plan">Close</button>
     <h2 id="draft-title">Local handoff draft</h2>
     <p>Review names before sharing. Notes, session text and custom fields are omitted. No message is sent.</p>
+    <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
     <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
     <div><button class="text-action" id="compare-plan">Compare pin</button>
     <button class="text-action" id="latest-plan">Use current plan</button></div>
@@ -558,12 +559,15 @@ function previewPlan(key) {
   document.body.append(dialog);
   const pin = dialog.querySelector("input");
   const message = dialog.querySelector("[role=status]");
-  const plan = dialog.querySelector("pre");
+  const plan = dialog.querySelector("#plan-draft > pre");
+  const shift = dialog.querySelector("#local-shift");
   let job;
   async function read(value) {
     job?.abort();
     const request = new AbortController();
     job = request;
+    shift.hidden=true;
+    shift.querySelector("pre").textContent="";
     const params = new URLSearchParams({view:"handoff",key});
     if (value) params.set("pin",value);
     plan.textContent = "";
@@ -573,6 +577,17 @@ function previewPlan(key) {
       if (!response.ok) throw new Error();
       const preview = await response.json();
       if (job !== request) return;
+      const state = preview.shift?.current;
+      shift.hidden = !state;
+      if (state) {
+        shift.querySelector("pre").textContent = [
+          "Local labels · no message sent",
+          "Accountable owner · " + state.owner,
+          state.sender + " → " + state.recipient + " · " + state.mode,
+          "Next action · " + state.next_action,
+          ...preview.shift.history.map(item => stamp(item.at).toLocaleString() + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
+        ].join("\n");
+      }
       pin.value = preview.pin;
       message.textContent = preview.comparison;
       message.classList.toggle("attention",preview.outdated);
@@ -588,6 +603,7 @@ function previewPlan(key) {
   pin.oninput = () => {
     job?.abort();
     plan.textContent = "";
+    shift.hidden=true;
     message.textContent = "Compare this pin to load its plan.";
   };
   dialog.showModal();

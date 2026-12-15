@@ -351,6 +351,14 @@ class Store:
                     "record", t, actor, data.get("user", ""), topic=decisions.TOPIC, payload=metadata
                 )
                 changes[0]["detail"] = "Decision " + metadata["action"]
+            elif action == "shift":
+                from . import shifts
+
+                state = shifts.transition(self, feature, t, **data)
+                changes = feature.change(
+                    "record", t, actor, data["user"], topic=shifts.TOPIC, payload=state
+                )
+                changes[0].update(shift=True, detail="Shift · " + state["operation"])
             elif action == "depends":
                 edges = dependencies.revise(
                     self.db,
@@ -447,6 +455,8 @@ class Store:
         batch = []
         for seq, key, project, raw in rows:
             event = json.loads(raw)
+            if event.get("shift"):
+                event["payload"] = {"operation": event["payload"]["operation"]}
             batch.append(
                 {
                     "schema": "dailies.event.v1",

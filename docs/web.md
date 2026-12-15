@@ -358,3 +358,24 @@ dailies attach SHIFT-1 --remove ID
 Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
 
 Keep up to 50 regular files per issue, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
+
+## Shift receipts
+
+Rehearse handing work from one shift to the next on **one local database**. With `DAILIES_CONTINUITY=1 dailies web`, open **Preview handoff → Current local shift history** after the first request. The history shows the latest 20 receipts. The shareable plan text omits the local journal.
+
+Suppose Sam needs Maya to verify a fix. Use a disposable issue created with `--user Sam`. Review the plan first. Replace PIN with the reviewed pin and R1, R2 and so on with the latest receipt printed by the previous command.
+
+```sh
+dailies handoff APP-7
+dailies shift APP-7 request --mode verify --to Maya --user Sam --pin PIN --message "Check the empty cart"
+dailies shift APP-7 receive --user Maya --receipt R1
+dailies handoff APP-7 --pin PIN
+dailies shift APP-7 accept --user Maya --receipt R2 --pin PIN
+dailies shift APP-7 return --user Maya --receipt R3 --pin PIN --message "Empty cart verified"
+dailies shift APP-7 ack --user Sam --receipt R4 --pin PIN
+dailies shift APP-7
+```
+
+Verification keeps Sam accountable. A request using `--mode transfer` changes ownership on acceptance. The original sender acknowledges the results. Neither operation starts a timer. Participants are self-reported labels. This sends no message and grants no permission. Avoid sensitive content. The local journal persists in the database and backups.
+
+Before acceptance the sender can cancel or reassign, and the recipient can decline or request clarification after receipt. If the reviewed plan changed, the sender must review a fresh pin and reassign with `--to`, `--message`, `--receipt` and `--pin`. After a change to returned work, repeat the return with the current reviewed pin. A competing action using an old receipt fails. Read the latest state before deciding how to proceed.

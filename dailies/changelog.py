@@ -21,6 +21,7 @@ RELEASES = [
             "Approval simulation": 155,
             "Local attachments": 154,
             "Issue context": 153,
+            "Shift receipts": 152,
             "Issue dependencies": 150,
             "Storage trends": 148,
             "Keyboard navigation": 146,
@@ -73,6 +74,11 @@ RELEASES = [
                 "Issue context",
                 "Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.",
                 "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'",
+            ),
+            (
+                "Shift receipts",
+                "Record a verification request or ownership transfer on one device. Check the reviewed plan before accepting work and keep a receipt for each step.",
+                "dailies shift APP-7",
             ),
             (
                 "Issue dependencies",
