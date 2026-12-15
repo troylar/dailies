@@ -43,7 +43,10 @@ class FirstRunTest(unittest.TestCase):
         self.assertIn("dailies add", self.command("--help"))
         self.assertIn("dailies add", self.command("add", "--help"))
         self.assertIn(__version__, self.command("--version"))
-        self.assertIn(f'version = "{__version__}"', Path(__file__).with_name("pyproject.toml").read_text())
+        self.assertIn(
+            f'version = "{__version__}"',
+            (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(),
+        )
         self.assertIn("No database yet", self.command("info"))
         self.assertFalse(self.db.exists())
         with closing(sqlite3.connect(self.db)) as db:

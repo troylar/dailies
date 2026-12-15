@@ -134,7 +134,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertIn("0 of 24", rows[1])
 
     def test_team_review_changes_in_dashboard_and_after_release(self):
-        rules = policy.select(Path(__file__).with_name("examples") / "teams.yaml", "web")
+        rules = policy.select(Path(__file__).resolve().parents[1] / "examples" / "teams.yaml", "web")
 
         def write(action, **data):
             self.now += 1

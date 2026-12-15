@@ -19,7 +19,7 @@ from dailies.publishing import publish
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
-ROOT = Path(__file__).parent.resolve()
+ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "examples/teams.yaml"
 
 
