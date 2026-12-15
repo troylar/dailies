@@ -197,6 +197,10 @@ class Rollups(unittest.TestCase):
         status, _, error = web.view(self.path, url, None, False)
         self.assertEqual(status, 400)
         self.assertIn("unmatched", error["error"])
+        for invalid in ("abc", "0", "-1", "9223372036854775808"):
+            status, _, error = web.view(self.path, url + "&revision=" + invalid, None, False)
+            self.assertEqual(status, 400)
+            self.assertIn("positive revision", error["error"])
         self.save({"projects": ["One", "Two"]}, 2)
         for n in range(20):
             self.store.write(f"X-{n}", "plan", "Sam", title="New", project="Two")

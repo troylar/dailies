@@ -292,7 +292,10 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
-            revision = int(params["revision"]) if "revision" in params else None
+            try:
+                revision = int(params["revision"]) if "revision" in params else None
+            except ValueError:
+                return 400, "", {"error": "Choose a positive revision."}
             if params.get("remaining") == "1":
                 try:
                     result = dashboards.remaining(store, local_user(), params.get("id"), revision, now)
