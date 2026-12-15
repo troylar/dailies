@@ -1633,6 +1633,10 @@ $("#tour-toggle").onclick = () => visitChapter(tourIndex < 0 ? 0 : -1, "tour-nex
 
 function render() {
   const issue = data.issue;
+  const notice = $("#sharing-pause");
+  notice.hidden = !data.publicationPauses;
+  notice.textContent = notice.hidden ? "" :
+    `Publication paused · ${data.publicationPauses} active. Local work continues. Run dailies sharing status to review.`;
   $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
   renderTour();

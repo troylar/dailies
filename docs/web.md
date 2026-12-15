@@ -310,3 +310,7 @@ In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This rea
 ![Withdrawal delivery showing a pending hook, a filtered subscription and an accepted withdrawal](images/web-withdrawal.png)
 
 **Filtered** needs follow-up even if the hook has processed more recent work. **Hook accepted** means the process reported success. Confirm deletion separately with the recipient. See [how the delivery report works](hooks.md#check-withdrawal-delivery) for limitations and the matching CLI command.
+
+### Publication paused
+
+A notice above your local work shows how many publication pauses remain. Run `dailies sharing status` against the same database to inspect each ID. The dashboard remains available for local review. The Team view reads existing snapshots independently. [Review publication before resuming](recovery.md#pause-publication).

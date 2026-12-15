@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from . import policy, privacy
+from . import policy, privacy, sharing
 from .tracker import IDLE, Feature, require
 
 
@@ -280,6 +280,8 @@ class Project:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
             now = self.store.clock() if now is None else now
+            if operation == "export":
+                sharing.permit(self.store)
             if operation == "history":
                 return {"project": self.project, "history": self._history()}
             if operation == "show":

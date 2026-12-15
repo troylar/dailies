@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 65 commands with `dailies` or `python -m dailies`.
+Use these 66 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -556,6 +556,14 @@ List accepted rollouts for this project.
 
 ```text
 dailies policy history [-h] [--json] PROJECT
+```
+
+### sharing
+
+Pause or review outbound publication for the local workspace.
+
+```text
+dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] {status,history,pause,resume} [ID]
 ```
 
 ### withdraw

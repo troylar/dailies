@@ -87,7 +87,7 @@ Confirm that the project hold has cleared. Check individual gates and collect fr
 
 ## Restart integrations deliberately
 
-The restored copy retains the database identity and named hook checkpoints. A downstream consumer may already have processed later events from the old writer. Compare the last acknowledged event IDs with the recovered history and reconcile missing or overlapping records before restarting hooks. Avoid running the original and restored files as parallel publishers.
+Review the [publication pause](#pause-publication) before restarting any publishers. The restored copy retains the database identity and named hook checkpoints. A downstream consumer may already have processed later events from the old writer. Compare the last acknowledged event IDs with the recovered history and reconcile missing or overlapping records before restarting hooks. Avoid running the original and restored files as parallel publishers.
 
 A snapshot does not include files outside SQLite, such as custom templates, separately exported reports, original YAML or a maintainer's signing key. Retain these according to your team's own process.
 
@@ -218,3 +218,21 @@ Stop sharing and check retention requirements first. Use this only with authorit
 This is logical withdrawal. It leaves original archives unchanged and cannot guarantee erasure from disk, SQLite journals or previously exported data. Follow your incident and records procedures for those copies. New decision redactions also create local receipts. [Verify a withdrawn revision](web.md#decision-log) by its stable ID. Redactions made before this feature have no receipt. Check older archives before using them.
 
 Check [named hook delivery](hooks.md#check-withdrawal-delivery) with `dailies withdraw APP-42 --status ID`. A filtered subscription can skip the withdrawal even after processing newer work.
+
+## Pause publication
+
+When an incident needs review, first check `dailies info` and confirm the workspace. Stop older publishers and run `dailies sharing pause` outside a launched assistant session. Save the returned ID. Use a separate pause for each incident. The tracker stores the ID, operator label, time and reason category separately from issue activity. Keep sensitive details out of operator labels.
+
+| Command | Result |
+| --- | --- |
+| `dailies sharing status` | Show active pauses and their IDs |
+| `dailies sharing history` | Include earlier releases and reviewer labels |
+| `dailies sharing resume ID` | Release that specific pause after review |
+
+Add `--json` for automation. Read `publication`, `active` and `pauses`. A successful resume can still leave other pauses active. Protected workspaces keep publication disabled independently.
+
+A pause applies to the entire selected local workspace. It blocks `share`, `publish`, `hook`, `events` and `milestones export`. Local work, timeline reads, withdrawal, status checks and private backups remain available. A running publisher checks again before its next delivery. Stop and inspect any in-flight processes because a delivery already under way can finish. A paused report remains in place until separately handled. Restart workers explicitly after all reviews are complete.
+
+**Restored copies** of ordinary databases now start with their own review pause, including when the backup predates this feature. A backup taken during an incident also carries the existing pauses. Verify withdrawal receipts, downstream checkpoints, approved destinations and outstanding retention obligations before releasing each pause. Directly opening a backup skips restore checks. Keep backups private.
+
+**Boundaries.** This operational control applies to this version of Dailies. Other clients, direct database access, shell redirection, prior exports and third-party systems remain outside it. A local operator label cannot prove authorization. Follow your incident process for access restrictions, holds and remote remediation.

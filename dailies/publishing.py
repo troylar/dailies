@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from string import Template
 
-from . import privacy
+from . import privacy, sharing
 from .display import clock, duration, percent, remaining
 from .reports import snapshot
 from .tracker import Error, require
@@ -93,9 +93,11 @@ def publish(store, key, output, template=None, watch=False, interval=None):
     source = Path(template).expanduser() if template else Path(__file__).with_name("status" + suffix)
     require(source.resolve() != path.resolve(), "Keep the template and output separate.")
     require(interval is None or interval >= 1, "Refresh interval must be at least one second.")
+    generation = sharing.permit(store)
     revision = 0
     due = 0
     while True:
+        sharing.permit(store, generation)
         latest = store.refresh({}, revision, keys=[key])
         require(latest, "Unknown feature.")
         if not revision or (watch and latest != revision) or (interval and time.monotonic() >= due):
@@ -107,7 +109,10 @@ def publish(store, key, output, template=None, watch=False, interval=None):
             privacy.screen((report, template_body), "report")
             body = render(report, template_body, suffix == ".html")
             privacy.screen(body, "rendered report")
-            write_snapshot(path, body)
+            with store.db:
+                store.db.execute("BEGIN IMMEDIATE")
+                sharing.permit(store, generation)
+                write_snapshot(path, body)
             print(f"{clock(now)}  {key}  →  {path}", flush=True)
             revision = latest
             if not watch and interval is None:

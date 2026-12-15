@@ -27,6 +27,7 @@ from . import (
     repository_evidence,
     roadmap,
     seen,
+    sharing,
     team,
     team_view,
     vault,
@@ -240,7 +241,9 @@ def view(
         live_revision = (
             live_tools.revision(store.db) if not sample and mode in ("work", "activity") else None
         )
+        pauses, _ = sharing.state(store.db)
         revision = (
+            pauses,
             source,
             sequence,
             live_revision,
@@ -257,6 +260,8 @@ def view(
         if tag == etag:
             return 304, tag, None
         data = portfolio(store, params, now, viewer, root, saved_priorities)
+        if pauses:
+            data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
         selected = data.pop("selected")
         data["demo"] = sample

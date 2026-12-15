@@ -120,3 +120,7 @@ The local tracker records an attempted note delivery before running a named hook
 Use a distinct name per destination and one worker per name. Changing a command behind an existing name makes its history ambiguous. Pause publishers and wait for running processes to stop before incident handling. An in-flight delivery may already contain the body. A restored database can only report delivery history present in that backup.
 
 An empty list cannot establish that all copies are gone. The report excludes unnamed streams, copied text, files, backups and any untracked distribution. The JSON field `removal_verified` stays false for all hook statuses.
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.

@@ -45,6 +45,12 @@ class NoteWithdrawal(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_DB=str(path)):
             self.assertIn("[Note withdrawn]", self.run_cli("timeline", "A", "--json"))
             self.assertIn("Keep this one", self.run_cli("timeline", "A", "--json"))
+            if path != self.path:
+                with self.assertRaisesRegex(Error, "Publication paused"):
+                    self.run_cli("events")
+                [review] = json.loads(self.run_cli("sharing", "status", "--json"))["pauses"]
+                self.assertEqual(review["reason"], "restore")
+                self.run_cli("sharing", "resume", review["id"])
             self.assertNotIn("synthetic-private-note", self.run_cli("events"))
             self.assertNotIn("synthetic-private-note", str(web.view(path, "view=work&key=A", None, False)))
             rows = json.loads(self.run_cli("withdraw", "A", "--json"))

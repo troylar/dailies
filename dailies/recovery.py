@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import rollouts, vault, withdrawals
+from . import rollouts, sharing, vault, withdrawals
 from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
@@ -46,13 +46,18 @@ def snapshot(source, destination, *, restore=False):
             reconcile(store)
 
     rollouts.private_file(destination, copy)
-    return {"file": str(destination), "result": "restored" if restore else "backed up"}
+    result = {"file": str(destination), "result": "restored" if restore else "backed up"}
+    if restore:
+        result["publication"] = "paused · review with dailies sharing status"
+    return result
 
 
 def reconcile(store):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
         # SQLite integrity does not establish completeness of derived summaries.
+        if not store.workspace:
+            sharing.pause(store, "restore", "recovery")
         withdrawals.reconcile(store)
         store.rebuild_summaries()
         for (project,) in store.db.execute("SELECT DISTINCT project FROM policy_rollouts").fetchall():

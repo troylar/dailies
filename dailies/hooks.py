@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import hook_scope, privacy
+from . import hook_scope, privacy, sharing
 from .storage import Store
 from .tracker import Error, require
 
@@ -31,6 +31,7 @@ def dispatch(
         "Expected a nonnegative cursor and a limit of 1–5000.",
     )
     require(1 <= timeout <= 3600, "Expected a timeout between 1 and 3600 seconds.")
+    generation = sharing.permit(store)
     kinds = sorted(set(kind or []))
     if name:
         require(argv, "Supply a trusted hook command after --.")
@@ -42,6 +43,7 @@ def dispatch(
     if limit is not None and not follow:
         end = min(end, after + limit)
     while follow or after < end:
+        sharing.permit(store, generation)
         size = (limit or 250) if follow else min(250, end - after)
         page = store.event_batch(after, size)
         entries = [
@@ -56,6 +58,7 @@ def dispatch(
             payload = "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in entries)
             if name:
                 hook_scope.prepare(store, name, entries)
+                sharing.permit(store, generation)
                 try:
                     result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
                 except subprocess.TimeoutExpired as exc:
@@ -64,6 +67,7 @@ def dispatch(
                     result.returncode == 0, f"Hook {name} exited {result.returncode}. Checkpoint unchanged."
                 )
             else:
+                sharing.permit(store, generation)
                 sys.stdout.write(payload)
                 sys.stdout.flush()
         if page:

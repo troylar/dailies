@@ -68,3 +68,7 @@ Choose a matching format for the template and the output. The output suffix sele
 | Lists | `$working`, `$tasks`, `$stages`, `$prs`, `$checks` |
 
 The built-in templates are in `dailies/status.html` and `dailies/status.md`. The repository also includes `examples/brief.md`. [Use a hook for custom triggers](hooks.md).
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.

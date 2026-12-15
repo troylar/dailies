@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Plan through delivery** · 2026-12-15
 
+### Publication pause
+
+Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.
+
+`dailies sharing status`
+
+[Review publication](recovery.md#pause-publication) · [#130](https://github.com/troylar/dailies/issues/130)
+
 ### Delivery timeline
 
 Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.

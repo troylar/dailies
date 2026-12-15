@@ -26,6 +26,7 @@ from . import (
     policy,
     policy_cli,
     roadmap,
+    sharing,
     vault,
 )
 from .demo import demo
@@ -40,7 +41,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy withdraw backup restore storage-check vault-create vault-import",
+    "Manage local data": "policy sharing withdraw backup restore storage-check vault-create vault-import",
     "Report and integrate": "publish share events hook record observe",
 }
 
@@ -349,6 +350,9 @@ Start here
         a.add_argument("--user", action="append", type=clean, help="features this user has contributed to")
         a.add_argument("--active", action="store_true", help="only currently running work")
 
+    a = cmd("sharing", "Pause or review outbound publication for the local workspace", False)
+    a.add_argument("operation", choices=("status", "history", "pause", "resume"))
+    a.add_argument("reference", nargs="?", metavar="ID", type=clean, help="specific pause to release")
     a = cmd("withdraw", "List note IDs or withdraw a note from local history")
     choice = a.add_mutually_exclusive_group()
     choice.add_argument(
@@ -621,6 +625,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
@@ -640,7 +645,10 @@ def main(args):
         not (action == "events" and opts["follow"] and memory),
         "Create a plan in a persistent database before using dailies events --follow.",
     )
-    store = Store(":memory:" if memory else path, read_only=query and not memory)
+    require(action != "sharing" or not memory, "Choose an existing workspace. Check dailies info.")
+    store = Store(
+        ":memory:" if memory else path, read_only=query and not memory, existing=action == "sharing"
+    )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
         store.binding = (os.environ["DAILIES_FEATURE"], os.environ["DAILIES_SESSION"])
@@ -655,6 +663,8 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "sharing":
+        return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
     if action == "withdraw":
         from . import hook_scope, withdrawals
 
@@ -721,11 +731,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if operation == "draft":
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""
+        generation = sharing.permit(store) if operation == "export" else None
         result = view.run(operation, **opts)
-        if operation == "export" and not as_json:
+        if operation == "export":
             import yaml
 
-            print(yaml.safe_dump(result, allow_unicode=True, sort_keys=False), end="")
+            output = (
+                json.dumps(result, ensure_ascii=False) + "\n"
+                if as_json
+                else yaml.safe_dump(result, allow_unicode=True, sort_keys=False)
+            )
+            sharing.permit(store, generation)
+            print(output, end="")
         else:
             milestone_view.snapshot(result, as_json)
         return 0

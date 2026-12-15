@@ -18,6 +18,7 @@ RELEASES = [
         status="Preview",
         title="Plan through delivery",
         issues={
+            "Publication pause": 130,
             "Delivery timeline": 128,
             "Withdrawal delivery": 126,
             "Note receipts": 124,
@@ -46,6 +47,11 @@ RELEASES = [
             "Dashboard refresh": 85,
         },
         changes=[
+            (
+                "Publication pause",
+                "Pause outbound reports, event delivery, team sharing and milestone exports while local work continues. Restored databases start paused for review.",
+                "dailies sharing status",
+            ),
             (
                 "Delivery timeline",
                 "Open a withdrawn note’s delivery status from the timeline. Follow named hooks as they reconnect without resending events.",

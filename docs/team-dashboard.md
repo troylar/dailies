@@ -89,3 +89,7 @@ Choose **Team → Order within features**. Parents stay with children. Rank, pri
 Expand **Review** to compare sources. One published value counts even if others omit it. Different values leave that field unsorted with the other missing values. Incompatible start and due dates withhold both. Agree on a correction, update or clear the field at its source and publish again. This never rewrites a teammate’s tracker.
 
 The flag opts into version 2 snapshots. Only the four built-in planning fields are added. Ordinary shares still use version 1. Upgrade readers first since older clients may reject v2 or show a previous generation. Files are readable JSON with checksums. Use an access-controlled folder and remember previous generations and provider history can persist. Never sync a live database.
+
+## Incident review
+
+[Pause publication](recovery.md#pause-publication) across this workspace before reviewing a disclosure. Check active deliveries and copies already sent. A restored tracker requires a separate publication review.

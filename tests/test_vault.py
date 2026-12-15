@@ -245,7 +245,7 @@ class Vault(unittest.TestCase):
                 self.command("restore", str(snapshot))
 
     def test_import(self):
-        from dailies import hook_scope, live_tools, recovery, vault_import
+        from dailies import hook_scope, live_tools, recovery, sharing, vault_import
 
         path = self.root.with_name("old.db")
         source = self.root.with_name("legacy.db")
@@ -257,6 +257,8 @@ class Vault(unittest.TestCase):
             old.write("X", "decision", "Sam", add="Example decision")
             old.write("X", "add", "Sam", name="Review")
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
+            with old.db:
+                sharing.pause(old, "incident", "Sam")
             hook_scope.ensure_table(old.db)
             live_tools.ensure_tables(old.db)
             live_tools.ensure_receipts(old.db)
@@ -268,6 +270,9 @@ class Vault(unittest.TestCase):
         self.assertTrue(result["protected"])
         with patch.dict(os.environ, DAILIES_DB=str(target)):
             self.command("restore", str(archive))
+            self.assertIn("disabled", self.command("sharing", "status"))
+            with self.assertRaisesRegex(Error, "Protected"):
+                self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
             self.assertIn("demo/app#1", self.command("show", "X", "--json"))

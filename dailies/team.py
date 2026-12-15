@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from threading import Lock
 
-from . import policy, privacy, reports, roadmap
+from . import policy, privacy, reports, roadmap, sharing
 from .tracker import require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -139,6 +139,7 @@ def publish(store, folder, projects, owner, include_roadmap=False):
     require(folder.is_dir(), "Choose an existing shared folder.")
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
+        sharing.permit(store)
         metadata = dict(store.db.execute("SELECT key,value FROM metadata"))
         source = metadata["source"]
         revision = int(metadata.get("team_revision", 0)) + 1
