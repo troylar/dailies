@@ -48,6 +48,8 @@ def reference():
                         "",
                     ]
                 )
+            if name == "writer":
+                lines.extend(["[Post a progress note](hooks.md#post-a-progress-note)", ""])
             if name == "subscription":
                 lines.extend(["[Poll a local subscription](hooks.md#poll-a-local-subscription)", ""])
             if name == "policy":

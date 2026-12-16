@@ -44,6 +44,7 @@ from . import (
     vault,
     web_overview,
     workflow,
+    writers,
 )
 from .demo import demo
 from .hooks import dispatch
@@ -59,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive events hook receipt subscription record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive events hook receipt subscription writer record observe",
 }
 
 
@@ -126,6 +127,7 @@ Start here
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
     subscriptions.register(sub, clean)
+    writers.register(sub, clean)
     browser = sub.add_parser("web", help="Open the local, live dashboard (read-only by default)")
     browser.add_argument(
         "--edit", action="store_true", help="enable local links, task timers and wait requests"
@@ -951,7 +953,7 @@ def main(args):
         require(vault.selected(path), "Photos require an enabled protected workspace.")
     if vault.selected(path):
         require(
-            action not in ("report", "publish", "share", "events", "hook", "subscription")
+            action not in ("report", "publish", "share", "events", "hook", "subscription", "writer")
             and not (action == "milestones" and opts["operation"] == "export")
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",
@@ -1029,6 +1031,7 @@ def main(args):
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
+        or (action == "writer" and opts["operation"] in ("list", "status"))
         or (action == "subscription" and opts["operation"] in ("list", "status"))
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
@@ -1057,7 +1060,7 @@ def main(args):
         "Create a plan in a persistent database before using dailies events --follow.",
     )
     require(
-        action not in ("sharing", "subscription") or not memory,
+        action not in ("sharing", "subscription", "writer") or not memory,
         "Choose an existing workspace. Check dailies info.",
     )
     current_branch = action == "link" and opts.pop("current_branch")
@@ -1077,7 +1080,7 @@ def main(args):
     store = Store(
         ":memory:" if memory else path,
         read_only=query and not memory,
-        existing=current_branch or action in ("sharing", "report", "workflow", "subscription"),
+        existing=current_branch or action in ("sharing", "report", "workflow", "subscription", "writer"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1095,6 +1098,8 @@ def main(args):
 def execute(store, action, key, actor, opts, as_json, argv):
     if action == "workflow":
         return workflow.command(store, key, actor, opts, as_json)
+    if action == "writer":
+        return writers.command(store, os.environ.get("DAILIES_USER") or getpass.getuser(), as_json, **opts)
     if action == "subscription":
         return subscriptions.command(
             store, os.environ.get("DAILIES_USER") or getpass.getuser(), as_json, **opts

@@ -82,6 +82,30 @@ dailies subscription revoke cart-watch
 
 **Trust boundary.** These controls apply to this subscription interface only. Names and operator labels do not authenticate people. A trusted reader with shell or database access may have other ways to read data. A workspace pause cannot recall a page already read. Metadata reveals identifiers, timing and sequence gaps. Operator labels and cursor state are retained locally. Acknowledgments do not prove external processing or deletion. Protected workspaces disable this interface.
 
+## Post a progress note
+
+Give a **trusted local tool** permission through this interface to add plain notes to one issue for a limited time. For example, a build runner can report a test result after a lost response without adding it twice. This does not change task state, pass a gate or start a timer.
+
+Use the practice database above. Review the project, issue and lifetime before creating a writer. Choose a fresh name for each grant. Save the request ID, input, revision and flags before sending. This example sends the same progress note twice and verifies a single receipt.
+
+<!-- walkthrough -->
+```sh
+dailies writer create build --project Dispatch --feature API-12 --minutes 30
+dailies writer status build --json > writer.json
+revision=$(python -c 'import json; w=json.load(open("writer.json")); assert w["schema"]=="dailies.writer.v1" and w["status"]=="active" and not w["paused"]; print(w["revision"])')
+printf '%s\n' 'Tests passed' | dailies writer note build --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json > first.json
+printf '%s\n' 'Tests passed' | dailies writer note build --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json > retry.json
+python -c 'import json; a=json.load(open("first.json")); assert a["note"] and a==json.load(open("retry.json"))'
+dailies writer list
+dailies writer revoke build
+```
+
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Writer names and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+
+**After a timeout.** Repeat the original command with the same input. A successful JSON receipt has schema `dailies.writer.v1`, writer `name`, `project`, `feature`, `request`, the original `previous` revision, resulting `revision`, `note` ID and Unix timestamp `at`. The revision is a workspace sequence number for the issue and can skip numbers. An identical retry returns the earlier receipt even if other notes arrived. A changed request, withdrawn note or stale new write fails. Inspect the issue before choosing a new request. Never bypass a refusal by changing names. Replays require an unexpired, unrevoked grant and no publication pause.
+
+**Local boundaries.** The grant, operator labels and receipts remain in the local database. A note follows ordinary timeline, withdrawal and publication rules. Revocation stops future submissions through this interface and leaves prior notes intact. Restoring a backup invalidates its grants. Check the local clock and issue a new grant deliberately. Protected workspaces and bound assistant sessions cannot use writers. A writer name identifies a source but cannot authenticate a person. Anyone with shell or database access may have other ways to change work. Do not give an untrusted process access to your workspace.
+
 ## Test a named consumer
 
 <!-- walkthrough -->

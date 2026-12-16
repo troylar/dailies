@@ -29,6 +29,7 @@ RELEASES = [
             "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
+            "Local writers": 296,
             "Local subscriptions": 293,
             "Change feed": 291,
             "Hook pauses": 287,
@@ -159,6 +160,11 @@ RELEASES = [
                 "Profile photos",
                 "Preview a photo in the dashboard or use profile --preview in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
                 "dailies profile --help",
+            ),
+            (
+                "Local writers",
+                "Give a trusted local tool a time limit and one issue. Retry a progress note without posting it twice.",
+                "dailies writer --help",
             ),
             (
                 "Local subscriptions",

@@ -96,6 +96,14 @@ Preview a photo in the dashboard or use profile --preview in a protected workspa
 
 [Choose a photo](docs/web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
 
+### Local writers
+
+Give a trusted local tool a time limit and one issue. Retry a progress note without posting it twice.
+
+`dailies writer --help`
+
+[Post a progress note](docs/hooks.md#post-a-progress-note) · [#296](https://github.com/troylar/dailies/issues/296)
+
 ### Local subscriptions
 
 Let a trusted tool poll new changes for one project. Set a lifetime, acknowledge each page and revoke access to that subscription.

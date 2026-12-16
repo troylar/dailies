@@ -270,7 +270,7 @@ class Store:
         for task in detail["tasks"]:
             task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
 
-    def write(self, key, action, actor, now=None, **data):
+    def write(self, key, action, actor, now=None, *, writer_request=None, **data):
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
         require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
         privacy.screen((key, actor, self.origin), "issue identity")
@@ -288,6 +288,11 @@ class Store:
             data["add"] = artifacts.prepare(data["add"])
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if writer_request is not None:
+                require(action == "note" and writer_request.feature == key, "Invalid writer target.")
+                now = self.clock()
+                if receipt := writer_request.authorize(self, now, data):
+                    return [receipt]
             feature = self.read(key)
             feature.origin = self.origin
             if self.binding:
@@ -488,6 +493,8 @@ class Store:
                 # Resolve under the same writer lock. Another client may append
                 # immediately after commit, before the CLI prints a receipt.
                 uid = withdrawals.identity(withdrawals.source(self.db), seq, key, changes[0])
+                if writer_request is not None:
+                    return [writer_request.record(self.db, seq, uid, t)]
                 return [dict(changes[0], note=uid)]
             if action == "decision" and data.get("redact"):
                 withdrawals.receipt(self.db, "decision", data["redact"])

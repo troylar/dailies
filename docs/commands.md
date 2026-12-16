@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 100 commands with `dailies` or `python -m dailies`.
+Use these 101 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -925,6 +925,16 @@ dailies subscription [-h] {create,list,status,read,ack,revoke} ...
 ```
 
 [Poll a local subscription](hooks.md#poll-a-local-subscription)
+
+### writer
+
+Permit a trusted local tool to post progress to one issue.
+
+```text
+dailies writer [-h] {list,create,status,note,revoke} ...
+```
+
+[Post a progress note](hooks.md#post-a-progress-note)
 
 ### record
 

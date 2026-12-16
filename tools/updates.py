@@ -26,6 +26,7 @@ def updates(handbook):
         "Milestone details": ("Inspect one outcome", "milestones.md#follow-an-issue-to-a-milestone"),
         "Work sidebar": ("Filter work", "web.md"),
         "Priority menu": ("Choose an order", "web.md"),
+        "Local writers": ("Post a progress note", "hooks.md#post-a-progress-note"),
         "Local subscriptions": ("Poll a project", "hooks.md#poll-a-local-subscription"),
         "Change feed": ("Read change metadata", "hooks.md#send-only-change-metadata"),
         "Hook pauses": ("Pause a consumer", "hooks.md#pause-one-named-hook"),
