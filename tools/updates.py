@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Save a roadmap": ("Save a snapshot", "milestones.md#save-a-roadmap"),
         "Choose milestones": ("Follow a release roadmap", "milestones.md#release-roadmap"),
         "Compare received plans": ("Compare received plans", "team-dashboard.md#compare-received-plans"),
         "Review audiences": ("Review and stop subscriptions", "hooks.md#review-and-stop-subscriptions"),

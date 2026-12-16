@@ -299,6 +299,11 @@ class Project:
                 successors=sorted(successors),
             )
 
+    def approved_version(self) -> str:
+        """Read the current approval inside a publication transaction."""
+        revision, _ = self._latest(True)
+        return f"v{revision}"
+
     def _latest(self, approved):
         condition = "AND approved IS NOT NULL" if approved else ""
         row = self.db.execute(

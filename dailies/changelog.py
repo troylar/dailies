@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev36",
+        date="2026-12-16",
+        status="Preview",
+        title="Take a release roadmap offline",
+        issues={"Save a roadmap": 416},
+        changes=[
+            (
+                "Save a roadmap",
+                "Save selected milestones and task counts to a new standalone HTML file. Read it offline without exposing issue titles, people or notes.",
+                "dailies milestones show --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev35",
         date="2026-12-16",
         status="Preview",

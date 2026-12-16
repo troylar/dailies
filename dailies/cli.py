@@ -486,6 +486,12 @@ Start here
         if demoable:
             op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
         if operation == "show":
+            op.add_argument(
+                "--html",
+                metavar="FILE",
+                type=clean,
+                help="save selected release totals to a new offline HTML file",
+            )
             scope = op.add_mutually_exclusive_group()
             scope.add_argument(
                 "--release",
@@ -1212,7 +1218,7 @@ def main(args):
     if vault.selected(path):
         require(
             action not in ("report", "publish", "share", "events", "hook", "subscription", "writer")
-            and not (action == "milestones" and opts["operation"] == "export")
+            and not (action == "milestones" and (opts["operation"] == "export" or opts.get("html")))
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",
         )
@@ -1262,6 +1268,7 @@ def main(args):
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
         return policy_cli.show(policy_cli.admin(action, path, opts), as_json)
     sample = action in ("config", "demo") or opts.get("demo")
+    save_roadmap = action == "milestones" and bool(opts.get("html"))
     query = (
         action
         in {
@@ -1340,8 +1347,10 @@ def main(args):
         require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
         ":memory:" if memory else path,
-        read_only=query and not memory,
-        existing=current_branch or action in ("sharing", "report", "workflow", "subscription", "writer"),
+        read_only=query and not memory and not save_roadmap,
+        existing=(save_roadmap and not memory)
+        or current_branch
+        or action in ("sharing", "report", "workflow", "subscription", "writer"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1519,6 +1528,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         generation = sharing.permit(store) if operation == "export" else None
         milestone = opts.pop("milestone", None)
         releases = opts.pop("release", None)
+        if output := opts.pop("html", None):
+            from . import roadmap_report
+
+            return policy_cli.show(roadmap_report.export(view, releases or [], output), as_json)
         result = view.run(operation, **opts)
         if releases:
             milestone_view.release_summary(result, releases, as_json)

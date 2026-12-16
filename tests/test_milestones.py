@@ -55,6 +55,74 @@ class MilestoneTest(unittest.TestCase):
     def run_action(self, operation="show", **kwargs):
         return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
 
+    def test_offline_roadmap(self):
+        output = self.path.with_suffix(".html")
+        doc = plan()
+        doc["milestones"][0]["name"] = "Review <draft> & decisions"
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+
+        def export(*args):
+            buf = io.StringIO()
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(buf):
+                cli.main(["milestones", "show", "Portal", "--html", str(output), *args])
+            return buf.getvalue()
+
+        for args in [(), ("--release", "gone"), ("--release", "profile", "--release", "gone")]:
+            with self.assertRaises(Error):
+                export(*args)
+            self.assertFalse(output.exists())
+        with patch("dailies.vault.selected", return_value=True), self.assertRaisesRegex(Error, "protected"):
+            export("--release", "profile")
+        receipt = json.loads(export("--release", "profile", "--release", "profile", "--json"))
+        self.assertEqual(receipt["milestones"], 1)
+        html = output.read_text()
+        self.assertIn("50%", html)
+        self.assertIn("Review &lt;draft&gt; &amp; decisions", html)
+        self.assertIn(receipt["captured"], html)
+        for text in ("Pilot", "Confirm profile", "Verify", "Sam", "<script", "http:", "https:"):
+            self.assertNotIn(text, html)
+        with self.assertRaises(FileExistsError):
+            export("--release", "pilot")
+        self.assertEqual(output.read_text(), html)
+        output.unlink()
+        self.assertIn("Output", export("--release", "pilot"))
+        self.assertIn("No tasks", output.read_text())
+        self.assertNotIn("<progress", output.read_text())
+
+    def test_roadmap_publication_interlocks(self):
+        from dailies import roadmap_report, sharing
+
+        self.run_action("draft", document=plan())
+        self.run_action("apply", draft="v1")
+        out = self.path.with_suffix(".html")
+        with self.assertRaisesRegex(Error, "html"):
+            roadmap_report.export(self.project, ["profile"], "a.md")
+        with (
+            patch.object(self.project, "approved_version", return_value="v2"),
+            self.assertRaisesRegex(Error, "Approved plan changed"),
+        ):
+            roadmap_report.export(self.project, ["profile"], str(out))
+        original = roadmap_report.render
+
+        def pause_and_resume(*args):
+            with self.store.db:
+                sharing.pause(self.store, "review", "Sam")
+                self.store.db.execute("UPDATE sharing_pauses SET closed=1")
+            return original(*args)
+
+        with (
+            patch.object(roadmap_report, "render", side_effect=pause_and_resume),
+            self.assertRaisesRegex(Error, "settings changed"),
+        ):
+            roadmap_report.export(self.project, ["profile"], str(out))
+        with self.store.db:
+            sharing.pause(self.store, "review", "Sam")
+        with self.assertRaisesRegex(Error, "paused"):
+            roadmap_report.export(self.project, ["profile"], str(out))
+        self.assertFalse(out.exists())
+
     def test_roadmap(self):
         from dailies import web
         from dailies.milestones import roadmap

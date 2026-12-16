@@ -151,6 +151,18 @@ dailies milestones show Portal --release profile --release pilot --json
 
 Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
 
+### Save a roadmap
+
+Choose the approved milestone IDs and a **new local file**. Review the project and milestone names before sharing. The demo uses fictional data.
+
+```sh
+dailies milestones show --demo --release profile --release access --html roadmap.html
+```
+
+Open the file in a browser. The demo shows 6 of 8 tasks done (75%). It works offline and adapts to your display theme. The report includes project name, plan version, UTC capture time, selected names and task counts. Issue titles, task descriptions, people, notes and links stay out of the file. Add `--json` to print a receipt with `output`, `captured`, `approved` and the number of `milestones`.
+
+This is a static copy. It cannot be withdrawn by pausing publication later. Save it in a trusted folder. Use a fresh filename for each capture on a filesystem that supports hard links. No existing file is replaced. Protected workspaces and paused publication block export. Review a missing or changed milestone before retrying. If a different plan is approved while saving, confirm the selection again.
+
 ## Remaining task time
 
 Select a project in **Briefing** or **Portfolio**, or run `dailies milestones show PROJECT`.
