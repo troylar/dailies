@@ -545,13 +545,61 @@ The latest received plan is a snapshot. The sender may have changed it since.
 No tasks, ownership changes or dependency matches are imported. The web
 team page continues to show summary snapshots. This preview is CLI only.
 
-Add `--json` to either plan command for `dailies.team-plan.v1`. Compare
+Add `--json` to preview or show for `dailies.team-plan.v1`. Compare
 `plan.pin` for continuity and use the publisher's `confirm` only after review.
 For withdrawal, distribute a trusted disabled higher epoch for the same
 stream, including its `plan_issue`. Apply the publisher suspension and reconcile
 the receiver with `team-receive` and that grant. Other devices learn of the
 withdrawal only when updated. Treat queued copies, backups and previously
 decrypted material under your retention policy. Withdrawal cannot recall them.
+
+### Compare received plans
+
+When you take over a shift, choose the encrypted batch you reviewed last
+time. Use the original file only if your team still permits retaining it.
+Run this in the protected receiving workspace with the current plan grant.
+Replace the example path with the exact file from your approved exchange.
+
+```sh
+dailies team-plan compare --baseline ./plans/earlier.batch --grant plan.yaml --recipient-key reader.key
+```
+
+For example, the previous shift finished task 2, added task 3 and moved
+a requirement between those tasks. The comparison might read
+
+```text
+Batch 1 → 2 · Epoch 1 · Read only
+1/2 tasks · Delivery unknown
+#2 · updated · todo → done
+#3 · added · todo
+Requirements · 0 added · 0 removed · 1 reassigned
+Review dependency scope · #2, #3
+Plan pin changed · Confirm the current plan before continuing
+```
+
+Use `team-plan show` for current names and context. Confirm the pin with
+the sender before continuing. A private edit may change the pin even if
+the shared task fields stay the same. The comparison checks the two
+endpoints only. It cannot tell you what happened between them, whether
+the issue has shipped, or who accepted the next shift.
+
+For automation, add `--json` and require `dailies.team-plan-comparison.v1`
+with status `compared`. Check `baseline` and `position` in the same `epoch`.
+The latest task counts exclude groups. The `items` list includes group
+and task IDs, additions, removals, changed field names and status transitions.
+`requirements` counts changed references and reassignments. `affected_tasks`
+combines the task IDs on both sides of those changes. `whole_issue` flags
+a changed requirement that applies to the entire issue on either side.
+Check `title_changed` and `pin_changed` separately. No title, task names,
+dependency references or pin values appear in the comparison.
+
+A missing, newer or mismatched file cannot serve as the baseline. The
+receiver verifies the encrypted batch against the current grant and
+the digest already recorded at that position. It cannot reconstruct
+an earlier plan from a digest. A gap, dispute, empty stream, retirement
+or suspension withholds details. Check the grant and reconcile the
+stream before retrying. Comparison reads one file, writes no receipt,
+retains no extra plan and never imports tasks or changes ownership.
 
 ### Publish to multiple folders
 

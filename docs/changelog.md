@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev34 · Preview
+
+**See what changed since the last shift** · 2026-12-16
+
+### Compare received plans
+
+Compare an earlier accepted encrypted batch with the latest received plan. Review changed tasks and dependency scope without importing either plan.
+
+`dailies team-plan --help`
+
+[Compare received plans](team-dashboard.md#compare-received-plans) · [#412](https://github.com/troylar/dailies/issues/412)
+
 ## 0.5.1.dev33 · Preview
 
 **Review and stop local subscriptions together** · 2026-12-16

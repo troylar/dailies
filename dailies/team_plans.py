@@ -8,8 +8,9 @@ from pathlib import Path
 
 from . import dependencies, handoff, privacy, sharing, team, team_grants, team_progress
 from .storage import Store
-from .tracker import require
+from .tracker import Error, require
 
+COMPARISON = "dailies.team-plan-comparison.v1"
 SCHEMA = "dailies.team-plan.v1"
 INVALID = "Invalid shared task plan."
 SCOPE = "Prepare a dedicated grant with --plan-issue for this issue."
@@ -163,17 +164,130 @@ def snapshot(db, grant: dict, recipient: str) -> dict:
     )
 
 
-def command(path: str, operation: str, grant: str, recipient_key: str | None) -> dict:
+def changes(before: dict, after: dict) -> dict:
+    """Compare stable IDs. Do not reproduce earlier titles, names, pins or references."""
+    old = {t["id"]: t for t in before["tasks"]}
+    new = {t["id"]: t for t in after["tasks"]}
+    items = []
+    for key in sorted(old.keys() | new.keys()):
+        if key not in old:
+            items.append(dict(id=key, change="added", status=new[key]["status"]))
+        elif key not in new:
+            items.append(dict(id=key, change="removed"))
+        elif old[key] != new[key]:
+            fields = sorted(k for k in old[key] if old[key][k] != new[key][k])
+            item = dict(id=key, change="updated", fields=fields)
+            if "status" in fields:
+                item.update(previous=old[key]["status"], status=new[key]["status"])
+            items.append(item)
+    prior = {e["ref"]: set(e["tasks"]) for e in before["requirements"]}
+    current = {e["ref"]: set(e["tasks"]) for e in after["requirements"]}
+    requirements = dict(
+        added=len(current.keys() - prior.keys()),
+        removed=len(prior.keys() - current.keys()),
+        reassigned=sum(prior[k] != current[k] for k in prior.keys() & current.keys()),
+    )
+    affected = set()
+    whole_issue = False
+    for ref in prior.keys() | current.keys():
+        if prior.get(ref) != current.get(ref):
+            for selections in (prior, current):
+                if ref in selections:
+                    affected.update(selections[ref])
+                    whole_issue |= not selections[ref]
+    return dict(
+        affected_tasks=sorted(affected),
+        whole_issue=whole_issue,
+        items=items,
+        requirements=requirements,
+        title_changed=before["title"] != after["title"],
+        pin_changed=before["pin"] != after["pin"],
+    )
+
+
+def compare(db, grant, recipient, baseline: Path) -> dict:
+    from . import team_batches
+
+    latest = snapshot(db, grant, recipient[2])
+    if "plan" not in latest:
+        return dict(schema=COMPARISON, status=latest["status"])
+    try:
+        raw = team.read_regular(baseline, team_batches.MAX_BATCH)
+    except OSError:
+        raise Error("Cannot read the selected baseline. Choose an available encrypted batch.") from None
+    previous = team_batches.open_batch(raw, grant, recipient)
+    position = previous["revision"]
+    accepted = db.execute(
+        "SELECT digest FROM progress_batches WHERE scope=? AND position=?",
+        (team_batches.contract(grant), position),
+    ).fetchone()
+    require(
+        position <= latest["position"] and accepted == (team.digest(previous),),
+        "Choose a matching batch already accepted in this stream.",
+    )
+    event = latest["event"]
+    return dict(
+        schema=COMPARISON,
+        status="compared",
+        baseline=position,
+        position=latest["position"],
+        epoch=latest["epoch"],
+        done=event["done"],
+        total=event["total"],
+        delivery="unknown",
+        **changes(previous["plan"], latest["plan"]),
+    )
+
+
+def command(path: str, operation: str, grant: str, recipient_key: str | None, baseline=None) -> dict:
+    require(
+        (operation == "compare") == bool(baseline),
+        "Use --baseline only with compare, where it is required.",
+    )
     if operation == "preview":
-        require(not recipient_key, "Use --recipient-key only for show.")
+        require(not recipient_key, "Use --recipient-key only for show and compare.")
         return preview(path, grant)
-    require(recipient_key, "Use --recipient-key for show.")
+    require(recipient_key, "Use --recipient-key for show and compare.")
+    if operation == "compare":
+        file = Path(baseline).expanduser()
+        for private in (path, grant, recipient_key):
+            team.outside_shared(
+                Path(private).expanduser(), file.parent, "Keep receiver state outside the batch folder."
+            )
+        return team_progress.with_recipient(
+            path, [grant], recipient_key, lambda db, grants, key: compare(db, grants[0], key, file)
+        )
     return team_progress.receiver(path, grant, recipient_key, snapshot)
+
+
+def display_changes(result: dict) -> None:
+    print(f"Batch {result['baseline']} → {result['position']} · Epoch {result['epoch']} · Read only")
+    print(f"{result['done']}/{result['total']} tasks · Delivery unknown")
+    if result["title_changed"]:
+        print("Issue title changed")
+    for item in result["items"]:
+        detail = ", ".join(item.get("fields", []))
+        if "previous" in item:
+            detail = detail.replace("status", f"{item['previous']} → {item['status']}")
+        print(" · ".join(filter(None, [f"#{item['id']}", item["change"], detail or item.get("status")])))
+    totals = result["requirements"]
+    if any(totals.values()):
+        print("Requirements ·", " · ".join(f"{n} {k}" for k, n in totals.items()))
+        scope = ["Whole issue"] if result["whole_issue"] else []
+        scope.extend(f"#{key}" for key in result["affected_tasks"])
+        print("Review dependency scope ·", ", ".join(scope))
+    elif not result["items"] and not result["title_changed"]:
+        print("No visible plan changes")
+    if result["pin_changed"]:
+        print("Plan pin changed · Confirm the current plan before continuing")
 
 
 def display(result: dict, as_json: bool) -> None:
     if as_json:
         print(json.dumps(result))
+        return
+    if result["status"] == "compared":
+        display_changes(result)
         return
     if "plan" not in result:
         print(result["status"].capitalize(), "· Plan withheld")

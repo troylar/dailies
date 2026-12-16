@@ -206,9 +206,12 @@ Start here
     shared_plan = sub.add_parser(
         "team-plan", help="Preview or read a signed issue plan without importing tasks"
     )
-    shared_plan.add_argument("operation", choices=("preview", "show"))
+    shared_plan.add_argument("operation", choices=("preview", "show", "compare"))
     shared_plan.add_argument("--grant", type=clean, required=True)
-    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show")
+    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show and compare")
+    shared_plan.add_argument(
+        "--baseline", type=clean, metavar="FILE", help="Compare with an accepted encrypted batch"
+    )
     shared_plan.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
     for option in ("grant", "signing-key", "recipients"):

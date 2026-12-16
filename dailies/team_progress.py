@@ -278,7 +278,15 @@ def receiver(path, grant: str, recipient_key: str, inspect: Callable, *, write: 
 def with_grants(
     path, files: list[str], recipient_key: str, inspect: Callable, *, write: bool = False
 ) -> dict:
-    """Keep every selected grant and one SQLite snapshot together through the final check."""
+    return with_recipient(
+        path, files, recipient_key, lambda db, grants, key: inspect(db, grants, key[2]), write=write
+    )
+
+
+def with_recipient(
+    path, files: list[str], recipient_key: str, inspect: Callable, *, write: bool = False
+) -> dict:
+    """Keep the same recipient, selected grants and one snapshot through the final check."""
     from .team_grants import load_grant, read_grant
 
     require(vault.selected(path), "Select an existing protected receiving workspace.")
@@ -290,7 +298,7 @@ def with_grants(
         raise Error("Check the recipient key and encrypted-team installation.") from None
     with closing(Store(Path(path).expanduser(), read_only=not write, existing=True).db) as db, db:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        result = inspect(db, grants, recipient[2])
+        result = inspect(db, grants, recipient)
         require(
             all(read_grant(file) == raw for file, raw, _ in inputs),
             "Grant changed. Check membership and start again.",

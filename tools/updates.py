@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Compare received plans": ("Compare received plans", "team-dashboard.md#compare-received-plans"),
         "Review audiences": ("Review and stop subscriptions", "hooks.md#review-and-stop-subscriptions"),
         "Subscription audiences": (
             "Separate subscription audiences",
