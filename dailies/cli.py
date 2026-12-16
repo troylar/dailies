@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
 
@@ -219,6 +219,12 @@ Start here
     outbox.add_argument("--folder", required=True, type=clean)
     outbox.add_argument("--start", type=int, default=1, help="first queued batch position to inspect")
     outbox.add_argument("--json", action="store_true")
+    compare = sub.add_parser("team-compare", help="Compare offline progress positions without sending")
+    compare.add_argument("side", choices=("publisher", "receiver"))
+    compare.add_argument("--grant", required=True, type=clean)
+    compare.add_argument("--recipient-key", type=clean, help="required on the receiver only")
+    compare.add_argument("--expect", type=clean, metavar="CODE", help="code from the opposite side")
+    compare.add_argument("--json", action="store_true")
     progress = sub.add_parser(
         "team-progress", help="Inspect latest issue counts in a received progress stream"
     )
@@ -1047,6 +1053,11 @@ def main(args):
         from . import team_matches
 
         return team_matches.display(team_matches.command(path, **opts), as_json)
+    if action == "team-compare":
+        from . import team_compare
+
+        team_compare.display(team_compare.command(path, **opts), as_json)
+        return 0
     if action == "team-progress":
         from . import team_progress
 

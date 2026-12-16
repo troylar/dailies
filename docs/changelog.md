@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev4 · Preview
+
+**Find a missing team update** · 2026-12-16
+
+### Offline comparison
+
+Compare queued and accepted batches privately. Find an unseen last update even when the receiver shows Current.
+
+`dailies team-compare --help`
+
+[Compare offline positions](team-dashboard.md#compare-offline-positions) · [#327](https://github.com/troylar/dailies/issues/327)
+
 ## 0.5.1.dev3 · Preview
 
 **Resume sharing after an interruption** · 2026-12-16

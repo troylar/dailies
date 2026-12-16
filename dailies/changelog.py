@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev4",
+        date="2026-12-16",
+        status="Preview",
+        title="Find a missing team update",
+        issues={"Offline comparison": 327},
+        changes=[
+            (
+                "Offline comparison",
+                "Compare queued and accepted batches privately. Find an unseen last update even when the receiver shows Current.",
+                "dailies team-compare --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev3",
         date="2026-12-16",
         status="Preview",

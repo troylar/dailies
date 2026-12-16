@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 106 commands with `dailies` or `python -m dailies`.
+Use these 107 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev3 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev4 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -927,6 +927,16 @@ dailies team-outbox [-h] --grant GRANT --folder FOLDER [--start START] [--json]
 ```
 
 [Check queued files](team-dashboard.md#check-queued-files)
+
+### team-compare
+
+Compare offline progress positions without sending.
+
+```text
+dailies team-compare [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expect CODE] [--json] {publisher,receiver}
+```
+
+[Compare offline positions](team-dashboard.md#compare-offline-positions)
 
 ### team-suspend
 

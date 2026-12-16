@@ -54,6 +54,10 @@ def reference():
                 lines.extend(
                     ["[Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)", ""]
                 )
+            if name == "team-compare":
+                lines.extend(
+                    ["[Compare offline positions](team-dashboard.md#compare-offline-positions)", ""]
+                )
             if name == "team-outbox":
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-dependency":

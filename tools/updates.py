@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Offline comparison": ("Compare offline positions", "team-dashboard.md#compare-offline-positions"),
         "Snapshot recovery": (
             "Check the last report",
             "team-dashboard.md#resume-an-interrupted-publication",

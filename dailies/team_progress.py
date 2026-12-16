@@ -295,7 +295,13 @@ def with_grants(
             all(read_grant(file) == raw for file, raw, _ in inputs),
             "Grant changed. Check membership and start again.",
         )
-        if "groups" in result or "items" in result or "condition" in result or result["status"] == "review":
+        if (
+            "code" in result
+            or "groups" in result
+            or "items" in result
+            or "condition" in result
+            or result["status"] == "review"
+        ):
             require(min(g["expires"] for g in grants) > time.time(), "Expired progress grant.")
         return result
 

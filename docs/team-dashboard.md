@@ -524,6 +524,41 @@ grant, unavailable folder or concurrent append can interrupt a check.
 Review the cause and run it again. Keep the outbox and grant private.
 There is no browser view of these files.
 
+### Compare offline positions
+
+**Did the last update arrive?** A receiver can show **Current** after four
+batches while a fifth is still on the publisher’s laptop. Compare the two
+local records without opening the exchange folder.
+
+1. On the publisher, run `dailies team-compare publisher --grant grant.yaml`.
+   Copy the whole line beginning with `dc1-p-` through an approved private channel.
+2. On the receiver, select the receiving vault with `DAILIES_DB`. Substitute the
+   copied code for `CODE` in the command below.
+
+```sh
+dailies team-compare receiver --grant grant.yaml --recipient-key reader.key --expect CODE
+```
+
+3. If the receiver is **behind**, check the indicated batch and sync status.
+   To check the common history, return its `dc1-r-` code privately and run
+   `dailies team-compare publisher --grant grant.yaml --expect CODE`.
+   **Ahead** confirms a match only through the smaller position.
+4. After normal receipt, compare again with fresh codes. **Matched** means
+   the two recorded positions and their stored chain digests agree.
+
+If the publisher is behind, stop and confirm which tracker is authoritative
+before publishing again. For **different** histories, preserve both copies
+for review. For **wrong-grant**, confirm the grant and epoch on both machines.
+An empty stream needs its first position. A known gap, conflict, retirement
+or suspension prevents code generation.
+
+Either side can go first by omitting `--expect`. Add `--json` for
+`dailies.team-compare.v1`. Check `status` even when the command succeeds.
+The comparison reads local records only. It cannot detect later edits,
+revalidate stored files or prove identity, receipt or delivery. Codes reveal
+positions and can link repeated checks. Keep them out of public logs and
+treat them as data. Comparing never authorizes or triggers a replay.
+
 ### Suspend an offline publisher
 
 If the sync folder is unavailable, you can stop **one existing stream on this

@@ -49,25 +49,31 @@ def _state(store: Store, grant: dict, scope: str, generation: int | None) -> tup
     db = store.db
     with db:
         db.execute("BEGIN")
-        version = sharing.permit(store, generation)
-        source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
-        require(source == (grant["source"],), "Grant belongs to a different publisher.")
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='progress_grants'"
-        ).fetchone():
-            return version, 0
-        row = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
-        if row is None:
-            return version, 0
-        require(row == (grant["epoch"], team.digest(grant)), CHANGED)
-        count, first, last = db.execute(
-            "SELECT count(*),min(position),max(position) FROM progress_outbox WHERE scope=?", (scope,)
-        ).fetchone()
-        require(
-            not count or (first == 1 and last == count <= team_batches.MAX_BATCHES),
-            "Incomplete local queue. Review the publisher backup.",
-        )
-        return version, count
+        return queue_state(store, grant, scope, generation)
+
+
+def queue_state(store: Store, grant: dict, scope: str, generation: int | None) -> tuple[int, int]:
+    """Check publisher and grant in the caller's open read transaction."""
+    db = store.db
+    version = sharing.permit(store, generation)
+    source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
+    require(source == (grant["source"],), "Grant belongs to a different publisher.")
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='progress_grants'"
+    ).fetchone():
+        return version, 0
+    row = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
+    if row is None:
+        return version, 0
+    require(row == (grant["epoch"], team.digest(grant)), CHANGED)
+    count, first, last = db.execute(
+        "SELECT count(*),min(position),max(position) FROM progress_outbox WHERE scope=?", (scope,)
+    ).fetchone()
+    require(
+        not count or (first == 1 and last == count <= team_batches.MAX_BATCHES),
+        "Incomplete local queue. Review the publisher backup.",
+    )
+    return version, count
 
 
 def command(path: str, grant: str, folder: str, start: int) -> dict:
