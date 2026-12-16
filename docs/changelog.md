@@ -96,6 +96,14 @@ Preview a local image in a protected workspace. Keep initials or explicitly requ
 
 [Choose a photo](web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
 
+### Local subscriptions
+
+Let a trusted tool poll new changes for one project. Set a lifetime, acknowledge each page and revoke access to that subscription.
+
+`dailies subscription --help`
+
+[Poll a project](hooks.md#poll-a-local-subscription) · [#293](https://github.com/troylar/dailies/issues/293)
+
 ### Change feed
 
 Let a trusted reader track changes in one project without sending titles, note text or actor details. Use --metadata-only with events or hook.

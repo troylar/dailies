@@ -38,6 +38,8 @@ Use `dailies storage --json` for filesystem totals. Only request `--breakdown` w
 
 Keep profile photos private. Never request email addresses, perform Gravatar lookups on a user's behalf or put photos in reports. Users can preview a local image in a protected workspace under Inbox → Profile. Confirm a current revision before changing preferences. A name or photo cannot establish identity.
 
+For explicitly approved local polling, inspect `dailies subscription status NAME --json` first. Check the scope, lifetime and workspace pause. A read pins a page. Process only approved `dailies.change.v1` entries in a `dailies.subscription.v1` envelope. Acknowledge a non-null receipt only after verified processing, even for filtered pages. Never create, revoke, replace or widen a subscription without explicit operator approval. Stop on expiry, changed pages, revocation or restore.
+
 For an explicitly approved change-only integration, verify support for `--metadata-only --project PROJECT` first. Require `dailies.change.v1` on the feed and `dailies.hook-receipt.v2` with that event schema on a named subscription. Identifiers and timing are sensitive. Never fall back to full events or use a different name without authorization.
 
 Use `dailies receipt NAME --json` to inspect a named hook locally. Its cursor includes skipped events. When supported, check `dailies sharing status --hook NAME --json` for subscription and workspace holds. A release requires explicit approval outside an assistant session. Never switch names to bypass a pause. Never infer downstream completion. Leave retries off unless the user authorizes replay to a consumer that deduplicates by event ID.

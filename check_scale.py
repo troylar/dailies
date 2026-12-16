@@ -19,6 +19,7 @@ from dailies import (
     inbox,
     readiness,
     recovery,
+    subscriptions,
     web,
     web_activity,
     web_forecast,
@@ -74,7 +75,11 @@ def exercise():
     with tempfile.TemporaryDirectory() as folder:
         large_portfolio(Path(folder) / "portfolio.db")
         path = Path(folder) / "scale.db"
-        with closing(Store(path).db) as db:
+        initial = Store(path)
+        with closing(initial.db) as db:
+            subscriptions.apply(
+                initial, "Scale", "create", name="refresh", project="Project-0", kind=["add"], minutes=60
+            )
             # Load fixture history directly, then use the real v0 -> v2 index rebuild.
             db.execute("DROP TABLE summaries")
             db.execute("PRAGMA user_version=0")
@@ -153,6 +158,19 @@ def exercise():
                 "ms",
                 len(feed.getvalue()),
                 "bytes",
+            )
+            start = time.perf_counter()
+            notices = subscriptions.apply(store, "Scale", "read", name="refresh")
+            assert len(notices["changes"]) == 100 and notices["through"] == 250
+            assert subscriptions.apply(store, "Scale", "read", name="refresh") == notices
+            advanced = subscriptions.apply(
+                store, "Scale", "ack", name="refresh", receipt=notices["receipt"]
+            )
+            assert advanced["scanned_through"] == 250
+            print(
+                "Pull, replay and acknowledge 250 rows",
+                round((time.perf_counter() - start) * 1000, 2),
+                "ms",
             )
             limited = {}
             store.refresh(limited, projects=["Project-0"])

@@ -55,6 +55,33 @@ The project is required. Use the same project, feature, kinds and format each ti
 
 Check `dailies hook --help` before upgrading a reader. Metadata subscriptions return `dailies.hook-receipt.v2` with `event_schema` set to `dailies.change.v1` and the same checkpoint fields as v1. Use an updated CLI to inspect these subscriptions. Older versions may mislabel the filters. Existing full subscriptions keep their v1 events and receipts. Never retry a failed metadata command by dropping the flag.
 
+## Poll a local subscription
+
+Use a subscription when a trusted local tool needs **new** change notifications and you want to control its scope and lifetime without having Dailies launch a command. A subscription starts after the current event. It cannot replay earlier work. Use a new, unique name and run creation and revocation outside a bound assistant session.
+
+In the practice database above, watch new notes on one issue for an hour. Inspect the page before acknowledging it. This example verifies the note notification, then acknowledges that page.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create cart-watch --project Dispatch --feature API-12 --kind note --minutes 60
+dailies note API-12 "Ready for review"
+dailies subscription read cart-watch --json > page.json
+receipt=$(python -c 'import json; p=json.load(open("page.json")); assert p["schema"]=="dailies.subscription.v1" and [e["kind"] for e in p["changes"]]==["note"]; print(p["receipt"])')
+dailies subscription ack cart-watch "$receipt"
+dailies subscription status cart-watch
+dailies subscription revoke cart-watch
+```
+
+**Build a reader.** Use `--json` on every command. Check the envelope for `dailies.subscription.v1` and each change for `dailies.change.v1`. Create requires one project, 1–32 explicit `--kind` options and a lifetime of 1–1440 minutes. Without `--feature`, any issue in that exact project can match. Labels are limited to 128 characters. Names are case sensitive and cannot be reused in this database.
+
+1. Read a page. Up to 250 source events are scanned, including unrelated activity. `scanned_through` is the committed position. `through` is the proposed position.
+2. If `receipt` is null, wait before polling again. Otherwise process `changes` and deduplicate by event ID. **An empty changes list with a receipt still needs acknowledgment** to pass filtered events.
+3. Acknowledge only after saving your result. An interrupted read repeats the pending page, including its receipt. Repeating the last successful acknowledgment is safe. An older or incorrect receipt fails. If the pending projection changes, stop and review the source. There is no skip command.
+
+**Manage subscriptions.** Run `dailies subscription list` for up to 50 names and continue with `--after NAME`. Check `publication_paused` separately from lifecycle status. A workspace publication pause blocks creation, reads and acknowledgments. You can still inspect or revoke during a pause. Resume does not revive a revoked subscription. Restoring with Dailies invalidates previous subscriptions even after releasing the restore hold. Review missed changes separately before creating a new one. The local clock determines expiry.
+
+**Trust boundary.** These controls apply to this subscription interface only. Names and operator labels do not authenticate people. A trusted reader with shell or database access may have other ways to read data. A workspace pause cannot recall a page already read. Metadata reveals identifiers, timing and sequence gaps. Operator labels and cursor state are retained locally. Acknowledgments do not prove external processing or deletion. Protected workspaces disable this interface.
+
 ## Test a named consumer
 
 <!-- walkthrough -->
