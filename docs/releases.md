@@ -69,6 +69,29 @@ Use your actual release version and its approved manifest. Keep the manifest wit
 
 [Version 0.2.0](https://github.com/troylar/dailies/tree/v0.2.0) predates this workflow. Its annotated tag points to commit `2af54655110137446597f6b3c5672bdb700bcc8c` on the original milestones branch. Both rebuilt files matched [the published distribution](https://pypi.org/project/dailies-tracker/0.2.0/#files). The tag records their SHA-256 digests. No package was republished.
 
+## Check a retired publisher after rollback
+
+With the candidate wheel installed in a disposable environment, run
+`python -I tools/installed_recovery.py` from the candidate checkout. The
+Python 3.13 jobs run the same check on Linux, macOS and Windows. Each command
+uses a fresh process. All workspaces, signing keys and reports are synthetic.
+
+1. Enroll the receiver, change the review source from human to CI and back up
+   the workspace before retiring a publisher.
+2. Take the original receiver offline. The stale backup alone must fail against
+   the saved retirement checkpoint and leave the destination unused.
+3. Restore with the matching records. The publication hold must survive a
+   mismatched policy checkpoint. Confirm the earlier human review rules under
+   a newly signed, higher rollout before resuming.
+4. Verify the retired publisher stays excluded even after the receiver accepts
+   a separately trusted replacement and reopens the old trust file.
+
+A failed check blocks the release. Keep the affected receiver offline and
+[review the recovery records](recovery.md#recover-missing-retirements-on-a-replacement-device).
+This exercise uses ordinary SQLite with encrypted reports. It simulates
+separate operator inputs on one runner. Independent custody, physical device
+loss and retirement on every other receiver require separate verification.
+
 ## Recovery and sustained activity
 
 From the candidate checkout, run `python -m tools.soak` for a disposable

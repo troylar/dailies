@@ -136,6 +136,10 @@ jobs:
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}
         run: python -I "${{ github.workspace }}/tools/installed_publish.py"
+      - name: Verify publisher retirement after restore and policy rollback
+        if: matrix.python == '3.13'
+        working-directory: ${{ runner.temp }}
+        run: python -I "${{ github.workspace }}/tools/installed_recovery.py"
       - name: Publish two synthetic team revisions
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}
@@ -253,6 +257,9 @@ jobs:
       - name: Recover interrupted publication with the installed wheel
         working-directory: ${{ runner.temp }}
         run: python -I "${{ github.workspace }}/tools/installed_publish.py"
+      - name: Verify publisher retirement after restore and policy rollback
+        working-directory: ${{ runner.temp }}
+        run: python -I "${{ github.workspace }}/tools/installed_recovery.py"
       - name: Publish two synthetic team revisions
         working-directory: ${{ runner.temp }}
         run: python -I "${{ github.workspace }}/tools/installed_exchange.py" publish reports
