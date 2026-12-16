@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 101 commands with `dailies` or `python -m dailies`.
+Use these 102 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -891,6 +891,16 @@ Receive an encrypted progress batch in a protected workspace.
 ```text
 dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
 ```
+
+### team-progress
+
+Inspect latest issue counts in a received progress stream.
+
+```text
+dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after AFTER] [--json]
+```
+
+[Inspect received issues](team-dashboard.md#inspect-received-issues)
 
 ### events
 

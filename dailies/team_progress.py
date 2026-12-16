@@ -1,0 +1,208 @@
+"""Latest observed task counts for one contiguous stream in a receiving vault."""
+
+import json
+import time
+from contextlib import closing
+from pathlib import Path
+
+from . import policy, team, team_checkpoints, team_crypto, vault
+from .storage import Store
+from .tracker import require
+
+SCHEMA = "dailies.team-progress.v1"
+PAGE = 50
+RECONCILE = "Run team-receive with the current grant before inspecting progress."
+STALE = "Progress changed. Start again without --after."
+
+
+def tables(db) -> None:
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_horizon(
+        scope TEXT PRIMARY KEY, position INTEGER)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_heads(
+        scope TEXT, issue TEXT, seq INTEGER, PRIMARY KEY(scope,issue), UNIQUE(scope,seq))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS progress_counts(
+        scope TEXT PRIMARY KEY, grant_hash TEXT, cursor INTEGER, totals TEXT)""")
+
+
+def clear(db, scope: str) -> None:
+    db.execute("DELETE FROM progress_heads WHERE scope=?", (scope,))
+    db.execute("DELETE FROM progress_counts WHERE scope=?", (scope,))
+
+
+def head_count(db, scope):
+    return db.execute("SELECT count(*) FROM progress_heads WHERE scope=?", (scope,)).fetchone()[0]
+
+
+def horizon(db, scope):
+    return db.execute(
+        "SELECT coalesce(max(position),0) FROM progress_horizon WHERE scope=?", (scope,)
+    ).fetchone()[0]
+
+
+def refresh(db, scope: str, grant: dict, cursor: int) -> None:
+    """Project only newly accepted positions. A dispute can move the prefix backward."""
+    record = db.execute(
+        "SELECT grant_hash,cursor,totals FROM progress_counts WHERE scope=?", (scope,)
+    ).fetchone()
+    identity = team.digest(grant)
+    if (
+        record
+        and record[0] == identity
+        and record[1] <= cursor
+        and head_count(db, scope) == json.loads(record[2])["issues"]
+    ):
+        start = record[1]
+        totals = json.loads(record[2])
+    else:
+        clear(db, scope)
+        start = 0
+        totals = dict(issues=0, unplanned=0, done=0, total=0)
+
+    # Arithmetic stays in Python because a grant can contain more than 2**63 tasks in total.
+    for seq, raw in db.execute(
+        "SELECT seq,body FROM progress_events WHERE scope=? AND position>? AND position<=? ORDER BY position,seq",
+        (scope, start, cursor),
+    ):
+        row = json.loads(raw)
+        issue = team.digest(row["key"])
+        old = db.execute(
+            """SELECT h.seq,e.body FROM progress_heads h CROSS JOIN progress_events e
+              ON h.scope=e.scope AND h.seq=e.seq WHERE h.scope=? AND h.issue=?""",
+            (scope, issue),
+        ).fetchone()
+        if old:
+            if old[0] >= seq:
+                continue
+            previous = json.loads(old[1])
+            totals["unplanned"] -= int(previous["total"] == 0)
+            for key in ("done", "total"):
+                totals[key] -= previous[key]
+        else:
+            totals["issues"] += 1
+        totals["unplanned"] += int(row["total"] == 0)
+        for key in ("done", "total"):
+            totals[key] += row[key]
+        db.execute("INSERT OR REPLACE INTO progress_heads VALUES(?,?,?)", (scope, issue, seq))
+    db.execute(
+        "INSERT OR REPLACE INTO progress_counts VALUES(?,?,?,?)",
+        (scope, identity, cursor, json.dumps(totals)),
+    )
+
+
+def snapshot(db, grant: dict, recipient: str, after: str | None = None) -> dict:
+    """Read only the already reconciled epoch. Never admit a new grant on inspection."""
+    from .team_batches import contract
+
+    scope = contract(grant)
+    require(recipient == grant["recipient"], "Select the granted recipient key.")
+    if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
+        return dict(schema=SCHEMA, status="retired")
+    if not grant["enabled"] or grant["expires"] <= time.time():
+        return dict(schema=SCHEMA, status="suspended")
+    require(
+        db.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_counts','progress_heads','progress_horizon')"
+        ).fetchone()[0]
+        == 3,
+        RECONCILE,
+    )
+    row = db.execute(
+        """SELECT s.cursor,s.dispute,c.totals FROM progress_streams s JOIN progress_counts c
+        ON c.scope=s.scope AND c.cursor=s.cursor AND c.grant_hash=s.grant_hash
+        WHERE s.scope=? AND s.grant_hash=? AND s.epoch=?""",
+        (scope, team.digest(grant), grant["epoch"]),
+    ).fetchone()
+    require(row, RECONCILE)
+    cursor, dispute, body = row
+    pending = db.execute(
+        "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
+    ).fetchone()[0]
+    counts = json.loads(body)
+    require(head_count(db, scope) == counts["issues"], RECONCILE)
+    ahead = horizon(db, scope)
+    status = "conflict" if dispute else "gap" if pending or ahead > cursor else "current"
+    head = db.execute(
+        "SELECT digest FROM progress_batches WHERE scope=? AND position=?", (scope, cursor)
+    ).fetchone()
+    stamp = team.digest([grant, cursor, head, dispute, pending, ahead])
+    before = 2**53
+    if after is not None:
+        token, _, number = after.partition(".")
+        require(
+            token == stamp
+            and len(number) <= 16
+            and number.isascii()
+            and number.isdecimal()
+            and 0 < int(number) < before,
+            STALE,
+        )
+        before = int(number)
+    rows = db.execute(
+        """SELECT h.seq,e.body FROM progress_heads h CROSS JOIN progress_events e
+        ON e.scope=h.scope AND e.seq=h.seq WHERE h.scope=? AND h.seq<? AND e.position<=?
+        ORDER BY h.seq DESC LIMIT ?""",
+        (scope, before, cursor, PAGE + 1),
+    ).fetchall()
+    items = []
+    for seq, raw in rows[:PAGE]:
+        event = json.loads(raw)
+        require(event["project"] == grant["project"] and event["seq"] == seq, RECONCILE)
+        items.append({k: event[k] for k in ("key", "seq", "at", "done", "total")})
+    return dict(
+        schema=SCHEMA,
+        project=grant["project"],
+        stream=grant["stream"],
+        epoch=grant["epoch"],
+        status=status,
+        cursor=cursor,
+        dispute=dispute,
+        missing=cursor + 1 if status == "gap" else None,
+        counts=dict(**counts, left=counts["total"] - counts["done"]),
+        items=items,
+        next_after=f"{stamp}.{items[-1]['seq']}" if len(rows) > PAGE else None,
+    )
+
+
+def command(path, grant: str, recipient_key: str, after: str | None) -> dict:
+    require(vault.selected(path), "Select an existing protected receiving workspace.")
+    authority = Path(grant).expanduser()
+    raw = team.read_regular(authority, team.MAX_TRUST)
+    local = policy.load_yaml(raw.decode())
+    recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
+    with closing(Store(Path(path).expanduser(), read_only=True).db) as db:
+        db.execute("BEGIN")
+        result = snapshot(db, local, recipient[2], after)
+        require(
+            team.read_regular(authority, team.MAX_TRUST) == raw,
+            "Grant changed. Check membership and start again.",
+        )
+        if "items" in result:
+            require(local["expires"] > time.time(), "Expired progress grant.")
+        return result
+
+
+def display(result: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result))
+        return
+    status = result["status"]
+    if "items" not in result:
+        print(status.capitalize(), "· Progress withheld")
+        return
+    c = result["counts"]
+    print(result["project"], "· Accepted through batch", result["cursor"])
+    if status == "gap":
+        print("Gap · Request batch", result["missing"])
+    elif status == "conflict":
+        print("Conflict · Review batch", result["dispute"])
+    else:
+        print("Contiguous · The publisher may have newer work")
+    print(f"{c['issues']} observed issues · {c['unplanned']} without tasks")
+    if c["total"]:
+        print(f"{c['done']} of {c['total']} tasks done · {c['left']} left · Delivery unknown")
+    else:
+        print("No planned tasks in this prefix · Delivery unknown")
+    for item in result["items"]:
+        print(f"  {item['key']} · {item['done']}/{item['total']} tasks")
+    if result["next_after"]:
+        print("Continue with --after", result["next_after"])

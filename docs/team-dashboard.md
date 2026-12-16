@@ -425,6 +425,45 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
+### Inspect received issues
+
+With DAILIES_DB still set to the receiving vault, read the latest stored
+progress for one publisher, project and stream. This works offline. It leaves
+the folder, grant, local tasks and receive position untouched.
+
+```sh
+dailies team-progress --grant grant.yaml --recipient-key reader.key
+dailies team-progress --grant grant.yaml --recipient-key reader.key --json
+```
+
+**Read the batch position first.** If batches 1 and 3 arrived, only batch 1
+counts. Request batch 2 and scan the folder again. A verified batch beyond
+the receive window keeps the gap visible even after the file moves. You
+must supply that batch again when the receiver catches up. A conflict at
+batch 2 also limits totals to batch 1. Resolve the disagreement before
+relying on those figures. A contiguous prefix can still be out of date.
+Check the last folder receipt for skipped files or an offline folder.
+
+**Read the totals once.** For each observed key the highest publisher
+sequence wins, even if an older observation arrived later. If P-1 goes
+from 2/4 to 3/4 and P-2 has no tasks, you see two issues, one unplanned
+and one known task left. This cannot tell you whether the work shipped.
+Issues absent from later batches retain their last observation. Other
+publishers may report the same work. Keep their totals separate.
+
+JSON uses `dailies.team-progress.v1`. Each page repeats the full counts
+and lists up to 50 issues by descending source sequence. Each row includes
+the issue key, sequence, observed time and task counts. Pass `next_after`
+unchanged to `--after` with the same grant and recipient until it is null.
+If the snapshot changes, discard previous pages and start again.
+
+**Upgrading an existing receiver?** If asked to reconcile, verify the
+current grant and preserve any required records first. Run the file-free
+`team-receive` command above to build or repair the local index. A higher
+epoch replaces the previous stream. Inspection alone never adopts it.
+Expired, disabled, retired and mismatched grants withhold issue data.
+Keep these results private. The web dashboard uses separate snapshots.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

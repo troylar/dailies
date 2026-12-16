@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](docs/recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Stream progress
+
+See the latest task counts for each issue in a receiving vault. Spot missing batches and conflicts before relying on the totals.
+
+`dailies team-progress --help`
+
+[Inspect received issues](docs/team-dashboard.md#inspect-received-issues) · [#300](https://github.com/troylar/dailies/issues/300)
+
 ### Folder watcher
 
 Follow a shared progress folder. Get a receipt when the picture changes and see when the folder goes offline or comes back.

@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-progress events hook receipt subscription writer record observe",
 }
 
 
@@ -177,6 +177,13 @@ Start here
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
     send.add_argument("--json", action="store_true")
+    progress = sub.add_parser(
+        "team-progress", help="Inspect latest issue counts in a received progress stream"
+    )
+    progress.add_argument("--grant", required=True, type=clean)
+    progress.add_argument("--recipient-key", required=True, type=clean)
+    progress.add_argument("--after", type=clean, help="continue with the preceding page token")
+    progress.add_argument("--json", action="store_true")
     receive = sub.add_parser(
         "team-receive", help="Receive an encrypted progress batch in a protected workspace"
     )
@@ -893,6 +900,10 @@ def main(args):
         )
         policy_cli.show(result, as_json)
         return 0
+    if action == "team-progress":
+        from . import team_progress
+
+        return team_progress.display(team_progress.command(path, **opts), as_json)
     if action == "team-receive":
         from . import team_batches
 

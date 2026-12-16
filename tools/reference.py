@@ -48,6 +48,8 @@ def reference():
                         "",
                     ]
                 )
+            if name == "team-progress":
+                lines.extend(["[Inspect received issues](team-dashboard.md#inspect-received-issues)", ""])
             if name == "writer":
                 lines.extend(["[Post a progress note](hooks.md#post-a-progress-note)", ""])
             if name == "subscription":

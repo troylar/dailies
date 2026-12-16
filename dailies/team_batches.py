@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import policy, privacy, team, team_checkpoints, team_crypto, vault
+from . import policy, privacy, team, team_checkpoints, team_crypto, team_progress, vault
 from .storage import Store
 from .tracker import Error, require
 
@@ -108,6 +108,7 @@ def open_batch(raw, grant, recipient):
 
 
 def tables(db):
+    team_progress.tables(db)
     db.execute("""CREATE TABLE IF NOT EXISTS progress_streams(
         scope TEXT PRIMARY KEY, epoch INTEGER, grant_hash TEXT, cursor INTEGER, dispute INTEGER)""")
     db.execute("""CREATE TABLE IF NOT EXISTS progress_batches(
@@ -126,6 +127,8 @@ def admit(db, scope, grant):
         require(state[:2] == (epoch, identity), "Stale or conflicting stream grant.")
         return state[2:]
     # Every membership change starts a fresh sequence and retires the old projection.
+    team_progress.clear(db, scope)
+    db.execute("DELETE FROM progress_horizon WHERE scope=?", (scope,))
     db.execute("DELETE FROM progress_events WHERE scope=?", (scope,))
     db.execute("DELETE FROM progress_batches WHERE scope=?", (scope,))
     db.execute("INSERT OR REPLACE INTO progress_streams VALUES (?,?,?,0,NULL)", (scope, epoch, identity))
@@ -291,6 +294,15 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
                 continue
             dispute = enqueue(db, scope, doc, cursor, dispute)
             cursor, dispute = advance(db, scope, cursor, dispute)
+        if deferred:
+            # Sorted scan. Remember only the furthest authenticated position, never the deferred payload.
+            db.execute(
+                """INSERT INTO progress_horizon VALUES(?,?) ON CONFLICT(scope)
+                        DO UPDATE SET position=max(position,excluded.position)""",
+                (scope, documents[-1]["revision"]),
+            )
+        ahead = team_progress.horizon(db, scope)
+        team_progress.refresh(db, scope, grant, cursor)
         if authority is not None:
             require(
                 team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
@@ -309,7 +321,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             (scope, cursor),
         )
         result = dict(
-            status="conflict" if dispute else "gap" if pending or deferred else "current",
+            status="conflict" if dispute else "gap" if pending or ahead > cursor else "current",
             cursor=cursor,
             withheld=pending,
             dispute=dispute,
