@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Publisher copies": (
+            "Publish to multiple folders",
+            "team-dashboard.md#publish-to-multiple-folders",
+        ),
         "Progress folders": (
             "Receive from multiple folders",
             "team-dashboard.md#receive-from-multiple-folders",

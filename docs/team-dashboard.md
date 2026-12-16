@@ -492,6 +492,40 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
+### Publish to multiple folders
+
+When the same recipient uses two approved sync locations, queue one update
+and place the same encrypted bytes in both folders. Confirm permission for
+**every destination** first. Both services can correlate identical files.
+Use distinct local directories, with no symlinks at the selected endpoints.
+Keep the workspace, grant and keys outside every folder.
+
+```sh
+dailies team-send --grant grant.yaml --signing-key publisher.key --recipients recipients.yaml --folder ./east --folder ./west --issue P-1 --json
+dailies team-outbox --grant grant.yaml --folder ./east --folder ./west --json
+```
+
+The publisher checks up to eight destinations before queuing, then writes
+in selection order. A successful multi-folder send returns the position and
+number of local copies. Delivery remains unknown. The receiver can
+[read both copies together](#receive-from-multiple-folders).
+
+If the second write fails, the first copy may already have synced. Dailies
+stops at the failed folder and leaves the queued revision available. Check
+membership, the current epoch and the outbox before retrying. For an authorized
+retry in the **same epoch**, use the same command with `--replay 1` instead of
+`--issue P-1` for position 1. A matching copy stays in place. A differing
+file stops replay for review. A changed grant requires a fresh membership
+decision. Folder writes cannot be rolled back together.
+
+Multiple folders add a `copies` array to each outbox item, in command order.
+For example, `["present", "missing"]` means only east has a matching file.
+The batch status prioritizes review, then missing, then present. Each page
+still checks at most 50 files, so two folders yield up to 25 positions.
+Keep the same folder order across pages. The check withholds the whole page
+if a selected directory is unavailable. Single-folder responses retain
+their original fields.
+
 ### Check queued files
 
 If a teammate reports a gap, first check the **publisher's** workspace and

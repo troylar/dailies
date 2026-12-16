@@ -208,7 +208,7 @@ class FolderMissing(Error):
     """The selected directory became unavailable during enumeration."""
 
 
-def _folders(folder):
+def selected_folders(folder: str | Path | list[str] | tuple[Path, ...]) -> tuple[Path, ...]:
     values = folder if isinstance(folder, (list, tuple)) else (folder,)
     require(1 <= len(values) <= 8, "Select one to eight exchange folders.")
     paths = tuple(Path(value).expanduser() for value in values)
@@ -225,7 +225,7 @@ def _identity(directory: Path) -> tuple[int, int]:
 def candidates(folder):
     # Consumers read each file before resuming iteration. Check even the first
     # directory again after the final read, before returning a usable scan.
-    directories = _folders(folder)
+    directories = selected_folders(folder)
     try:
         original = tuple(map(_identity, directories))
         yield from _entries(directories)
@@ -385,7 +385,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
 def command(path, grant, recipient_key, file=None, folder=None, *, expected=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
-    directory = _folders(folder) if folder is not None else None
+    directory = selected_folders(folder) if folder is not None else None
     for shared in (Path(file).expanduser().parent,) if file else directory or ():
         for private in (workspace, authority, key):
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
@@ -406,7 +406,7 @@ def follow(path, grant, recipient_key, folder, interval):
     """Use metadata for scheduling only. Every delivery goes through command()."""
     require(folder, "--follow requires --folder.")
     require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
-    directory = _folders(folder)
+    directory = selected_folders(folder)
     authority = Path(grant).expanduser()
     key = Path(recipient_key).expanduser()
     require(vault.selected(path), "Select an existing protected receiving workspace.")
@@ -515,13 +515,15 @@ def publisher_tables(db):
 def send(path, grant, signing_key, recipients, folder, issue, replay):
     from . import kits, rollouts, sharing
 
-    target = Path(folder).expanduser()
-    require(target.is_dir(), "Select an existing batch folder.")
+    targets = selected_folders(folder)
     workspace, authority, key, keys = (
         Path(value).expanduser() for value in (path, grant, signing_key, recipients)
     )
-    for private in (workspace, authority, key, keys):
-        team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    for target in targets:
+        require(target.is_dir(), "Select an existing batch folder.")
+        for private in (workspace, authority, key, keys):
+            team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    directories = tuple(map(_identity, targets))
     raw = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(raw.decode())
     scope = contract(local)
@@ -565,25 +567,39 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 "Publication grant changed. Recheck membership.",
             )
             position, payload = queue(db, scope, local, signer, audience, issue, replay)
-        # A failed folder write leaves an exact encrypted copy available for retry.
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            sharing.permit(store, generation)
-            require(
-                team.read_regular(authority, team.MAX_TRUST) == raw
-                and local["expires"] > time.time()
-                and db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()[0]
-                == identity,
-                "Publication grant changed. Recheck membership.",
-            )
-            output = target / f"progress-{team_crypto.fingerprint(payload)}.json"
+        # One durable position, separate writes. Recheck permission after each
+        # slow folder without holding the writer lock across destinations.
+        filename = f"progress-{team_crypto.fingerprint(payload)}.json"
+        for number, target in enumerate(targets, 1):
+            output = target / filename
             try:
-                rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
-            except FileExistsError:
-                require(
-                    team.read_regular(output, MAX_BATCH) == payload,
-                    "Existing batch differs. Review the folder.",
-                )
-            except OSError as exc:
-                raise Error(f"Batch queued. Retry with --replay {position}.") from exc
-        return dict(status="written locally", position=position, file=str(output))
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    sharing.permit(store, generation)
+                    require(
+                        team.read_regular(authority, team.MAX_TRUST) == raw
+                        and local["expires"] > time.time()
+                        and db.execute(
+                            "SELECT digest FROM progress_grants WHERE scope=?", (scope,)
+                        ).fetchone()
+                        == (identity,),
+                        "Publication grant changed. Recheck membership.",
+                    )
+                    require(_identity(target) == directories[number - 1], "Batch folder replaced.")
+                    try:
+                        rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
+                    except FileExistsError:
+                        require(
+                            team.read_regular(output, MAX_BATCH) == payload,
+                            "Existing batch differs. Review the folder.",
+                        )
+                    require(_identity(target) == directories[number - 1], "Batch folder replaced.")
+            except (OSError, ValueError) as exc:
+                if len(targets) == 1 and isinstance(exc, Error):
+                    raise
+                raise Error(
+                    f"Batch queued. Stopped at folder {number} of {len(targets)}. Check membership and team-outbox before retrying with --replay {position}."
+                ) from exc
+        if len(targets) == 1:
+            return dict(status="written locally", position=position, file=str(output))
+        return dict(status="written locally", position=position, copies=len(targets), delivery="unknown")

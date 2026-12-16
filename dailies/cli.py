@@ -199,8 +199,15 @@ Start here
     )
     verify.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
-    for option in ("grant", "signing-key", "recipients", "folder"):
+    for option in ("grant", "signing-key", "recipients"):
         send.add_argument("--" + option, type=clean, required=True)
+    send.add_argument(
+        "--folder",
+        type=clean,
+        action="append",
+        required=True,
+        help="Write the same batch to each selected folder (up to 8)",
+    )
     selection = send.add_mutually_exclusive_group(required=True)
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
@@ -216,7 +223,13 @@ Start here
         "team-outbox", help="Check queued progress files in a local folder without sending"
     )
     outbox.add_argument("--grant", required=True, type=clean)
-    outbox.add_argument("--folder", required=True, type=clean)
+    outbox.add_argument(
+        "--folder",
+        required=True,
+        type=clean,
+        action="append",
+        help="Check copies in selection order (up to 8 folders)",
+    )
     outbox.add_argument("--start", type=int, default=1, help="first queued batch position to inspect")
     outbox.add_argument("--json", action="store_true")
     compare = sub.add_parser("team-compare", help="Compare offline progress positions without sending")

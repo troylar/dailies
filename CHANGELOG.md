@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev27 · Preview
+
+**Publish one update to selected folders** · 2026-12-16
+
+### Publisher copies
+
+Queue once and check which folders have a matching copy before retrying an interrupted write.
+
+`dailies team-outbox --help`
+
+[Publish to multiple folders](docs/team-dashboard.md#publish-to-multiple-folders) · [#394](https://github.com/troylar/dailies/issues/394)
+
 ## 0.5.1.dev26 · Preview
 
 **Receive progress from multiple folders** · 2026-12-16

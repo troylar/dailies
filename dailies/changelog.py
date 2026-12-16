@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev27",
+        date="2026-12-16",
+        status="Preview",
+        title="Publish one update to selected folders",
+        issues={"Publisher copies": 394},
+        changes=[
+            (
+                "Publisher copies",
+                "Queue once and check which folders have a matching copy before retrying an interrupted write.",
+                "dailies team-outbox --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev26",
         date="2026-12-16",
         status="Preview",

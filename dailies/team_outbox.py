@@ -26,7 +26,7 @@ def _grant(path: Path) -> bytes:
 
 def _folder(path: Path) -> os.stat_result:
     try:
-        info = path.stat()
+        info = path.lstat()
     except OSError as exc:
         raise Error(OFFLINE) from exc
     require(stat.S_ISDIR(info.st_mode), OFFLINE)
@@ -76,12 +76,14 @@ def queue_state(store: Store, grant: dict, scope: str, generation: int | None) -
     return version, count
 
 
-def command(path: str, grant: str, folder: str, start: int) -> dict:
+def command(path: str, grant: str, folder: str | list[str], start: int) -> dict:
     """Observe one page. No signing key, folder enumeration or publication is needed."""
     require(1 <= start <= team_batches.MAX_BATCHES, "Choose a batch position from 1 to 4096.")
-    workspace, authority, target = (Path(value).expanduser() for value in (path, grant, folder))
-    for private in (workspace, authority):
-        team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    workspace, authority = (Path(value).expanduser() for value in (path, grant))
+    targets = team_batches.selected_folders(folder)
+    for target in targets:
+        for private in (workspace, authority):
+            team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
     raw = _grant(authority)
     try:
         local = policy.load_yaml(raw.decode())
@@ -90,12 +92,12 @@ def command(path: str, grant: str, folder: str, start: int) -> dict:
     scope = team_batches.contract(local)
     if not local["enabled"] or local["expires"] <= time.time():
         return dict(schema=SCHEMA, status="suspended")
-    directory = _folder(target)
+    directories = tuple(map(_folder, targets))
     store = Store(workspace, read_only=True)
     with closing(store.db) as db:
         generation, count = _state(store, local, scope, None)
         require(start <= max(1, count), "No queued batch at that position.")
-        end = min(count, start + PAGE - 1)
+        end = min(count, start + PAGE // len(targets) - 1)
         items = []
         if count:
             # Release the read transaction before accessing potentially slow synced files.
@@ -110,8 +112,14 @@ def command(path: str, grant: str, folder: str, start: int) -> dict:
                     isinstance(payload, bytes) and 0 < len(payload) <= team_batches.MAX_BATCH,
                     "Invalid queued batch. Review the publisher backup.",
                 )
-                items.append(dict(position=position, status=_compare(target, payload)))
-        require(os.path.samestat(directory, _folder(target)), OFFLINE)
+                copies = [_compare(target, payload) for target in targets]
+                status = max(copies, key=("present", "missing", "review").index)
+                item = dict(position=position, status=status)
+                if len(targets) > 1:
+                    item["copies"] = copies
+                items.append(item)
+        for target, directory in zip(targets, directories, strict=True):
+            require(os.path.samestat(directory, _folder(target)), OFFLINE)
         # New positions may have arrived. Never mix two queue revisions on a page.
         require(_state(store, local, scope, generation) == (generation, count), CHANGED)
         require(_grant(authority) == raw and local["expires"] > time.time(), CHANGED)
@@ -142,5 +150,7 @@ def display(result: dict, as_json: bool) -> None:
             "missing": f"Missing locally · Check sync before --replay {position}",
         }[item["status"]]
         print(f"  Batch {position} · {label}")
+        for number, status in enumerate(item.get("copies", ()), 1):
+            print(f"    Folder {number} · {status.capitalize()}")
     if result["next_start"]:
         print("Continue with --start", result["next_start"])
