@@ -154,7 +154,7 @@ def ribbon(f):
             + identity(active)
         )
         if active["stale"]:
-            phase += " · STALE"
+            phase += " · STALE · last report " + clock(active["last"], "%Y-%m-%d %H:%M:%S")
     return f"  ◆ {f['lane']}   {phase}   ·   {remaining(f)}"
 
 
@@ -381,6 +381,8 @@ def lines(d, mode, w):
         for label, field in [("Started", "started"), ("Paused", "paused_at"), ("Finished", "finished")]:
             if a[field] is not None:
                 yield f"    {label} {clock(a[field], '%Y-%m-%d %H:%M:%S')}"
+        if state == "stale":
+            yield "    Timer expired " + clock(a["expires"], "%Y-%m-%d %H:%M:%S")
         for item in a["links"]:
             yield f"    {item['label'] or item['category']} · {item['url']}"
     yield "─" * w

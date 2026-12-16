@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Parallel activity": ("Check parallel work", "web.md#check-parallel-work"),
         "Dependency paths": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Partial checks": ("Record a partial check", "working-day.md#partial-checks"),
         "Membership changes": (

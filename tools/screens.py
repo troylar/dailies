@@ -670,6 +670,28 @@ def capture(pages, sample):
         for width in (320, 768, 1440):
             browser_page.set_viewport_size({"width": width, "height": 844})
             assert browser_page.evaluate("""() => {
+                const step = {name:"verify", lane:"ci", actor:"Jo", seconds:3,
+                    expires:data.now+100, last:data.now-10};
+                const issue = {at:data.now, status:"stale", tasks:[], steps:[
+                    {...step, stale:true, name:"quiet"}, step, step, step,
+                    {...step, name:"<em>"+"x".repeat(200)}]};
+                const fixture = document.createElement("section");
+                fixture.className = "progress";
+                fixture.innerHTML = currentWork(issue);
+                document.querySelector(".progress").after(fixture);
+                const quiet = fixture.querySelector(".quiet");
+                const extra = fixture.querySelector("details");
+                extra.open = true;
+                const ok = quiet.innerText.includes("Last report") && !quiet.querySelector(".live-ring")
+                    && extra.innerText.includes("1 more running") && !extra.querySelector("em")
+                    && fixture.querySelectorAll(".live-ring").length === 1
+                    && document.documentElement.scrollWidth <= innerWidth
+                    && !currentWork({...issue,status:"paused"}) && !currentWork({...issue,status:"delivered"})
+                    && !currentWork({...issue,steps:issue.steps.slice(0,1)}).includes("live-ring");
+                fixture.remove();
+                return ok;
+            }""")
+            assert browser_page.evaluate("""() => {
                 const reason = "Review is blocked until the failing checks pass. ".repeat(18);
                 const issue = {tasks: [], blocked: [reason, "f".repeat(256)], delivery: {}};
                 const progress = document.querySelector(".progress");

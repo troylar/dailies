@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev9",
+        date="2026-12-16",
+        status="Preview",
+        title="See what is running alongside a blocker",
+        issues={"Parallel activity": 349},
+        changes=[
+            (
+                "Parallel activity",
+                "See active tasks and steps beside blockers. Check the last report for quiet steps and the timer expiry for stale tasks before resuming.",
+                "dailies show --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev8",
         date="2026-12-16",
         status="Preview",

@@ -103,6 +103,28 @@ class ProjectionTests(unittest.TestCase):
             self.write("end", token=started, outcome="ok", **step)
         self.assertFalse(self.snapshot()["steps"][0]["stale"])
 
+    def test_parallel_timers_keep_their_own_deadlines(self):
+        self.write("add", name="Review")
+        self.write("start", id=1)
+        started = self.now
+        self.now += IDLE
+        self.write("start", id=1)
+        expires = self.now + IDLE
+        self.write("begin", lane="build", name="check")
+        self.write("pulse", lane="build", name="check")
+        last = self.now
+        self.now += IDLE
+        self.write("begin", lane="deploy", name="smoke")
+        issue = self.snapshot()
+        self.assertEqual(issue["status"], "stale")
+        self.assertEqual(issue["working"], ["smoke"])
+        self.assertEqual(issue["tasks"][0]["started"], started)
+        text = "\n".join(display.lines(issue, "show", 100))
+        fmt = "%Y-%m-%d %H:%M:%S"
+        self.assertIn("Timer expired " + display.clock(expires, fmt), text)
+        self.assertIn("STALE · last report " + display.clock(last, fmt), text)
+        self.assertIn("smoke", text)
+
     def test_manual_and_historical_step_deadlines(self):
         self.write("begin", name="review", lane="manual")
         self.now += 901

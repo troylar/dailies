@@ -166,6 +166,19 @@ def exercise(root, browser):
         assert cli("show")["event_count"] == initial
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("0 of 2 done")
+        cli("wait", "2", "Review the receipt", "--on", "Sam")
+        cli("begin", "verify", "--lane", "checks", "--task", "1")
+        issue = cli("show")
+        assert issue["status"] == "blocked" and issue["working"] == ["verify"]
+        for view in (page, phone):
+            timers = view.locator(".progress .work-timers")
+            expect(timers).to_contain_text("verify", timeout=15000)
+            expect(timers).to_contain_text("checks")
+            expect(timers.locator(".live-ring")).to_have_count(1)
+            expect(view.locator(".progress .wait-call")).to_contain_text("Review the receipt")
+            assert view.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        cli("end", "verify", "ok", "--lane", "checks")
+        cli("pause", "2")
         cli("done", "1")
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("1 of 2 done", timeout=15000)

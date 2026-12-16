@@ -1255,9 +1255,9 @@ function pickup(issue) {
         "pickup-wait-"+t.id+"-"+w.start));
       lines.push(["Waiting on " + (w.on || "unassigned"), "#" + t.id, w.reason, "since " + when(w.start)].join(" · "));
     } else if (t.status === "stale") {
-      rows.push(updateRow({label:"Confirm before resuming", title:"#"+t.id+" "+t.name, actor:t.actor,
-        origin:t.origin, at:t.started ?? issue.updated}, "pickup-task-"+t.id));
-      lines.push("Confirm before resuming · #" + t.id + " " + t.name + " · " + t.actor);
+      rows.push(updateRow({label:"Timer expired · Confirm before resuming", title:"#"+t.id+" "+t.name, actor:t.actor,
+        origin:t.origin, at:t.expires}, "pickup-task-"+t.id));
+      lines.push("Confirm before resuming · #" + t.id + " " + t.name + " · " + t.actor + " · timer expired " + when(t.expires));
     }
   }
   for (const event of highlights) {
@@ -1275,6 +1275,35 @@ function pickup(issue) {
     <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
 }
+function currentWork(issue) {
+  if (["paused","delivered"].includes(issue.status)) return "";
+  const live = [], quiet = [];
+  for (const step of issue.steps) (step.stale ? quiet : live).push(step);
+  for (const task of issue.tasks) {
+    if (task.status === "active") live.push(task);
+    if (task.status === "stale") quiet.push(task);
+  }
+  function row(item, running) {
+    const owner = [...new Set([item.user,item.actor].filter(Boolean))].join(" / ");
+    const context = [item.lane || "Task #" + item.id,owner].filter(Boolean).join(" · ");
+    const until = Math.max(0,item.expires - issue.at);
+    const timing = running ? stopwatch(item.seconds,true,until)
+      : item.lane ? "Last report " + instant(item.last) : "Timer expired " + instant(item.expires);
+    return `<li><div>${esc(item.name)}<small>${esc(context)}</small></div><div>${timing}</div></li>`;
+  }
+  function group(items, running) {
+    if (!items.length) return "";
+    const key = running ? "work-live" : "work-quiet";
+    const label = running ? "In progress" : "Check status";
+    const list = entries => "<ul>" + entries.map(item=>row(item,running)).join("") + "</ul>";
+    return `<div class="now work-timers ${running ? "" : "quiet"}">
+      <strong>${running ? liveMark : icon("clock")}${label}</strong>
+      <div>${list(items.slice(0,3))}
+      ${items.length > 3 ? `<details data-evidence="${key}"><summary data-evidence-toggle="${key}">${items.length-3} more ${running ? "running" : "to check"}</summary>${list(items.slice(3))}</details>` : ""}
+      </div></div>`;
+  }
+  return group(live,true) + group(quiet,false);
+}
 function summary(issue) {
   const number = pct(issue);
   const estimate = issue.eta
@@ -1287,17 +1316,7 @@ function summary(issue) {
       <p>${issue.done} of ${issue.total} done <b>·</b> ${issue.left} left</p>
       <div class="estimate" title="${esc(issue.reason)}">${icon("clock")}${estimate.length ? [...new Set(estimate)].join(" – ") + " est. left" : duration(issue.times.elapsed) + " elapsed"}</div>
     </div>${chart(issue)}
-    ${
-      issue.status === "active" && issue.working.length
-        ? `<div class="now">
-      ${liveMark}<strong>In progress</strong><span>${issue.working.map(esc).join(" · ")}</span>
-      <small>${issue.steps
-        .filter((step) => !step.stale)
-        .map((step) => esc(step.actor) + " · " + duration(step.seconds))
-        .join(", ")}</small>
-    </div>`
-        : ""
-    }
+    ${currentWork(issue)}
     ${attentionBar(issue)}
   </section>`;
 }
@@ -1449,6 +1468,7 @@ function taskRow(t, scoped, indent) {
   const clock = [];
   if (t.started != null) clock.push("Task started "+instant(t.started));
   else if (t.finished != null) clock.push("Start not recorded");
+  if (t.status === "stale") clock.push("Timer expired "+instant(t.expires));
   if (paused) clock.push("Paused "+instant(t.paused_at));
   if (t.finished != null) clock.push("Finished "+instant(t.finished));
   const actions = [];

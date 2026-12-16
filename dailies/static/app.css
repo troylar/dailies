@@ -1088,6 +1088,36 @@ pre {
   }
 }
 
+.work-timers {
+  align-items: flex-start;
+  gap: 16px;
+}
+.work-timers.quiet { color: var(--attention-strong); }
+.work-timers > strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.work-timers > div { flex: 1; color: var(--ink); }
+.work-timers ul { list-style: none; margin: 0; padding: 0; }
+.work-timers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.work-timers li + li, .work-timers details { margin-top: 10px; }
+.work-timers li > div { min-width: 0; overflow-wrap: anywhere; }
+.work-timers small { display: block; }
+.work-timers .stopwatch { font-variant-numeric: tabular-nums; color: var(--green); }
+.work-timers.quiet li > div:last-child { color: var(--muted); font-size: 13px; }
+.work-timers summary { color: var(--green); cursor: pointer; }
+.work-timers details[open] summary { margin-bottom: 10px; }
+@media (max-width: 700px) {
+  .work-timers { gap: 8px; }
+  .work-timers > div { flex-basis: 100%; }
+}
 .now.blocked {
   color: var(--attention-strong);
 }

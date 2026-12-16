@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev9 · Preview
+
+**See what is running alongside a blocker** · 2026-12-16
+
+### Parallel activity
+
+See active tasks and steps beside blockers. Check the last report for quiet steps and the timer expiry for stale tasks before resuming.
+
+`dailies show --help`
+
+[Check parallel work](docs/web.md#check-parallel-work) · [#349](https://github.com/troylar/dailies/issues/349)
+
 ## 0.5.1.dev8 · Preview
 
 **Follow a dependency across projects** · 2026-12-16

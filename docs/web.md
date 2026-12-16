@@ -216,6 +216,14 @@ The CLI works without the preview flag. A pin identifies the local issue, event 
 
 Drafts are read-only. They never send a message, accept ownership, start a timer or confirm delivery. Run the comparison again for fresh results.
 
+## Check parallel work
+
+An issue can be **Blocked** while a test runs. **In progress** pairs each task or workflow step with its owner and tracked time. The lane identifies the workflow. Expand the list after three entries. A running task and its linked test can overlap, so avoid adding their timers together.
+
+**Check status** shows the last report for a quiet step or when a task timer expired. A task's original start stays visible after a restart. Check that the process is alive before sending a pulse. A note, PR link or new test result on another task does not renew a timer.
+
+Run `dailies show KEY` to inspect each lane. In JSON, read `working`, `steps` and `blocked` together. A stale timer cannot tell you whether a test passed. [Check an interrupted command](help.md#a-timed-command-was-interrupted) before starting it again.
+
 ## Roadmap order
 
 In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
