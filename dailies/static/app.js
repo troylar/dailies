@@ -2309,6 +2309,30 @@ let teamSearch = "";
 if (view === "team") projectName = "";
 const openReports = new Set();
 
+function teamCount(n, noun) {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+function teamNotices(messages, encrypted) {
+  const excluded = [];
+  const alerts = [];
+  for (const message of messages) {
+    const match = encrypted && /^Current encrypted snapshot is unavailable to this recipient · ([0-9a-f-]{36})$/i.exec(message);
+    if (match) excluded.push(match[1]);
+    else alerts.push(`<p class="attention">${esc(message)}</p>`);
+  }
+  if (excluded.length) {
+    const open = $("#team-excluded")?.open;
+    alerts.push(`<details id="team-excluded" ${open ? "open" : ""}>
+      <summary id="team-excluded-toggle">${teamCount(excluded.length, "report")} excluded from totals</summary>
+      <p>Your key can’t open ${excluded.length === 1 ? "this report" : "these reports"}. If you expected access, confirm the recipient list with the publisher.</p>
+      <small>Publisher IDs</small>
+      <ul>${excluded.map(id => `<li><code>${esc(id)}</code></li>`).join("")}</ul>
+    </details>`);
+  }
+  return { html: alerts.join(""), excluded: excluded.length };
+}
+
 function teamSidebar(board) {
   $("#count").textContent = board.count;
   $("#project").innerHTML = '<option value="">All projects</option>' +
@@ -2317,7 +2341,7 @@ function teamSidebar(board) {
   const sources = board.sources.map((source) => `<button class="issue" data-person="${esc(source.owner)}"
     aria-current="${teamPerson === source.owner}">
     <span class="issue-info"><strong>${esc(source.owner)}</strong>
-      <span class="mini">${source.count} items</span></span>
+      <span class="mini">${teamCount(source.count, "item")}</span></span>
     <small class="${source.stale ? "attention" : ""}">${source.stale ? "Stale · " : ""}Published ${esc(date(source.published))} · ${esc(time(source.published))}</small>
   </button>`).join("");
   $("#list").innerHTML = `<section><h3>Contributors</h3>
@@ -2328,8 +2352,8 @@ function teamSidebar(board) {
 
 function teamReport(record) {
   return `<div class="team-report"><div><strong>${esc(record.owner)}</strong>
-    <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${record.total} own tasks</span>
-    <span>${esc(record.status)}${record.blockers ? " · " + record.blockers + " blockers" : ""}
+    <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${teamCount(record.total, "own task")}</span>
+    <span>${esc(record.status)}${record.blockers ? " · " + teamCount(record.blockers, "blocker") : ""}
       ${record.working.map((activity) => " · " + esc(activity)).join("")}</span>
     <small>Updated ${esc(date(record.updated))} ${esc(time(record.updated))} · Published ${esc(date(record.published))} ${esc(time(record.published))} · Revision ${record.revision}</small>
     ${record.pr_updated != null ? `<small>Last PR update ${esc(date(record.pr_updated))} ${esc(time(record.pr_updated))}</small>` : ""}
@@ -2372,10 +2396,12 @@ function teamWorkspace(board) {
   teamSidebar(board);
   const totals = board.totals;
   const filters = [teamProject, teamPerson, teamSearch].filter(Boolean);
-  const warnings = board.warnings.map((msg) => `<p class="attention">${esc(msg)}</p>`).join("");
+  const notices = teamNotices(board.warnings, data.encrypted);
   const incomplete = totals.disputed
     ? `<p class="attention">Totals exclude ${totals.disputed} disputed progress ${totals.disputed === 1 ? "report" : "reports"}. Expand the rows marked Review.</p>` : "";
-  const empty = data.configured ? "No published work matches this view." :
+  const empty = notices.excluded && !board.sources.length
+    ? "No reports available with this key. Check the recipient list with your team."
+    : data.configured ? "No published work matches this view." :
     "Open a shared folder with dailies web --team-folder DIR.";
   $("#detail").innerHTML = `<section class="team-board">
     <div class="overview-heading"><h1>Team progress</h1>
@@ -2383,13 +2409,13 @@ function teamWorkspace(board) {
       ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
         `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
     </select></label>
-    <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    <p>${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
     ${data.encrypted ? '<p class="quiet">Encrypted snapshots required</p>' : data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
-    ${warnings}${incomplete}
+    ${notices.html}${incomplete}
     ${board.items.length ? `<section class="team-total">
-      <div><strong>${totals.done} of ${totals.total} tasks complete</strong>
+      <div><strong>${totals.done} of ${teamCount(totals.total, "task")} complete</strong>
         <span>${totals.total - totals.done} remaining</span></div>
       ${totals.total ? `<progress aria-label="Team task progress" max="${totals.total}" value="${totals.done}"></progress>` : ""}
     </section>

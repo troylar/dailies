@@ -1550,6 +1550,11 @@ header .views button[aria-current="page"] {
 .team-item[open] .team-name::before { transform: rotate(90deg); }
 .team-name small, .team-report small, #list [data-person] small { color: var(--muted); }
 .team-board .attention { color: var(--tone-warn); }
+#team-excluded { color: var(--muted); margin-block: 12px; }
+#team-excluded summary { color: var(--tone-live); cursor: pointer; width: fit-content; font-weight: 600; }
+#team-excluded p { max-width: 65ch; margin-block: 8px; }
+#team-excluded ul { max-height: 10rem; overflow: auto; padding-left: 20px; margin-block: 4px; }
+#team-excluded code { font-size: .85em; }
 .level-1 .team-name { margin-left: 14px; }
 .level-2 .team-name { margin-left: 28px; }
 .level-3 .team-name { margin-left: 42px; }

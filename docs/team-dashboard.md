@@ -161,7 +161,14 @@ dailies depends PORTAL-51 --team-folder ./portal-encrypted --team-trust ./portal
   --recipient-key ./maya-recipient.key --json
 ```
 
-The dashboard shows **Encrypted snapshots required**. Only named recipients can
+The dashboard shows **Encrypted snapshots required**. If your key cannot
+open a current report, expand **Reports excluded from totals** to inspect
+publisher IDs. Confirm the intended recipient list with the publisher through
+your agreed channel. Keep private keys on their own devices. If no reports
+are available, treat progress as unknown. Clearing a filter cannot grant
+access. Other warnings, including conflicting records, remain visible.
+
+**What is visible in the folder?** Only named recipients can
 open the report content. The file exposes the exchange, source, revision and key
 fingerprints. The preview uses the library's hybrid ML-KEM-768/X25519 HPKE suite
 to wrap an AES-256-GCM content key per recipient. The existing Ed25519 publisher

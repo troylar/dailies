@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev6 · Preview
+
+**See which team reports count** · 2026-12-16
+
+### Team dashboard
+
+Encrypted reports unavailable to your key now share one expandable notice. Check the publisher IDs there if you expected access.
+
+`dailies web --help`
+
+[Share work with your team](team-dashboard.md) · [#334](https://github.com/troylar/dailies/issues/334)
+
 ## 0.5.1.dev5 · Preview
 
 **Keep progress when a grant changes** · 2026-12-16

@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev6",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "See which team reports count",
+    "issues": {
+      "Team dashboard": 334
+    },
+    "changes": [
+      [
+        "Team dashboard",
+        "Encrypted reports unavailable to your key now share one expandable notice. Check the publisher IDs there if you expected access.",
+        "dailies web --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev5",
     "date": "2026-12-16",
     "status": "Preview",

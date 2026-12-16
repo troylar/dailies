@@ -43,6 +43,79 @@ def dashboard(root, env, *options):
                 process.wait()
 
 
+def check_team_notices(page, url):
+    """Exercise encrypted report notices without requiring native keys on Windows."""
+    prefix = "Current encrypted snapshot is unavailable to this recipient · "
+    publisher = "00000000-0000-4000-8000-000000000001"
+    board = dict(
+        warnings=[prefix + publisher, "Conflicting records"],
+        projects=[],
+        sources=[],
+        items=[],
+        count=0,
+        page=0,
+        unassigned=0,
+        totals=dict(done=0, total=0, blocked=0, disputed=0),
+    )
+
+    def reply(route):
+        route.fulfill(json=dict(team=board, configured=True, encrypted=True, signed=True, demo=False))
+
+    page.route("**/api/work?*", reply)
+    page.goto(url.split("#")[0] + "?team-check#view=team")
+    notice = page.locator("#team-excluded-toggle")
+    expect(notice).to_have_text("1 report excluded from totals")
+    expect(page.locator(".team-board .attention")).to_have_text("Conflicting records")
+    expect(page.locator(".team-board")).to_contain_text("No reports available with this key")
+    expect(page.get_by_text(publisher)).to_be_hidden()
+    notice.press("Enter")
+    expect(page.get_by_text(publisher)).to_be_visible()
+    board["warnings"].append(prefix + publisher[:-1] + "2")
+    expect(notice).to_have_text("2 reports excluded from totals", timeout=15000)
+    expect(notice).to_be_focused()
+    expect(page.get_by_text(publisher)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    notice.press("Space")
+    expect(page.get_by_text(publisher)).to_be_hidden()
+    board["warnings"].clear()
+    expect(page.locator(".team-board")).to_contain_text("No published work matches", timeout=15000)
+    expect(notice).to_have_count(0)
+    record = dict(
+        owner="Riley",
+        project="Portal",
+        key="INV-8",
+        status="Blocked",
+        updated=1,
+        published=1,
+        source=publisher,
+        revision=1,
+        done=0,
+        total=1,
+        blockers=1,
+        working=[],
+        refs=[],
+    )
+    item = dict(
+        id="inv",
+        title="Check inventory",
+        problems=[],
+        depth=0,
+        blocked=True,
+        records=[record],
+        done=0,
+        total=1,
+    )
+    board.update(count=1, unassigned=1, items=[item], sources=[dict(record, count=1)])
+    board["totals"].update(total=1, blocked=1)
+    expect(page.locator(".team-total strong")).to_have_text("0 of 1 task complete", timeout=15000)
+    expect(page.locator(".team-board .overview-heading")).to_contain_text("1 item ·")
+    page.locator(".team-item summary").press("Enter")
+    expect(page.locator(".team-report")).to_contain_text("0 of 1 own task")
+    expect(page.locator(".team-report")).to_contain_text("1 blocker")
+    expect(page.locator(".team-report")).not_to_contain_text("1 blockers")
+    expect(page.locator(".team-report")).not_to_contain_text("1 own tasks")
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -97,6 +170,7 @@ def exercise(root, browser):
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("1 of 2 done", timeout=15000)
             assert view.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            check_team_notices(view, url)
             view.close()
 
     with dashboard(root, env, "--edit") as url:
