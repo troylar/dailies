@@ -2030,13 +2030,15 @@ function releaseRoadmap({plan, roadmap}) {
       ${review ? '<p class="attention">Review scope · Missing or changed milestones. Counts cover current tasks only.</p>' : ""}
       <div class="journey-score">
         <div><strong>${roadmap.percent == null ? "—" : roadmap.percent+"%"}</strong><span>Tasks done</span></div>
-        <div><b>${roadmap.done} of ${roadmap.total} tasks · ${roadmap.left} left · ${roadmap.blocked} blocked</b>
+        <div><b>${roadmap.done} of ${roadmap.total} tasks · <span class="release-count">${roadmap.left} left</span> · <span class="release-count">${roadmap.blocked} blocked</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
-          <span>${selected.size} selected · Task completion doesn’t confirm delivery.</span></div>
+          <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""} · Check delivery separately.</span></div>
       </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
       const on = selected.has(g.id) || missing.has(g.id);
-      return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span> ${esc(g.name)}${on && !missing.has(g.id) ? ` · ${g.done}/${g.total}` : ""}</button>`;
+      return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span>
+        <span>${esc(g.name)}${roadmap?.changed.includes(g.id) ? " · Scope changed" : ""}</span>
+        ${missing.has(g.id) ? "" : `<b>${g.done}/${g.total}</b>`}</button>`;
     }).join("")}</div>
   </section>`;
 }

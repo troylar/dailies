@@ -640,6 +640,19 @@ def capture(pages, sample):
                     "o.offsetHeight <= 44 && o.scrollWidth <= o.clientWidth)"
                 )
                 browser_page.keyboard.press("Escape")
+            if name == "web-milestones":
+                assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
+                assert browser_page.evaluate("""() => {
+                    const node = document.createElement("div");
+                    node.innerHTML = releaseRoadmap({
+                        plan: {approved:"v1",groups:[{id:"pilot",name:"Pilot",done:0,total:2}]},
+                        roadmap: {included:["pilot"], missing:["retired"], changed:[],
+                                  percent:null,done:0,total:2,left:2,blocked:0}
+                    });
+                    return node.querySelectorAll('[data-release][aria-pressed="true"]').length === 2
+                        && node.textContent.includes("2 selected · 1 missing")
+                        && !node.querySelector("progress");
+                }""")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()
