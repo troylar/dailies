@@ -151,6 +151,23 @@ class Sharing(unittest.TestCase):
             with self.assertRaisesRegex(Error, "assistant session"):
                 self.sharing("pause", "--hook", "one")
 
+    def test_pause_during_filtered_scan_preserves_checkpoint(self):
+        original = self.store.event_batch
+        consumer = Mock()
+
+        def read_page(*args):
+            page = original(*args)
+            self.sharing("pause", "--hook", "other")
+            return page
+
+        with (
+            patch.object(self.store, "event_batch", side_effect=read_page),
+            self.assertRaisesRegex(Error, "Hook paused"),
+        ):
+            hooks.dispatch(self.store, ["trusted"], name="other", feature="B", run=consumer)
+        consumer.assert_not_called()
+        self.assertEqual(json.loads(self.command("receipt", "other", "--json"))["scanned_through"], 0)
+
     def test_hook_pause_while_waiting_or_retrying(self):
         def interrupt(_):
             uid = self.sharing("pause", "--hook", "one")["reference"]

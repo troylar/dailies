@@ -104,7 +104,13 @@ def dispatch(
                     for e in entries
                     if e["kind"] == "record" and e["data"].get("topic") == withdrawals.TOPIC
                 )
-                store.acknowledge(name, after, cursor, accepted=accepted)
+                store.acknowledge(
+                    name,
+                    after,
+                    cursor,
+                    accepted=accepted,
+                    check_scan=None if entries else check_publication,
+                )
             after = cursor
         elif not follow:
             return

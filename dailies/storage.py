@@ -5,6 +5,7 @@ import sqlite3
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from . import (
@@ -553,12 +554,24 @@ class Store:
             )
             return seq
 
-    def acknowledge(self, name: str, after: int, seq: int, *, accepted: tuple[int, ...] = ()) -> None:
+    def acknowledge(
+        self,
+        name: str,
+        after: int,
+        seq: int,
+        *,
+        accepted: tuple[int, ...] = (),
+        check_scan: Callable[[], None] | None = None,
+    ) -> None:
         with self.db:
             update = self.db.execute(
                 "UPDATE hook_cursors SET seq=? WHERE name=? AND seq=?", (seq, name, after)
             )
             require(update.rowcount == 1, "Hook checkpoint changed. Run only one worker per name.")
+            # The cursor write holds the writer lock. Roll it back if a pause
+            # arrived while scanning a page without an external invocation.
+            if check_scan is not None:
+                check_scan()
             if accepted:
                 hook_scope.ensure_acceptances(self.db)
                 self.db.executemany(
