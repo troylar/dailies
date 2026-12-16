@@ -215,12 +215,18 @@ class CommandTests(unittest.TestCase):
         detail = "Partial check passed · Build green, endurance pending"
         self.assertIn(detail, self.cmd("timeline", "W"))
         self.assertEqual(issue["events"][0]["detail"], detail)
+        # Legacy withdrawal replaces only the body. Do not duplicate the outcome.
+        event = json.loads(self.cmd("timeline", "W", "--json"))["events"][-1]
+        self.assertEqual(event.pop("detail"), detail)
+        self.assertTrue(event["partial_check"])
+        self.assertNotIn("pass", event.values())
         self.assertEqual(issue["resume"]["partial"], "#1 · " + detail)
         self.assertIsNone(issue["resume"]["evidence"])
         self.assertIn(detail, self.cmd("show", "W"))
         self.assertIn("No final result yet", self.cmd("show", "W"))
         self.cmd("withdraw", "W", "--note", receipt["note"])
         timeline = self.cmd("timeline", "W", "--json")
+        self.assertNotIn("partial_check", timeline)
         self.assertNotIn("partial_outcome", timeline)
         self.assertNotIn("Build green", timeline)
         self.assertEqual(state()["status"], "active")

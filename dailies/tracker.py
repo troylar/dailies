@@ -814,7 +814,8 @@ class Feature:
                     emit(
                         event_kind="note",
                         id=task.id,
-                        partial_outcome=outcome,
+                        # Older clients withdraw the body but retain unknown fields.
+                        partial_check=True,
                         detail=f"Partial check {label} · {data['detail']}",
                     )
                     return

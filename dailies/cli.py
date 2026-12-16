@@ -1622,10 +1622,13 @@ def execute(store, action, key, actor, opts, as_json, argv):
         event = changes[0]
         receipt = {
             name: event[name]
-            for name in ("note", "at", "kind", "id", "check_in", "markdown", "partial_outcome")
+            for name in ("note", "at", "kind", "id", "check_in", "markdown")
             if name in event
         }
-        label = "Partial check saved · Task unchanged" if action == "result" else "Note saved"
+        label = "Note saved"
+        if action == "result":
+            receipt["partial_outcome"] = opts["outcome"]
+            label = "Partial check saved · Task unchanged"
         print(json.dumps(receipt) if as_json else label + " · " + receipt["note"])
         return
     if as_json:

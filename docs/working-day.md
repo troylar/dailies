@@ -42,7 +42,7 @@ A final `result pass` completes the test task. If the test fails, record `fail`,
 
 If the build passes but the endurance run is still going, record the part you verified. Include the remaining work in the message. For an open test task, use a command like `dailies result APP-42 2 pass "Build passed, endurance running" --partial`. Use `fail` with `--partial` for a failed subset.
 
-Look for **Partial check passed** or **Partial check failed** in the timeline. This is a task note. When it is the latest meaningful change, the CLI and dashboard resume summaries show a short preview separately from the last result. It leaves progress, ownership, timers, waits and any earlier final failure unchanged. The JSON receipt includes the note ID and `partial_outcome`. You can [withdraw the note](recovery.md#withdraw-a-note) like any other task note. Use a final result when you know the outcome of the whole task.
+Look for **Partial check passed** or **Partial check failed** in the timeline. This is a task note. When it is the latest meaningful change, the CLI and dashboard resume summaries show a short preview separately from the last result. It leaves progress, ownership, timers, waits and any earlier final failure unchanged. The JSON receipt includes the note ID and `partial_outcome`. The timeline stores the outcome only in the note text so older clients can withdraw it too. You can [withdraw the note](recovery.md#withdraw-a-note) like any other task note. Use a final result when you know the outcome of the whole task.
 
 [![Agent history shows separate planning, implementation and test attempts on the same time axis](images/web-activity.png)](images/web-activity.png)
 

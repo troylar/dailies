@@ -97,7 +97,7 @@ def summary(feature, data, viewer, now):
     changed = next(e for e in reversed(feature.events) if not is_routine(e))
     # Keep a partial update separate from evidence, including a prior failed result.
     partial = None
-    if changed.get("partial_outcome") and not changed.get("withdrawn"):
+    if changed.get("partial_check") and not changed.get("withdrawn"):
         partial = textwrap.shorten(f"#{changed['id']} · {changed['detail']}", width=180, placeholder="…")
     original = data["original"]
     return dict(
