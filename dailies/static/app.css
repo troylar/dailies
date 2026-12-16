@@ -2372,3 +2372,10 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .issue-milestones button span { color: var(--muted); font-weight: 500; }
 .issue-milestones svg { width: 14px; height: 14px; }
 .all-milestones { margin-bottom: 8px; }
+
+.release-roadmap { margin: 24px 0; padding-block: 18px; border-block: 1px solid var(--line); }
+.release-roadmap .quiet { margin-block: 10px; }
+.release-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.release-choices .watch-toggle { margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.release-choices .watch-toggle[aria-pressed=true] { border-color: currentColor; }
+.release-roadmap progress { display: block; width: 100%; }

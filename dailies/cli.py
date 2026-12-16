@@ -486,7 +486,15 @@ Start here
         if demoable:
             op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
         if operation == "show":
-            op.add_argument(
+            scope = op.add_mutually_exclusive_group()
+            scope.add_argument(
+                "--release",
+                action="append",
+                type=clean,
+                metavar="ID",
+                help="combine approved milestone IDs into a release roadmap (repeatable)",
+            )
+            scope.add_argument(
                 "--milestone", type=clean, metavar="ID", help="show one milestone or unassigned"
             )
         if operation in ("apply", "diff", "export"):
@@ -1510,7 +1518,11 @@ def execute(store, action, key, actor, opts, as_json, argv):
             opts["agent"] = opts.get("agent") or ""
         generation = sharing.permit(store) if operation == "export" else None
         milestone = opts.pop("milestone", None)
+        releases = opts.pop("release", None)
         result = view.run(operation, **opts)
+        if releases:
+            milestone_view.release_summary(result, releases, as_json)
+            return 0
         if milestone:
             milestone_view.selected(result, milestone, as_json)
             return 0

@@ -242,7 +242,7 @@ def browser_sample():
                 "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
-                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "web-briefing": "view=briefing&project=Portal",
                 "briefing-week": "view=briefing&project=Portal&days=7",
                 "web-activity": "view=activity&hours=1",
@@ -578,7 +578,7 @@ def capture(pages, sample):
             ("web-repositories", "issue=GH-52&tab=Repositories", ".repository-observation", "dark"),
             (
                 "web-milestones",
-                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "#scoped-tasks [data-milestone-group]",
                 "light",
             ),
@@ -592,7 +592,7 @@ def capture(pages, sample):
             ),
             (
                 "web-dark",
-                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "#scoped-tasks [data-milestone-group]",
                 "dark",
             ),
@@ -809,7 +809,7 @@ def capture(pages, sample):
             fixture.evaluate("(el) => el.remove()")
         portfolio_wait_fixture = True
         browser_page.goto(
-            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile"
         )
         history = browser_page.locator("#scoped-tasks .wait-history").first
         history.locator(":scope > summary").click()

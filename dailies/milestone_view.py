@@ -69,6 +69,28 @@ def task_label(t, now):
     return who
 
 
+def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
+    from .milestones import roadmap
+
+    summary = roadmap(report, releases)
+    if as_json:
+        print(json.dumps(dict(project=report["project"], approved=report["approved"], roadmap=summary)))
+        return
+    print(report["project"], "· Release roadmap ·", rate(summary))
+    if summary["missing"] or summary["changed"]:
+        print(
+            "Review scope · missing or changed milestones:",
+            ", ".join(summary["missing"] + summary["changed"]),
+        )
+    print(
+        f"{summary['done']} of {summary['total']} known tasks done · {summary['left']} left · {summary['blocked']} blocked"
+    )
+    for group in report["milestones"]:
+        if group["id"] in summary["included"]:
+            print(f"  {group['name']} [{group['id']}] · {group['done']}/{group['total']}")
+    print("Task progress only. Verify delivery separately.")
+
+
 def selected(report, uid, as_json):
     """Report one outcome without mixing in the broader project totals."""
     group = next((g for g in report["milestones"] if g["id"] == uid), None)

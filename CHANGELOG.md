@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev35 · Preview
+
+**Follow a release roadmap** · 2026-12-16
+
+### Choose milestones
+
+Select milestones in Portfolio to combine their tasks. See what remains and review changed scope before trusting a percentage.
+
+`dailies milestones show --demo --release profile`
+
+[Follow a release roadmap](docs/milestones.md#release-roadmap) · [#413](https://github.com/troylar/dailies/issues/413)
+
 ## 0.5.1.dev34 · Preview
 
 **See what changed since the last shift** · 2026-12-16

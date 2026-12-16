@@ -140,6 +140,17 @@ tasks:
 
 Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
 
+## Release roadmap
+
+Open **Portfolio**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
+
+```sh
+dailies milestones show --demo --release profile
+dailies milestones show Portal --release profile --release pilot --json
+```
+
+Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
+
 ## Remaining task time
 
 Select a project in **Briefing** or **Portfolio**, or run `dailies milestones show PROJECT`.

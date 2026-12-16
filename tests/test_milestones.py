@@ -55,6 +55,32 @@ class MilestoneTest(unittest.TestCase):
     def run_action(self, operation="show", **kwargs):
         return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
 
+    def test_roadmap(self):
+        from dailies import web
+        from dailies.milestones import roadmap
+
+        self.run_action("draft", document=plan())
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+
+        def run(*args):
+            out = io.StringIO()
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(out):
+                cli.main(["milestones", "show", "Portal", "--release", "profile", *args])
+            return out.getvalue()
+
+        query = "view=portfolio&project=Portal&release=profile&release=profile"
+        summary = web.view(self.path, query, None, True)[2]["overview"]["roadmap"]
+        self.assertEqual(summary, json.loads(run("--json"))["roadmap"])
+        self.assertEqual((summary["total"], summary["percent"]), (2, 50))
+        self.assertIn("1 of 2 known tasks", run())
+        self.assertIn("Review scope", run("--release", "retired"))
+        self.assertIsNone(json.loads(run("--release", "retired", "--json"))["roadmap"]["percent"])
+        report = self.run_action()
+        self.assertIsNone(roadmap(report, ["pilot"])["percent"])
+        report["milestones"][0]["scope_changes"] = [{"retired": 1}]
+        self.assertIsNone(roadmap(report, ["profile"])["percent"])
+
     def test_follow_issue_across_approved_milestones(self):
         def command(*args):
             output = io.StringIO()

@@ -114,6 +114,20 @@ def changes(old, new):
     }
 
 
+def roadmap(report: dict, releases: list[str]) -> dict:
+    """Aggregate disjoint approved milestones in plan order without replaying tasks."""
+    wanted = set(releases)
+    groups = [g for g in report["milestones"] if g["id"] in wanted]
+    included = [g["id"] for g in groups]
+    missing = sorted(wanted.difference(included))
+    changed = [g["id"] for g in groups if g["scope_changes"]]
+    counts = {key: sum(g[key] for g in groups) for key in ("done", "total", "left", "blocked")}
+    percent = None
+    if counts["total"] and not missing and not changed:
+        percent = 100 * counts["done"] // counts["total"]
+    return dict(included=included, missing=missing, changed=changed, percent=percent, **counts)
+
+
 def totals(items):
     states = Counter(item["status"] for item in items)
     n = len(items)

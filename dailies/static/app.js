@@ -136,6 +136,12 @@ function pickStatuses(){
 }
 let mine = route.get("mine")==="1";
 let projectName = route.get("project") || "";
+const releaseScopes = new Map();
+if (projectName && !protectedWorkspace) releaseScopes.set(projectName, new Set(route.getAll("release").filter(Boolean)));
+function roadmapScope() {
+  if (!releaseScopes.has(projectName)) releaseScopes.set(projectName, new Set());
+  return releaseScopes.get(projectName);
+}
 let selected = route.get("issue") || "";
 let expanded = route.get("milestone") || "";
 let taskIssue = route.get("taskIssue") || "";
@@ -769,6 +775,8 @@ function resetMilestoneTasks() {
 function saveRoute(push = false) {
   const state = new URLSearchParams();
   state.set("view", view);
+  if (projectName && view !== "team" && !protectedWorkspace)
+    roadmapScope().forEach(id => state.append("release", id));
   if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
   if (view === "briefing" && briefingDays !== 1) state.set("days", briefingDays);
   if (view === "work" && localDecision) state.set("decision",localDecision);
@@ -2009,6 +2017,30 @@ function milestoneRow(group) {
   </button>`;
 }
 
+function releaseRoadmap({plan, roadmap}) {
+  if (window.dailiesSnapshot || (!plan.approved && !roadmap)) return "";
+  const available = plan.groups.filter(g => g.id);
+  const selected = new Set(roadmap?.included);
+  const missing = new Set(roadmap?.missing);
+  const review = roadmap && (roadmap.missing.length || roadmap.changed.length);
+  return `<section class="release-roadmap" aria-label="Release roadmap">
+    <div class="ledger-title"><h2>Release roadmap</h2>
+      ${roadmap ? '<button id="reset-roadmap" class="text-action">Clear selection</button>' : ""}</div>
+    <div aria-live="polite">${roadmap ? `
+      ${review ? '<p class="attention">Review scope · Missing or changed milestones. Counts cover current tasks only.</p>' : ""}
+      <div class="journey-score">
+        <div><strong>${roadmap.percent == null ? "—" : roadmap.percent+"%"}</strong><span>Tasks done</span></div>
+        <div><b>${roadmap.done} of ${roadmap.total} tasks · ${roadmap.left} left · ${roadmap.blocked} blocked</b>
+          ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
+          <span>${selected.size} selected · Task completion doesn’t confirm delivery.</span></div>
+      </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
+    <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
+      const on = selected.has(g.id) || missing.has(g.id);
+      return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span> ${esc(g.name)}${on && !missing.has(g.id) ? ` · ${g.done}/${g.total}` : ""}</button>`;
+    }).join("")}</div>
+  </section>`;
+}
+
 function portfolioView(overview) {
   if (!overview?.projects.length)
     return '<h1>Portfolio</h1><p>Projects will appear here as you create issue plans.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre>';
@@ -2024,7 +2056,7 @@ function portfolioView(overview) {
       : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
     </div>
     ${plan
-      ? `<section class="milestone-ledger"><div class="ledger-title">
+      ? `${releaseRoadmap(overview)}<section class="milestone-ledger"><div class="ledger-title">
           <h2>Milestones</h2><div class="ledger-legend">
             <span>Done</span><span>Blocked</span><span>Left</span>
           </div></div>
@@ -2806,6 +2838,8 @@ async function load(force = false) {
   if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
+  if (view === "portfolio" && projectName)
+    roadmapScope().forEach(id => params.append("release", id));
   if (view === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue || issueAnchor);
@@ -2836,7 +2870,7 @@ async function load(force = false) {
       const inBrowser = workBrowser.contains(focus);
       const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -3204,6 +3238,16 @@ document.addEventListener("click", async (e) => {
   if(button.id==="pick-status") return pickStatuses();
   if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
   if(d.budget) return inspectBudget(button,d.budget);
+  if (d.release || button.id === "reset-roadmap") {
+    const scope = roadmapScope();
+    if (!d.release) scope.clear();
+    else if (scope.has(d.release)) scope.delete(d.release);
+    else scope.add(d.release);
+    saveRoute();
+    await load();
+    if (!d.release) document.querySelector("[data-release]")?.focus();
+    return;
+  }
   if(d.watch || button.id==="clear-watch") {
     if(!d.watch) watched.clear();
     else if(watched.has(d.watch)) watched.delete(d.watch);

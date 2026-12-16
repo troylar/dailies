@@ -493,6 +493,7 @@ def view(
                     lambda: cache.read(store, project, now, source, sequence),
                     task_scope,
                     revisions=revisions,
+                    releases=parse_qs(query).get("release", []),
                 )
             else:
                 from . import rollup
