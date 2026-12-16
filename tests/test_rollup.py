@@ -117,6 +117,24 @@ class Rollups(unittest.TestCase):
         self.store.write("B", "add", "Riley", name="Child", parent=5, now=535)
         self.assertIn("Review dependency task selection", self.run_cli("A", "B"))
 
+    def test_invalid_selection_preserves_other_links_and_cycles(self):
+        self.store.write("B", "add", "Riley", name="Extra", now=505)
+        self.scoped("B", "local:C", 4)
+        self.scoped("B", "local:A", 5)
+        self.need("B", "local:E")
+        self.need("A", "demo/app#9")
+        self.store.write("B", "link", "Riley", refs=["demo/app#9"])
+        self.store.write("B", "drop", "Riley", id=4, detail="Removed")
+        order = json.loads(self.run_cli("A", "B", "C", "--json"))["order"]
+        self.assertIsNone(order["seconds"])
+        self.assertEqual(order["impact"]["cycles"], ["A", "B"])
+        self.assertEqual(
+            order["problems"]["B"],
+            "Dependency cycle · Outside watchlist · Review dependency task selection",
+        )
+        url = "view=briefing&watch=A&watch=B&watch=C"
+        self.assertEqual(web.view(self.path, url, None, False)[2]["briefing"]["watch"]["order"], order)
+
     def test_many(self):
         self.assertIn("75%", self.run_cli(*"ABCDE"))
         d = json.loads(self.run_cli(*"ABCDEA", "--json"))

@@ -37,13 +37,15 @@ def task_batches(feature, edges, now, estimate):
     selected = dependencies.bindings(feature.events)
     if not selected:
         done, total = feature.counts()
-        return {tuple(edges): (total - done, estimate)}
+        return {tuple(edges): (total - done, estimate)}, False
+    invalid = False
     specific = defaultdict(set)
     for ref, ids in selected.items():
         for task_id in ids:
             task = feature.task(task_id)
             if task.children or task.status == "dropped":
-                return None  # The operator must choose a new scope.
+                invalid = True
+                continue  # Other links still contribute to cycles and impact.
             specific[task_id].add(ref)
     common = edges.keys() - selected.keys()
     leaves = feature.leaves()
@@ -56,7 +58,7 @@ def task_batches(feature, edges, now, estimate):
     return {
         targets: (len(tasks), scoped_eta(tasks, now, history)[1] if estimate else None)
         for targets, tasks in groups.items()
-    }
+    }, invalid
 
 
 def schedule(batches, resolved, finish, timed):
@@ -94,10 +96,9 @@ def work_order(db, members, requirements, timed):
     reasons = defaultdict(set)
     aliases = None
     resolved = {}
-    for key, batches in requirements.items():
-        if batches is None:
+    for key, (batches, invalid) in requirements.items():
+        if invalid:
             reasons[key].add("Review dependency task selection")
-            continue
         for target in sorted({ref for group in batches for ref in group}):
             if target.startswith(dependencies.LOCAL):
                 upstream = target.removeprefix(dependencies.LOCAL)
@@ -130,7 +131,7 @@ def work_order(db, members, requirements, timed):
         if not graph[key]:
             finish[key] = pending[key]
             continue
-        groups, finish[key] = schedule(requirements[key], resolved, finish, timed)
+        groups, finish[key] = schedule(requirements[key][0], resolved, finish, timed)
         step = dict(key=key, needs=sorted(graph[key]))
         if len(groups) > 1:
             step["groups"] = groups
@@ -161,10 +162,10 @@ def watch(store, keys, now):
         if row["status"] in ("paused", "stale", "blocked", "waiting"):
             reason, estimate = row["status"], None
         if row["done"] < row["total"] and (edges := dependencies.current(feature.events)):
-            batches = task_batches(feature, edges, now, estimate)
+            batches, invalid = task_batches(feature, edges, now, estimate)
             # An empty target tuple means all selected work is already complete.
-            if batches is None or set(batches) != {()}:
-                requirements[key] = batches
+            if invalid or set(batches) != {()}:
+                requirements[key] = batches, invalid
         if estimate:
             estimates.append(estimate)
         members.append(
