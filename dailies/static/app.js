@@ -2700,6 +2700,7 @@ function render() {
   showPanel();
 }
 function taskViewKey() {
+  if (data?.forecast) return "forecast:" + data.forecast.key;
   const issue = $("#detail").dataset.issue;
   return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
 }
@@ -2749,6 +2750,7 @@ async function load(force = false) {
     if (response.status !== 304) {
       const next = await response.json();
       if (!response.ok) throw new Error(next.error);
+      const oldScope = taskViewKey();
       data = next;
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);
@@ -2766,7 +2768,6 @@ async function load(force = false) {
       const focusId = focus.id;
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
       const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
-      const oldScope = taskViewKey();
       render();
       const sameScope = oldScope && oldScope === taskViewKey();
       if (sameScope) {
@@ -2854,7 +2855,8 @@ function drawer(open) {
     return;
   }
   if (open && !wasOpen) {
-    browserOpener = document.activeElement;
+    const element = document.activeElement;
+    browserOpener = {element, scope: taskViewKey(), heading: element.matches("#detail h1")};
     firstVisit = null;
   }
   document.body.classList.toggle("browse", open);
@@ -2867,9 +2869,14 @@ function drawer(open) {
     $("#search").focus();
   } else if (wasOpen) {
     if (compactBrowser.matches) {
-      const opener = browserOpener?.isConnected && browserOpener !== document.body ? browserOpener : menu;
-      opener.focus({preventScroll:true});
-      if (document.activeElement !== opener) menu.focus({preventScroll:true});
+      const {element, scope, heading} = browserOpener;
+      let opener = element;
+      if (!element.isConnected && scope && scope === taskViewKey()) {
+        opener = heading ? $("#detail h1") : document.getElementById(element.id);
+        if (heading && opener) opener.tabIndex = -1;
+      }
+      opener?.focus({preventScroll:true});
+      if (document.activeElement !== opener || opener === document.body) menu.focus({preventScroll:true});
     } else if (document.activeElement === document.body || document.activeElement === $("#dismiss")) {
       $("#search").focus();
     }

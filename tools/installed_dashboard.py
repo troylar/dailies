@@ -161,6 +161,21 @@ def check_work_browser(page):
     expect(heading).to_be_focused()
     page.evaluate("() => load(true)")
     expect(heading).to_be_focused()
+    for opener in (heading, page.locator("#copy")):
+        opener.press("/")
+        expect(search).to_be_focused()
+        page.evaluate("() => load(true)")
+        page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+    page.locator('[data-view="forecast"]').press("Enter")
+    expect(page.locator("#copy")).to_have_count(0)
+    menu.press("Enter")
+    last.press("Enter")
+    expect(heading).to_be_focused()
+    page.evaluate("() => load(true)")
+    expect(heading).to_be_focused()
+    page.locator('[data-view="work"]').press("Enter")
+    expect(page.locator("#copy")).to_be_visible()
 
 
 def check_expiring_step(page):
