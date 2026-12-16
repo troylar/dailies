@@ -106,10 +106,13 @@ class Dependencies(unittest.TestCase):
         self.show("A", "--add", REF, "--condition", "Confirm API <v2>")
         self.local.write("B", "link", "Riley", refs=[REF])
         self.assertIn("Needs from B · Confirm API <v2>", self.show("B"))
-        self.assertIn("0 of 1 tasks done", self.show("B"))
+        self.assertIn("0 of 1 task done", self.show("B"))
         self.local.write("A", "done", "Riley", id=1)
         (item,) = self.read("B")["impact"]["items"]
         self.assertEqual((item["done"], item["total"]), (1, 1))
+        self.assertIn("1 of 1 task done", self.show("B"))
+        self.local.write("A", "add", "Riley", name="Check")
+        self.assertIn("1 of 2 tasks done", self.show("B"))
         self.assertEqual(item["conditions"], ["Confirm contract", "Confirm API <v2>"])
         self.local.write("C", "plan", "Riley", title="Another", refs=[REF])
         (item,) = self.read("B")["impact"]["items"]

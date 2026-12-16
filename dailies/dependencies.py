@@ -320,7 +320,8 @@ def command(
     for item in impact["items"]:
         route = "Direct" if item["distance"] == 1 else f"{item['distance']} links via {item['via']}"
         warning = " · Cycle" if item["cycle"] else ""
-        progress = f"{item['done']} of {item['total']} tasks done" if item["total"] else "No tasks planned"
+        unit = "task" if item["total"] == 1 else "tasks"
+        progress = f"{item['done']} of {item['total']} {unit} done" if item["total"] else "No tasks planned"
         print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning} · {progress}")
         for condition in item["conditions"]:
             print(f"    Needs from {item['via']} · {condition}")

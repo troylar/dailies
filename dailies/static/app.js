@@ -1830,7 +1830,7 @@ function dependencyView(graph) {
       <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
       <div class="dependency-status"><small>${esc(item.project)}</small>
         ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
-        <small>${item.total ? `${item.done} of ${item.total} tasks done` : "No tasks planned"}</small>
+        <small>${item.total ? `${item.done} of ${item.total} ${item.total === 1 ? "task" : "tasks"} done` : "No tasks planned"}</small>
         ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
       </div>
       <div class="dependency-requirements">
