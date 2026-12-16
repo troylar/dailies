@@ -144,7 +144,7 @@ class PolicyPilot(unittest.TestCase):
         self.a.write("A", "attach", "Sam", remove=artifacts.listing(self.a.db, "A")[0]["id"])
         self.assertEqual(usage()["over_bytes"], 0)
 
-    def test_missing_attachment_owner_holds_budget_until_rebuilt(self):
+    def test_inconsistent_attachment_owner_holds_budget_until_rebuilt(self):
         profile = dict(rules(), attachments={"max_project_mib": 1})
         self.apply(self.a, self.bundle(41, profile, file="cap"), **self.first)
         for key in ("A", "B"):
@@ -152,14 +152,15 @@ class PolicyPilot(unittest.TestCase):
         sample = self.path / "file.txt"
         sample.write_bytes(b"a" * file_limits.MIB)
         self.a.write("A", "attach", "Sam", add=str(sample))
-        with self.a.db as db:
-            db.execute("DELETE FROM summaries WHERE feature='A'")
-        with self.assertRaisesRegex(Error, "summary"):
-            self.a.write("B", "attach", "Sam", add=str(sample))
-        self.assertEqual(artifacts.listing(db, "B"), [])
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            self.a.rebuild_summaries()
+        for damage in ("DELETE FROM summaries", "UPDATE summaries SET project='Wrong'"):
+            with self.a.db as db:
+                db.execute(damage + " WHERE feature='A'")
+            with self.assertRaisesRegex(Error, "summary"):
+                self.a.write("B", "attach", "Sam", add=str(sample))
+            self.assertEqual(artifacts.listing(db, "B"), [])
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                self.a.rebuild_summaries()
         with self.assertRaisesRegex(Error, "Project attachment"):
             self.a.write("B", "attach", "Sam", add=str(sample))
 

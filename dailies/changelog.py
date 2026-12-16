@@ -137,7 +137,7 @@ RELEASES = [
             ),
             (
                 "Project budgets",
-                "Set a local attachment budget across issues. Capped saves stop if an issue summary is missing for a stored file.",
+                "Set a local attachment budget across issues. Capped saves stop if a file’s project is missing or differs from its plan.",
                 "dailies attach APP-7 --limits",
             ),
             (

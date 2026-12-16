@@ -533,7 +533,7 @@ Use a [managed rollout](rollouts.md) to cover **every issue** in that project, i
 2. In a terminal, run `dailies attach ST-1 --limits --json`. Under `project_usage`, inspect `stored_bytes`, `limit_bytes`, `remaining_bytes`, `over_bytes` and `warning`. This section is absent without a cap.
 3. Run `dailies attach ST-1 --check screenshot.png` before adding a file. This does not reserve bytes. Dailies checks the current budget again inside the save transaction.
 
-If a stored file has no issue summary, Dailies cannot tell which project should pay for it. Budget checks and capped saves stop across this workspace. Keep the original database and [restore a verified backup](recovery.md) into a new workspace to rebuild summaries. Confirm your latest changes are present and recheck the budget before retrying.
+Dailies checks the project in each file owner's issue summary against its original plan. A missing summary or a different project makes the total unreliable. In either case, budget checks and capped saves stop across this workspace. Keep the original database and [restore a verified backup](recovery.md) into a new workspace to rebuild summaries. Confirm your latest changes are present and recheck the budget before retrying.
 
 Each retained version counts. Identical pooled content within one issue counts once. A second issue storing the same file consumes its own bytes. Older inline copies count individually. At the limit you can reuse an existing payload if revision slots remain. Above the limit new saves and restores pause until usage or policy changes. Existing files remain available. Respect pins and retention rules.
 
