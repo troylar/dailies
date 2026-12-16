@@ -450,6 +450,8 @@ class Store:
                 changes[0].update(planning=True, detail="Roadmap updated")
             else:
                 changes = feature.change(action, t, actor, **data)
+            if action == "result" and changes[0]["kind"] == "note":
+                action = "note"
             if action == "note":
                 changes[0]["nonce"] = uuid.uuid4().hex
             if action == "plan" and defaults:

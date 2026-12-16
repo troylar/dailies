@@ -467,10 +467,10 @@ class Feature:
         owner = (user, actor)
         sid = self.live_sessions.get(owner)
 
-        def emit(**fields):
+        def emit(*, event_kind=kind, **fields):
             if sid:
                 fields.setdefault("session", sid)
-            self.apply(dict(at=at, actor=actor, user=user, kind=kind, origin=self.origin, **fields))
+            self.apply(dict(at=at, actor=actor, user=user, kind=event_kind, origin=self.origin, **fields))
 
         if kind == "plan":
             require(not self.key, "Feature already exists. Use link or add.")
@@ -806,6 +806,18 @@ class Feature:
                 require(not task.test and old != "failed", "Use result pass or result fail for a test.")
             if kind == "result":
                 require(task.test, "Use add --test to record a test task.")
+                if data.get("partial"):
+                    require(data.get("detail"), "Describe the partial check and what remains.")
+                    outcome = data["outcome"]
+                    label = {"pass": "passed", "fail": "failed"}[outcome]
+                    # A note preserves clocks and waits even when replayed by older readers.
+                    emit(
+                        event_kind="note",
+                        id=task.id,
+                        partial_outcome=outcome,
+                        detail=f"Partial check {label} · {data['detail']}",
+                    )
+                    return
         extra = {}
         if kind == "wait":
             if data.get("on"):

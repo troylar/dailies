@@ -222,10 +222,12 @@ def lines(d, mode, w):
             yield f"  Requests   {direct['count']} for you · oldest since {clock(direct['oldest'], '%Y-%m-%d %H:%M')}"
         if resume["scope_delta"]:
             yield f"  Scope   {resume['scope_delta']:+d} tasks since work began"
+        if partial := resume.get("partial"):
+            yield f"  Last check   {partial}"
         if evidence := resume["evidence"]:
             yield f"  Last result   {evidence['subject']} · {evidence['outcome']} · {clock(evidence['at'], '%Y-%m-%d %H:%M')} · {evidence['by']}"
         else:
-            yield "  No recorded test, workflow or review result"
+            yield "  No final result yet" if partial else "  No recorded test, workflow or review result"
         for pr in resume["heads"]:
             yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
     if flow := d.get("workflow"):

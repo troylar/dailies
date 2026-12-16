@@ -631,7 +631,7 @@ Start here
         ("done", "Complete a task"),
         ("wait", "Record a blocker"),
         ("pause", "Pause a feature or release one task"),
-        ("result", "Record a test result"),
+        ("result", "Pass completes a test, fail marks it failed. Use --partial for a subset"),
         ("drop", "Remove a task from scope with its history intact"),
         ("reopen", "Restore a closed task"),
         ("note", "Add a timeline comment"),
@@ -653,6 +653,11 @@ Start here
             a.add_argument("id", type=int, metavar="TASK", nargs="?" if verb == "pause" else None)
         if verb == "result":
             a.add_argument("outcome", choices=["pass", "fail"])
+            a.add_argument(
+                "--partial",
+                action="store_true",
+                help="save a task note without changing status or timers. Include what ran and what remains",
+            )
         if verb != "start":
             if verb in ("note", "wait", "drop"):
                 a.add_argument("detail", type=clean)
@@ -1613,14 +1618,15 @@ def execute(store, action, key, actor, opts, as_json, argv):
         change = changes[0]["payload"]
         print("Local attachment", change["action"], change["attachment"])
         return
-    if action == "note":
+    if action == "note" or (action == "result" and opts["partial"]):
         event = changes[0]
         receipt = {
             name: event[name]
-            for name in ("note", "at", "kind", "id", "check_in", "markdown")
+            for name in ("note", "at", "kind", "id", "check_in", "markdown", "partial_outcome")
             if name in event
         }
-        print(json.dumps(receipt) if as_json else "Note saved · " + receipt["note"])
+        label = "Partial check saved · Task unchanged" if action == "result" else "Note saved"
+        print(json.dumps(receipt) if as_json else label + " · " + receipt["note"])
         return
     if as_json:
         print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))

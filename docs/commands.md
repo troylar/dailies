@@ -2,7 +2,7 @@
 
 Use these 107 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev6 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev7 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -404,10 +404,10 @@ dailies done [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATU
 
 ### result
 
-Record a test result.
+Pass completes a test, fail marks it failed. Use --partial for a subset.
 
 ```text
-dailies result [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK {pass,fail} [detail]
+dailies result [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--partial] FEATURE TASK {pass,fail} [detail]
 ```
 
 ### drop

@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev7",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep a test open while checks are running",
+        issues={"Partial checks": 343},
+        changes=[
+            (
+                "Partial checks",
+                "Use --partial to record which checks passed or failed and what remains. The task keeps its status, timer and any open wait.",
+                "dailies result --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev6",
         date="2026-12-16",
         status="Preview",

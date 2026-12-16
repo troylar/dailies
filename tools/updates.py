@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Partial checks": ("Record a partial check", "working-day.md#partial-checks"),
         "Membership changes": (
             "Recover after a grant change",
             "team-dashboard.md#recover-after-a-grant-change",

@@ -70,6 +70,7 @@ def receipt(db, seq, uid):
 def mark(store, seq, event):
     event.update(detail=MARKER, withdrawn=True)
     event.pop("markdown", None)
+    event.pop("partial_outcome", None)
     store.db.execute("UPDATE events SET event=? WHERE seq=?", (json.dumps(event), seq))
 
 

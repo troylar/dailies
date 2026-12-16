@@ -190,6 +190,89 @@ class CommandTests(unittest.TestCase):
         ]
         self.assertEqual([(e["id"], e["detail"]) for e in notes], [(1, "Verified receipt")])
 
+    def test_partial_result_keeps_clock_and_progress_across_replay(self):
+        self.enterContext(patch.dict(os.environ, HOME=str(self.folder), USERPROFILE=str(self.folder)))
+        from dailies import web
+
+        self.cmd("plan", "W", "Verify release")
+        self.cmd("add", "W", "Release checks", "--test")
+        self.cmd("start", "W", "1")
+
+        def state():
+            return json.loads(self.cmd("show", "W", "--json"))["tasks"][0]
+
+        before = state()
+        receipt = json.loads(
+            self.cmd("result", "W", "1", "pass", "Build green, endurance pending", "--partial", "--json")
+        )
+        self.assertEqual((receipt["id"], receipt["kind"], receipt["partial_outcome"]), (1, "note", "pass"))
+        self.assertNotIn("detail", receipt)
+        task = state()
+        for field in ("status", "started", "finished", "actor", "user", "waits", "detail"):
+            self.assertEqual(task[field], before[field])
+        issue = web.view(self.path, "key=W", None, False)[2]["issue"]
+        self.assertEqual((issue["done"], issue["left"]), (0, 1))
+        detail = "Partial check passed · Build green, endurance pending"
+        self.assertIn(detail, self.cmd("timeline", "W"))
+        self.assertEqual(issue["events"][0]["detail"], detail)
+        self.assertEqual(issue["resume"]["partial"], "#1 · " + detail)
+        self.assertIsNone(issue["resume"]["evidence"])
+        self.assertIn(detail, self.cmd("show", "W"))
+        self.assertIn("No final result yet", self.cmd("show", "W"))
+        self.cmd("withdraw", "W", "--note", receipt["note"])
+        timeline = self.cmd("timeline", "W", "--json")
+        self.assertNotIn("partial_outcome", timeline)
+        self.assertNotIn("Build green", timeline)
+        self.assertEqual(state()["status"], "active")
+        self.cmd("result", "W", "1", "pass", "Full run passed")
+        self.assertEqual(state()["status"], "done")
+
+    def test_partial_result_does_not_clear_wait_or_final_failure(self):
+        self.cmd("plan", "W", "Release")
+        self.cmd("add", "W", "Check", "--test")
+        self.cmd("wait", "W", "1", "Confirm receipt", "--on", "Sam")
+
+        def task():
+            return json.loads(self.cmd("show", "W", "--json"))["tasks"][0]
+
+        wait = task()["waits"][0]
+        message = self.cmd(
+            "result", "W", "1", "fail", "Browser failed, rerun pending", "--partial", tty=True
+        )
+        self.assertIn("Task unchanged", message)
+        self.assertNotIn("Next", message)
+        self.assertIn("Partial check failed", self.cmd("timeline", "W"))
+        waiting = task()
+        self.assertEqual(waiting["status"], "waiting")
+        self.assertEqual(waiting["waits"][0]["on"], "Sam")
+        self.assertEqual(waiting["waits"][0]["start"], wait["start"])
+        self.cmd("result", "W", "1", "fail", "Suite failed")
+        self.cmd("result", "W", "1", "pass", "Unit tests only", "--partial")
+        self.assertEqual(task()["status"], "failed")
+        self.assertEqual(task()["detail"], "Suite failed")
+        resume = json.loads(self.cmd("show", "W", "--json"))["resume"]
+        self.assertEqual(resume["evidence"]["outcome"], "fail")
+        self.assertIn("Partial check passed", resume["partial"])
+
+    def test_partial_result_rejects_invalid_target_without_writing(self):
+        self.cmd("plan", "W", "Release")
+        self.cmd("add", "W", "Check", "--test")
+        self.cmd("add", "W", "Work")
+        self.cmd("add", "W", "Completed", "--test")
+        self.cmd("result", "W", "3", "pass")
+        self.cmd("start", "W", "1")
+        before = self.cmd("timeline", "W", "--json")
+        for args, error in [
+            (["1", "pass"], "Describe the partial"),
+            (["1", "fail", "Subset", "--agent", "Elsewhere"], "active under"),
+            (["2", "pass", "Subset"], "test task"),
+            (["3", "pass", "Subset"], "closed"),
+            (["4", "fail", "Subset"], "Unknown task"),
+        ]:
+            with self.assertRaisesRegex(Error, error):
+                self.cmd("result", "W", *args, "--partial")
+        self.assertEqual(self.cmd("timeline", "W", "--json"), before)
+
     def test_defaults_and_repeatable_migration(self):
         self.assertIn("No default", self.cmd("defaults", "Portal"))
         self.assertEqual(

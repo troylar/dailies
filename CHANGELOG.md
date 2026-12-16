@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev7 · Preview
+
+**Keep a test open while checks are running** · 2026-12-16
+
+### Partial checks
+
+Use --partial to record which checks passed or failed and what remains. The task keeps its status, timer and any open wait.
+
+`dailies result --help`
+
+[Record a partial check](docs/working-day.md#partial-checks) · [#343](https://github.com/troylar/dailies/issues/343)
+
 ## 0.5.1.dev6 · Preview
 
 **See which team reports count** · 2026-12-16

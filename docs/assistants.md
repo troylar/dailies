@@ -28,7 +28,7 @@ Only exact recognized older files qualify for refresh. Compare customized files 
 
 A task percentage measures the recorded plan. If the goal is a verified merge, include implementation, local tests, hosted checks, review, merge and verification on main before starting. Keep each required outcome open until there is evidence. If the goal is a draft or a planning session, end there. The skill does not grant permission to merge or deploy.
 
-Start each task with `dailies start KEY ID` and associate timed work with its task. A successful test run still needs a recorded result. Ask the assistant to report both progress and the next delivery step, for example **Implementation complete · CI passed · review pending**. This is assistant guidance. The dashboard still counts tasks, and manual updates can omit steps.
+Start each task with `dailies start KEY ID` and associate timed work with its task. Record a final pass only when the entire test task passes. For a subset, [record a partial check](working-day.md#partial-checks). If the installed CLI lacks `--partial`, use `dailies note KEY "CI passed, endurance pending" --task ID` instead. Ask the assistant to report both progress and the next delivery step, for example **Implementation complete · CI passed · review pending**. This is assistant guidance. The dashboard still counts tasks, and manual updates can omit steps.
 
 ## Choose an assistant
 

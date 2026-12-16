@@ -1220,10 +1220,11 @@ function resumeBrief(r) {
   return `<section class="resume-brief" aria-label="Resume summary">
     <div><b>${esc(r.label)}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
     ${request.count ? `<small>${esc(request.task)} · ${esc(request.sender)} · since ${esc(when(request.oldest))}</small>` : ""}
+    ${r.partial ? updateEvidence(r.partial, "resume-partial") : ""}
     <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
     <div><b>Last recorded result ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}</b>
       ${result ? `${updateEvidence(outcome ? result.subject : result.outcome + " · " + result.subject, "resume-outcome")}<small>${esc(when(result.at))} · ${esc(result.by)}</small>`
-        : "<span>No recorded test, workflow or review result</span>"}
+        : r.partial ? "<span>No final result yet</span>" : "<span>No recorded test, workflow or review result</span>"}
       ${r.heads.length ? `<details data-evidence="resume-heads">
         <summary data-evidence-toggle="resume-heads">Recorded PR revisions (${r.heads.length})</summary>
         ${r.heads.map(p => `<small>${esc(p.ref)} @ <code>${esc(p.head.slice(0,12))}</code></small>`).join("")}
