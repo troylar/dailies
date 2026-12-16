@@ -2,12 +2,23 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 from dailies.changelog import RELEASES
 from dailies.cli import GROUPS, parser
 from tools.updates import updates
+
+
+def feature_guide(text: str) -> str:
+    """Keep the build marker current without regenerating hand-written examples."""
+    release = RELEASES[0]
+    marker = f"**Guide build · {release['version']} ({release['status'].lower()})**"
+    updated, count = re.subn(r"(?m)^\*\*Guide build · [^*\n]+\*\*", marker, text)
+    if count != 1:
+        raise ValueError("Expected one guide build marker in docs/features.md")
+    return updated
 
 
 def reference():
@@ -150,6 +161,13 @@ if __name__ == "__main__":
             raise SystemExit("Update the packaged skill with python -m tools.reference")
     else:
         skill.write_bytes(source)
+    guide = Path("docs/features.md")
+    original = guide.read_text(encoding="utf-8")
+    updated = feature_guide(original)
+    if original != updated:
+        if "--check" in sys.argv:
+            raise SystemExit("Update docs/features.md with python -m tools.reference")
+        guide.write_text(updated, encoding="utf-8")
     target = Path("docs/commands.md")
     content = reference()
     if "--check" in sys.argv:

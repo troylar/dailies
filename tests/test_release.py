@@ -166,6 +166,13 @@ class ReleaseTests(unittest.TestCase):
 
         for version, status in [("0.3.0.dev0", "Preview"), ("0.3.0", "Released")]:
             with patch.dict(release.RELEASES[0], version=version, status=status):
+                marker = "**Guide build · old** Keep this text."
+                expected = f"**Guide build · {version} ({status.lower()})** Keep this text."
+                self.assertEqual(reference.feature_guide(marker), expected)
+                self.assertEqual(reference.feature_guide(expected), expected)
+                for invalid in ("", marker + "\n" + marker):
+                    with self.assertRaisesRegex(ValueError, "one guide build marker"):
+                        reference.feature_guide(invalid)
                 commands = reference.reference()
                 self.assertIn(f"{version} ({status.lower()})", commands)
                 for handbook in (False, True):

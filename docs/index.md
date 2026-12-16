@@ -22,7 +22,7 @@ The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the 
 | Check the agent’s numbers | [Read the evidence and token estimates](agents.md#how-much-can-i-trust-the-data) |
 | Track my first change | [Create two tasks and run a timed test](start.md#track-a-real-change) |
 | Give my coding assistant a workflow | [Connect an assistant and verify its first update](assistants.md#verify-the-integration) |
-| See how much work is left across issues | [Plan milestones](milestones.md) · [Roll up nested features](hierarchy.md) |
+| See how much work is left across issues | [Watch five issues](features.md#five-issues-one-launch) · [Plan milestones](milestones.md) · [Roll up nested features](hierarchy.md) |
 | Decide if a change is ready to push | [Read Preflight](preflight.md) · [Check the PR revision](repository-status.md) |
 | See progress across the team | [Combine summaries through a shared folder](team-dashboard.md) |
 | Share an update with someone outside my tracker | [Publish a Markdown or HTML report](reports.md) |
@@ -36,7 +36,7 @@ The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the 
 
 ## Upgrade an existing tracker
 
-Dailies 0.4 includes the browser, Preflight, repository refresh and team view. Use Python 3.11 or later. [Compare releases and feature limits](features.md).
+Run `dailies --version` and compare it with the [guide build](features.md). Use Python 3.11 or later. [Compare releases and feature limits](features.md).
 
 If you already track real work in Dailies, [back up your local database](recovery.md#before-an-upgrade) before opening it with a new client.
 

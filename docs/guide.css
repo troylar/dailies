@@ -32,6 +32,7 @@ body{font-variant-numeric:tabular-nums}
 .md-typeset p:has(>.md-button){display:flex;flex-wrap:wrap;gap:.6rem}
 .md-typeset strong{font-weight:650}
 .md-typeset img{border-radius:.42rem;display:block;margin:1.1rem 0;width:100%;cursor:zoom-in}
+.md-typeset progress{display:block;width:min(100%,72ch);height:.65rem;accent-color:var(--md-typeset-a-color)}
 .md-typeset p:has(img),.md-typeset p.caption{max-width:none}
 .md-typeset pre>code{padding:1em 2.4em 1em 1.1em;border-radius:.35rem;font-size:.78rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .md-typeset .highlight .md-clipboard{color:#355864}

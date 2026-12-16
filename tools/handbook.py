@@ -46,6 +46,23 @@ def _buttons(page: Page, folder: Path) -> None:
             _contrast(page, selector)
 
 
+def _launch(page: Page, folder: Path) -> None:
+    for mode in ("light", "dark"):
+        page.emulate_media(media="screen", color_scheme=mode)
+        page.goto((folder / "index.html").as_uri())
+        page.get_by_role("link", name="Watch five issues", exact=True).press("Enter")
+        page.wait_for_url("**/features.html#five-issues-one-launch")
+        article = page.locator("article")
+        assert "33% of tasks complete" in article.inner_text()
+        assert "0 of 5 issues delivered" in article.inner_text()
+        meter = article.get_by_role("progressbar", name="Completed practice tasks")
+        assert meter.evaluate("el => el.value === 2 && el.max === 6")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        article.get_by_role("link", name="Save a layout", exact=True).press("Enter")
+        page.wait_for_url("**/web.html#saved-dashboards")
+        assert page.locator("#saved-dashboards").count() == 1
+
+
 def _check(page: Page, folder: Path) -> None:
     url = (folder / "pilot.html").as_uri() + "#rehearse-records-failures-offline"
     page.goto(url)
@@ -87,6 +104,7 @@ def exercise(folder: Path) -> None:
                 page.set_default_timeout(5000)
                 _check(page, folder.resolve())
                 _buttons(page, folder.resolve())
+                _launch(page, folder.resolve())
                 page.close()
                 print(f"Offline handbook passed at {width}px in light, dark and print")
         finally:
