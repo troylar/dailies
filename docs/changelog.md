@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Dependency impact
+
+See which prerequisite affects the most watched issues, follow indirect links and review cycles before planning the work.
+
+`dailies team-dependency combined --help`
+
+[Rank dependency impact](team-dashboard.md#rank-dependency-impact) · [#320](https://github.com/troylar/dailies/issues/320)
+
 ### Saved watchlists
 
 Check dependencies across a saved dashboard. Follow a pinned release or see what changed for every issue in a project.

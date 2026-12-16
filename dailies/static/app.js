@@ -1987,6 +1987,28 @@ function watchRange(values) {
   return esc(low === high ? low : low + "–" + high);
 }
 
+function watchImpact(impact, id) {
+  if (!impact || (!impact.ranking.length && !impact.cycles.length)) return "";
+  const {ranking, cycles} = impact, first = ranking[0];
+  const count = first?.affected.length;
+  const leaders = ranking.filter(row => row.affected.length === count);
+  const headline = cycles.length ? "Review cycles · " + cycles.map(esc).join(", ") :
+    (leaders.length > 1 ? leaders.length + " tied" : esc(first.key)) + " · " +
+    count + (count === 1 ? " issue affected" : " issues affected") + (leaders.length > 1 ? " each" : "");
+  return `<details class="watch-impact" ${document.getElementById(id)?.parentElement.open ? "open" : ""}>
+    <summary id="${id}">Dependency impact<span class="${cycles.length ? "cycle" : ""}">${headline}</span></summary>
+    <small>Links between unfinished issues in this selection. Confirm conditions before treating them as blockers.</small>
+    <ol>${ranking.map(({key, direct, affected}) => {
+      const indirect = affected.filter(issue => !direct.includes(issue));
+      return `<li><div class="impact-title"><b>${esc(key)}</b>
+          <span aria-hidden="true">${affected.map((_, n) => n < direct.length ? "<i></i>" : "<i class=indirect></i>").join("")}</span>
+          ${affected.length} affected</div>
+        <small>${direct.length} direct · ${esc(direct.join(", "))}</small>
+        ${indirect.length ? `<small>${indirect.length} indirect · ${esc(indirect.join(", "))}</small>` : ""}</li>`;
+    }).join("")}</ol>
+  </details>`;
+}
+
 function watchOrder(order, toggleId = "order-toggle") {
   if (!order) return "";
   const problems = Object.entries(order.problems);
@@ -2002,7 +2024,8 @@ function watchOrder(order, toggleId = "order-toggle") {
       <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>
       <ul>${lines.map(line => `<li>${line}</li>`).join("")}</ul>
       <small>Task order only. Confirm conditions and delivery separately.</small>
-    </details></div>`;
+    </details>
+    ${watchImpact(order.impact, toggleId+"-impact")}</div>`;
 }
 
 function watchTiming(watch) {

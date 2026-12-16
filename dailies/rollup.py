@@ -1,9 +1,10 @@
 """Read-only watch sets. Each issue contributes its current leaves just once."""
 
 import json
-from graphlib import CycleError, TopologicalSorter
+from collections import defaultdict
+from graphlib import TopologicalSorter
 
-from . import dependencies, reports
+from . import dependencies, dependency_impact, reports
 from .display import span
 from .tracker import combine_estimates, require, task_eta
 
@@ -39,7 +40,7 @@ def work_order(db, members, requirements, timed):
     pending = {m["key"]: m["eta"] for m in members if m["done"] < m["total"]}
     unplanned = {m["key"] for m in members if not m["total"]}
     graph = {key: set() for key in pending}
-    problems = {}
+    reasons = defaultdict(set)
     aliases = None
     for key, targets in requirements.items():
         for target in targets:
@@ -50,22 +51,23 @@ def work_order(db, members, requirements, timed):
                     _, aliases = dependencies.index(db)
                 matches = aliases[target]
                 if len(matches) != 1:
-                    problems[key] = "Ambiguous" if matches else "Unresolved"
+                    reasons[key].add("Ambiguous" if matches else "Unresolved")
                     continue
                 upstream = next(iter(matches))
             if upstream not in watched:
-                problems[key] = "Outside watchlist"
+                reasons[key].add("Outside watchlist")
             elif upstream in unplanned:
-                problems[key] = "Unplanned prerequisite"
+                reasons[key].add("Unplanned prerequisite")
             elif upstream in pending:
                 graph[key].add(upstream)
+    impact = dependency_impact.rank(graph)
+    for key in impact["cycles"]:
+        reasons[key].add("Dependency cycle")
+    if reasons:
+        problems = {key: " · ".join(sorted(items)) for key, items in sorted(reasons.items())}
+        return dict(seconds=None, first=[], after=[], problems=problems, impact=impact)
     sorter = TopologicalSorter({key: sorted(graph[key]) for key in sorted(graph)})
-    try:
-        order = list(sorter.static_order())
-    except CycleError as error:
-        problems.update(dict.fromkeys(error.args[1], "Dependency cycle"))
-    if problems:
-        return dict(seconds=None, first=[], after=[], problems=problems)
+    order = list(sorter.static_order())
     finish = {}
     if timed:
         for key in order:
@@ -78,6 +80,7 @@ def work_order(db, members, requirements, timed):
         first=sorted(key for key in order if not graph[key]),
         after=[dict(key=key, needs=sorted(graph[key])) for key in order if graph[key]],
         problems={},
+        impact=impact,
     )
 
 
@@ -147,6 +150,8 @@ def display(group, as_json):
             print("No remaining task prerequisites ·", ", ".join(order["first"]))
             for step in order["after"]:
                 print(step["key"], "after", ", ".join(step["needs"]))
+        if order["impact"]["ranking"] or order["impact"]["cycles"]:
+            dependency_impact.display(order["impact"])
         print("Task order only. Confirm conditions and delivery separately.")
     if group["serial"]:
         if group["order"]:

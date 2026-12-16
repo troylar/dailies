@@ -260,6 +260,11 @@ Start here
         description="Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals.",
     )
     for comparison in (overview, combined):
+        comparison.add_argument(
+            "--impact",
+            action="store_true",
+            help="rank dependencies by the number of selected issues they affect",
+        )
         comparison.add_argument("locals", nargs="*", type=clean, metavar="LOCAL")
         comparison.add_argument(
             "--dashboard",
@@ -1032,6 +1037,10 @@ def main(args):
                 revision=opts["revision"],
                 user=opts["user"],
             )
+            if opts["impact"] and "groups" in result:
+                from . import dependency_impact
+
+                result["impact"] = dependency_impact.team(result)
             if combined:
                 return team_combined.display(result, as_json, summary=opts["summary"])
             return team_overview.display(result, as_json)

@@ -624,8 +624,29 @@ def capture(pages, sample):
         assert "31m–37m" in panel.inner_text()
         assert browser_page.evaluate("watchRange([205, 205, 205])") == "3m 25s"
         assert browser_page.evaluate("watchRange([1.5, 10, 42])") == "1.50s–42s"
+        impact = browser_page.locator("#order-toggle-impact")
+        assert "API-24 · 3 issues affected" in impact.inner_text()
+        impact.press("Enter")
+        assert "2 direct · DOC-4, WEB-14" in panel.inner_text()
+        assert "1 indirect · QA-12" in panel.inner_text()
         panel.evaluate("node => node.scrollIntoView({block:'center'})")
         panel.screenshot(path=IMAGES / "web-order.png")
+        for width in (375, 1366, 683):
+            for theme in ("light", "dark"):
+                browser_page.emulate_media(color_scheme=theme)
+                browser_page.set_viewport_size({"width": width, "height": 900})
+                assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+                assert browser_page.evaluate("""() => {
+                    const el = document.querySelector('.watch-impact');
+                    const value = el.innerHTML;
+                    const label = "<demo>" + "W".repeat(200);
+                    el.innerHTML = watchImpact({ranking:[],cycles:[label]}, "cycle-preview");
+                    const ok = el.querySelector('.cycle').textContent.includes(label) &&
+                        !el.querySelector('demo') && el.scrollWidth <= el.clientWidth + 1;
+                    el.innerHTML = value;
+                    return ok;
+                }""")
+        impact.press("Space")
         toggle.press("Space")
         assert not panel.locator("details[open]").count()
         snapshot = browser_page.evaluate(
@@ -633,9 +654,11 @@ def capture(pages, sample):
                 const node = document.createElement('section');
                 node.innerHTML = remainingSnapshot({...data.briefing.watch,
                     dashboard: {revision: 2, captured: 1700000000}});
-                return [node.textContent, node.querySelector('#dashboard-order').textContent];
+                return [node.textContent, node.querySelector('#dashboard-order').textContent,
+                        node.querySelector('#dashboard-order-impact').textContent];
             }"""
         )
+        assert "API-24 · 3 issues affected" in snapshot[2]
         assert "layout v2" in snapshot[0] and "31m–37m" in snapshot[0]
         assert "Time by issue (5)" in snapshot[0] and "See task order" in snapshot[1]
         browser_page.set_viewport_size({"width": 390, "height": 844})

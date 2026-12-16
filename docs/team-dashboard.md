@@ -901,6 +901,40 @@ retains only the revision and aggregate results. Always check the
 top-level status before reading totals. The dashboard never stores
 grants or recipient keys. Supply them separately for each check.
 
+### Rank dependency impact
+
+Which dependency is worth checking first? Use the same issue keys or
+[saved dashboard](#check-a-saved-dashboard) as your normal comparison.
+
+```sh
+dailies team-dependency overview --dashboard launch --impact \
+  --grant portal.yaml --recipient-key reader.key
+dailies team-dependency combined --dashboard launch --impact \
+  --grant portal.yaml --grant support.yaml --recipient-key reader.key
+```
+
+Suppose WEB-1 needs a contract change from another team. WEB-2 needs
+`local:WEB-1`. Both publishers report the same confirmed contract change.
+The group affects **two issues**, WEB-1 directly and WEB-2 indirectly.
+It contributes one task count. Review the report status and each acceptance
+condition before saying either issue is blocked.
+
+- Counts follow saved requirements regardless of local task state. Only
+  explicit `local:` links within the selection extend a path. You cannot
+  see a publisher's internal dependency paths or rule out remote cycles.
+- A group number points to its position in this response, starting at 1.
+  Check its evidence before acting. Stale and disputed groups stay
+  visible with their status and contribute no task totals. Unmatched links,
+  unconfirmed changes and outside local references are excluded from the ranking.
+- With `--json`, read `impact.ranking`, `impact.cycles` and `impact.excluded`
+  after checking the top-level status. Each row includes the affected keys
+  and the subset that depends directly on that prerequisite. A stream
+  failure withholds the ranking. The combined `--summary` option gives
+  only counts in `impact`, including the largest reach across the selection.
+
+For local task planning, use [Briefing or rollup](web.md#watch-a-group-of-issues).
+That view covers unfinished task paths rather than all saved requirements.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

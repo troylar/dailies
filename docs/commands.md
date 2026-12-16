@@ -958,6 +958,8 @@ Reuse a confirmed dependency in a receiving vault.
 dailies team-dependency [-h] {combined,overview,save,show,forget} ...
 ```
 
+[Rank dependency impact](team-dashboard.md#rank-dependency-impact)
+
 [Check a saved dashboard](team-dashboard.md#check-a-saved-dashboard)
 
 [Compare multiple publishers](team-dashboard.md#compare-multiple-publishers)
@@ -971,7 +973,7 @@ dailies team-dependency [-h] {combined,overview,save,show,forget} ...
 Check 1–50 local issues across 2–16 streams of one exchange. Each shared upstream issue counts once..
 
 ```text
-dailies team-dependency combined [-h] --grant FILE --recipient-key FILE [--summary] [--json] [--dashboard ID] [--revision REVISION] [--user USER] [LOCAL ...]
+dailies team-dependency combined [-h] --grant FILE --recipient-key FILE [--summary] [--json] [--impact] [--dashboard ID] [--revision REVISION] [--user USER] [LOCAL ...]
 ```
 
 #### dailies team-dependency overview
@@ -979,7 +981,7 @@ dailies team-dependency combined [-h] --grant FILE --recipient-key FILE [--summa
 Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals..
 
 ```text
-dailies team-dependency overview [-h] [--dashboard ID] [--revision REVISION] [--user USER] --grant GRANT --recipient-key RECIPIENT_KEY [--json] [LOCAL ...]
+dailies team-dependency overview [-h] [--impact] [--dashboard ID] [--revision REVISION] [--user USER] --grant GRANT --recipient-key RECIPIENT_KEY [--json] [LOCAL ...]
 ```
 
 #### dailies team-dependency save

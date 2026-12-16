@@ -412,6 +412,20 @@ In this five-issue example, the checklist can run alongside the web change. The 
 
 Dailies looks only at remaining tasks and the current local workspace. Completed tasks cost zero additional time. Confirm the actual acceptance conditions and delivery separately. Under **Check dependencies**, inspect the affected issues with `dailies depends KEY`. Add missing prerequisites to the watchlist, plan unplanned issues or resolve ambiguous references and cycles before relying on the order. Unknown timings can still show the order.
 
+Expand **Dependency impact** to see which prerequisite affects the most
+unfinished issues in this selection. In the example above, API-24 affects
+WEB-14 and DOC-4 directly, plus QA-12 through WEB-14. Each affected issue
+counts once, even when several paths reach it. Ties have equal reach.
+Review any cycles first. A cycle prevents a task order estimate. Missing
+or ambiguous links can hide additional impact. Check the acceptance
+conditions before calling any of these issues blocked.
+
+The CLI shows the same counts and keys. In JSON, `order.impact.ranking`
+lists prerequisite keys, direct dependents and all affected issues.
+`order.impact.cycles` lists members of all detected cycles. A prerequisite
+never counts itself. To include received reports, use the separate
+[team comparison](team-dashboard.md#rank-dependency-impact).
+
 In `rollup --json`, `order` is null when no unfinished issue records dependencies. Otherwise `first` lists issues with no remaining task prerequisites, `after` lists each subsequent `key` and its `needs` in dependency order and `seconds` gives low, midpoint and high estimates or null. A nonempty `problems` map withholds the order. The result never includes private condition text.
 
 ## Issue context

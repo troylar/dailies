@@ -4,7 +4,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import dependencies, team, team_batches, team_overview, team_progress
+from . import dependencies, dependency_impact, team, team_batches, team_overview, team_progress
 from .tracker import require
 
 SCHEMA = "dailies.team-combined.v1"
@@ -191,6 +191,7 @@ def compact(result: dict) -> dict:
         schema=SCHEMA,
         status="current",
         summary=True,
+        **({"impact": dependency_impact.compact(result["impact"])} if "impact" in result else {}),
         **({"dashboard": {"revision": result["dashboard"]["revision"]}} if "dashboard" in result else {}),
         counts=result["counts"],
         streams=len(result["streams"]),
@@ -223,6 +224,8 @@ def display(result: dict, as_json: bool, *, summary: bool = False) -> None:
     if counts["total"]:
         print(f"Fresh reports · {counts['done']}/{counts['total']} tasks complete · {counts['left']} left")
     print("Delivery unknown · Review each condition separately")
+    if "impact" in result:
+        dependency_impact.display(result["impact"], result.get("groups"))
     if summary:
         for label, field in (
             ("Upstream groups", "group_status"),

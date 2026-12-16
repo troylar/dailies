@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Dependency impact": ("Rank dependency impact", "team-dashboard.md#rank-dependency-impact"),
         "Saved watchlists": ("Check a saved dashboard", "team-dashboard.md#check-a-saved-dashboard"),
         "Publisher agreement": (
             "Compare multiple publishers",

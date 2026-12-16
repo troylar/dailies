@@ -231,6 +231,39 @@ class Combined(unittest.TestCase):
         self.m.accept(self.m.b.batch(3, self.m.b.two, done=0, total=0))
         self.assertEqual(self.check()["groups"][0]["status"], "unplanned")
 
+    def test_team_impact(self):
+        self.enroll()
+        self.m.store.write("WEB-2", "plan", "Riley", title="Second", project="App", refs=[])
+        self.m.store.write("WEB-2", "depends", "Riley", add="local:WEB-1", condition="Confirm")
+        args = ("WEB-1", "WEB-2", "--impact")
+        result = self.check(*args)
+        self.assertEqual(result["counts"]["left"], 8)
+        self.assertEqual(result["impact"], self.m.overview(*args)["impact"])
+        self.assertEqual(
+            result["impact"]["ranking"],
+            [
+                dict(group=1, status="reported", direct=["WEB-1"], affected=["WEB-1", "WEB-2"]),
+                dict(key="WEB-1", direct=["WEB-2"], affected=["WEB-2"]),
+            ],
+        )
+        self.assertIn(
+            "Group 1 · https://github.com/demo/api/issues/42 · reported · 2 affected",
+            self.check(*args, text=True),
+        )
+        self.assertIn("Largest reach 2", self.check(*args, text=True, summary=True))
+        summary = self.check(*args, summary=True)
+        self.assertEqual(
+            summary["impact"], dict(prerequisites=2, most_affected=2, cycle_members=0, excluded=0)
+        )
+        self.assertNotIn("WEB-", str(summary))
+        self.assertEqual(self.check(*args, now=NOW + team.STALE)["impact"]["ranking"][0]["status"], "stale")
+        self.assertEqual(self.check("WEB-2", "--impact")["impact"]["excluded"], 1)
+        self.assertIn("No linked prerequisites", self.m.overview("WEB-2", "--impact", text=True))
+        self.dashboard(projects=["App"])
+        self.assertEqual(
+            self.check("--dashboard", "launch", "--user", "Riley", "--impact")["impact"], result["impact"]
+        )
+
     def test_separate(self):
         self.enroll()
         self.m.store.write("WEB-2", "plan", "Riley", title="Web", project="App", refs=[])
@@ -249,6 +282,7 @@ class Combined(unittest.TestCase):
         self.assertEqual(
             self.check(), dict(schema=team_combined.SCHEMA, status="gap", batch=2, stream=b.grant["stream"])
         )
+        self.assertNotIn("impact", self.check("WEB-1", "--impact"))
         self.assertIn("Check stream", self.check(text=True))
         self.send(two)
         self.send(two)

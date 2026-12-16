@@ -2127,6 +2127,20 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .watch-order strong { display:block; font-size:17px; margin-bottom:6px; }
 .watch-comparison span { display:inline-block; }
 .watch-order summary { color:var(--green); cursor:pointer; width:fit-content; padding:6px 0; }
+.watch-impact { margin-top:8px; padding-top:8px; border-top:1px solid var(--divider); }
+.watch-impact summary span { margin-left:12px; color:var(--ink); font-weight:600; }
+.watch-impact summary .cycle { color:var(--tone-warn); }
+.watch-impact ol { list-style:none; margin:12px 0 4px; padding:0; }
+.watch-impact li { padding:8px 0; border-top:1px solid var(--divider); }
+.impact-title { display:flex; gap:4px 10px; align-items:center; flex-wrap:wrap; }
+.impact-title b { min-width:0; }
+.impact-title span { display:flex; flex-wrap:wrap; gap:3px; margin-left:auto; }
+.impact-title i { width:9px; height:9px; border-radius:2px; background:var(--tone-live); }
+.impact-title .indirect { background:transparent; border:1px solid var(--tone-live); }
+.watch-impact li small { margin-top:2px; }
+@media (max-width:700px) {
+  .watch-impact summary span { display:block; margin:4px 0 0; }
+}
 .watch-order ul { padding-left:20px; margin:10px 0; }
 .watch-order li + li { margin-top:5px; }
 .watch-entry { display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; }

@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from . import dashboards, dependencies, team, team_matches, team_progress
+from . import dashboards, dependencies, dependency_impact, team, team_matches, team_progress
 from .tracker import require
 
 SCHEMA = "dailies.team-overview.v1"
@@ -215,6 +215,8 @@ def display(result: dict, as_json: bool) -> None:
     if counts["total"]:
         print(f"Fresh reports · {counts['done']}/{counts['total']} tasks complete · {counts['left']} left")
     print("Delivery unknown · Review each condition separately")
+    if "impact" in result:
+        dependency_impact.display(result["impact"], result.get("groups"))
     for group in result["groups"]:
         print(group["key"], "·", group["status"].capitalize())
         if report := group.get("observation"):
