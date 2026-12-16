@@ -208,7 +208,7 @@ jobs:
           python -m tools.screens
           python -m tools.walkthroughs
           mkdocs build --strict
-          python -B check_scale.py
+          python -B check_scale.py --budgets tools/scale-budgets.yaml --format markdown >> "$GITHUB_STEP_SUMMARY"
 
   windows:
     name: Windows installed CLI

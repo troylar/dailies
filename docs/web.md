@@ -387,7 +387,7 @@ The scale exercise also checks 10,000 synthetic summaries in a separate database
 
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
 
-Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI.
+Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI. See [scale report and team limits](maintainers.md#read-the-scale-report) for peak memory, sample counts and nearest-rank p95.
 
 ### Withdrawing a note
 

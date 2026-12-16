@@ -2,6 +2,40 @@
 
 Run the documentation checks from the repository root whenever commands, demo data, terminal layouts or report templates change.
 
+## Read the scale report
+
+Open **Dailies scale check** in a GitHub Actions run summary. The Linux Python 3.13 job runs the disposable workload once. The output separates advisory targets from configured limits. Reproduce the same check from a source checkout.
+
+```sh
+python -B check_scale.py --budgets tools/scale-budgets.yaml
+python -B check_scale.py --budgets tools/scale-budgets.yaml --format json > scale.json
+```
+
+Use `--format markdown` for a table. Both structured formats send progress logs to standard error. Read the exit status before consuming a report. A correctness failure can stop the fixture before it produces any report. The runner refuses optimized Python because disabling assertions would skip checks.
+
+| Metric | Scope | Advisory target |
+| --- | --- | --- |
+| `refresh_ms` | Largest warm p95 among measured web views, including the 10,000-issue portfolio | Under 100 ms |
+| `write_ms` | 50 local task starts | p95 under 50 ms |
+| `search_ms` | 20 repeated local searches after one warmup, with 10,000 decisions and 1,000 issues | p95 under 100 ms |
+| `initial_ms` | First local response for the 10,000-issue portfolio | Under 1,000 ms |
+| `peak_mib` | Peak resident memory of the Python process over the entire exercise, including fixture setup and recovery | Report only |
+
+Times measure local Python calls. Browser rendering, provider latency and file synchronization are outside the measurement. Peak RSS excludes child processes. Linux and macOS report it in MiB after platform-specific conversion. Other platforms show unavailable. Use a fresh process for every run.
+
+**Team limits** are optional. CI reads `tools/scale-budgets.yaml`. Its empty limits keep shared-runner timings advisory. For a controlled runner, [compare revisions](web.md#web-performance) first and review the limits as code. This illustrative file enables two maximums.
+
+```yaml
+version: 1
+limits:
+  refresh_ms: 100
+  peak_mib: 512
+```
+
+Pass the file with `--budgets PATH`. Without that flag no limits are enforced. Each maximum is inclusive and uses the unrounded measurement. An exceeded limit or unavailable required measurement exits 1. Unknown keys, duplicate keys, invalid values and missing configuration files exit 2. A review flag for an advisory target alone does not fail CI.
+
+**Automation** can read `dailies.scale.v1` JSON. Check `passed`, `checks` and `slowest_view`. Each check includes its observed value, configured limit, advisory target and status. `measurements.views` includes separate cold and warm sample counts, minimum, median, nearest-rank p95 and maximum in milliseconds. The report also records writes, search, event count, platform, architecture, logical CPU count and Python version. Compare runs on equivalent hardware with the same fixture and percentile method. A single result cannot establish a performance regression.
+
 ## Read locally
 
 Use a separate Python 3.13 environment for the documentation tools. Have Node.js 22 or later on PATH for the OpenCode walkthrough.

@@ -1,8 +1,10 @@
 """Standalone scale exercise. Creates a temporary event database, never the user's."""
 
+import argparse
 import io
 import json
 import statistics
+import sys
 import tempfile
 import time
 from contextlib import closing, redirect_stdout
@@ -29,9 +31,10 @@ from dailies import (
 from dailies.demo import forecast_demo
 from dailies.milestones import Project
 from dailies.storage import Store
+from tools import scale_report as scale
 
 
-def large_portfolio(path: Path) -> None:
+def large_portfolio(path: Path) -> dict:
     """Isolate read cost with 10,000 projections and one real writer."""
     store = Store(path)
     cache = web_overview.DailyCache()
@@ -95,15 +98,18 @@ def large_portfolio(path: Path) -> None:
         assert size < 16 * 1024
         print(f"10,000 dependency links, last page {elapsed_ms:.1f} ms, {size} bytes")
     warm = elapsed[1:]
+    result = scale.view(elapsed[:1], warm)
     print(
         f"10,000 summaries, one writer: cold {elapsed[0]:.1f} ms, median {statistics.median(warm):.1f} ms, "
-        f"p95 {statistics.quantiles(warm, n=20, method='inclusive')[-1]:.1f} ms"
+        f"p95 {result['warm']['p95_ms']:.1f} ms"
     )
+
+    return result
 
 
 def exercise():
     with tempfile.TemporaryDirectory() as folder:
-        large_portfolio(Path(folder) / "portfolio.db")
+        views = {"large_portfolio": large_portfolio(Path(folder) / "portfolio.db")}
         path = Path(folder) / "scale.db"
         initial = Store(path)
         with closing(initial.db) as db:
@@ -335,8 +341,9 @@ def exercise():
                 reads.append(1000 * (time.perf_counter() - start))
                 check_web_views(active=i + 1, compare=i in (0, 49))
             for query, timings in view_latencies.items():
-                warm_p95 = statistics.quantiles(timings[1:], n=20)[18]
                 samples = cold[query]
+                views[query] = scale.view(samples, timings[1:])
+                warm_p95 = views[query]["warm"]["p95_ms"]
                 print(
                     f"{query}: cold median {statistics.median(samples):.1f} ms "
                     f"({min(samples):.1f}–{max(samples):.1f}), "
@@ -376,7 +383,7 @@ def exercise():
                     "ms median",
                     round(statistics.median(values), 2),
                     "p95",
-                    round(sorted(values)[47], 2),
+                    round(scale.distribution(values)["p95_ms"], 2),
                 )
             with store.db:
                 store.db.execute("BEGIN")
@@ -411,7 +418,8 @@ def exercise():
                     assert status == 200 and len(json.dumps(payload).encode()) < 64 * 1024
                     assert len(payload["forecast"]["samples"]) == web_forecast.SAMPLE_SIZE
                     assert web.view(path, query, tag, False, forecasts=history) == (304, tag, None)
-            cold, warm = forecast_latencies[0], statistics.quantiles(forecast_latencies[1:], n=20)[18]
+            views["forecast"] = scale.view(forecast_latencies[:1], forecast_latencies[1:])
+            cold, warm = forecast_latencies[0], views["forecast"]["warm"]["p95_ms"]
             print(f"view=forecast: cold {cold:.1f} ms, update p95 {warm:.1f} ms")
             with store.db:
                 store.db.execute("BEGIN IMMEDIATE")
@@ -419,11 +427,16 @@ def exercise():
                     decisions.change(
                         store.db, f"A-{i % 1000}", i, "planner", "CLI", add=f"Decision number {i}"
                     )
-            started = time.perf_counter()
-            match = decisions.search(store.db, "Decision number 9999")
-            assert [row["key"] for row in match["items"]] == ["A-999"]
-            print(f"Search 10000 decisions and 1000 issues {(time.perf_counter() - started) * 1000:.1f} ms")
-            print("Events", store.db.execute("SELECT count(*) FROM events").fetchone()[0])
+            searches = []
+            for _ in range(21):
+                started = time.perf_counter()
+                match = decisions.search(store.db, "Decision number 9999")
+                searches.append((time.perf_counter() - started) * 1000)
+                assert [row["key"] for row in match["items"]] == ["A-999"]
+            search = scale.distribution(searches[1:])
+            print(f"Search 10000 decisions and 1000 issues p95 {search['p95_ms']:.1f} ms")
+            events = store.db.execute("SELECT count(*) FROM events").fetchone()[0]
+            print("Events", events)
         offline = Path(folder) / "offline.db"
         recovery.snapshot(path, offline)
         started = time.perf_counter()
@@ -431,6 +444,32 @@ def exercise():
         assert report["integrity"] == "quick-check passed" and not report["ready"]
         print(f"Offline storage check {(time.perf_counter() - started) * 1000:.1f} ms")
 
+    return dict(events=events, views=views, writes=scale.distribution(writes), search=search)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--budgets", type=Path, help="path to reviewed YAML limits")
+    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    args = parser.parse_args(argv)
+    if not __debug__:
+        parser.error("The scale fixture requires Python assertions. Disable optimization.")
+    try:
+        limits = scale.budgets(args.budgets) if args.budgets else {}
+    except (ValueError, OSError, RecursionError) as exc:
+        parser.error(f"Invalid scale budgets. {exc}")
+    with redirect_stdout(sys.stdout if args.format == "text" else sys.stderr):
+        report = scale.evaluate(exercise(), limits)
+    if args.format == "json":
+        print(json.dumps(report, allow_nan=False))
+    elif args.format == "markdown":
+        scale.summary(report)
+    else:
+        for name, row in report["checks"].items():
+            value = "unavailable" if row["value"] is None else f"{row['value']:.3f}"
+            print(scale.LABELS[name], value, row["status"], f"limit {row['limit']}" if row["limit"] else "")
+    return int(not report["passed"])
+
 
 if __name__ == "__main__":
-    exercise()
+    raise SystemExit(main())
