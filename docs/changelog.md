@@ -562,7 +562,7 @@ Assistants plan required checks, review and merge before reporting completion. T
 
 ### Dashboard refresh
 
-Portfolio and briefing views reuse unchanged issue summaries while updating live timers.
+Portfolio counts tasks and statuses in one pass per project. Portfolio and Briefing reuse unchanged summaries and keep timers current.
 
 `dailies web`
 

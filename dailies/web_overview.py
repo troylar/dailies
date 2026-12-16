@@ -23,13 +23,12 @@ DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remainin
 def next_items(rows, now):
     """Use the same attention rules as the CLI, showing one reason per issue."""
     seen = set()
-    by_key = {row["key"]: row for row in rows}
-    for item in reports.attention_items(rows, now):
+    for item in reports.attention_items(rows, now, include_title=True):
         key = item["key"]
         if key in seen:
             continue
         seen.add(key)
-        yield {**item, "title": by_key[key]["title"]}
+        yield item
     for row in rows:
         if row["key"] not in seen and row["status"] == "paused":
             yield {
@@ -87,16 +86,24 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
         "focus": list(islice(next_items(grouped.get(project, rows), now), MAX_ITEMS)),
     }
     for name, members in sorted(grouped.items(), key=lambda pair: pair[0].casefold()):
+        done = total = active = blocked = delivered = 0
+        for row in members:
+            done += row["done"]
+            total += row["total"]
+            status = row["status"]
+            blocked += status in ("blocked", "waiting")
+            active += status == "active"
+            delivered += status == "delivered"
         result["projects"].append(
-            {
-                "name": name,
-                "issues": len(members),
-                "done": sum(row["done"] for row in members),
-                "total": sum(row["total"] for row in members),
-                "blocked": sum(row["status"] in ("blocked", "waiting") for row in members),
-                "active": sum(row["status"] == "active" for row in members),
-                "delivered": sum(row["status"] == "delivered" for row in members),
-            }
+            dict(
+                name=name,
+                issues=len(members),
+                done=done,
+                total=total,
+                blocked=blocked,
+                active=active,
+                delivered=delivered,
+            )
         )
     if project and project in grouped:
         model = milestone_report()
@@ -212,7 +219,7 @@ class DailyCache:
             nonlocal remaining
             if len(current) >= SUMMARY_CAPACITY or len(body) > 4096:
                 return json.loads(body)
-            size = len(body.encode("utf-8"))
+            size = len(body) if body.isascii() else len(body.encode("utf-8"))
             if size > remaining:
                 return json.loads(body)
             remaining -= size

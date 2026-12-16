@@ -259,6 +259,45 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_portfolio_counts_status_once_and_preserves_focus_order(self):
+        class CountedRow(dict):
+            reads = 0
+
+            def __getitem__(self, key):
+                if key == "status":
+                    self.reads += 1
+                return super().__getitem__(key)
+
+        rows = [
+            CountedRow(project="Portal", key=str(n), status=status, done=n, total=5)
+            for n, status in enumerate(("delivered", "blocked", "waiting", "active", "ready"))
+        ]
+        with patch.object(web.web_overview, "next_items", return_value=iter(())):
+            overview = web.web_overview.portfolio_data(rows, "", 100, None, None)
+        self.assertEqual(
+            overview["projects"],
+            [dict(name="Portal", issues=5, done=10, total=25, blocked=2, active=1, delivered=1)],
+        )
+        self.assertEqual([row.reads for row in rows], [1] * 5)
+
+        store = Store(self.path)
+        with closing(store.db):
+            for key in ("Z", "A"):
+                store.write(key, "plan", "Sam", title="Issue " + key, project="Portal", now=100)
+            store.write("B", "plan", "Sam", title="Issue B", project="Other", now=101)
+        cache = web.web_overview.DailyCache()
+
+        def focus(at, project=""):
+            result = web.view(
+                self.path, "view=portfolio&project=" + project, None, True, daily=cache, sample_time=at
+            )
+            return [item["title"] for item in result[2]["overview"]["focus"]]
+
+        self.assertEqual(focus(86499), [])
+        self.assertEqual(focus(86500), ["Issue A", "Issue Z"])
+        self.assertEqual(focus(86501), ["Issue A", "Issue Z", "Issue B"])
+        self.assertEqual(focus(86501, "Other"), ["Issue B"])
+
     def test_portfolio_larger_than_summary_cache_still_reuses_rows(self):
         cache = web.web_overview.DailyCache()
         store = Store(self.path)
@@ -292,6 +331,21 @@ class WebTests(unittest.TestCase):
             )
             self.assertEqual(current["projects"][0]["total"], 7)
             self.assertEqual(len(cache._summaries), limit + 1)
+
+    def test_summary_budget_counts_encoded_bytes_for_non_ascii_titles(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("P", "plan", "Sam", title="Café")
+            with db:
+                db.execute("UPDATE summaries SET body=json_set(body,'$.title','Café')")
+            body = db.execute("SELECT body FROM summaries").fetchone()[0]
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", len(body)):
+                self.assertEqual(cache.summaries(store, ())[0]["P"]["title"], "Café")
+                self.assertFalse(cache._summaries)
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", len(body.encode())):
+                cache.summaries(store, ())
+                self.assertIn(body, cache._summaries)
 
     def test_summary_budget_and_oversized_entries(self):
         cache = web.web_overview.DailyCache()

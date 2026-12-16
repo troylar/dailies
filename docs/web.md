@@ -367,6 +367,8 @@ The portfolio and briefing views read the current SQLite snapshot on each change
 
 The server keeps a single index of unchanged summaries from the latest scan. It admits up to 12,288 summaries, each at most 4,096 characters, with a combined limit of 8 MiB of UTF-8 source text. Decoded Python objects and concurrent requests use additional memory. Larger rows and overflow are decoded on demand. An identical revision with different text is always decoded again.
 
+Portfolio tallies tasks and statuses together for each project. Portfolio and Briefing read titles directly from issues that need attention. Refreshes still check current summary content and recalculate time-sensitive states, even when only the clock changes.
+
 The scale exercise also checks 10,000 synthetic summaries in a separate database with one real issue receiving updates. It compares the first and last warm responses with fresh reads, verifies unchanged requests and reports latency across 20 warm updates.
 
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.

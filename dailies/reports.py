@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from operator import itemgetter
 
 from . import roadmap
 from .observations import Observations
@@ -378,26 +379,27 @@ def choose(cache, active, t, users=None, *, preserve_order=False):
             )
         ):
             rows.append(d)
-    return rows if preserve_order else sorted(rows, key=lambda r: -r["updated"])
+    return rows if preserve_order else sorted(rows, key=itemgetter("updated"), reverse=True)
 
 
-def attention_items(rows, t, mine=None):
+def attention_items(rows, t, mine=None, *, include_title: bool = False):
     """Derive actionable observations from the current summaries, including clock-only changes."""
     items = []
     for r in rows:
 
         def add(kind, text, since, priority=1, *, row=r):
-            items.append(
-                dict(
-                    key=row["key"],
-                    project=row["project"],
-                    kind=kind,
-                    text=text,
-                    since=since,
-                    seconds=max(0, t - since),
-                    priority=priority,
-                )
+            item = dict(
+                key=row["key"],
+                project=row["project"],
+                kind=kind,
+                text=text,
+                since=since,
+                seconds=max(0, t - since),
+                priority=priority,
             )
+            if include_title:
+                item["title"] = row["title"]
+            items.append(item)
 
         if mine:
             for wait in r.get("requests", []):
@@ -411,7 +413,7 @@ def attention_items(rows, t, mine=None):
             continue
         delivered = r["status"] == "delivered"
         gate = r.get("gate")
-        pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else set()
+        pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else ()
         for p in r["prs"]:
             status = p["status"]
             if "changes_since" in p and status != "closed":
