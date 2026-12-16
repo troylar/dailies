@@ -464,6 +464,55 @@ grant, unavailable folder or concurrent append can interrupt a check.
 Review the cause and run it again. Keep the outbox and grant private.
 There is no browser view of these files.
 
+### Suspend an offline publisher
+
+If the sync folder is unavailable, you can stop **one existing stream on this
+publisher** and keep the encrypted queue for review. You need the exact
+previous enabled grant and an independently approved disabled replacement
+for the same participants. Keep both local files outside the exchange.
+This command requires no signing key, recipient key or folder access.
+
+1. Verify the replacement with the team operator through a trusted channel.
+   Its epoch must be higher and `enabled` must be false. Only the epoch,
+   enabled flag and expiration can differ. The files are local trust inputs.
+   Dailies does not authenticate the person who supplied them.
+2. Select the publisher's database with DAILIES_DB. Preview the change.
+
+    ```sh
+    dailies team-suspend --previous active.yaml --grant disabled.yaml --json
+    ```
+
+3. Check the project, exchange, stream, proposed epoch and number of retained
+   batches. If authorized, repeat the command with the confirmation value
+   from this preview.
+
+    ```sh
+    dailies team-suspend --previous active.yaml --grant disabled.yaml --confirm TOKEN
+    ```
+
+A preview leaves publication unchanged. Confirmation updates the stored
+grant for this stream only. It works while workspace sharing is paused and
+leaves that hold in place. Earlier grants can no longer send or replay from
+this publisher. A write that committed before the suspension may already
+have created a file. Existing folder copies, backups and other devices are
+unaffected. Distribute the current decision independently to each device.
+Receivers must reconcile it separately with `team-receive`.
+
+The JSON schema is `dailies.team-suspension.v1`. A preview returns
+`status=preview` and a confirmation token. A successful application returns
+`status=suspended` and `changed=true`. Repeating it reports no change.
+For an already suspended stream, `previous_epoch` is null because the
+stored decision only confirms the current epoch. If a batch arrives, the
+grant changes or you select a different workspace path, preview again.
+A token helps check your selection. It does not grant permissions.
+
+**Before resuming**, preserve any required evidence. The next higher
+authorized grant applied through `team-send` replaces this stream's queue.
+A restored backup may predate the suspension. Keep sharing paused while
+you verify the latest membership and reconcile the restored state. If
+the previous grant is unavailable, keep the publisher paused and recover
+the approved files with your team.
+
 ### Inspect received issues
 
 With DAILIES_DB still set to the receiving vault, read the latest stored

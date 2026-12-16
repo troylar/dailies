@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](docs/recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Offline suspension
+
+Stop a configured publisher stream while its folder is offline. Preview the change and keep queued updates for review.
+
+`dailies team-suspend --help`
+
+[Suspend a publisher](docs/team-dashboard.md#suspend-an-offline-publisher) · [#304](https://github.com/troylar/dailies/issues/304)
+
 ### Outbox check
 
 Find missing or changed progress files before replaying an update. Check the local folder without sending anything.

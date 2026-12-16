@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 103 commands with `dailies` or `python -m dailies`.
+Use these 104 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -901,6 +901,16 @@ dailies team-outbox [-h] --grant GRANT --folder FOLDER [--start START] [--json]
 ```
 
 [Check queued files](team-dashboard.md#check-queued-files)
+
+### team-suspend
+
+Preview or apply a disabled grant on one offline publisher.
+
+```text
+dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--confirm CONFIRM] [--json]
+```
+
+[Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)
 
 ### team-progress
 

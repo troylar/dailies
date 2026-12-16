@@ -64,6 +64,7 @@ RELEASES = [
             "Interrupted timers": 226,
             "Withdrawal checkpoint": 234,
             "Publisher migration": 232,
+            "Offline suspension": 304,
             "Outbox check": 302,
             "Stream progress": 300,
             "Folder watcher": 230,
@@ -338,6 +339,11 @@ RELEASES = [
                 "Publisher migration",
                 "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
                 "dailies vault-import --help",
+            ),
+            (
+                "Offline suspension",
+                "Stop a configured publisher stream while its folder is offline. Preview the change and keep queued updates for review.",
+                "dailies team-suspend --help",
             ),
             (
                 "Outbox check",

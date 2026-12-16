@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-outbox team-progress events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-outbox team-suspend team-progress events hook receipt subscription writer record observe",
 }
 
 
@@ -177,6 +177,13 @@ Start here
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
     send.add_argument("--json", action="store_true")
+    suspend = sub.add_parser(
+        "team-suspend", help="Preview or apply a disabled grant on one offline publisher"
+    )
+    suspend.add_argument("--previous", type=clean, required=True, help="previous enabled grant file")
+    suspend.add_argument("--grant", type=clean, required=True, help="newer disabled grant file")
+    suspend.add_argument("--confirm", type=clean, help="token from the reviewed preview")
+    suspend.add_argument("--json", action="store_true")
     outbox = sub.add_parser(
         "team-outbox", help="Check queued progress files in a local folder without sending"
     )
@@ -907,6 +914,10 @@ def main(args):
         )
         policy_cli.show(result, as_json)
         return 0
+    if action == "team-suspend":
+        from . import team_suspension
+
+        return team_suspension.display(team_suspension.command(path, **opts), as_json)
     if action == "team-outbox":
         from . import team_outbox
 
