@@ -266,6 +266,15 @@ def scan(folder, grant, recipient):
 
 def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None):
     """Reconcile membership, then atomically apply authenticated observations."""
+
+    def check_authority() -> None:
+        # Both transactions can replace stored state, even when no file is delivered.
+        if authority is not None:
+            require(
+                team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
+                "Receiver grant changed during delivery. Run again with the current grant.",
+            )
+
     scope = contract(grant)
     require(recipient[2] == grant["recipient"], "Select the granted recipient key.")
     if file:
@@ -279,6 +288,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             return {"status": "retired"}
         tables(db)
         cursor, dispute = admit(db, scope, grant)
+        check_authority()
         if not grant["enabled"] or grant["expires"] <= time.time():
             return {"status": "suspended", "cursor": cursor}
 
@@ -311,12 +321,6 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             )
         ahead = team_progress.horizon(db, scope)
         team_progress.refresh(db, scope, grant, cursor)
-        if authority is not None:
-            require(
-                team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
-                "Receiver grant changed during delivery. Run again with the current grant.",
-            )
-        require(grant["expires"] > time.time(), "Expired progress grant.")
         db.execute("UPDATE progress_streams SET cursor=?,dispute=? WHERE scope=?", (cursor, dispute, scope))
         pending = db.execute(
             "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
@@ -346,6 +350,8 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
                 advanced=max(0, cursor - before),
                 missing=cursor + 1 if result["status"] == "gap" else None,
             )
+        check_authority()
+        require(grant["expires"] > time.time(), "Expired progress grant.")
         return result
 
 

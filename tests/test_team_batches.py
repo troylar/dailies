@@ -434,6 +434,75 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.accept(self.three)["dispute"], 3)
         self.assertEqual(self.db.execute("SELECT count(*) FROM progress_events").fetchone()[0], 2)
 
+    def test_replaced_membership_does_not_discard_history(self):
+        self.accept(self.one)
+        self.accept(self.three)
+        path = self.root / "grant.yaml"
+        path.write_text(json.dumps(self.grant))
+
+        def state():
+            return {
+                name: self.db.execute(f"SELECT * FROM {name} ORDER BY rowid").fetchall()
+                for name in (
+                    "progress_streams",
+                    "progress_events",
+                    "progress_batches",
+                    "progress_counts",
+                    "progress_heads",
+                )
+            }
+
+        before = state()
+        for enabled in (False, True):
+            replacement = dict(self.grant, epoch=2, enabled=enabled)
+            raw = json.dumps(replacement).encode()
+            with self.assertRaisesRegex(Error, "grant changed"):
+                team_batches.receive(self.db, replacement, self.receiver, authority=(path, raw))
+            self.assertEqual(state(), before)
+        self.assertEqual(self.accept(self.two)["cursor"], 3)
+
+    def test_changed_grant_during_scan_keeps_only_confirmed_membership(self):
+        self.accept(self.one)
+        replacement = dict(self.grant, epoch=2)
+        path = self.root / "grant.yaml"
+        raw = json.dumps(replacement).encode()
+        path.write_bytes(raw)
+
+        def replace_during_scan(*args):
+            path.write_text(json.dumps(dict(replacement, epoch=3, enabled=False)))
+            return [], 0
+
+        with (
+            patch.object(team_batches, "scan", side_effect=replace_during_scan),
+            self.assertRaisesRegex(Error, "grant changed"),
+        ):
+            team_batches.receive(
+                self.db, replacement, self.receiver, folder=self.root, authority=(path, raw)
+            )
+        self.assertEqual(self.db.execute("SELECT epoch,cursor FROM progress_streams").fetchall(), [(2, 0)])
+        self.assertEqual(self.db.execute("SELECT * FROM progress_counts").fetchall(), [])
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.accept(self.two)
+
+    def test_grant_changes_while_finalizing_cursor(self):
+        self.accept(self.one)
+        path = self.root / "grant.yaml"
+        raw = json.dumps(self.grant).encode()
+        path.write_bytes(raw)
+
+        def suspend():
+            path.write_text(json.dumps(dict(self.grant, epoch=2, enabled=False)))
+
+        self.db.create_function("suspend", 0, suspend)
+        self.db.execute("""CREATE TEMP TRIGGER replace_grant AFTER UPDATE OF cursor
+                        ON progress_streams BEGIN SELECT suspend(); END""")
+        with self.assertRaisesRegex(Error, "grant changed"):
+            team_batches.receive(
+                self.db, self.grant, self.receiver, self.seal(self.two), authority=(path, raw)
+            )
+        self.assertEqual(self.db.execute("SELECT cursor FROM progress_streams").fetchall(), [(1,)])
+        self.assertEqual(self.db.execute("SELECT position FROM progress_batches").fetchall(), [(1,)])
+
     def test_scope_sequence_and_membership(self):
         with self.assertRaisesRegex(Error, "Unreadable"):
             team_batches.receive(self.db, self.grant, self.receiver, b"{")

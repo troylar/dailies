@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Membership changes": (
+            "Recover after a grant change",
+            "team-dashboard.md#recover-after-a-grant-change",
+        ),
         "Offline comparison": ("Compare offline positions", "team-dashboard.md#compare-offline-positions"),
         "Snapshot recovery": (
             "Check the last report",

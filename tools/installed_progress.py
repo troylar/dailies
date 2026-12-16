@@ -125,6 +125,28 @@ def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str
     disabled = root / "disabled.yaml"
     updated = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
     disabled.write_text(json.dumps(updated), encoding="utf-8")
+    # The disconnected copy still has the original grant. Only the receiver has
+    # learned about the suspension. A queued replay and fresh work both arrive.
+    revoked = ["--grant", str(disabled), "--recipient-key", reader]
+    assert read(receiver, "team-receive", *revoked)["status"] == "suspended"
+    returned = root / "returning"
+    returned.mkdir()
+    run(branch, "add", "APP-1", "Work completed offline")
+    for selection in (("--replay", "1"), ("--issue", "APP-1")):
+        delivery = read(branch, "team-send", *authority, *keys, "--folder", str(returned), *selection)
+        incoming = ["--file", delivery["file"]]
+        assert read(receiver, "team-receive", *revoked, *incoming)["status"] == "suspended"
+        try:
+            run(receiver, "team-receive", *receive, *incoming)
+        except subprocess.CalledProcessError as exc:
+            assert "Stale or conflicting stream grant" in exc.stderr
+        else:
+            raise AssertionError("Receiver accepted an earlier membership epoch")
+        with closing(Store(receiver, read_only=True).db) as db:
+            assert db.execute("SELECT epoch,cursor FROM progress_streams").fetchall() == [(2, 0)]
+            assert db.execute("SELECT count(*) FROM progress_events").fetchone() == (0,)
+        assert local_history() == original
+
     suspend = ["team-suspend", "--previous", str(grant), "--grant", str(disabled)]
     confirmation = read(publisher, *suspend)["confirmation"]
     run(publisher, *suspend, "--confirm", confirmation)
@@ -155,6 +177,7 @@ def main() -> None:
             exchange(root, root / "publisher.db", receiver, invoke)
         finally:
             vault.backend().delete_password(vault.SERVICE, file.stem)
+    print("Suspended receiver held both replay and new work from the disconnected copy.")
     print("Protected delivery 3, 1, 2, 2 converged after restarts. Old send and replay refused.")
 
 

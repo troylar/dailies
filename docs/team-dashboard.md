@@ -991,9 +991,29 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./ex
 
 The command examines top-level `progress-*.json` files once, verifies their
 contents and orders them by authenticated position. Other names and nested
-files stay outside the scan. Repeating a scan is safe. A changed grant at
-commit time rolls back the scan. A newly reconciled membership epoch still
-takes effect independently.
+files stay outside the scan. Repeating a scan is safe.
+
+### Recover after a grant change
+
+If the receiver reports a changed grant, stop and confirm the current file
+and epoch with your team. Check the selected receiving vault before retrying.
+Do not put an older grant back to recover a previous view.
+
+The receiver reads the local grant again at the end of each transaction.
+
+- **Membership check.** If the grant differs at this check, the receiver
+  rolls back the proposed membership change and retains the prior records.
+- **Delivery check.** If it differs here, the receiver rolls back the incoming
+  batches and their progress. An already confirmed membership change remains
+  in force, even if the resulting view is empty.
+
+These checks compare the file at specific moments. They cannot lock an
+external file through a database commit. Distribute decisions through your
+approved channel. An offline publisher can still queue work until it learns
+about the change. Once the receiver records a higher disabled epoch, neither
+fresh work nor a replay from the old grant advances that receiver.
+
+### Read the scan result
 
 | Receipt field | How to use it |
 | --- | --- |

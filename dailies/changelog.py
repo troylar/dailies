@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev5",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep progress when a grant changes",
+        issues={"Membership changes": 331},
+        changes=[
+            (
+                "Membership changes",
+                "The receiver checks your local grant before saving membership and again before saving work. If the file changed, confirm the current grant before retrying.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev4",
         date="2026-12-16",
         status="Preview",

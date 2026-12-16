@@ -56,7 +56,12 @@ temporary folder. No files from this rehearsal are uploaded.
 | 2 again | 3 | Identical progress, three distinct observations |
 | Conflicting 2, then 3 | 1 | Hold both later positions and preserve the local issue |
 
-The publisher then confirms a higher disabled epoch. Sending new work and
+The receiver records a higher disabled epoch while a separate publisher
+copy is offline. That copy can still produce a replay and new work. The
+receiver must hold both, reject an earlier grant after restart, and keep its
+local issue and event history intact.
+
+The original publisher then confirms a higher disabled epoch. Sending new work and
 replaying a queued batch with the old grant must both fail without changing
 the folder. The check runs separately on each host. It does not establish
 cross-host encrypted delivery, protection of the publisher database at rest,

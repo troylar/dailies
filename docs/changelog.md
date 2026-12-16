@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev5 · Preview
+
+**Keep progress when a grant changes** · 2026-12-16
+
+### Membership changes
+
+The receiver checks your local grant before saving membership and again before saving work. If the file changed, confirm the current grant before retrying.
+
+`dailies team-receive --help`
+
+[Recover after a grant change](team-dashboard.md#recover-after-a-grant-change) · [#331](https://github.com/troylar/dailies/issues/331)
+
 ## 0.5.1.dev4 · Preview
 
 **Find a missing team update** · 2026-12-16
