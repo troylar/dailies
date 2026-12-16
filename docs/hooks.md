@@ -82,6 +82,43 @@ dailies subscription revoke cart-watch
 
 **Trust boundary.** These controls apply to this subscription interface only. Names and operator labels do not authenticate people. A trusted reader with shell or database access may have other ways to read data. A workspace pause cannot recall a page already read. Metadata reveals identifiers, timing and sequence gaps. Operator labels and cursor state are retained locally. Acknowledgments do not prove external processing or deletion. Protected workspaces disable this interface.
 
+### Read current task counts
+
+A dashboard can display progress immediately, even when no new event has
+arrived. Only an operator creating a subscription for **one existing issue**
+can enable `--counts`. This grants visibility into all current task counts,
+including work before creation and changes outside the selected event kinds.
+Review that extra visibility first. Existing subscriptions stay metadata-only.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create cart-counts --project Dispatch --feature API-12 --kind add --kind done --minutes 60 --counts
+dailies subscription status cart-counts --json
+dailies subscription counts cart-counts --json
+dailies subscription revoke cart-counts
+```
+
+An empty plan returns the following result.
+
+```json
+{"schema":"dailies.subscription-counts.v1","done":0,"total":0,"delivery":"unknown"}
+```
+
+Show **No tasks** for a zero total. Count leaf tasks once. When all are
+done, delivery still reads `unknown`. This view omits titles, notes, links,
+identities, timestamps, issue keys and revisions. Each call reads current
+counts, independently of pending pages. It never acknowledges a page.
+
+Read once at startup, then refresh when processing changes. The event kinds
+above are examples. Other actions can change scope, so also refresh periodically.
+Serialize refreshes to avoid displaying an older response after a newer one.
+Do not add counts from successive reads. A count is a snapshot, not a delta.
+
+Check `counts: true` on the grant with an updated CLI. A missing field means
+no confirmed permission. On failure, hide cached counts and check the grant,
+publication hold and workspace summary. Never fall back to reading the full
+issue. The subscription trust boundary above still applies.
+
 ## Post a progress note
 
 Give a **trusted local tool** permission through this interface to add plain notes to one issue for a limited time. For example, a build runner can report a test result after a lost response without adding it twice. This does not change task state, pass a gate or start a timer.

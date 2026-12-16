@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.5.1.dev29 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.5.1.dev30 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 
@@ -15,7 +15,7 @@ If you installed 0.5.0, start with [the 0.5 features](#added-in-05). The options
 | Who else depends on this? | [Trace a dependency](hierarchy.md#trace-a-dependency) or [compare selected team reports](team-dashboard.md#rank-dependency-impact). Check freshness and confirm the match. |
 | How far is my branch from its target? | [Compare committed work](repository-status.md#compare-a-local-branch) against a cached branch before opening a PR. |
 | Which PR is open for this branch? | [Find open pull requests](repository-status.md#find-open-pull-requests) by repository, then explicitly refresh the selected PR for an issue. |
-| How can a script report work? | [Read local changes](hooks.md#poll-a-local-subscription) or [post a scoped progress note](hooks.md#post-a-progress-note). Both run locally. |
+| How can a script report work? | [Read local changes](hooks.md#poll-a-local-subscription), [check approved counts](hooks.md#read-current-task-counts) or [post a scoped progress note](hooks.md#post-a-progress-note). These commands run locally. |
 
 ## Five issues, one launch
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from . import privacy, sharing, subscriptions, withdrawals
 from .display import clock
+from .subscriptions import revision
 from .tracker import Error, require
 
 SCHEMA = "dailies.writer.v1"
@@ -61,20 +62,6 @@ def load(db, name: str) -> dict | None:
 
 def save(db, item: dict) -> None:
     db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", (PREFIX + item["name"], json.dumps(item)))
-
-
-def revision(db, project: str, feature: str) -> int | None:
-    """Read both ends of the indexed event history, independent of cached summaries."""
-    row = db.execute(
-        """
-        SELECT (SELECT seq FROM events WHERE feature=? ORDER BY seq DESC LIMIT 1)
-        FROM (SELECT event FROM events WHERE feature=? ORDER BY seq LIMIT 1)
-        WHERE json_valid(event) AND json_extract(event,'$.kind')='plan'
-          AND json_extract(event,'$.key')=? AND json_extract(event,'$.project')=?
-        """,
-        (feature, feature, feature, project),
-    ).fetchone()
-    return row[0] if row else None
 
 
 def manage(store, operator: str, operation: str, name: str, **opts) -> dict:

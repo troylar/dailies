@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Scoped task counts": ("Read current task counts", "hooks.md#read-current-task-counts"),
         "Running tool visibility": (
             "Track regular assistant sessions",
             "assistants.md#track-regular-assistant-sessions",

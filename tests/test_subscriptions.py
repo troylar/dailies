@@ -115,8 +115,90 @@ class Subscriptions(unittest.TestCase):
             self.create()
         self.assertIn("After processing", self.cli("subscription", "read", "another"))
 
+    def test_counts_are_separate_from_the_pending_page(self):
+        grant = self.create("panel", "--feature", "A", "--counts")
+        self.assertIs(grant["counts"], True)
+        expected = dict(schema="dailies.subscription-counts.v1", done=0, total=0, delivery="unknown")
+        self.assertEqual(self.call("counts", "panel"), expected)
+        self.assertIn("Current task counts allowed", self.cli("subscription", "list"))
+        self.note()
+        page = self.call("read", "panel")
+        self.cli("add", "A", "Private parent")
+        self.cli("add", "A", "Private child", "--parent", "1")
+        self.cli("done", "A", "2")
+        self.cli("add", "B", "Other project")
+        self.cli("add", "C", "Other issue")
+        self.note()
+        expected.update(done=1, total=1)
+        before = self.call("status", "panel")
+        with patch.object(Store, "read", side_effect=AssertionError("Unexpected history replay")):
+            self.assertEqual(self.call("counts", "panel"), expected)
+        self.assertEqual(
+            self.cli("subscription", "counts", "panel").strip(), "1 of 1 tasks done · Delivery unknown"
+        )
+        self.assertEqual(self.call("status", "panel"), before)
+        self.assertEqual(self.call("read", "panel"), page)
+        self.call("ack", "panel", page["receipt"])
+        self.cli("add", "A", "Expanded scope")
+        self.assertEqual(self.call("counts", "panel"), dict(expected, total=2))
+
+    def test_counts_require_explicit_current_permission(self):
+        from dailies import subscriptions
+
+        for feature in ("B", "unknown"):
+            with self.assertRaisesRegex(Error, "Counts unavailable"):
+                self.create("panel", "--feature", feature, "--counts")
+        with self.assertRaisesRegex(Error, "one existing"):
+            self.create("panel", "--counts")
+        self.assertNotIn("counts", self.create("old", "--feature", "A"))
+        with self.assertRaisesRegex(Error, "unavailable"):
+            self.call("counts", "old")
+        grant = self.create("panel", "--feature", "A", "--counts")
+        with (
+            patch.object(self.store, "clock", side_effect=[grant["expires"] - 1, grant["expires"]]),
+            self.assertRaisesRegex(Error, "expired during"),
+        ):
+            subscriptions.apply(self.store, "Sam", "counts", name="panel")
+        with (
+            patch.object(self.store, "clock", return_value=grant["expires"]),
+            self.assertRaisesRegex(Error, "unavailable"),
+        ):
+            subscriptions.apply(self.store, "Sam", "counts", name="panel")
+        with (
+            patch("dailies.cli.vault.selected", return_value=True),
+            self.assertRaisesRegex(Error, "protected"),
+        ):
+            self.call("counts", "panel")
+        stop = json.loads(self.cli("sharing", "pause", "--json"))["reference"]
+        with self.assertRaisesRegex(Error, "paused"):
+            self.call("counts", "panel")
+        self.cli("sharing", "resume", stop)
+        self.call("revoke", "panel")
+        with self.assertRaisesRegex(Error, "unavailable"):
+            self.call("counts", "panel")
+
+    def test_counts_withhold_stale_or_inconsistent_projections(self):
+        self.create("panel", "--feature", "A", "--counts")
+        db = self.store.db
+        for assignment in (
+            "revision=0",
+            "body='{}'",
+            "body=json_set(body,'$.done',2)",
+            "body=json_set(body,'$.key','C')",
+            "body=json_set(body,'$.total',json('true'))",
+        ):
+            with db:
+                db.execute(f"UPDATE summaries SET {assignment} WHERE feature='A'")
+            with self.assertRaisesRegex(Error, "Counts unavailable"):
+                from dailies import subscriptions
+
+                subscriptions.apply(self.store, "Sam", "counts", name="panel")
+            with db:
+                self.store.publish(self.store.read("A"), 1)
+            self.assertEqual(self.call("counts", "panel")["total"], 0)
+
     def test_restore_invalidates_old_grant(self):
-        self.create()
+        self.create("refresh", "--feature", "A", "--counts")
         self.note()
         token = self.call("read", "refresh")["receipt"]
         snapshot = self.home / "copy.db"
@@ -131,6 +213,8 @@ class Subscriptions(unittest.TestCase):
                 self.call("ack", "refresh", token)
             with self.assertRaisesRegex(Error, "unavailable"):
                 self.call("read", "refresh")
+            with self.assertRaisesRegex(Error, "unavailable"):
+                self.call("counts", "refresh")
             self.create("new")
             self.assertIn("Caught up", self.cli("subscription", "read", "new"))
 

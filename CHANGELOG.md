@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev30 · Preview
+
+**Check progress without reading issue details** · 2026-12-16
+
+### Scoped task counts
+
+An operator can allow one local subscription to read current task counts for one issue. Existing subscriptions keep their permissions.
+
+`dailies subscription counts --help`
+
+[Read current task counts](docs/hooks.md#read-current-task-counts) · [#404](https://github.com/troylar/dailies/issues/404)
+
 ## 0.5.1.dev29 · Preview
 
 **Keep running tools in view** · 2026-12-16

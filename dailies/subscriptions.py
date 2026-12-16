@@ -10,6 +10,7 @@ from .tracker import require
 
 PREFIX = "subscription.v1:"
 SCHEMA = "dailies.subscription.v1"
+COUNTS = "dailies.subscription-counts.v1"
 PAGE = 250
 
 
@@ -20,6 +21,7 @@ def register(sub, clean):
         ("create", "Start a new metadata subscription after the current event"),
         ("list", "Inspect up to 50 local subscriptions"),
         ("status", "Inspect scope and last acknowledgment"),
+        ("counts", "Read current task counts for one approved issue without advancing the page"),
         ("read", "Read the next page or repeat the pending page"),
         ("ack", "Acknowledge a page after processing it"),
         ("revoke", "Permanently close this subscription"),
@@ -33,6 +35,11 @@ def register(sub, clean):
             p.add_argument("--project", required=True, type=clean)
             p.add_argument("--kind", required=True, action="append", type=clean)
             p.add_argument("--feature", type=clean)
+            p.add_argument(
+                "--counts",
+                action="store_true",
+                help="also allow current task counts for this existing issue",
+            )
             p.add_argument("--minutes", type=int, required=True, help="valid for 1–1440 minutes")
         if op == "ack":
             p.add_argument("receipt", type=clean)
@@ -76,7 +83,40 @@ def summary(item: dict, now: float, restore: str | None) -> dict:
             "acknowledged",
         )
     }
+    if item.get("counts") is True:
+        public["counts"] = True
     return dict(public, status=state(item, now, restore), pending=item["pending"] is not None)
+
+
+def revision(db, project: str, feature: str) -> int | None:
+    """Read both ends of the indexed event history, independent of cached summaries."""
+    row = db.execute(
+        """
+        SELECT (SELECT seq FROM events WHERE feature=? ORDER BY seq DESC LIMIT 1)
+        FROM (SELECT event FROM events WHERE feature=? ORDER BY seq LIMIT 1)
+        WHERE json_valid(event) AND json_extract(event,'$.kind')='plan'
+          AND json_extract(event,'$.key')=? AND json_extract(event,'$.project')=?
+        """,
+        (feature, feature, feature, project),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def task_counts(db, project: str, feature: str) -> dict:
+    """Check the source project and revision before using the indexed projection."""
+    unavailable = "Counts unavailable. Check the project, issue and summary."
+    current = revision(db, project, feature)
+    row = db.execute(
+        """SELECT json_extract(body, '$.done', '$.total')
+           FROM summaries WHERE feature=? AND project=? AND revision=?
+           AND json_valid(body) AND json_extract(body, '$.key')=?
+           AND json_extract(body, '$.project')=?""",
+        (feature, project, current, feature, project),
+    ).fetchone()
+    require(row, unavailable)
+    done, total = json.loads(row[0])
+    require(type(done) is int and type(total) is int and 0 <= done <= total, unavailable)
+    return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
 
 
 def page(store, item: dict, operation: str, receipt: str | None) -> dict:
@@ -124,10 +164,11 @@ def apply(
     kind=None,
     minutes=None,
     receipt=None,
+    counts=False,
 ) -> dict:
     require(not store.workspace, "Subscriptions are unavailable for protected workspaces.")
     db = store.db
-    inspecting = operation in ("list", "status")
+    inspecting = operation in ("list", "status", "counts")
     with db:
         db.execute("BEGIN" if inspecting else "BEGIN IMMEDIATE")
         now = store.clock()
@@ -157,6 +198,9 @@ def apply(
                 len(kind) <= 32 and all(len(v) <= 128 for v in (name, project, feature or "", *kind)),
                 "Use at most 32 kinds and labels up to 128 characters.",
             )
+            if counts:
+                require(feature, "Choose one existing --feature for --counts.")
+                task_counts(db, project, feature)
             item = dict(
                 name=name,
                 project=project,
@@ -173,6 +217,8 @@ def apply(
                 last=None,
                 acknowledged=None,
             )
+            if counts:
+                item["counts"] = True
         else:
             require(row, "Unknown subscription. Check subscription list.")
             item = json.loads(row[0])
@@ -185,10 +231,19 @@ def apply(
                     state(item, now, restore) == "active",
                     "Subscription unavailable. Check expiry, revocation and restore status.",
                 )
-                extra = page(store, item, operation, receipt)
+                if operation == "counts":
+                    require(
+                        item.get("counts") is True and item["name"] == name and item["feature"],
+                        "Current counts are unavailable for this subscription.",
+                    )
+                    extra = task_counts(db, item["project"], item["feature"])
+                else:
+                    extra = page(store, item, operation, receipt)
                 require(
                     state(item, store.clock(), restore) == "active", "Subscription expired during scan."
                 )
+                if operation == "counts":
+                    return extra
         result = dict(schema=SCHEMA, publication_paused=paused, **summary(item, now, restore), **extra)
         if operation in ("read", "ack"):
             del result["created_by"], result["revoked_by"]
@@ -204,6 +259,9 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
     if as_json:
         print(json.dumps(result, allow_nan=False))
         return
+    if result["schema"] == COUNTS:
+        print(f"{result['done']} of {result['total']} tasks done · Delivery unknown")
+        return
     if result["publication_paused"]:
         print("Publication paused · reads and acknowledgments unavailable")
     for item in result.get("items", [result]):
@@ -218,6 +276,8 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
             "·",
             ", ".join(item["kinds"]),
         )
+        if item.get("counts"):
+            print("  Current task counts allowed")
         print(
             "  Cursor through",
             item["scanned_through"],
