@@ -332,6 +332,10 @@ class Subscriptions(unittest.TestCase):
         self.assertEqual(self.store.db.execute("PRAGMA data_version").fetchone(), before)
         self.assertEqual(self.call("read", "first"), page)
         self.assertEqual(self.call("rollup", *(["empty"] * 25))["without_tasks"], 1)
+        self.assertEqual(
+            self.cli("subscription", "rollup", "empty"),
+            "Issues: 1 · Without tasks: 1\nNo tasks · Delivery unknown\n",
+        )
         with self.assertRaisesRegex(Error, "1–25"):
             self.call("rollup", *(["first"] * 26))
 
