@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev39",
+        date="2026-12-16",
+        status="Preview",
+        title="Verify encrypted archive receipts",
+        issues={"Archive receipts": 428},
+        changes=[
+            (
+                "Archive receipts",
+                "Developers can verify signed receipts for encrypted records in an independent local archive. The source checkout includes a recovery exercise.",
+                "python -B -m unittest tests.test_custody",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev38",
         date="2026-12-16",
         status="Preview",

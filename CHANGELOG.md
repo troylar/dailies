@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev39 · Preview
+
+**Verify encrypted archive receipts** · 2026-12-16
+
+### Archive receipts
+
+Developers can verify signed receipts for encrypted records in an independent local archive. The source checkout includes a recovery exercise.
+
+`python -B -m unittest tests.test_custody`
+
+[Verify an archive receipt](docs/pilot.md#verify-an-archive-receipt) · [#428](https://github.com/troylar/dailies/issues/428)
+
 ## 0.5.1.dev38 · Preview
 
 **Connect an approved process pipe** · 2026-12-16

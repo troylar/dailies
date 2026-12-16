@@ -175,3 +175,39 @@ synthetic examples only. Keep real data out of this directory.
 The exercise demonstrates reconstruction in fresh jobs. It cannot establish
 custodian identity, signed receipt validity or compliance with a tenant's
 retention policy. No record is approved for deletion.
+
+### Verify an archive receipt
+
+From a checkout with the encrypted-team extra, run
+`python -B -m unittest tests.test_custody`. The fixture encrypts three records,
+delivers the second first, then removes the source file and reopens the archive
+read-only. A separate test submits eight concurrent retries of the same record.
+
+The experimental Python component `dailies.custody` requires a separately
+provisioned, trusted SQLite database. Call `initialize(db)` once on a fresh
+database. Use a dedicated idle connection for each writer. Never give it
+your Dailies database. The caller must authorize submissions, encrypt the
+records, protect the archive and provision a dedicated ML-DSA-65 key.
+Store the raw public key and expected count independently of the archive.
+Use unique opaque archive and stream labels of up to 64 lowercase ASCII
+letters, digits, underscores or hyphens, starting with a letter or digit.
+Labels, sizes and sequence numbers are visible to the storage operator.
+
+- `submit(db, signer, authority, archive, stream, seq, payload)` returns a
+  signature after commit. Retry with exactly the same ciphertext to recover
+  the same receipt. Re-encrypting can change the bytes.
+- `verify(authority, archive, stream, seq, payload, receipt)` checks the
+  pinned public key and the exact submission. A different payload at the
+  same sequence commits a signed conflict digest and raises an error.
+  Further submissions there are refused. Preserve both sources for review.
+- `recover(db, authority, archive, stream, expected)` returns ordered encrypted
+  records only when every sequence from 1 through the external count verifies.
+  Inspect `missing` and `conflicts` when `records` is absent. An invalid
+  signature or unexpected sequence raises an error.
+
+Start a new stream before exceeding 10,000 records or 64 MiB of ciphertext.
+Each record may contain 1 byte through 1 MiB. Allow additional space for
+signatures, conflicts and SQLite overhead. A receipt proves acceptance of
+bytes. It cannot prove continued retention or detect a rollback of the whole
+archive by itself. Keep receipts and recovery keys separately. This component
+does not run a service, enforce holds, authorize deletion or export any data.

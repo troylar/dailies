@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Archive receipts": ("Verify an archive receipt", "pilot.md#verify-an-archive-receipt"),
         "Encrypted pipe": ("Connect a process pipe", "team-dashboard.md#connect-a-process-pipe"),
         "Review activity": ("Catch up on a release", "milestones.md#catch-up-on-a-release"),
         "Save a roadmap": ("Save a snapshot", "milestones.md#save-a-roadmap"),
