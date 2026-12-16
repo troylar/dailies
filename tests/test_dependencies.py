@@ -202,6 +202,33 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(node["state"], "Disputed")
         self.assertEqual(len(node["requirements"]), 3)
 
+    def test_ambiguous_team_report_keeps_local_identity_and_cycle(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF, "demo/other#2"])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        args = ("--team-folder", str(self.folder))
+        self.assertEqual(self.read("A", *args)["needs"][0]["state"], "Ambiguous")
+        self.add("B", "local:A")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        (node,) = self.read("A", *args)["needs"]
+        self.assertEqual(node["state"], "Cycle")
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
+        self.assertNotIn("ambiguous_refs", self.read()["needs"][0])
+        self.assertIn("Ambiguous team report", self.show("A", *args))
+
+    def test_ambiguous_team_report_does_not_split_grouped_conditions(self):
+        self.add("A", "local:B")
+        self.add("A", REF)
+        self.local.write("B", "link", "Riley", refs=[REF])
+        peer = self.make(self.root / "peer.db", "Peer", [REF, "demo/other#2"])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        (node,) = self.read("A", "--team-folder", str(self.folder))["needs"]
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
+        self.assertEqual(node["state"], self.read()["needs"][0]["state"])
+        self.assertEqual(len(node["requirements"]), 2)
+
     def test_invalid_changes(self):
         seq = self.local.latest_sequence()
         for args in [
@@ -278,7 +305,10 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(state(), "Disputed")
         peer.write("Z", "link", "Riley", refs=["demo/test#9"])
         team.publish(peer, self.folder, ["One"], "2")
-        self.assertEqual(state(), "Ambiguous")
+        (node,) = self.read("A", "--team-folder", str(self.folder))["needs"]
+        self.assertEqual(node["state"], "Local · ready")
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
 
     def test_many_blocked_and_stale_local(self):
         self.local.write("A", "start", "Riley", id=1)

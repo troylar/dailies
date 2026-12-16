@@ -49,6 +49,7 @@ If two saved references later resolve to the same local issue, **Depends on** sh
 
 To consult existing team reports, choose an authorized folder explicitly with `dailies depends PILOT --team-folder DIR` or `dailies web --team-folder DIR`. This reads existing summary files. Dependency conditions stay in your local history and are excluded from team summaries. Avoid private content in the condition. This feature adds no network exchange or verification of a publisher's identity.
 
+- **Ambiguous team report ignored** means a shared report has several possible identities. If a reference identifies exactly one local issue, Dailies still groups its conditions and shows any local cycle. The warning names the affected reference (`ambiguous_refs` in JSON). Check the publisher’s references before relying on that report.
 - **Unresolved** means no qualifying match. **Ambiguous** means the identity needs review. Use a specific local key after checking the intended issue.
 - **Reported** shows one set of counts even when several reports agree. **Disputed** means reports differ. **Stale** flags reports older than 24 hours. When the folder has warnings, remote results are withheld.
 - A direct cycle is rejected. A later tracker link can reveal a cycle that was previously invisible. Review the chain and remove the incorrect edge with `dailies depends PILOT --remove local:SUPPORT`. Removal preserves the history.

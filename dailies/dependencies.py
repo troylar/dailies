@@ -146,7 +146,7 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     for target, condition in edges.items():
         candidates = aliases[target]
         local = None
-        if len(candidates) > 1 or target in ambiguous_targets:
+        if len(candidates) > 1 or (not candidates and target in ambiguous_targets):
             state = "Ambiguous"
         elif candidates:
             local = next(iter(candidates))
@@ -180,6 +180,9 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
             needs.append(node)
             if local is not None:
                 by_local[local] = node
+        # Ambiguous reports cannot change a unique local identity or its graph.
+        if local is not None and target in ambiguous_targets:
+            by_local[local].setdefault("ambiguous_refs", []).append(target)
     blocked = sorted(reverse[key])
     return dict(
         key=key,
@@ -237,6 +240,8 @@ def command(
         print(" ", row["target"], "·", row["condition"], "·", row["state"], row["local"] or "")
         for requirement in row.get("requirements", ())[1:]:
             print("   ", requirement["target"], "·", requirement["condition"])
+        for ref in row.get("ambiguous_refs", ()):
+            print("    Ambiguous team report ignored ·", ref)
         if row.get("reports"):
             print(
                 "   ",
