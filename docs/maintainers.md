@@ -38,6 +38,8 @@ To replay a CI run, download the three reports artifacts for the same wheel, ext
 python -I tools/installed_exchange.py receive /path/to/reports
 ```
 
+Each publisher also runs `python -I tools/installed_publish.py` in the installed environment. The drill ends a disposable child process immediately before and after replacing a snapshot. It opens the same tracker again, records another task, publishes and checks both generations. A process exit leaves the operating system running.
+
 These checks cover public team summaries. They do not qualify a cloud sync client, power-loss recovery, protected file receipt, key custody or operating system isolation. Keep those release checks separate.
 
 ## Windows CLI check

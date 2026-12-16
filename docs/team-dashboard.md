@@ -66,6 +66,14 @@ The folder contains readable JSON summaries with the publisher name, tracker ID,
 
 A checksum detects damaged files. In regular sharing mode, contributors report their own names. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
 
+## Resume an interrupted publication
+
+Check the shared folder and the last report your teammate can see. If the publisher process stopped during `dailies share`, the previous report may still be current or a complete new report may already be visible. With the original tracker, review the destination and projects before running the same command again. Check the revision in the returned receipt and verify the reader separately. A local write does not confirm delivery.
+
+Dailies reserves a revision before writing the file. An interruption, a failed write or sharing to another folder can leave gaps in the numbering. The next publication preserves the last valid generation. Readers ignore incomplete `.part` files. An interrupted encrypted attempt can reserve the folder for encryption even when no file arrived. Keep the recipient settings.
+
+If the tracker changed while preparing the report, review the latest work and sharing status first. If Dailies reports a newer copy, stop and identify the authoritative database. Do not reset revision numbers or remove another contributor’s files. These rules cover summary snapshots only. Protected progress batches have their own replay rules.
+
 ## Require signed snapshots
 
 Use a dedicated exchange folder and a trust file kept on the recipient's local

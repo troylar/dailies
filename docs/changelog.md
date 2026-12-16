@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev3 · Preview
+
+**Resume sharing after an interruption** · 2026-12-16
+
+### Snapshot recovery
+
+Publish again from the original tracker after an interrupted write. A skipped revision keeps the last valid report available while you retry.
+
+`dailies share --help`
+
+[Check the last report](team-dashboard.md#resume-an-interrupted-publication) · [#325](https://github.com/troylar/dailies/issues/325)
+
 ## 0.5.1.dev2 · Preview
 
 **See which work depends on your team** · 2026-12-16

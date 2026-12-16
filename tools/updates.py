@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Snapshot recovery": (
+            "Check the last report",
+            "team-dashboard.md#resume-an-interrupted-publication",
+        ),
         "Assistant versions": (
             "Check skills and plugins",
             "assistants.md#match-skills-and-plugins-to-the-cli",

@@ -69,6 +69,17 @@ class EncryptedTeam(unittest.TestCase):
     def view(self, private):
         return team.Folder(self.folder, self.trust, private)
 
+    def test_failed_encrypted_replace_keeps_the_folder_protected(self):
+        with patch.object(team.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+            self.publish()
+        self.assertEqual(list(self.folder.iterdir()), [])
+        with self.assertRaisesRegex(Error, "Use --recipients"):
+            team.publish(self.writer, self.folder, ["Portal"], "Riley")
+        receipt = self.publish()
+        self.assertEqual(receipt["revision"], 2)
+        self.authorize(receipt)
+        self.assertEqual(self.view(self.sam).read(1780000000)[0][0]["revision"], 2)
+
     def test_recipient_removal_and_unsigned_downgrade(self):
         first = self.publish()
         path = Path(first["file"])

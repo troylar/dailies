@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev3",
+        date="2026-12-16",
+        status="Preview",
+        title="Resume sharing after an interruption",
+        issues={"Snapshot recovery": 325},
+        changes=[
+            (
+                "Snapshot recovery",
+                "Publish again from the original tracker after an interrupted write. A skipped revision keeps the last valid report available while you retry.",
+                "dailies share --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev2",
         date="2026-12-16",
         status="Preview",
