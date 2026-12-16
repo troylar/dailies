@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import uuid
 
 from . import hooks, privacy, rollup, sharing
@@ -48,7 +49,26 @@ def register(sub, clean):
             p.add_argument("--minutes", type=int, required=True, help="valid for 1–1440 minutes")
         if op == "ack":
             p.add_argument("receipt", type=clean)
+        p.add_argument(
+            "--audience",
+            action="append",
+            dest="audiences",
+            metavar="LABEL",
+            help="select one local subscription group, for example ops-team",
+        )
         p.add_argument("--json", action="store_true")
+
+
+def namespace(audiences) -> str:
+    """Keep labelled grants outside the range understood by older clients."""
+    if audiences is None:
+        return PREFIX
+    require(
+        len(audiences) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", audiences[0]),
+        "Choose one audience of 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit.",
+    )
+    privacy.screen(audiences[0], "subscription audience")
+    return f"subscription.audience.v1:{audiences[0]}:"
 
 
 def restore_id(db) -> str | None:
@@ -124,14 +144,14 @@ def task_counts(db, project: str, feature: str) -> dict:
     return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
 
 
-def approved_counts(store, names, now, restore) -> list[dict]:
+def approved_counts(store, names, now, restore, prefix) -> list[dict]:
     """Check each grant in the same read transaction, even for overlapping scopes."""
     require(0 < len(names) <= rollup.LIMIT, f"Choose 1–{rollup.LIMIT} subscriptions.")
     sharing.permit(store)
     grants = []
     issues = {}
     for name in names:
-        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + name,)).fetchone()
+        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (prefix + name,)).fetchone()
         require(row, "Unknown subscription. Check subscription list.")
         item = json.loads(row[0])
         require(
@@ -213,23 +233,25 @@ def apply(
     minutes=None,
     receipt=None,
     counts=False,
+    audiences=None,
 ) -> dict:
     require(not store.workspace, "Subscriptions are unavailable for protected workspaces.")
     db = store.db
+    prefix = namespace(audiences)
     inspecting = operation in INSPECT
     with db:
         db.execute("BEGIN" if inspecting else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = restore_id(db)
         if operation == "counts":
-            return approved_counts(store, [name], now, restore)[0]
+            return approved_counts(store, [name], now, restore, prefix)[0]
         if operation == "rollup":
-            return combined(approved_counts(store, names, now, restore))
+            return combined(approved_counts(store, names, now, restore, prefix))
         paused = bool(sharing.state(db)[0])
         if operation == "list":
             rows = db.execute(
                 "SELECT value FROM metadata WHERE key>? AND key<? ORDER BY key LIMIT 51",
-                (PREFIX + (after or ""), "subscription.v1;"),
+                (prefix + (after or ""), prefix[:-1] + ";"),
             ).fetchall()
             items = [summary(json.loads(row[0]), now, restore) for row in rows[:50]]
             result = dict(schema=SCHEMA, items=items, more=len(rows) > 50, publication_paused=paused)
@@ -239,7 +261,7 @@ def apply(
             require(not store.binding, "Manage subscriptions outside an assistant session.")
             require(actor.isprintable() and len(actor) <= 128, "Use a short operator label.")
             privacy.screen(actor, "subscription operator")
-        key = PREFIX + name
+        key = prefix + name
         row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
         extra = {}
         if operation == "create":

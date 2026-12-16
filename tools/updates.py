@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Subscription audiences": (
+            "Separate subscription audiences",
+            "hooks.md#separate-subscription-audiences",
+        ),
         "Subscription rollups": ("Combine approved issues", "hooks.md#combine-approved-issues"),
         "Scoped task counts": ("Read current task counts", "hooks.md#read-current-task-counts"),
         "Running tool visibility": (

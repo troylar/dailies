@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev32 · Preview
+
+**Keep subscription audiences separate** · 2026-12-16
+
+### Subscription audiences
+
+Choose one audience for a local dashboard. Reads, receipts and totals stay in the selected group.
+
+`dailies subscription create --help`
+
+[Separate subscription audiences](hooks.md#separate-subscription-audiences) · [#408](https://github.com/troylar/dailies/issues/408)
+
 ## 0.5.1.dev31 · Preview
 
 **Follow progress across approved issues** · 2026-12-16

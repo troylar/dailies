@@ -289,6 +289,50 @@ class Subscriptions(unittest.TestCase):
             self.call("ack", "reader-50", filtered["receipt"])
             self.assertEqual(self.call("read", "reader-50")["changes"][0]["seq"], 5)
 
+    def test_audience_isolation(self):
+        ops = ("--audience", "ops")
+        other = ("--audience", "ops-west")
+        scope = ("--feature", "A", "--counts")
+        self.create("dispatch", *scope, *ops)
+        self.create("route", *scope, *other)
+        self.create("route", *scope)
+        self.assertEqual(self.call("list", "--audience", "empty")["items"], [])
+        for options in (ops, other, ()):
+            with self.assertRaisesRegex(Error, "Unknown subscription"):
+                self.call("rollup", "dispatch", "route", *options)
+        for op in ("read", "revoke", "counts", "status"):
+            with self.assertRaisesRegex(Error, "Unknown subscription"):
+                self.call(op, "dispatch", *other)
+        self.create("route", "--feature", "C", "--counts", *ops)
+        self.assertEqual(self.call("rollup", "dispatch", "route", *ops)["issues"], 2)
+        self.assertEqual(self.call("counts", "route", *ops)["total"], 0)
+        self.assertEqual(
+            [i["name"] for i in self.call("list", "--after", "dispatch", *ops)["items"]], ["route"]
+        )
+        self.assertEqual(self.call("list", *other)["items"][0]["feature"], "A")
+        self.note()
+        self.note("C")
+        page = self.call("read", "route", *ops)
+        self.assertEqual(page["feature"], "C")
+        elsewhere = self.call("read", "route", *other)
+        with self.assertRaisesRegex(Error, "receipt"):
+            self.call("ack", "route", page["receipt"], *other)
+        self.assertEqual(self.call("read", "route", *other), elsewhere)
+        self.call("ack", "route", page["receipt"], *ops)
+        self.assertEqual(self.call("revoke", "route", *ops)["status"], "revoked")
+        self.assertEqual(self.call("status", "route", *other)["status"], "active")
+        self.assertEqual(self.call("status", "route")["status"], "active")
+        self.assertEqual(len(self.call("list")["items"]), 1)
+
+    def test_invalid_audience_never_selects_default(self):
+        self.create()
+        for label in ("", " ", "Team", "ops:", "ops/west", "-1", "a" * 65, "ops "):
+            with self.assertRaisesRegex(Error, "one audience"):
+                self.call("revoke", "refresh", "--audience=" + label)
+        with self.assertRaisesRegex(Error, "one audience"):
+            self.call("list", "--audience", "a", "--audience", "b")
+        self.assertEqual(self.call("status", "refresh")["status"], "active")
+
     def test_cross_project_rollup_deduplicates_and_keeps_pending_page(self):
         self.create("first", "--feature", "A", "--counts")
         self.create("alias", "--feature", "A", "--counts")

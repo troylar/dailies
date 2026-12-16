@@ -8,7 +8,7 @@ module-name = "dailies"
 
 [project]
 name = "dailies-tracker"
-version = "0.5.1.dev31"
+version = "0.5.1.dev32"
 description = "Local task, delivery and workflow tracking for humans and coding agents"
 readme = "PYPI.md"
 license = "MIT"
