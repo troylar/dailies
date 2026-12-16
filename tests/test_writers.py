@@ -50,6 +50,36 @@ class Writers(unittest.TestCase):
     def status(self):
         return self.call("writer", "status", "build")
 
+    def test_routine_writer_preserves_order_and_isolates_receipts(self):
+        name = "check-in:daily"
+        args = ("writer", "note", name, *self.args[3:])
+        created = self.call("writer", "create", name, *self.scope, "--minutes", "10")
+        self.assertTrue(created["check_in_only"])
+        self.assertTrue(self.call("writer", "status", name)["check_in_only"])
+        self.assertIn("Check-ins only", self.cli("writer", "list"))
+        self.assertIn("Check-ins only", self.cli("writer", "status", name))
+        for extra in [("--feature", "B"), ("--request", name), ("--revision", "2")]:
+            with self.assertRaises(Error):
+                self.call(*args, *extra)
+        result = self.call(*args)
+        self.assertEqual(result, self.call(*args, "--check-in"))
+        self.assertTrue(self.store.read("A").events[-1]["check_in"])
+        self.assertEqual([r["key"] for r in self.call("briefing")["changes"]], ["B", "A"])
+        self.assertEqual([r["key"] for r in self.call("list")], ["B", "A"])
+        regular = self.call("writer", "create", "check-in", *self.scope, "--minutes", "10")
+        self.assertFalse(regular["check_in_only"])
+        self.call("writer", "note", "check-in", *args[3:], "--revision", "3")
+        self.assertEqual([r["key"] for r in self.call("briefing")["changes"]], ["A", "B"])
+        for writer in (name, "check-in"):
+            items = self.call("writer", "receipts", writer)["items"]
+            self.assertEqual([item["name"] for item in items], [writer])
+        self.cli("writer", "revoke", name)
+        with self.assertRaisesRegex(Error, "inactive"):
+            self.call(*args)
+        for invalid in ("check-in:", "check-in:two:parts", "check-in:two.words"):
+            with self.assertRaisesRegex(Error, "digits"):
+                self.call("writer", "create", invalid, *self.scope, "--minutes", "1")
+
     def test_list(self):
         self.assertEqual(self.call("writer", "list")["items"], [])
         for i in range(51):

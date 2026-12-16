@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Routine writers": (
+            "Keep scheduled check-ins out of recent work",
+            "hooks.md#keep-scheduled-check-ins-out-of-recent-work",
+        ),
         "Portfolio order": ("Web performance", "web.md#web-performance"),
         "Grouped tool calls": (
             "Track regular assistant sessions",

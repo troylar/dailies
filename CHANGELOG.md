@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev18 · Preview
+
+**Keep routine reviews out of recent work** · 2026-12-16
+
+### Routine writers
+
+Name a local writer check-in:daily to keep every note on the timeline without reordering work.
+
+`dailies writer create --help`
+
+[Keep scheduled check-ins out of recent work](docs/hooks.md#keep-scheduled-check-ins-out-of-recent-work) · [#373](https://github.com/troylar/dailies/issues/373)
+
 ## 0.5.1.dev17 · Preview
 
 **Keep tied issues in the same order** · 2026-12-16
