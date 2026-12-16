@@ -148,4 +148,12 @@ Use `dailies note APP-42 '**Next** Review the invite' --markdown` to emphasize a
 
 In the timeline, focus **Read full update** and press Enter to expand. The web view supports these four forms. Inline code uses a theme-aware color in both light and dark mode. Images, links, HTML and checkbox markers remain text. A checkmark in a note never completes a task. The CLI and copied text preserve the original syntax. Older notes and new notes without `--markdown` stay literal.
 
-Use printable characters and line breaks, up to 8,192 characters and 128 lines including a trailing blank line. For an ordinary check-in, add `--check-in` to preserve the issue’s position. Use `NO_COLOR=1 dailies changelog APP-42` for a plain terminal history. Run `dailies changelog --latest` for product news and `dailies init --all --check` to inspect project skills without installing them.
+Use printable characters and line breaks, up to 8,192 characters and 128 lines including a trailing blank line. Use `NO_COLOR=1 dailies changelog APP-42` for a plain terminal history. Run `dailies changelog --latest` for product news and `dailies init --all --check` to inspect project skills without installing them.
+
+### What counts as recent work?
+
+When you check an issue and nothing has changed, skip the update or record a routine check with `dailies note APP-42 "Reviewed without changes" --check-in`. A check-in, timer heartbeat or description edit stays in the history without moving older work up the default list or restarting the 24-hour idle reminder. Use an ordinary note for a decision or a new result.
+
+The timestamps in `dailies list` and `dailies watch` follow the last meaningful change, just like **Recent changes** on the web. For example, checking yesterday’s issue after updating today’s work leaves today’s work first. Events at the same time are ordered by their recording sequence, newest first. Explicit roadmap, priority and date sorts still use their own fields.
+
+In `dailies list --json`, use `change_at` when present and fall back to `updated` for the last meaningful change. The raw `updated` value always records the latest event, including routine checks. Personal pins apply to the web sidebar.

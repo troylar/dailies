@@ -176,6 +176,41 @@ class WebTests(unittest.TestCase):
                 priorities.save(self.path, "riley", {"key": "LATER", "priority": "normal"})
                 self.assertEqual(keys(sidebar()[2]), [("OLD", "pinned"), ("LATER", "normal")])
 
+    def test_terminal_recency_matches_web_after_routine_updates(self):
+        with (
+            closing((store := Store(self.path)).db),
+            patch.object(Path, "home", return_value=self.path.parent),
+            patch.dict(os.environ, DAILIES_DB=str(self.path)),
+            patch("dailies.storage.time.time", return_value=2000000),
+        ):
+
+            def run(*args):
+                with redirect_stdout(io.StringIO()) as output:
+                    cli.main(list(args))
+                return output.getvalue()
+
+            store.write("OLD", "plan", "Riley", title="Older issue", now=100)
+            store.write("NEW", "plan", "Riley", title="Newer issue", now=100)
+            store.write("TOP", "plan", "Riley", title="Latest work", now=200)
+            run("note", "NEW", "No changes", "--check-in")
+            run("describe", "OLD", "Context only")
+            rows = json.loads(run("list", "--json"))
+            web_rows = web.view(self.path, "key=OLD", None, False)[2]["rows"]
+            self.assertEqual([row["key"] for row in web_rows], ["TOP", "NEW", "OLD"])
+            self.assertEqual([row["key"] for row in rows], [row["key"] for row in web_rows])
+            self.assertEqual(rows[-1]["updated"], 2000000)
+            self.assertEqual(rows[-1]["change_at"], 100)
+            for args in (("list",), ("watch", "--once")):
+                text = run(*args)
+                self.assertLess(text.index("Latest work"), text.index("Newer issue"))
+                self.assertLess(text.index("Newer issue"), text.index("Older issue"))
+                self.assertEqual(text.count(datetime.fromtimestamp(100).strftime("%b %d %H:%M")), 2)
+            idle = json.loads(run("attention", "--json"))
+            self.assertEqual({i["key"]: i["since"] for i in idle}, {"NEW": 100, "OLD": 100, "TOP": 200})
+            run("note", "OLD", "Contract approved")
+            self.assertEqual(json.loads(run("list", "--json"))[0]["key"], "OLD")
+            self.assertNotIn("OLD", [i["key"] for i in json.loads(run("attention", "--json"))])
+
     def test_agent_check_ins_keep_old_work_in_place(self):
         store = Store(self.path)
         with closing(store.db), patch.object(Path, "home", return_value=self.path.parent):

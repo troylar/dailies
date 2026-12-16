@@ -223,7 +223,7 @@ RELEASES = [
             ),
             (
                 "Issue context",
-                "Explain why an issue matters above its chart. Edit the description without moving the issue up the work list.",
+                "Explain why an issue matters above its chart. Description edits and routine check-ins preserve recent work order and idle reminders in the CLI and dashboard.",
                 "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'",
             ),
             (

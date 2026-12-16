@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from operator import itemgetter
 
 from . import roadmap
 from .observations import Observations
@@ -342,7 +341,12 @@ def status_selection(filters):
     return {state for name in filters for state in STATUS_FILTERS[name]}
 
 
-def choose(cache, active, t, users=None, *, preserve_order=False):
+def last_change(row: dict) -> float:
+    """Return the last substantive event time, in Unix seconds."""
+    return row.get("change_at", row["updated"])
+
+
+def choose(cache, active, t, users=None, *, preserve_order=False, revisions=None):
     rows = []
     for row in cache.values():
         if users and not any(u in row["users"] for u in users):
@@ -379,7 +383,18 @@ def choose(cache, active, t, users=None, *, preserve_order=False):
             )
         ):
             rows.append(d)
-    return rows if preserve_order else sorted(rows, key=itemgetter("updated"), reverse=True)
+    # Match the web sidebar, including events recorded at the same timestamp.
+    # Keep updated intact for timer arithmetic and the raw event timestamp in JSON.
+    sequences = revisions or {}
+    return (
+        rows
+        if preserve_order
+        else sorted(
+            rows,
+            key=lambda row: (last_change(row), row.get("change_seq", sequences.get(row["key"], 0))),
+            reverse=True,
+        )
+    )
 
 
 def attention_items(rows, t, mine=None, *, include_title: bool = False):
@@ -466,9 +481,9 @@ def attention_items(rows, t, mine=None, *, include_title: bool = False):
                 add("stale", identity(s) + " · session " + s["session"], s["last"])
         delivery = r["delivery"]
         if gate and gate.get("hold") and not delivery["finished"]:
-            add("policy", gate["hold"], r["updated"], 0)
+            add("policy", gate["hold"], last_change(r), 0)
         elif gate and not gate["passed"] and (delivery["next"] == gate["stage"] or gate["prs"]):
-            add("checks", "Review incomplete · dailies gate " + r["key"], r["updated"], 0)
+            add("checks", "Review incomplete · dailies gate " + r["key"], last_change(r), 0)
         if delivery["waiting"]:
             wait = delivery["waiting"]
             add("waiting", delivery["next"] + " · " + wait["reason"], wait["at"])
@@ -477,7 +492,7 @@ def attention_items(rows, t, mine=None, *, include_title: bool = False):
         elif (
             len(items) == before
             and r["status"] not in ("tasks done", "active")
-            and t - r["updated"] >= 86400
+            and t - last_change(r) >= 86400
         ):
-            add("idle", r["title"] + " · no update in 24h", r["updated"], 2)
+            add("idle", r["title"] + " · no substantive change in 24h", last_change(r), 2)
     return sorted(items, key=lambda item: (item["priority"], item["since"], item["key"]))

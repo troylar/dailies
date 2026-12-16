@@ -1340,11 +1340,14 @@ def execute(store, action, key, actor, opts, as_json, argv):
         return
     if action in ("list", "prs", "users", "attention"):
         cache = {}
-        store.refresh(cache, projects=opts["project"], keys=opts.get("keys", []))
+        revisions = {}
+        store.refresh(cache, projects=opts["project"], keys=opts.get("keys", []), revisions=revisions)
         for key in opts.get("keys", []):
             require(key in cache, "Unknown feature in this selection: " + key)
         now = store.clock()
-        projects = display.choose(cache, opts.get("active", False), now, opts.get("user"))
+        projects = display.choose(
+            cache, opts.get("active", False), now, opts.get("user"), revisions=revisions
+        )
         if opts.get("status"):
             from .reports import status_selection
 
