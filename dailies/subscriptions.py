@@ -109,6 +109,48 @@ def directory(db, after) -> dict:
     )
 
 
+def checked_grant(raw, name: str) -> dict:
+    """Validate the stored v1 grant before discarding any pending receipt."""
+    invalid = "Inconsistent subscription record. Verify the selected grants."
+
+    def label(value):
+        return isinstance(value, str) and value.isprintable() and 1 <= len(value) <= 128
+
+    def timestamp(value):
+        return type(value) in (int, float) and 0 <= value < 2**63
+
+    try:
+        item = json.loads(raw)
+        require(isinstance(item, dict) and item["name"] == name and label(name), invalid)
+        require(label(item["project"]) and label(item["created_by"]), invalid)
+        require(item["feature"] is None or label(item["feature"]), invalid)
+        require("counts" not in item or (item["counts"] is True and item["feature"] is not None), invalid)
+        kinds = item["kinds"]
+        require(isinstance(kinds, list) and 1 <= len(kinds) <= 32 and all(map(label, kinds)), invalid)
+        require(
+            timestamp(item["created"]) and timestamp(item["expires"]) and item["created"] < item["expires"],
+            invalid,
+        )
+        require(item["restore"] is None or label(item["restore"]), invalid)
+        require(type(item["scanned_through"]) is int and item["scanned_through"] >= 0, invalid)
+        for time_key, value_key in (("revoked", "revoked_by"), ("acknowledged", "last")):
+            at, value = item[time_key], item[value_key]
+            require((at is None and value is None) or (timestamp(at) and label(value)), invalid)
+        pending = item["pending"]
+        if pending is not None:
+            require(
+                item["revoked"] is None
+                and type(pending["count"]) is int
+                and 1 <= pending["count"] <= PAGE
+                and re.fullmatch("[0-9a-f]{32}", pending["receipt"])
+                and re.fullmatch("[0-9a-f]{64}", pending["digest"]),
+                invalid,
+            )
+        return item
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise Error(invalid) from None
+
+
 def revoke_many(db, prefix, names, actor, now) -> dict:
     """Use the caller's write transaction so a failed selection leaves every grant intact."""
     require(prefix != PREFIX, "Select one labelled audience.")
@@ -121,18 +163,7 @@ def revoke_many(db, prefix, names, actor, now) -> dict:
         key = prefix + name
         row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
         require(row, "Unknown subscription. Check the selected audience.")
-        invalid = "Inconsistent subscription record. Verify the selected grants."
-        try:
-            item = json.loads(row[0])
-        except (ValueError, TypeError, RecursionError):
-            raise Error(invalid) from None
-        require(
-            isinstance(item, dict)
-            and item.get("name") == name
-            and "revoked" in item
-            and (item["revoked"] is None or type(item["revoked"]) in (int, float)),
-            invalid,
-        )
+        item = checked_grant(row[0], name)
         if item["revoked"] is not None:
             previous.append(name)
             continue

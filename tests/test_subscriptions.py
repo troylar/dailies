@@ -331,7 +331,28 @@ class Subscriptions(unittest.TestCase):
         scope = ("--audience", "ops")
         self.create("first", *scope)
         self.create("second", *scope)
+        self.note()
+        before = self.call("read", "first", *scope)
+        key = subscriptions.namespace(["ops"]) + "second"
+        original = json.loads(
+            self.store.db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0]
+        )
         for value in (
+            '{"name":"second","revoked":null}',
+            *(json.dumps({k: v for k, v in original.items() if k != missing}) for missing in original),
+            *(
+                json.dumps(dict(original, **change))
+                for change in (
+                    dict(project=5),
+                    dict(kinds=[]),
+                    dict(pending={}),
+                    dict(created=False),
+                    dict(scanned_through=-1),
+                    dict(revoked=123),
+                    dict(acknowledged=123),
+                    dict(counts=True),
+                )
+            ),
             "{",
             "null",
             '{"name":"other","revoked":null}',
@@ -344,7 +365,7 @@ class Subscriptions(unittest.TestCase):
                 )
             with self.assertRaisesRegex(Error, "Inconsistent"):
                 self.call("revoke-many", "first", "second", *scope)
-            self.assertEqual(self.call("status", "first", *scope)["status"], "active")
+            self.assertEqual(self.call("read", "first", *scope), before)
 
     def test_stop_selection_is_atomic_and_retryable(self):
         from dailies import subscriptions
