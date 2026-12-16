@@ -1,11 +1,14 @@
 """Rehearse publisher retirement across stale restore and signed rollback on an installed wheel."""
 
+import argparse
 import json
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from dailies.team import SOURCE
 
 
 def command(db: Path, *args, reject: str = "") -> dict:
@@ -67,7 +70,7 @@ def sign(db: Path, signer: Path, rollout: int, revision: str, source: str) -> Pa
     return package
 
 
-def publisher(root: Path, label: str, recipients: Path) -> tuple[str, str, tuple]:
+def publisher(root: Path, label: str, recipients: Path | None) -> dict:
     db = root / f"{label}.db"
     signer = root / f"{label}.key"
     public = command(db, "policy", "keygen", signer)["public_key"]
@@ -87,27 +90,47 @@ def publisher(root: Path, label: str, recipients: Path) -> tuple[str, str, tuple
         "portal",
         "--signing-key",
         signer,
-        "--recipients",
-        recipients,
+        *(("--recipients", recipients) if recipients else ()),
     )
+    return dict(
+        key=public, source=result["source"], report=Path(result["file"]).read_text(encoding="utf-8")
+    )
+
+
+def prepare(root: Path, recipients: Path | None) -> dict:
+    """Only public keys, signed policy packages and synthetic reports leave the signer."""
+    issuer = root / "issuer.db"
+    signer = root / "policy.key"
+    return dict(
+        authority=command(issuer, "policy", "keygen", signer)["public_key"],
+        policies=[
+            sign(issuer, signer, number, revision, source).read_text(encoding="utf-8")
+            for number, revision, source in ((41, "7", "human"), (42, "8", "ci"), (43, "7", "human"))
+        ],
+        original=publisher(root, "original", recipients),
+        replacement=publisher(root, "replacement-sender", recipients),
+    )
+
+
+def report_args(root: Path, label: str, report: dict, recipient: Path | None) -> tuple:
+    folder = root / label
+    folder.mkdir()
+    source = report["source"]
+    if not SOURCE.fullmatch(source):
+        raise ValueError("Invalid synthetic report source")
+    (folder / f"dailies-{source}-1.json").write_bytes(report["report"].encode("utf-8"))
     trust = root / f"{label}.yaml"
-    record = dict(owner="Riley", projects=["Portal"], minimum_revision=1, public_key=public)
+    record = dict(owner="Riley", projects=["Portal"], minimum_revision=1, public_key=report["key"])
     trust.write_text(
-        json.dumps(dict(version=1, exchange="portal", publishers={result["source"]: record})),
-        encoding="utf-8",
+        json.dumps(dict(version=1, exchange="portal", publishers={source: record})), encoding="utf-8"
     )
     return (
-        public,
-        result["source"],
-        (
-            "team-checkpoint",
-            "--team-folder",
-            folder,
-            "--team-trust",
-            trust,
-            "--recipient-key",
-            root / "recipient.key",
-        ),
+        "team-checkpoint",
+        "--team-folder",
+        folder,
+        "--team-trust",
+        trust,
+        *(("--recipient-key", recipient) if recipient else ()),
     )
 
 
@@ -125,23 +148,19 @@ def check_retired(receiver: Path, old: tuple) -> None:
     assert any("retired publisher" in warning for warning in result["warnings"])
 
 
-def exercise(root: Path) -> None:
+def exercise(root: Path, data: dict, recipient: Path | None) -> None:
     receiver = root / "receiver.db"
     command(receiver, "plan", "WEB-1", "Confirm policy", "--project", "Portal")
-    signer = root / "policy.key"
-    authority = command(receiver, "policy", "keygen", signer)["public_key"]
+    packages = [root / f"package-{i}.json" for i in (41, 42, 43)]
+    for package, content in zip(packages, data["policies"], strict=True):
+        package.write_bytes(content.encode("utf-8"))
+    initial, second, rollback = packages
     apply = ("policy", "apply", "Portal")
-    first = command(
-        receiver, *apply, sign(receiver, signer, 41, "7", "human"), "--trust", authority, "--checkpoint", 41
-    )
-    second = sign(receiver, signer, 42, "8", "ci")
+    first = command(receiver, *apply, initial, "--trust", data["authority"], "--checkpoint", 41)
     assert command(receiver, *apply, second)["digest"] != first["digest"]
-
-    public = command(receiver, "team-keygen", root / "recipient.key")["public_key"]
-    recipients = root / "recipients.yaml"
-    recipients.write_text(json.dumps([public]), encoding="utf-8")
-    old_key, old_source, old = publisher(root, "original", recipients)
-    check_accepted(receiver, old, old_source)
+    old_key = data["original"]["key"]
+    old = report_args(root, "previous", data["original"], recipient)
+    check_accepted(receiver, old, data["original"]["source"])
     backup = root / "before.db"
     command(receiver, "backup", backup)
     original = backup.read_bytes()
@@ -166,7 +185,6 @@ def exercise(root: Path) -> None:
     command(restored, *resume, reject="--checkpoint")
 
     # A rollback must have the earlier content under a fresh signed rollout.
-    rollback = sign(restored, signer, 43, "7", "human")
     command(restored, *apply, second, "--checkpoint", 43, reject="trusted checkpoint")
     command(restored, *resume, reject="--checkpoint")
     applied = command(restored, *apply, rollback, "--checkpoint", 43)
@@ -174,9 +192,10 @@ def exercise(root: Path) -> None:
     assert command(restored, *resume)["publication"] == "available"
     assert command(restored, *retire)["retired"]
     check_retired(restored, old)
-    new_key, new_source, new = publisher(root, "replacement-sender", recipients)
-    assert new_key != old_key
-    check_accepted(restored, new, new_source)
+    replacement = data["replacement"]
+    assert replacement["key"] != old_key
+    new = report_args(root, "new", replacement, recipient)
+    check_accepted(restored, new, replacement["source"])
     check_retired(restored, old)
     assert not receiver.exists()
     assert command(restored, "retirement-checkpoint")["checkpoint"] == saved["checkpoint"]
@@ -185,6 +204,25 @@ def exercise(root: Path) -> None:
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run this check with assertions enabled.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--publish", type=Path, help="write a fresh synthetic signed public fixture")
+    modes.add_argument("--receive", type=Path, help="exercise the receiver using a public fixture")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        exercise(Path(folder))
+        root = Path(folder)
+        if args.publish:
+            data = prepare(root, None)
+            with args.publish.open("x", encoding="utf-8") as output:
+                json.dump(data, output)
+            print("Prepared public signed recovery fixture")
+            sys.exit(0)
+        if args.receive:
+            exercise(root, json.loads(args.receive.read_text(encoding="utf-8")), None)
+        else:
+            recipient = root / "recipient.key"
+            public = command(root / "setup.db", "team-keygen", recipient)["public_key"]
+            recipients = root / "recipients.yaml"
+            recipients.write_text(json.dumps([public]), encoding="utf-8")
+            exercise(root, prepare(root, recipients), recipient)
     print("Retirement survived stale restore, signed rollback and publisher replacement")

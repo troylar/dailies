@@ -71,10 +71,22 @@ Use your actual release version and its approved manifest. Keep the manifest wit
 
 ## Check a retired publisher after rollback
 
-With the candidate wheel installed in a disposable environment, run
-`python -I tools/installed_recovery.py` from the candidate checkout. The
-Python 3.13 jobs run the same check on Linux, macOS and Windows. Each command
-uses a fresh process. All workspaces, signing keys and reports are synthetic.
+Install the candidate wheel in a disposable Python 3.13 environment. From
+the candidate checkout on Linux or macOS, run
+`python -I tools/installed_recovery.py` to exercise encrypted reports locally.
+Signing requires POSIX file permissions. CI also runs a cross-platform
+exercise using signed public reports. Each command opens a fresh process.
+
+```sh
+# On Linux, generate the synthetic public fixture in a new file.
+python -I tools/installed_recovery.py --publish recovery.json
+# Copy only recovery.json to the test receiver. Run on Windows, Linux or macOS.
+python -I tools/installed_recovery.py --receive recovery.json
+```
+
+The fixture contains public keys, synthetic signed reports and signed policy
+packages. CI transfers this file alone for this check. The Windows receiver
+does not sign or use private key files. All receivers follow the same steps.
 
 1. Enroll the receiver, change the review source from human to CI and back up
    the workspace before retiring a publisher.
@@ -88,8 +100,8 @@ uses a fresh process. All workspaces, signing keys and reports are synthetic.
 
 A failed check blocks the release. Keep the affected receiver offline and
 [review the recovery records](recovery.md#recover-missing-retirements-on-a-replacement-device).
-This exercise uses ordinary SQLite with encrypted reports. It simulates
-separate operator inputs on one runner. Independent custody, physical device
+Each receiver uses a disposable SQLite database and simulates separate
+operator inputs on one runner. Independent custody, physical device
 loss and retirement on every other receiver require separate verification.
 
 ## Recovery and sustained activity
