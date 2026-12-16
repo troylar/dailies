@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev24 · Preview
+
+**See which tasks can overlap** · 2026-12-16
+
+### Partial dependencies
+
+Watchlists let independent tasks run alongside prerequisites when only part of an issue depends on them.
+
+`dailies rollup --help`
+
+[Overlap part of an issue](docs/web.md#overlap-part-of-an-issue) · [#386](https://github.com/troylar/dailies/issues/386)
+
 ## 0.5.1.dev23 · Preview
 
 **Review changed tasks before accepting a handoff** · 2026-12-16

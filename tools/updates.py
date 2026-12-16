@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Partial dependencies": ("Overlap part of an issue", "web.md#overlap-part-of-an-issue"),
         "Handoff scope": ("Review a changed handoff", "hierarchy.md#review-a-changed-handoff"),
         "Task dependencies": ("Link tasks to a requirement", "hierarchy.md#link-tasks-to-a-requirement"),
         "Backlog reminders": ("Review a large backlog", "web.md#review-a-large-backlog"),

@@ -424,7 +424,7 @@ Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%
 
 **Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
 
-**With dependencies** models the time needed if each issue starts as soon as its prerequisites finish and independent issues can run together. Expand **See task order** to find the first issues and what follows each one. For example, if API and design each take two minutes and the web change needs both plus one minute of work, the group needs three minutes with dependencies. The five-minute sequential and two-minute fully parallel comparisons ignore the links.
+**With dependencies** models one worker per issue. Independent issues can run together. By default, an issue starts when its prerequisites finish. Expand **See task order** to find the first issues and what follows each one. For example, if API and design each take two minutes and the web change needs both plus one minute of work, the group needs three minutes with dependencies. The five-minute sequential and two-minute fully parallel comparisons ignore the links.
 
 ![A five-issue watchlist with API and UI first, followed by web and verification work](images/web-order.png)
 
@@ -447,6 +447,23 @@ never counts itself. To include received reports, use the separate
 [team comparison](team-dashboard.md#rank-dependency-impact).
 
 In `rollup --json`, `order` is null when no unfinished issue records dependencies. Otherwise `first` lists issues with no remaining task prerequisites, `after` lists each subsequent `key` and its `needs` in dependency order and `seconds` gives low, midpoint and high estimates or null. A nonempty `problems` map withholds the order. The result never includes private condition text.
+
+### Overlap part of an issue
+
+Suppose API has two minutes left. WEB has three one-minute tasks. Only task 4, the error screen, needs the new API. [Select that task on the requirement](hierarchy.md#link-tasks-to-a-requirement), then run `dailies rollup API WEB` or open **See task order** in Briefing or a saved dashboard.
+
+| When | API | WEB |
+| --- | --- | --- |
+| First two minutes | Finish the API | Work on two independent tasks |
+| Third minute | No tasks left | Check the error screen |
+
+That is **three minutes with dependencies**, compared with five minutes if the whole issue waits. This assumes each worker picks up available tasks on their issue. A task with two prerequisites waits for both and counts once. The order covers task work only. Check actual waits and confirm delivery separately.
+
+![Watchlist showing two WEB tasks in parallel with API work and one after it](images/web-overlap.png)
+
+In `--json`, each `order.after` entry still has the prerequisites for finishing the issue. When tasks can start at different points, `groups` lists each count (`tasks`) and its prerequisite keys (`needs`). An empty list means there is no remaining prerequisite in this model. Groups describe requirements, not a fixed sequence. If timing evidence is incomplete, the groups still appear without a duration.
+
+A finished task stops adding time to its link. Reopening it restores the constraint. If a selected task becomes a group or leaves scope, review the selection in **Hierarchy** and update it before relying on the estimate.
 
 ## Issue context
 

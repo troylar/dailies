@@ -181,6 +181,24 @@ def sources():
 WATCH_QUERY = "view=briefing&watch=API-24&watch=UI-92&watch=WEB-14&watch=QA-12&watch=DOC-4"
 
 
+OVERLAP_QUERY = "view=briefing&watch=API&watch=WEB"
+
+
+def overlap_sample(path):
+    store = Store(path, clock=lambda: NOW)
+    with closing(store.db):
+        for key, count in (("API", 5), ("WEB", 6)):
+            store.write(key, "plan", "Sam", title=f"Update {key}", project="Portal", now=NOW - 1000)
+            for i in range(1, count + 1):
+                at = NOW - 1000 + 100 * i
+                store.write(key, "add", "Sam", name=f"Task {i}", now=at)
+                if i < 4:
+                    store.write(key, "start", "Sam", id=i, now=at)
+                    store.write(key, "done", "Sam", id=i, now=at + 60)
+        store.write("WEB", "depends", "Sam", add="local:API", condition="Confirm error format", tasks=[4])
+    return web.view(path, OVERLAP_QUERY, None, True)[2]
+
+
 def watch_sample(path):
     """A fork and a join with three measured tasks per issue."""
     store = Store(path, clock=lambda: NOW)
@@ -232,6 +250,7 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            responses["web-overlap"] = overlap_sample(Path(tmp) / "overlap.db")
             responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
     assets = {
@@ -516,7 +535,7 @@ def capture(pages, sample):
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
             if mode == "briefing" and query.get("watch"):
-                key = "web-order"
+                key = "web-overlap" if query["watch"] == ["API", "WEB"] else "web-order"
             body = sample[key]
             if mode == "portfolio" and portfolio_wait_fixture:
                 payload = json.loads(body)
@@ -702,6 +721,13 @@ def capture(pages, sample):
         assert "Time by issue (5)" in snapshot[0] and "See task order" in snapshot[1]
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
+        browser_page.goto(f"http://127.0.0.1/?capture=web-overlap#{OVERLAP_QUERY}")
+        toggle.press("Enter")
+        assert "WEB · 2 tasks can overlap" in panel.inner_text()
+        assert "WEB · 1 task after API" in panel.inner_text()
+        assert "With dependencies · 3m" in panel.inner_text()
+        assert "5m sequential" in panel.inner_text()
+        panel.screenshot(path=IMAGES / "web-overlap.png")
         browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")
         browser_page.locator(".now").first.wait_for()
         assert browser_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -850,6 +876,7 @@ def main():
         "web-milestones",
         "web-briefing",
         "web-order",
+        "web-overlap",
         "web-activity",
         "web-preflight",
         "web-hierarchy",

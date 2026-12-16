@@ -2089,8 +2089,14 @@ function watchOrder(order, toggleId = "order-toggle") {
   const lines = problems.length
     ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
     : [`First · <b>${esc(order.first.join(", "))}</b>`,
-       ...order.after.map(({key, needs}) =>
-         `<b>${esc(key)}</b> after ${esc(needs.join(", "))}`)];
+       ...order.after.flatMap(({key, needs, groups}) => {
+         if (!groups) return [`<b>${esc(key)}</b> after ${esc(needs.join(", "))}`];
+         return groups.map(batch => {
+           const early = order.seconds ? "can overlap" : "with no prerequisite";
+           const when = batch.needs.length ? "after " + esc(batch.needs.join(", ")) : early;
+           return `<b>${esc(key)}</b> · ${batch.tasks} ${batch.tasks === 1 ? "task" : "tasks"} ${when}`;
+         });
+       })];
   return `<div class="watch-order"><strong>${heading}</strong>
     <details ${document.getElementById(toggleId)?.parentElement.open ? "open" : ""}>
       <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>

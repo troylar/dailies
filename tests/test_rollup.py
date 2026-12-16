@@ -40,6 +40,83 @@ class Rollups(unittest.TestCase):
             cli.main(["rollup", *args])
         return out.getvalue()
 
+    def scoped(self, key, ref, *ids):
+        self.store.write(
+            key, "depends", "Riley", add=ref, condition="Private requirement", tasks=list(ids), now=510
+        )
+
+    @patch.dict(os.environ, DAILIES_USER="Sam")
+    def test_overlap_on_both_watch_surfaces(self):
+        for i, key in enumerate("ABB"):
+            self.store.write(key, "add", "Riley", name=f"Private title {i}", now=505)
+        self.scoped("B", "local:A", 4)
+        self.save({"issues": ["A", "B"]})
+        with patch("dailies.storage.time.time", return_value=600):
+            group = json.loads(self.run_cli("A", "B", "A", "--json"))
+            self.assertEqual(group["order"]["seconds"], [180] * 3)
+            self.assertEqual(group["serial"], [300] * 3)
+            self.assertEqual(group["parallel"], [180] * 3)
+            self.assertEqual(
+                group["order"]["after"],
+                [dict(key="B", needs=["A"], groups=[dict(tasks=2, needs=[]), dict(tasks=1, needs=["A"])])],
+            )
+            self.assertNotIn("Private", str(group))
+            text = self.run_cli("A", "B")
+            self.assertIn("B · 2 tasks can overlap", text)
+            self.assertIn("B · 1 task after A", text)
+            self.assertEqual(
+                web.view(self.path, "view=briefing&watch=A&watch=B", None, False)[2]["briefing"]["watch"],
+                group,
+            )
+            saved = json.loads(self.run_cli("--dashboard", "shift", "--json"))
+            self.assertEqual(saved, web.view(self.path, "view=views&id=shift&remaining=1", None, False)[2])
+            self.assertEqual(saved["order"], group["order"])
+        self.store.write("B", "start", "Riley", id=4, now=520)
+        self.assertEqual(rollup.watch(self.store, "AB", 550)["order"]["seconds"], [150] * 3)
+        self.store.write("B", "done", "Riley", id=4, now=580)
+        self.assertIsNone(rollup.watch(self.store, "B", 600)["order"])
+        self.store.write("B", "reopen", "Riley", id=4, detail="Retry", now=590)
+        self.assertIn("Outside watchlist", self.run_cli("B"))
+        self.store.write("B", "wait", "Riley", id=4, detail="Waiting", now=595)
+        self.assertIsNone(rollup.watch(self.store, "AB", 600)["order"]["seconds"])
+        self.assertIn("B · 2 tasks with no prerequisite", self.run_cli("A", "B"))
+
+    def test_release_times_and_shared_tasks(self):
+        for i, key in enumerate("BBCC"):
+            self.store.write(key, "add", "Riley", name=f"Extra {i}", now=505)
+        self.scoped("C", "local:A", 4, 6)
+        self.scoped("C", "demo/portal#25", 5, 6)
+        self.store.write("B", "link", "Riley", refs=["demo/portal#25"], now=511)
+        self.need("D", "local:C")
+        # A ends at minute 1. C works one minute, waits until minute 3 for B,
+        # then does two tasks. D follows at minute 5.
+        order = rollup.watch(self.store, "ABCD", 600)["order"]
+        self.assertEqual(order["seconds"], [360] * 3)
+        self.assertEqual(
+            order["after"][0]["groups"],
+            [dict(tasks=1, needs=["A"]), dict(tasks=1, needs=["A", "B"]), dict(tasks=1, needs=["B"])],
+        )
+        self.need("C", "local:E")
+        order = rollup.watch(self.store, "ABCDE", 600)["order"]
+        self.assertTrue(all("E" in g["needs"] for g in order["after"][0]["groups"]))
+        self.assertEqual(order["seconds"], [360] * 3)
+
+    def test_alias_coalescing_and_invalid_scopes(self):
+        self.store.write("B", "add", "Riley", name="Extra", now=505)
+        self.scoped("B", "demo/app#9", 4)
+        self.scoped("B", "local:A", 5)
+        self.store.write("A", "link", "Riley", refs=["demo/app#9"], now=520)
+        order = rollup.watch(self.store, "AB", 600)["order"]
+        self.assertEqual(order["after"], [dict(key="B", needs=["A"])])
+        self.assertEqual(order["seconds"], [180] * 3)
+        self.store.write("B", "drop", "Riley", id=4, detail="Removed", now=525)
+        order = rollup.watch(self.store, "AB", 600)["order"]
+        self.assertIsNone(order["seconds"])
+        self.assertEqual(order["problems"], {"B": "Review dependency task selection"})
+        self.store.write("B", "depends", "Riley", remove="demo/app#9", now=530)
+        self.store.write("B", "add", "Riley", name="Child", parent=5, now=535)
+        self.assertIn("Review dependency task selection", self.run_cli("A", "B"))
+
     def test_many(self):
         self.assertIn("75%", self.run_cli(*"ABCDE"))
         d = json.loads(self.run_cli(*"ABCDEA", "--json"))
