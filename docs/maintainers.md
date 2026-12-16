@@ -26,6 +26,20 @@ Every Ubuntu, macOS and Windows test lane runs the installed CLI against a dispo
 
 Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on PATH. Look for **Installed backup, overwrite refusal and recovery passed**. Each runner restores its own file. Testing an encrypted workspace or transferring a backup between systems requires separate exercises.
 
+## Native team snapshot checks
+
+The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each job uploads only the two public JSON reports for one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
+
+Each reader should show one shared task, three contributors and one completion. An interrupted copy must leave revision one readable after reopening. Retrying with duplicate copies must count the task once. A late first revision must raise a warning and keep revision two in the running reader. The check also compares local file contents before and after reading.
+
+To replay a CI run, download the three reports artifacts for the same wheel, extract their six JSON files into one new directory without renaming them, and run the following with that wheel installed.
+
+```sh
+python -I tools/installed_exchange.py receive /path/to/reports
+```
+
+These checks cover public team summaries. They do not qualify a cloud sync client, power-loss recovery, protected file receipt, key custody or operating system isolation. Keep those release checks separate.
+
 ## Windows CLI check
 
 The Windows runner checks the packaged wheel against its SHA-256 manifest and installs it outside the checkout. It creates a temporary database in a path containing spaces and non-ASCII characters, pauses and resumes a task, and verifies its completion after reopening. It checks a milestone snapshot, invalid input and two processes contending for a local state lock.
