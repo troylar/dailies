@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev17 · Preview
+
+**Keep tied issues in the same order** · 2026-12-16
+
+### Portfolio order
+
+Keep paused issues in the same recent order across Portfolio and Briefing, even after a routine check-in. Avoid sorting the full portfolio twice.
+
+`dailies briefing --help`
+
+[Web performance](web.md#web-performance) · [#85](https://github.com/troylar/dailies/issues/85)
+
 ## 0.5.1.dev16 · Preview
 
 **Scan agent activity by session** · 2026-12-16

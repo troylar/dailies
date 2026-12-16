@@ -20,7 +20,7 @@ BRIEFING_DAYS = (1, 3, 7)
 DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remaining")
 
 
-def next_items(rows, now):
+def next_items(rows, now, revisions=None):
     """Use the same attention rules as the CLI, showing one reason per issue."""
     seen = set()
     for item in reports.attention_items(rows, now, include_title=True):
@@ -29,16 +29,18 @@ def next_items(rows, now):
             continue
         seen.add(key)
         yield item
-    for row in rows:
-        if row["key"] not in seen and row["status"] == "paused":
-            yield {
-                "key": row["key"],
-                "project": row["project"],
-                "title": row["title"],
-                "kind": "paused",
-                "text": "Paused · resume when ready",
-                "since": row["updated"],
-            }
+    paused = [row for row in rows if row["status"] == "paused" and row["key"] not in seen]
+    if revisions is not None:
+        reports.sort_recent(paused, revisions)
+    for row in paused:
+        yield {
+            "key": row["key"],
+            "project": row["project"],
+            "title": row["title"],
+            "kind": "paused",
+            "text": "Paused · resume when ready",
+            "since": row["updated"],
+        }
 
 
 class MilestoneCache:
@@ -77,13 +79,13 @@ class MilestoneCache:
             return Project(store, project, scope=self.scope).current(now)
 
 
-def portfolio_data(rows, project, now, milestone_report, task_scope):
+def portfolio_data(rows, project, now, milestone_report, task_scope, *, revisions=None):
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["project"]].append(row)
     result = {
         "projects": [],
-        "focus": list(islice(next_items(grouped.get(project, rows), now), MAX_ITEMS)),
+        "focus": list(islice(next_items(grouped.get(project, rows), now, revisions), MAX_ITEMS)),
     }
     for name, members in sorted(grouped.items(), key=lambda pair: pair[0].casefold()):
         done = total = active = blocked = delivered = 0
@@ -323,9 +325,9 @@ def add_progress(brief, rows, project, milestone_report):
 def show_briefing(store, project, days, as_json):
     cache = DailyCache()
     store.db.execute("BEGIN")
-    rows, _ = cache.summaries(store, (project,) if project else ())
+    rows, revisions = cache.summaries(store, (project,) if project else ())
     now = store.clock()
-    chosen = reports.choose(rows, False, now)
+    chosen = reports.choose(rows, False, now, revisions=revisions)
     result = cache.read(store, chosen, now, None, store.latest_sequence(), days=days)
     add_progress(result, chosen, project, lambda: Project(store, project).current(now))
     if as_json:

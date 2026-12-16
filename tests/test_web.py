@@ -294,6 +294,34 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_recent_order_uses_substantive_revision_for_tied_pauses(self):
+        store = Store(self.path)
+        with closing(store.db):
+            for key, project in (("A", "Shop"), ("B", "Shop"), ("C", "Other")):
+                store.write(key, "plan", "Sam", title=key, project=project, now=100)
+                store.write(key, "suspend", "Sam", now=200)
+            store.write("A", "note", "Sam", detail="No change", check_in=True, now=300)
+        cache = web.web_overview.DailyCache()
+        with patch.object(web, "PAGE_SIZE", 1), patch.dict(os.environ, DAILIES_DB=str(self.path)):
+            for scope, expected in (("", ["C", "B", "A"]), ("&project=Shop", ["B", "A"])):
+                for mode in ("portfolio", "briefing"):
+                    for page, key in enumerate(expected):
+                        query = f"view={mode}{scope}&page={page}"
+                        result = web.view(self.path, query, None, True, daily=cache, sample_time=400)
+                        self.assertEqual(result, web.view(self.path, query, None, True, sample_time=400))
+                        data = result[2]
+                        self.assertEqual([row["key"] for row in data["rows"]], [key])
+                        focus = data["overview" if mode == "portfolio" else mode]["focus"]
+                        self.assertEqual([item["key"] for item in focus], expected)
+            with (
+                redirect_stdout(io.StringIO()) as output,
+                patch("dailies.storage.time.time", return_value=400),
+            ):
+                cli.main(["briefing", "--json"])
+            self.assertEqual(
+                [item["key"] for item in json.loads(output.getvalue())["focus"]], ["C", "B", "A"]
+            )
+
     def test_portfolio_counts_status_once_and_preserves_focus_order(self):
         class CountedRow(dict):
             reads = 0

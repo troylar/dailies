@@ -385,15 +385,17 @@ def choose(cache, active, t, users=None, *, preserve_order=False, revisions=None
             rows.append(d)
     # Match the web sidebar, including events recorded at the same timestamp.
     # Keep updated intact for timer arithmetic and the raw event timestamp in JSON.
+    if not preserve_order:
+        sort_recent(rows, revisions)
+    return rows
+
+
+def sort_recent(rows, revisions):
+    """Order a private list by substantive event time and sequence, newest first."""
     sequences = revisions or {}
-    return (
-        rows
-        if preserve_order
-        else sorted(
-            rows,
-            key=lambda row: (last_change(row), row.get("change_seq", sequences.get(row["key"], 0))),
-            reverse=True,
-        )
+    rows.sort(
+        key=lambda row: (last_change(row), row.get("change_seq", sequences.get(row["key"], 0))),
+        reverse=True,
     )
 
 

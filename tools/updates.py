@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Portfolio order": ("Web performance", "web.md#web-performance"),
         "Grouped tool calls": (
             "Track regular assistant sessions",
             "assistants.md#track-regular-assistant-sessions",

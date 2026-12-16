@@ -162,8 +162,8 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=F
     )
 
 
-def overview_page(rows, revisions, params, viewer, root, now):
-    """Build the default sidebar from the same snapshot as the full portfolio."""
+def overview_page(rows, revisions, params, viewer, root, now, *, presorted):
+    """Keep portfolio aggregation in scan order and reuse the ordered briefing rows."""
     page = int(params.get("page", 0))
     require(0 <= page < 10**7, "Invalid page")
     project = params.get("project", "")
@@ -173,15 +173,14 @@ def overview_page(rows, revisions, params, viewer, root, now):
         1 for row in rows if row.get("requests") and any(w["on"].casefold() == who for w in row["requests"])
     )
     members = [r for r in rows if r["project"] == project] if project else rows
-    ordered = sorted(
-        members,
-        key=lambda r: (r.get("change_at", r["updated"]), r.get("change_seq", revisions[r["key"]])),
-        reverse=True,
-    )
-    total = len(ordered)
+    if not presorted:
+        if not project:
+            members = rows.copy()
+        reports.sort_recent(members, revisions)
+    total = len(members)
     page = min(page, max(0, total - 1) // PAGE_SIZE)
     start = page * PAGE_SIZE
-    visible = [dict(r, sequence=revisions[r["key"]]) for r in ordered[start : start + PAGE_SIZE]]
+    visible = [dict(r, sequence=revisions[r["key"]]) for r in members[start : start + PAGE_SIZE]]
     return issue_page(
         visible,
         viewer,
@@ -445,13 +444,15 @@ def view(
             scope = (project,) if mode == "briefing" and project else ()
             daily = daily or web_overview.DailyCache()
             summaries, revisions = daily.summaries(store, scope)
-            rows = reports.choose(summaries, False, now)
+            rows = reports.choose(
+                summaries, False, now, preserve_order=mode == "portfolio", revisions=revisions
+            )
         if (
             (mode == "portfolio" or (mode == "briefing" and not project))
             and not params.get("q")
             and params.get("sort", "recent") == "recent"
         ):
-            data = overview_page(rows, revisions, params, viewer, root, now)
+            data = overview_page(rows, revisions, params, viewer, root, now, presorted=mode == "briefing")
         else:
             data = portfolio(store, params, now, viewer, root, saved_priorities, sample=sample)
         if pauses:
@@ -491,6 +492,7 @@ def view(
                     now,
                     lambda: cache.read(store, project, now, source, sequence),
                     task_scope,
+                    revisions=revisions,
                 )
             else:
                 from . import rollup

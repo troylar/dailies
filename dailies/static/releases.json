@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev17",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep tied issues in the same order",
+    "issues": {
+      "Portfolio order": 85
+    },
+    "changes": [
+      [
+        "Portfolio order",
+        "Keep paused issues in the same recent order across Portfolio and Briefing, even after a routine check-in. Avoid sorting the full portfolio twice.",
+        "dailies briefing --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev16",
     "date": "2026-12-16",
     "status": "Preview",
