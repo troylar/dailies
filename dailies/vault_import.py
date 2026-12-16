@@ -57,6 +57,15 @@ def tables(db):
         live_tools.ensure_receipts(db)
     local = {row[0] for row in db.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
     require(local == names, INVALID)
+    # Match stored definitions as data only. Earlier snapshots may omit an
+    # application index, but must never supply an extra or redefined one.
+    unexpected = db.execute(
+        """SELECT name, tbl_name, sql FROM original.sqlite_master WHERE type='index'
+           EXCEPT
+           SELECT name, tbl_name, sql FROM main.sqlite_master WHERE type='index'
+           LIMIT 1"""
+    ).fetchone()
+    require(unexpected is None, INVALID)
     return sorted(local)
 
 

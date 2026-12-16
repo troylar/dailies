@@ -377,7 +377,7 @@ RELEASES = [
             ),
             (
                 "Offline conversion",
-                "Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.",
+                "Offline conversion stops on unknown or changed indexes. Restore and verify the new encrypted archive before switching workspaces.",
                 "dailies vault-import --help",
             ),
             (

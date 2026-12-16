@@ -172,6 +172,8 @@ Keep the original until you have verified the restored history, decisions, miles
 
 ## Offline conversion
 
+Conversion compares each index name, table and stored definition with a fresh Dailies schema. An unknown or changed index stops conversion before a finished archive appears. Older snapshots may omit an index that the current application creates. If conversion stops, preserve the original, verify which application produced the backup and retry with a fresh supported snapshot and an unused destination. Avoid editing the original to force a match.
+
 Use this preview with synthetic data and a trusted offline schema 6 backup you created yourself. Do not point it at a running database, an unfamiliar attachment or a shared folder. You need the protected dependencies and a working OS key service. Reserve room for both the new archive and the restored workspace.
 
 1. Stop writers, including watch processes, hooks and the local web server. Confirm the selected ordinary database with `dailies info --json`. Follow the [backup steps](#before-an-upgrade) above. That original backup is readable plaintext and needs a private location.

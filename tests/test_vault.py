@@ -387,6 +387,29 @@ class Vault(unittest.TestCase):
                     vault_import.convert(source, rejected)
                 self.assertFalse(list(rejected.glob("*.snapshot")))
 
+    def test_import_checks_index_definitions_before_publication(self):
+        from dailies import recovery, vault_import
+
+        path = self.root.with_name("old.db")
+        source = self.root.with_name("legacy.db")
+        with closing(Store(path).db):
+            recovery.snapshot(path, source)
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("DROP INDEX by_parent")
+        vault_import.convert(source, self.root.with_name("legacy.backup.vault"))
+        for name in ("extra_index", "by_parent"):
+            with self.subTest(name=name):
+                with closing(sqlite3.connect(source)) as db:
+                    db.execute(f"CREATE INDEX {name} ON events(seq)")
+                before = source.read_bytes()
+                destination = self.root.with_name(f"{name}.backup.vault")
+                with self.assertRaisesRegex(Error, "Conversion stopped"):
+                    vault_import.convert(source, destination)
+                self.assertFalse(list(destination.glob("*.snapshot")))
+                self.assertEqual(source.read_bytes(), before)
+                with closing(sqlite3.connect(source)) as db:
+                    db.execute(f"DROP INDEX {name}")
+
     def test_minimal_import(self):
         from dailies import recovery, vault_import
 
