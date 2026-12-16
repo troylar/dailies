@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev22 · Preview
+
+**See which tasks need an upstream issue** · 2026-12-16
+
+### Task dependencies
+
+Link a requirement to specific tasks. Check their progress and open waits from either issue.
+
+`dailies depends --help`
+
+[Link tasks to a requirement](hierarchy.md#link-tasks-to-a-requirement) · [#381](https://github.com/troylar/dailies/issues/381)
+
 ## 0.5.1.dev21 · Preview
 
 **Review a large backlog** · 2026-12-16

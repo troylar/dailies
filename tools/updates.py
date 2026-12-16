@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Task dependencies": ("Link tasks to a requirement", "hierarchy.md#link-tasks-to-a-requirement"),
         "Backlog reminders": ("Review a large backlog", "web.md#review-a-large-backlog"),
         "Assistant callbacks": (
             "Track regular assistant sessions",

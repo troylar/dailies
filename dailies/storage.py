@@ -198,6 +198,8 @@ class Store:
         # Routine reports belong in the timeline without changing the sidebar's recency.
         if edges := dependencies.current(f.events):
             body["dependencies"] = edges
+            if details := dependencies.task_details(f):
+                body["dependency_tasks"] = details
         if is_routine(f.events[-1]):
             body["change_seq"], body["change_at"] = self.db.execute(
                 """SELECT seq,json_extract(event, '$.at') FROM events
@@ -238,6 +240,7 @@ class Store:
             if revisions is not None:
                 revisions[key] = seq
             row = decode(body)
+            row.pop("dependency_tasks", None)  # Private to explicit dependency queries.
             # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
             # affected rows until the next write replaces the cached projection.
             gate = row.get("gate")
@@ -432,17 +435,22 @@ class Store:
                 )
                 changes[0].update(shift=True, detail="Shift · " + state["operation"])
             elif action == "depends":
-                edges = dependencies.revise(
+                edges, scoped = dependencies.update(
                     self.db,
                     feature,
                     add=data.get("add"),
                     remove=data.get("remove"),
                     condition=data.get("condition"),
+                    tasks=data.get("tasks"),
+                    set_tasks=data.get("set_tasks"),
+                    whole_issue=data.get("whole_issue", False),
                 )
                 changes = feature.change(
                     "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
                 )
                 changes[0].update(dependency=True, detail="Dependencies updated")
+                if scoped:
+                    changes[0]["dependency_tasks"] = scoped
             elif action == "workflow":
                 require(type(expected) is int, "Supply the current issue revision.")
                 require(

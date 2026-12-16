@@ -50,6 +50,101 @@ class Dependencies(unittest.TestCase):
     def read(self, key="A", *args):
         return json.loads(self.show(key, *args, "--json"))
 
+    def test_tasks_on_dependency(self):
+        self.local.write("A", "add", "Riley", name="Verify UI")
+        output = self.show(
+            "A", "--add", "local:B", "--condition", "Review API", "--task", "1", "--task", "2"
+        )
+        self.assertIn("#1 Step · todo", output)
+        self.assertFalse(self.local.read("A").task(1).waits)
+        self.local.write("A", "wait", "Riley", id=1, on="Sam", detail="Check privately")
+        self.local.write("A", "start", "Riley", id=2)
+        expected = self.read()["needs"][0]["requirements"]
+        self.assertEqual(expected, self.read("B")["impact"]["items"][0]["requirements"])
+        self.assertEqual(
+            expected[0]["tasks"][0], dict(id=1, name="Step", status="waiting", on="Sam", since=self.now)
+        )
+        self.assertEqual(expected[0]["tasks"][1]["status"], "active")
+        self.assertIn("waiting on Sam since", self.show("B"))
+        self.assertNotIn("Check privately", self.show("B"))
+        query = "key=B&dependencies=0"
+        _, tag, response = web.view(self.path, query, None, True, sample_time=self.now)
+        self.assertEqual(response["issue"]["hierarchy"]["dependencies"], self.read("B"))
+        self.now += IDLE + 1
+        self.assertEqual(self.read()["needs"][0]["requirements"][0]["tasks"][1]["status"], "stale")
+        self.local.write("A", "wait", "Riley", id=1, detail="Other")
+        self.assertIn("waiting since", self.show("A"))
+        self.assertEqual(web.view(self.path, query, tag, True, sample_time=self.now)[0], 200)
+        self.show("A", "--set-tasks", "local:B", "--task", "1")
+        self.assertNotIn("#2 Verify UI", self.show("B"))
+        self.local.write("A", "done", "Riley", id=1, detail="Verified")
+        self.assertIn("#1 Step · done", self.show("B"))
+        self.assertNotIn("waiting", self.show("B"))
+        with self.local.db:
+            self.local.rebuild_summaries()
+        self.assertIn("#1 Step · done", self.show("B"))
+        self.show("A", "--set-tasks", "local:B", "--whole-issue")
+        self.assertNotIn("requirements", self.read()["needs"][0])
+        self.assertNotIn("#1 Step", self.show("B"))
+
+    def test_task_aliases_and_privacy(self):
+        self.local.write("A", "add", "Riley", name="Internal work")
+        self.show("A", "--add", REF, "--condition", "Check external", "--task", "2")
+        self.add("A", "local:B")
+        self.local.write("B", "link", "Riley", refs=[REF, "unqualified"])
+        portfolio = web.view(self.path, "view=portfolio", None, True, sample_time=self.now)[2]
+        self.assertNotIn("dependency_tasks", json.dumps(portfolio))
+        self.local.write("A", "wait", "Riley", id=2, on="Private person", detail="Private wait")
+        requirements = self.read()["needs"][0]["requirements"]
+        self.assertEqual(requirements[0]["tasks"][0]["id"], 2)
+        self.assertEqual(requirements[1]["tasks"], [])
+        self.assertEqual(self.read("B")["impact"]["items"][0]["requirements"], requirements)
+        self.assertIn("Check external", self.show("A"))
+        snapshot = Path(team.publish(self.local, self.folder, ["One"], "Riley")["file"]).read_text()
+        for text in [
+            "Internal work",
+            "Private person",
+            "Private wait",
+            "Check external",
+            "dependency_tasks",
+        ]:
+            self.assertNotIn(text, snapshot)
+        self.local.write("C", "plan", "Riley", title="Other", refs=[REF])
+        self.assertNotIn("Private person", self.show("B"))
+        self.assertIn("Private person", self.show("A"))
+        self.show("A", "--remove", REF)
+        self.assertNotIn("Private person", self.show("A"))
+
+    def test_task_scope_validation(self):
+        self.local.write("A", "add", "Riley", name="Child", parent=1)
+        self.local.write("A", "add", "Riley", name="Third")
+        self.add("A", "local:B")
+        self.show("A", "--set-tasks", "local:B", "--task", "3")
+        self.local.write("A", "drop", "Riley", id=3, detail="Removed")
+        self.assertIn("#3 Third · dropped", self.show("B"))
+        revision = self.local.latest_sequence()
+        for args in [
+            ("--task", "2"),
+            ("--whole-issue",),
+            ("--remove", "local:B", "--task", "2"),
+            ("--set-tasks", "local:B"),
+            ("--set-tasks", "local:B", "--task", "1"),
+            ("--set-tasks", "local:B", "--task", "2", "--task", "2"),
+            ("--set-tasks", "local:B", "--task", "2", "--whole-issue"),
+            ("--set-tasks", "local:B", "--task", "3"),
+            ("--set-tasks", "local:B", "--task", "999"),
+            ("--set-tasks", REF, "--task", "2"),
+        ]:
+            with self.assertRaises(Error):
+                self.show("A", *args)
+        for tasks in ([[2]], [True], [2, 3], list(range(25))):
+            with self.assertRaises(Error):
+                self.local.write("A", "depends", "Riley", set_tasks="local:B", tasks=tasks)
+        self.assertEqual(self.local.latest_sequence(), revision)
+        self.show("A", "--set-tasks", "local:B", "--task", "2")
+        self.local.write("A", "add", "Riley", name="Nested", parent=2)
+        self.assertIn("#2 Child · group", self.show("B"))
+
     def test_local_and_replay(self):
         before = hierarchy.read(self.local, "A")
         self.assertIn(
@@ -447,6 +542,10 @@ class Dependencies(unittest.TestCase):
             key = f"Leaf-{n:02}"
             self.local.write(key, "plan", "Riley", title=key)
             self.add(key, "local:B")
+        self.local.write("Leaf-24", "add", "Riley", name="Test the new client")
+        self.show("Leaf-24", "--set-tasks", "local:B", "--task", "1")
+        self.assertNotIn("Test the new client", self.show("A"))
+        self.assertIn("Test the new client", self.show("A", "--offset", "24"))
         self.add("Leaf-24", REF)
         self.local.write("Leaf-24", "link", "Riley", refs=[REF])
         self.assertEqual(self.read()["impact"]["first_cycle_offset"], 24)

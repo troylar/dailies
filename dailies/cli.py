@@ -600,6 +600,17 @@ Start here
     update = a.add_mutually_exclusive_group()
     update.add_argument("--add", type=clean, metavar="REFERENCE")
     update.add_argument("--remove", type=clean, metavar="REFERENCE")
+    update.add_argument(
+        "--set-tasks", type=clean, metavar="REFERENCE", help="replace the tasks for an existing requirement"
+    )
+    a.add_argument(
+        "--task",
+        dest="tasks",
+        type=int,
+        action="append",
+        help="affected local task ID, repeat up to 24 times",
+    )
+    a.add_argument("--whole-issue", action="store_true", help="clear task selection with --set-tasks")
     a.add_argument("--condition", type=clean, help="what must happen before resuming")
     a.add_argument(
         "--team-folder", type=clean, metavar="DIR", help="read existing team snapshots for this query"
@@ -1239,7 +1250,7 @@ def main(args):
         )
         or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
-        or (action == "depends" and not (opts["add"] or opts["remove"]))
+        or (action == "depends" and not (opts["add"] or opts["remove"] or opts["set_tasks"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (
             action == "repo"

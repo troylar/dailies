@@ -2184,6 +2184,10 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .dependency-requirements { margin-top:8px; padding-inline-start:12px; border-inline-start:2px solid var(--divider); }
 .dependency-requirements > small { display:block; font-weight:600; }
 .dependency-requirements > div + div { margin-top:6px; }
+.dependency-list .dependency-tasks { list-style:none; padding:0; margin:6px 0 0; }
+.dependency-tasks li { display:flex; flex-wrap:wrap; gap:2px 12px; justify-content:space-between; font-size:14px; padding-block:4px; overflow-wrap:anywhere; }
+.dependency-tasks small { text-transform:none; }
+.dependency-tasks small.attention { color:var(--tone-warn); font-weight:600; }
 .journey-time { padding:14px 18px; background:var(--ledger); border-left:3px solid var(--chart-done); }
 .watch-order { overflow-wrap:anywhere; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:12px; }
 .watch-order strong { display:block; font-size:17px; margin-bottom:6px; }

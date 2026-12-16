@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev22",
+        date="2026-12-16",
+        status="Preview",
+        title="See which tasks need an upstream issue",
+        issues={"Task dependencies": 381},
+        changes=[
+            (
+                "Task dependencies",
+                "Link a requirement to specific tasks. Check their progress and open waits from either issue.",
+                "dailies depends --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev21",
         date="2026-12-16",
         status="Preview",

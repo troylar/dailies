@@ -2,7 +2,7 @@
 
 Use these 109 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev21 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev22 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -333,7 +333,7 @@ dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--cu
 Show upstream conditions and blocked issues, or change a private dependency.
 
 ```text
-dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE] [--condition CONDITION] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [--offset OFFSET] FEATURE
+dailies depends [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--add REFERENCE | --remove REFERENCE | --set-tasks REFERENCE] [--task TASKS] [--whole-issue] [--condition CONDITION] [--team-folder DIR] [--team-trust FILE] [--recipient-key FILE] [--offset OFFSET] FEATURE
 ```
 
 ### hierarchy

@@ -6,7 +6,7 @@ from collections import defaultdict
 from itertools import islice
 
 from . import reports, team, team_checkpoints, team_view
-from .tracker import require
+from .tracker import IDLE, require
 
 TOPIC = "dailies.dependencies.v1"
 LOCAL = "local:"
@@ -18,6 +18,55 @@ def current(events):
         if event.get("dependency"):
             return event["payload"]
     return {}
+
+
+def bindings(events):
+    """Read task IDs from the last private dependency edit, outside the v1 edge payload."""
+    for event in reversed(events):
+        if event.get("dependency"):
+            return event.get("dependency_tasks", {})
+    return {}
+
+
+def task_details(feature):
+    def describe(task):
+        result = dict(id=task.id, name=task.name, status="group" if task.children else task.status)
+        if task.status == "active":
+            result["expires"] = task.since + IDLE
+        if task.status == "waiting":
+            wait = task.waits[-1]
+            result.update(on=wait["on"], since=wait["start"])
+        return result
+
+    return {ref: [describe(feature.task(i)) for i in ids] for ref, ids in bindings(feature.events).items()}
+
+
+def update(
+    db, feature, *, add=None, remove=None, condition=None, set_tasks=None, tasks=None, whole_issue=False
+):
+    """Validate references and task identity under the same lock as the append."""
+    require(sum(bool(value) for value in (add, remove, set_tasks)) == 1, "Choose one dependency change.")
+    require(not tasks or add or set_tasks, "Use --task with --add or --set-tasks.")
+    require(not whole_issue or (set_tasks and not tasks), "Use --whole-issue with --set-tasks alone.")
+    target = canonical(add or remove or set_tasks)
+    scoped = dict(bindings(feature.events))
+    if set_tasks:
+        edges = current(feature.events)
+        require(target in edges and not condition, "Choose an existing dependency without a condition.")
+        require(tasks or whole_issue, "Give --task or --whole-issue to replace the task list.")
+        require(scoped.get(target, []) != (tasks or []), "Task selection is already current.")
+    else:
+        edges = revise(db, feature, add=add, remove=remove, condition=condition)
+    if tasks:
+        require(isinstance(tasks, list) and all(type(i) is int for i in tasks), "Use numeric task IDs.")
+        require(len(tasks) <= LIMIT and len(set(tasks)) == len(tasks), "Use up to 24 distinct task IDs.")
+        for i in tasks:
+            task = feature.task(i)
+            require(not task.children and task.status != "dropped", "Choose a leaf task still in scope.")
+        scoped[target] = list(tasks)
+    else:
+        scoped.pop(target, None)
+    return edges, scoped
 
 
 def canonical(raw):
@@ -131,6 +180,30 @@ def cycle_links(
     return links, shared
 
 
+def task_context(db, keys, now):
+    """Load only the selected issue and the current page of dependents."""
+    selected = {
+        k: json.loads(raw)
+        for k, raw in db.execute(
+            "SELECT feature,json_extract(body,'$.dependency_tasks') FROM summaries WHERE feature IN ("
+            + ",".join("?" for _ in keys)
+            + ")",
+            keys,
+        )
+        if raw
+    }
+    for conditions in selected.values():
+        for tasks in conditions.values():
+            for task in tasks:
+                if task.get("expires", now) < now:
+                    task["status"] = "stale"
+    return selected
+
+
+def scoped_requirements(edges, tasks):
+    return [dict(target=ref, condition=condition, tasks=tasks.get(ref, [])) for ref, condition in edges]
+
+
 def impact_page(
     db: sqlite3.Connection,
     paths: dict[str, tuple[int, str]],
@@ -139,6 +212,7 @@ def impact_page(
     offset: int,
     rows: dict,
     aliases: dict,
+    now: float,
 ) -> list[dict]:
     """Fetch only visible labels and counts in the same read transaction as the graph."""
     keys = list(islice(paths, offset, offset + LIMIT))
@@ -154,8 +228,11 @@ def impact_page(
             keys,
         )
     }
-    return [
-        dict(
+    scoped = task_context(db, keys, now)
+    result = []
+    for k in keys:
+        edges = [(ref, condition) for ref, condition in rows[k].items() if aliases[ref] == {paths[k][1]}]
+        item = dict(
             key=k,
             title=labels[k][0],
             project=labels[k][1],
@@ -163,16 +240,17 @@ def impact_page(
             via=paths[k][1],
             done=labels[k][2],
             total=labels[k][3],
-            conditions=[condition for ref, condition in rows[k].items() if aliases[ref] == {paths[k][1]}],
+            conditions=[condition for _, condition in edges],
             cycle=k in shared,
             cycle_via=links.get(k),
         )
-        for k in keys
-    ]
+        if k in scoped:
+            item["requirements"] = scoped_requirements(edges, scoped[k])
+        result.append(item)
+    return result
 
 
 def revise(db, feature, *, add=None, remove=None, condition=None):
-    require(bool(add) != bool(remove), "Choose one dependency change.")
     target = canonical(add or remove)
     edges = dict(current(feature.events))
     if remove:
@@ -290,8 +368,14 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
         # Ambiguous reports cannot change a unique local identity or its graph.
         if local is not None and target in ambiguous_targets:
             by_local[local].setdefault("ambiguous_refs", []).append(target)
+    if scopes := task_context(db, [key], now).get(key):
+        for node in needs:
+            entries = node.get("requirements", [node])
+            node["requirements"] = scoped_requirements(
+                ((r["target"], r["condition"]) for r in entries), scopes
+            )
     direct = len(reverse[key] - {key})
-    page = impact_page(db, paths, shared, links, offset, rows, aliases)
+    page = impact_page(db, paths, shared, links, offset, rows, aliases, now)
     return dict(
         key=key,
         needs=needs,
@@ -311,6 +395,17 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     )
 
 
+def print_tasks(requirement):
+    from .display import clock
+
+    for task in requirement.get("tasks", ()):
+        status = task["status"]
+        if status == "waiting":
+            owner = f" on {task['on']}" if task["on"] else ""
+            status += owner + " since " + clock(task["since"], "%Y-%m-%d %H:%M:%S")
+        print(f"      #{task['id']} {task['name']} · {status}")
+
+
 def command(
     store,
     key,
@@ -323,17 +418,34 @@ def command(
     condition,
     team_folder,
     offset,
+    tasks=None,
+    set_tasks=None,
+    whole_issue=False,
     team_trust=None,
     recipient_key=None,
 ):
     require(0 <= offset <= 10**7, "Invalid dependency offset.")
     require(not recipient_key or team_trust, "Use --recipient-key with --team-trust.")
     require(not team_trust or team_folder, "Use --team-trust with --team-folder.")
-    if add or remove:
+    if add or remove or set_tasks:
         require(not team_folder and not offset, "Read team evidence and pages separately from changes.")
-        store.write(key, "depends", actor, user=user, add=add, remove=remove, condition=condition)
+        store.write(
+            key,
+            "depends",
+            actor,
+            user=user,
+            add=add,
+            remove=remove,
+            condition=condition,
+            tasks=tasks,
+            set_tasks=set_tasks,
+            whole_issue=whole_issue,
+        )
     else:
-        require(not condition, "Use --condition with --add.")
+        require(
+            not condition and not tasks and not whole_issue,
+            "Use task and condition options with a dependency change.",
+        )
     now = store.clock()
     snapshots, warnings = (
         team.Folder(
@@ -354,8 +466,10 @@ def command(
     print("Depends on ·", len(report["needs"]))
     for row in report["needs"]:
         print(" ", row["target"], "·", row["condition"], "·", row["state"], row["local"] or "")
-        for requirement in row.get("requirements", ())[1:]:
-            print("   ", requirement["target"], "·", requirement["condition"])
+        for i, requirement in enumerate(row.get("requirements", ())):
+            if i:
+                print("   ", requirement["target"], "·", requirement["condition"])
+            print_tasks(requirement)
         for ref in row.get("ambiguous_refs", ()):
             print("    Ambiguous team report ignored ·", ref)
         if row.get("reports"):
@@ -384,8 +498,10 @@ def command(
         unit = "task" if item["total"] == 1 else "tasks"
         progress = f"{item['done']} of {item['total']} {unit} done" if item["total"] else "No tasks planned"
         print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning} · {progress}")
-        for condition in item["conditions"]:
+        for i, condition in enumerate(item["conditions"]):
             print(f"    Needs from {item['via']} · {condition}")
+            if "requirements" in item:
+                print_tasks(item["requirements"][i])
     if offset + LIMIT < impact["total"]:
         print("More · --offset", offset + LIMIT)
     print("Review each condition separately. Links alone do not prove work is blocked.")

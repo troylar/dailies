@@ -1813,6 +1813,17 @@ function hierarchyItem(item, role) {
   </button></li>`;
 }
 
+function dependencyTasks(requirement) {
+  if (!requirement?.tasks?.length) return "";
+  return `<ul class="dependency-tasks" aria-label="Affected tasks">${requirement.tasks.map(task=>{
+    const waiting = task.status === "waiting";
+    const state = waiting
+      ? `Waiting${task.on ? " on " + task.on : ""} since ${when(task.since)}`
+      : ({todo:"To do",active:"In progress",group:"Task group",dropped:"Removed from scope",stale:"Update overdue"})[task.status] || task.status;
+    return `<li><span>#${esc(task.id)} · ${esc(task.name)}</span><small class="${waiting ? "attention" : ""}">${esc(state)}</small></li>`;
+  }).join("")}</ul>`;
+}
+
 function dependencyView(graph) {
   if (!graph) return "";
   const {needs,impact,limit,offset} = graph;
@@ -1824,7 +1835,8 @@ function dependencyView(graph) {
   return `<section class="dependency-list"><h2>Depends on · ${needs.length}</h2>
     ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
       <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
-      ${row.requirements ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small></li>`).join("")}</ul>` : ""}
+      ${dependencyTasks(row.requirements?.[0])}
+      ${row.requirements?.length > 1 ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small>${dependencyTasks(requirement)}</li>`).join("")}</ul>` : ""}
       ${(row.ambiguous_refs || []).map(ref=>`<div><small>Ambiguous team report ignored · ${esc(compact(ref))}</small></div>`).join("")}
       ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
       </div>`).join("")}
@@ -1846,7 +1858,7 @@ function dependencyView(graph) {
       </div>
       <div class="dependency-requirements">
         <small>Needs from ${esc(item.via)}</small>
-        ${item.conditions.map(condition=>`<div>${esc(condition)}</div>`).join("")}
+        ${item.conditions.map((condition,i)=>`<div>${esc(condition)}${dependencyTasks(item.requirements?.[i])}</div>`).join("")}
       </div></div>`).join("")}
     ${impact.total>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous issues</button>
       <button data-dependency-page="${offset+limit}" ${offset+limit<impact.total?"":"disabled"}>More issues</button></div>` : ""}

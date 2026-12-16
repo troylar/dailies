@@ -99,3 +99,23 @@ Suppose WEB and MOBILE both need the API. Later, a tracker link reveals that eac
 - If the current page has no affected rows, choose **Show first cycle** or use the offset printed by `dailies depends API`.
 
 In JSON, `impact.cycle_members` excludes the selected issue. `impact.first_cycle_offset` is the first affected page’s offset, or `null` when none qualify. A row’s `cycle_via` identifies one prerequisite in its loop, or `null` outside a loop. The `cycle` flag still means the row shares a loop with the selected issue. Follow `via` for the path back to API and `cycle_via` to investigate the loop.
+
+### Link tasks to a requirement
+
+Suppose only the error screen needs the new API response. In the example above, task 2 belongs to MOBILE. Point the existing requirement at that task, then inspect either end.
+
+```sh
+dailies depends MOBILE --set-tasks local:API --task 2
+dailies depends MOBILE
+dailies depends API
+```
+
+In **Hierarchy**, open MOBILE → **Depends on** or API → **Blocks**. Look for **#2 · Verify the error screen** under **Confirm the response format**. If someone records a wait on that task, both views show when it began and who was asked, if known. Linking a task leaves its timer and status alone. Completing it does not confirm the API contract.
+
+- On a new requirement, append `--task 1 --task 2` to the `--add` command. Choose up to 24 distinct leaf tasks on the issue that needs the change. Omit the flags for the whole issue.
+- Replace the full selection with `--set-tasks local:API --task 1 --task 2`. A later scope change can turn a selected task into a group or remove it from scope. Its original ID stays visible until you change the selection.
+- Use `dailies depends MOBILE --set-tasks local:API --whole-issue` to keep the condition and clear the task selection. Use `--remove local:API` to remove the requirement itself.
+
+With `--json`, inspect `requirements[].tasks` on entries in `needs` or `impact.items` when present. An empty task list means the whole issue. If two tracker references resolve to the same issue, each keeps its own condition and selection. For indirect paths, tasks refer to the requirement on the displayed link to `via`.
+
+Task selections stay local and are excluded from team snapshots. Use the same preview for all writers to a local store. Older versions can omit the selection when rewriting summaries or editing dependencies.
