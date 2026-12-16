@@ -45,7 +45,15 @@ def description(feature):
 
 class Store:
     def __init__(
-        self, path, *, clock=None, read_only=False, existing=False, _create_vault=False, _staged=False
+        self,
+        path,
+        *,
+        clock=None,
+        read_only=False,
+        existing=False,
+        existing_timeout=0.25,
+        _create_vault=False,
+        _staged=False,
     ):
         self.clock = clock or time.time
         self.origin = "Python"
@@ -60,7 +68,7 @@ class Store:
             self.db = vault.connect(
                 path,
                 read_only=read_only,
-                timeout=2 if read_only else 0.25 if existing else 8,
+                timeout=2 if read_only else existing_timeout if existing else 8,
                 create=_create_vault,
                 schema=SCHEMA_VERSION,
                 suffix=".staged" if _staged else ".cipher",
@@ -72,7 +80,7 @@ class Store:
         if read_only or existing:
             mode = "ro" if read_only else "rw"
             uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
-            self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else 0.25)
+            self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else existing_timeout)
             if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 self.db.close()
                 raise Error("Database version differs. Run dailies info and check the upgrade guide.")

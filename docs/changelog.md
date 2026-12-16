@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev20 · Preview
+
+**Keep updates during short database waits** · 2026-12-16
+
+### Assistant callbacks
+
+Concurrent assistants can wait briefly for a write. If the database stays busy, check activity for a missing update.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](assistants.md#track-regular-assistant-sessions) · [#378](https://github.com/troylar/dailies/issues/378)
+
 ## 0.5.1.dev19 · Preview
 
 **Spot cycles among dependent issues** · 2026-12-16

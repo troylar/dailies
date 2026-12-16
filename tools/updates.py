@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Assistant callbacks": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
         "Dependency cycles": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Routine writers": (
             "Keep scheduled check-ins out of recent work",

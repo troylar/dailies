@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev20",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep updates during short database waits",
+        issues={"Assistant callbacks": 378},
+        changes=[
+            (
+                "Assistant callbacks",
+                "Concurrent assistants can wait briefly for a write. If the database stays busy, check activity for a missing update.",
+                "dailies activity --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev19",
         date="2026-12-16",
         status="Preview",

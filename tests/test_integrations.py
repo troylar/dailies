@@ -8,9 +8,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import unittest
-from contextlib import chdir, redirect_stderr, redirect_stdout
+from contextlib import chdir, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -274,6 +275,41 @@ class NativeHooks(unittest.TestCase):
                 self.cmd("observe", provider or os.environ["DAILIES_SESSION"].split("-")[0], phase), ""
             )
             self.assertEqual(bool(err.getvalue()), skip, err.getvalue())
+            return err.getvalue()
+
+    def test_callback_writer_contention(self):
+        self.session()
+        body = {"tool_use_id": "one", "tool_name": "Bash", "tool_input": {"command": "pytest"}}
+        with closing(sqlite3.connect(self.db, check_same_thread=False)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            release = threading.Timer(0.4, writer.rollback)
+            release.start()
+            try:
+                self.send("before", body)
+            finally:
+                release.join()
+            self.send("before", body)
+            events = self.store.read("UI-126").events
+            self.assertEqual(sum(bool(e.get("native")) for e in events), 1)
+            writer.execute("BEGIN IMMEDIATE")
+            message = self.send("after", body, skip=True)
+            self.assertIn("database is busy", message)
+            self.assertNotIn("pytest", message)
+            self.assertNotIn(str(self.db), message)
+            writer.rollback()
+        self.assertEqual(self.store.read("UI-126").events, events)
+        self.session(operation="end")
+        self.assertNotIn("database is busy", self.send("after", body, skip=True))
+        self.assertEqual(len(self.store.read("UI-126").events), len(events) + 1)
+
+    def test_regular_callback_contention(self):
+        body = {"session_id": "trial", "tool_use_id": "one", "tool_name": "Bash"}
+        with patch.dict(os.environ, DAILIES_SESSION=""), patch("dailies.live_tools.record") as record:
+            record.side_effect = sqlite3.OperationalError("database is locked")
+            self.assertIn("database is busy", self.send("before", body, provider="claude", skip=True))
+            record.assert_called_once()
+            record.side_effect = sqlite3.OperationalError("unrelated")
+            self.assertNotIn("database is busy", self.send("before", body, provider="claude", skip=True))
 
     def view(self):
         with patch("dailies.storage.time.time", return_value=self.now):
