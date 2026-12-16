@@ -48,6 +48,17 @@ def project_usage(db, project, cap, warn):
     stored = 0
     for table in ("attachments", "file_blobs"):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            # The project index alone cannot account for files whose owner is missing.
+            # Probe once per distinct issue using the two covering feature indexes.
+            unknown = db.execute(
+                f"""SELECT 1 FROM (SELECT DISTINCT feature FROM {table}) AS owners
+                    LEFT JOIN summaries USING(feature)
+                    WHERE summaries.project IS NULL OR summaries.project='' LIMIT 1"""
+            ).fetchone()
+            require(
+                unknown is None,
+                "Project attachment usage unknown. Restore the missing issue summary before saving.",
+            )
             # Each inline legacy copy costs bytes. Pooled revisions hold an empty
             # placeholder and share one row per issue and digest in file_blobs.
             stored += db.execute(

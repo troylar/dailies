@@ -74,7 +74,7 @@ Narrow the Issues sidebar by status or combine several states across the backlog
 
 ### Project budgets
 
-Set a local attachment budget across issues. Check remaining space in Local files before saving.
+Set a local attachment budget across issues. Capped saves stop if an issue summary is missing for a stored file.
 
 `dailies attach APP-7 --limits`
 
@@ -226,7 +226,7 @@ Record what must happen upstream. Open Hierarchy to see dependencies and the iss
 
 ### Storage trends
 
-Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.
+Save a daily sample to compare database growth over 7 and 30 days. Select the full vault directory for protected workspaces, where history stays off.
 
 `dailies storage --record-day`
 
@@ -250,7 +250,7 @@ Compare remaining task time across milestones in Briefing and Portfolio. See why
 
 ### Environment check
 
-Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.
+Compare assistant skills and native hooks in your home and project folders. Unrelated Claude and Codex settings no longer count as duplicate hooks.
 
 `dailies environment`
 

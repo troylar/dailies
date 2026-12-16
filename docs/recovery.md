@@ -343,6 +343,8 @@ Use the ordinary storage check for routine monitoring.
 
 ### Daily growth
 
+For a protected workspace select the entire `.vault` directory. Daily history is unavailable there. Selecting an internal database or backup file directly is refused.
+
 For an ordinary local workspace, run `dailies storage --record-day` at about the same time each day. Use `dailies storage --import-day` on days with a one-off import. Repeat measurements replace today's UTC sample and preserve its import flag. The next save drops observations older than 30 days. There is no background scan or automatic cleanup.
 
 Read the results with `dailies storage --reserve-mib 1024`, add `--json` for automation, or open **Help → Local storage**. Reading never records a sample. A 7- or 30-day delta compares current allocated bytes with the exact baseline date. It includes changes in journals, which can shrink after a checkpoint. Missing dates stay unknown.

@@ -27,6 +27,19 @@ class Growth(unittest.TestCase):
             patch("dailies.space.shutil.disk_usage", return_value=SimpleNamespace(free=50000))
         )
 
+    def test_vault_files_never_create_history(self):
+        for suffix, extension in ((".vault", ".cipher"), (".backup.vault", ".snapshot")):
+            root = self.root / ("work" + suffix)
+            root.mkdir()
+            file = root / ("a" * 32 + extension)
+            file.write_bytes(b"sample")
+            alias = self.root / ("alias" + extension)
+            alias.symlink_to(root, target_is_directory=True)
+            for selected in (file, alias / file.name):
+                with self.assertRaisesRegex(Error, "vault directory"):
+                    space.inspect(selected, 0, record=True)
+                self.assertFalse(growth.location(selected).exists())
+
     def command(self, *args):
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(cli.main(["storage", *args]), 0)

@@ -52,12 +52,20 @@ def inspect(root, relative, provider=None):
         version = integrations.PLUGIN_VERSIONS.get(hashlib.sha256(body).hexdigest())
     else:
         expected = integrations.config(provider).encode()
-        if body == expected or (
-            provider in ("claude", "codex") and integrations.combined(body, expected) == body
-        ):
+        if body == expected:
             return "current"
         if body == integrations.config(provider, legacy=True).encode():
             return "legacy"
+        if provider in ("claude", "codex"):
+            merged = integrations.combined(body, expected)
+            if merged == body:
+                return "current"
+            # Only a valid, mergeable file can be unrelated. Keep partial,
+            # disabled and ambiguous registrations visible for review.
+            if merged is not None:
+                hooks = json.loads(body).get("hooks", {})
+                if "dailies" not in json.dumps(hooks).casefold():
+                    return "missing"
         return "custom"
     return "current" if version == __version__ else version or "custom"
 

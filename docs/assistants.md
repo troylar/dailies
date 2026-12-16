@@ -301,10 +301,10 @@ The first command checks all five clients. The second expects the selected skill
 | match | A recognized current file is present in the requested scope. Confirm the client actually loads it. |
 | both scopes | Check for duplicate callbacks or competing instructions. Resolve ownership before installing anything. |
 | wrong scope | The current file is in the other scope. Compare your project requirements. |
-| missing | No file was found in either location. Review setup instructions for that client. |
+| missing | Neither location contains the requested skill or hook registration. Review setup instructions for that client. |
 | review | Compare a known earlier version, legacy registration, customized file or unverified location manually. |
 
-The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. A Claude or Codex settings file may include unrelated settings alongside current Dailies registrations. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
+The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. Claude and Codex settings can contain other tools. A valid file with only a model choice or unrelated hooks counts as missing for Dailies hooks. Partial Dailies registrations, disabled hooks and malformed files still need review. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
 
 These are local expectations supplied for one invocation. They do not establish signed team policy, executable trust, runtime loading or successful tool activity. Use `dailies activity KEY` to inspect recorded work. Keep local comparisons private.
 
