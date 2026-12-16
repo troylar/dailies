@@ -196,6 +196,32 @@ class Outbox(unittest.TestCase):
         self.assertEqual(self.inspect()["status"], "suspended")
         self.assertEqual(self.send()["status"], "suspended")
 
+    def test_writer_contention_after_first_copy_reports_replay_position(self):
+        mirror = self.root / "mirror"
+        mirror.mkdir()
+        self.args.extend(["--folder", str(mirror)])
+
+        def contend(sql):
+            if sql == "BEGIN IMMEDIATE" and any(self.folder.iterdir()):
+                self.conn.execute("BEGIN IMMEDIATE")
+
+        def monitored(*args, **kwargs):
+            store = Store(*args, **kwargs)
+            store.db.set_trace_callback(contend)
+            return store
+
+        try:
+            with (
+                patch.object(team_batches, "Store", monitored),
+                self.assertRaisesRegex(Error, "folder 2 of 2.*--replay 1"),
+            ):
+                self.send()
+        finally:
+            self.conn.rollback()
+        self.assertEqual(self.inspect()["items"][0]["copies"], ["present", "missing"])
+        self.assertEqual(self.send("--replay", "1")["copies"], 2)
+        self.assertEqual(self.inspect()["queued"], 1)
+
     def test_limits(self):
         self.send()
         scope = self.conn.execute("SELECT scope FROM progress_grants").fetchone()[0]

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 import stat
 import time
 from contextlib import closing
@@ -594,7 +595,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                             "Existing batch differs. Review the folder.",
                         )
                     require(_identity(target) == directories[number - 1], "Batch folder replaced.")
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, sqlite3.Error) as exc:
                 if len(targets) == 1 and isinstance(exc, Error):
                     raise
                 raise Error(
