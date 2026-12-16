@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev21 · Preview
+
+**Review a large backlog** · 2026-12-16
+
+### Backlog reminders
+
+Portfolio and Briefing skip formatting idle reminders beyond the visible list. The CLI still lists every alert.
+
+`dailies attention --help`
+
+[Review a large backlog](docs/web.md#review-a-large-backlog) · [#85](https://github.com/troylar/dailies/issues/85)
+
 ## 0.5.1.dev20 · Preview
 
 **Keep updates during short database waits** · 2026-12-16

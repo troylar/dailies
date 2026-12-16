@@ -22,7 +22,8 @@ DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remainin
 def next_items(rows, now, revisions=None):
     """Use the same attention rules as the CLI, showing one reason per issue."""
     seen = set()
-    for item in reports.attention_items(rows, now, include_title=True):
+    candidates = reports.focus_candidates(rows, now, MAX_ITEMS)
+    for item in reports.attention_items(candidates, now, include_title=True):
         key = item["key"]
         if key in seen:
             continue

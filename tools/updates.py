@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Backlog reminders": ("Review a large backlog", "web.md#review-a-large-backlog"),
         "Assistant callbacks": (
             "Track regular assistant sessions",
             "assistants.md#track-regular-assistant-sessions",

@@ -129,6 +129,12 @@ dailies note APP-42 "Review ready"
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
 
+### Review a large backlog
+
+**Needs attention** in Portfolio and Briefing shows up to 12 issues with one reason each. Higher priority alerts appear first. Within a priority, older alerts come first, with ties broken by issue key. Paused work can fill remaining places.
+
+A quiet planning or ready issue becomes idle after 24 hours without a substantive change. A routine check-in leaves that clock alone. To see all alerts, including multiple reasons for one issue, run `dailies attention --project Portal --json` with your own project name.
+
 ## Filter issues by status
 
 In **Issues**, choose **In progress** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.

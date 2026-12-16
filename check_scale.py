@@ -22,6 +22,7 @@ from dailies import (
     inbox,
     readiness,
     recovery,
+    reports,
     subscriptions,
     web,
     web_activity,
@@ -68,6 +69,14 @@ def large_portfolio(path: Path) -> dict:
                 tag,
                 None,
             )
+        # Idle reminders appear on the clock boundary, with no writes to invalidate the cache.
+        later = now + 86401
+        idle = web.view(*args, daily=cache, sample_time=later)[2]
+        summaries = cache.summaries(store, ())[0]
+        alerts = reports.attention_items(summaries.values(), later, include_title=True)
+        assert len(alerts) == 10000
+        assert idle["overview"]["focus"] == alerts[: web_overview.MAX_ITEMS]
+        assert len(json.dumps(idle).encode()) < 64 * 1024
         # A single private chain. The final page crosses ten thousand links.
         with db:
             db.executemany(

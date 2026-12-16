@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev21",
+        date="2026-12-16",
+        status="Preview",
+        title="Review a large backlog",
+        issues={"Backlog reminders": 85},
+        changes=[
+            (
+                "Backlog reminders",
+                "Portfolio and Briefing skip formatting idle reminders beyond the visible list. The CLI still lists every alert.",
+                "dailies attention --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev20",
         date="2026-12-16",
         status="Preview",
