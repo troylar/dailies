@@ -5,6 +5,8 @@ import base64
 import hashlib
 import io
 import json
+import multiprocessing
+import os
 import sys
 import tempfile
 from contextlib import closing, redirect_stdout
@@ -19,6 +21,75 @@ NOW = 1_780_000_000
 TITLE = "Résumé · Manila 東京"
 PROJECT = "Portal"
 PRIVATE = "private journal entry"
+
+
+class InterruptedStore(Store):
+    """Exit after staging the revision, event and projection, before commit."""
+
+    def append(self, feature, changes):
+        super().append(feature, changes)
+        assert self.db.in_transaction
+        assert len(artifacts.listing(self.db, "APP-1")) == 2
+        os._exit(41)
+
+
+def revise(root, owner, base, interrupt):
+    store_type = InterruptedStore if interrupt else Store
+    store = store_type(root / "revision.db", clock=lambda: NOW)
+    store.write("APP-1", "attach", owner, add=root / "revision.bin", base=base)
+    os._exit(42)  # Committed, without normal connection shutdown.
+
+
+def revision_snapshot(store):
+    assert store.db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    return (
+        store.read("APP-1").events,
+        artifacts.listing(store.db, "APP-1"),
+        store.db.execute("SELECT * FROM attachments").fetchall(),
+        store.db.execute("SELECT * FROM file_versions").fetchall(),
+        store.db.execute("SELECT * FROM file_blobs").fetchall(),
+    )
+
+
+def check_revision_recovery(root, owner):
+    """Prove rollback and retry on a disposable database owned by this publisher."""
+    source = root / "revision.bin"
+    source.write_bytes(b"original")
+    path = root / "revision.db"
+    store = Store(path, clock=lambda: NOW)
+    with closing(store.db):
+        store.write("APP-1", "plan", owner, title=TITLE, project=PROJECT, refs=[])
+        store.write("APP-1", "attach", owner, add=source)
+        before = revision_snapshot(store)
+        base = before[1][0]["id"]
+    source.write_bytes(b"replacement")
+    for interrupt, expected in ((True, 41), (False, 42)):
+        child = multiprocessing.get_context("spawn").Process(
+            target=revise, args=(root, owner, base, interrupt)
+        )
+        child.start()
+        child.join(30)
+        if child.is_alive():
+            child.kill()
+            child.join()
+            raise TimeoutError("Attachment revision child did not exit")
+        assert child.exitcode == expected, child.exitcode
+        store = Store(path, clock=lambda: NOW)
+        with closing(store.db):
+            after = revision_snapshot(store)
+            assert artifacts.verified(store.db, "APP-1", base) == b"original"
+            if interrupt:
+                assert after == before
+            else:
+                events, items, attachments, versions, blobs = after
+                assert events[:-1] == before[0]
+                assert len(items) == len(attachments) == len(versions) == len(blobs) == 2
+                assert any(item["id"] == base and item["status"] == "previous" for item in items)
+                (current,) = [item for item in items if item["status"] == "current"]
+                assert current["parents"] == [base]
+                assert events[-1]["topic"] == artifacts.TOPIC
+                assert events[-1]["payload"] == {"action": "revised", "attachment": current["id"]}
+                assert artifacts.verified(store.db, "APP-1", current["id"]) == b"replacement"
 
 
 def private_revisions(root, store, owner):
@@ -63,6 +134,8 @@ def publish(destination, owner):
     destination.mkdir()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        check_revision_recovery(root, owner)
+        print(f"{owner} recovered an interrupted local revision and verified the committed retry")
         store = Store(root / "día.db", clock=lambda: NOW)
         with closing(store.db):
             store.write("LOCAL", "plan", owner, title="Excluded", project="Private", refs=[])
