@@ -120,6 +120,7 @@ class Subscriptions(unittest.TestCase):
         self.assertIs(grant["counts"], True)
         expected = dict(schema="dailies.subscription-counts.v1", done=0, total=0, delivery="unknown")
         self.assertEqual(self.call("counts", "panel"), expected)
+        self.assertEqual(self.cli("subscription", "counts", "panel").strip(), "No tasks · Delivery unknown")
         self.assertIn("Current task counts allowed", self.cli("subscription", "list"))
         self.note()
         page = self.call("read", "panel")

@@ -302,17 +302,14 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
     if as_json:
         print(json.dumps(result, allow_nan=False))
         return
-    if result["schema"] == ROLLUP:
-        print(f"Issues: {result['issues']} · Without tasks: {result['without_tasks']}")
+    if result["schema"] in (ROLLUP, COUNTS):
+        if result["schema"] == ROLLUP:
+            print(f"Issues: {result['issues']} · Without tasks: {result['without_tasks']}")
         if not result["total"]:
             print("No tasks · Delivery unknown")
         else:
-            print(
-                f"{result['done']} of {result['total']} tasks done · {result['left']} left · Delivery unknown"
-            )
-        return
-    if result["schema"] == COUNTS:
-        print(f"{result['done']} of {result['total']} tasks done · Delivery unknown")
+            left = f" · {result['left']} left" if "left" in result else ""
+            print(f"{result['done']} of {result['total']} tasks done{left} · Delivery unknown")
         return
     if result["publication_paused"]:
         print("Publication paused · reads and acknowledgments unavailable")
