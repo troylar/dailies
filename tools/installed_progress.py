@@ -14,6 +14,7 @@ from typing import Callable
 import yaml
 
 from dailies import vault
+from dailies.storage import Store
 
 
 def invoke(workspace: Path, *args: str) -> str:
@@ -43,6 +44,15 @@ def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str
 
     run(publisher, "plan", "APP-1", "Private sender title", "--project", "Portal")
     run(receiver, "plan", "APP-1", "Receiver owns this", "--project", "Local")
+
+    def local_history():
+        issue = read(receiver, "show", "APP-1")
+        assert (issue["project"], issue["title"], issue["tasks"]) == ("Local", "Receiver owns this", [])
+        with closing(Store(receiver, read_only=True).db) as db:
+            return db.execute("SELECT seq,feature,event FROM events ORDER BY seq").fetchall()
+
+    original = local_history()
+    assert len(original) == 1
     run(publisher, "policy", "keygen", signer)
     public = read(receiver, "team-keygen", reader)["public_key"]
     recipients.write_text(json.dumps([public]), encoding="utf-8")
@@ -86,6 +96,7 @@ def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str
     for number, cursor, status in [(3, 0, "gap"), (1, 1, "gap"), (2, 3, "current"), (2, 3, "current")]:
         result = read(receiver, "team-receive", *receive, "--file", str(files[number - 1]))
         assert (result["status"], result["cursor"], result["observations"]) == (status, cursor, cursor)
+        assert local_history() == original
         progress = read(receiver, "team-progress", *receive)
         assert (progress["status"], progress["cursor"]) == (status, cursor)
         assert [(i["key"], i["done"], i["total"]) for i in progress["items"]] == (
@@ -109,7 +120,7 @@ def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str
         assert read(receiver, "team-progress", *receive)["counts"]["done"] == 0
         held = read(receiver, "team-compare", "receiver", *receive)
         assert held["status"] == "conflict" and "code" not in held
-    assert read(receiver, "show", "APP-1")["title"] == "Receiver owns this"
+        assert local_history() == original
 
     disabled = root / "disabled.yaml"
     updated = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
