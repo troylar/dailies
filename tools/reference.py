@@ -57,6 +57,9 @@ def reference():
             if name == "team-outbox":
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-dependency":
+                lines.extend(
+                    ["[Group shared dependencies](team-dashboard.md#group-shared-dependencies)", ""]
+                )
                 lines.extend(["[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)", ""])
             if name == "team-progress":
                 lines.extend(["[Inspect received issues](team-dashboard.md#inspect-received-issues)", ""])

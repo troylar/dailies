@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Shared requirements": ("Group shared dependencies", "team-dashboard.md#group-shared-dependencies"),
         "Saved matches": ("Reuse a confirmed match", "team-dashboard.md#reuse-a-confirmed-match"),
         "Dependency check": ("Compare a team dependency", "team-dashboard.md#compare-a-team-dependency"),
         "Folder setup": ("Set up one stream", "team-dashboard.md#set-up-one-stream"),

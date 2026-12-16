@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from . import team, team_checkpoints, team_crypto, vault
 from .storage import Store
@@ -109,11 +110,7 @@ def requirement(db, local: str, target: str | None) -> tuple[str, str]:
     return conditions[target], team.digest(row)
 
 
-def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> dict:
-    """Compare only an explicit pair. The publisher never asserts the association."""
-    local, reference, _, key = dependency
-    require(team.label(key), "Specify a publisher issue key of at most 1024 characters.")
-    target = team.reference(reference)
+def require_dependency_indexes(db) -> None:
     require(
         db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('dependency_events','progress_by_issue')"
@@ -121,6 +118,14 @@ def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> 
         == 2,
         RECONCILE,
     )
+
+
+def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> dict:
+    """Compare only an explicit pair. The publisher never asserts the association."""
+    local, reference, _, key = dependency
+    require(team.label(key), "Specify a publisher issue key of at most 1024 characters.")
+    target = team.reference(reference)
+    require_dependency_indexes(db)
     condition, _ = requirement(db, local, target)
     result = dict(
         schema=DEPENDENCY,
@@ -145,29 +150,40 @@ def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> 
     ).fetchone()
     if not row:
         return result
-    seq, raw = row
+    return dict(result, **observation(grant, key, *row, time.time()))
+
+
+def observation(grant: dict, key: str, seq: int, raw: str, now: float) -> dict:
+    """Classify a received report at a single time shared by the entire read."""
     item = json.loads(raw)
     require((item["key"], item["project"], item["seq"]) == (key, grant["project"], seq), RECONCILE)
-    age = time.time() - item["at"]
+    age = now - item["at"]
     status = "reported" if item["total"] else "unplanned"
     if age < 0:
         status = "future"
     elif age > team.STALE:
         status = "stale"
-    return dict(result, status=status, observation={k: item[k] for k in ("seq", "at", "done", "total")})
+    return dict(status=status, observation={k: item[k] for k in ("seq", "at", "done", "total")})
 
 
-def snapshot(
-    db, grant: dict, recipient: str, after: str | None = None, *, dependency: list[str] | None = None
-) -> dict:
-    """Read only the already reconciled epoch. Never admit a new grant on inspection."""
+class Stream(NamedTuple):
+    scope: str
+    cursor: int
+    dispute: int | None
+    body: str
+    pending: int
+    ahead: int
+    status: str
+
+
+def read_stream(db, grant: dict, recipient: str, schema: str, stream: str | None = None) -> Stream | dict:
+    """Return a reconciled cursor or a public refusal with no progress details."""
     from .team_batches import contract
 
     scope = contract(grant)
     require(recipient == grant["recipient"], "Select the granted recipient key.")
-    schema = DEPENDENCY if dependency else SCHEMA
-    if dependency:
-        require(dependency[2] == grant["stream"], "Select the expected publisher stream.")
+    if stream is not None:
+        require(stream == grant["stream"], "Select the expected publisher stream.")
     if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
         return dict(schema=schema, status="retired")
     if not grant["enabled"] or grant["expires"] <= time.time():
@@ -192,6 +208,19 @@ def snapshot(
     ).fetchone()[0]
     ahead = horizon(db, scope)
     status = "conflict" if dispute else "gap" if pending or ahead > cursor else "current"
+    return Stream(scope, cursor, dispute, body, pending, ahead, status)
+
+
+def snapshot(
+    db, grant: dict, recipient: str, after: str | None = None, *, dependency: list[str] | None = None
+) -> dict:
+    """Read only the already reconciled epoch. Never admit a new grant on inspection."""
+    state = read_stream(
+        db, grant, recipient, DEPENDENCY if dependency else SCHEMA, dependency[2] if dependency else None
+    )
+    if isinstance(state, dict):
+        return state
+    scope, cursor, dispute, body, pending, ahead, status = state
     if dependency:
         if status != "current":
             return dict(schema=DEPENDENCY, status=status, batch=dispute or cursor + 1)
@@ -255,7 +284,7 @@ def receiver(path, grant: str, recipient_key: str, inspect: Callable, *, write: 
             read_grant(authority) == raw,
             "Grant changed. Check membership and start again.",
         )
-        if "items" in result or "condition" in result or result["status"] == "review":
+        if "groups" in result or "items" in result or "condition" in result or result["status"] == "review":
             require(local["expires"] > time.time(), "Expired progress grant.")
         return result
 

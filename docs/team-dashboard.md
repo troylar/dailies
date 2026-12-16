@@ -725,6 +725,62 @@ through Dailies discards them. Forgetting a match does not erase old
 backups. Treat command history and output as private. The read-only
 `show` command neither polls the folder nor opens a network connection.
 
+### Group shared dependencies
+
+**What is holding up these issues?** Sam reports two of ten tasks complete
+on P-9. Both WEB-1 and WEB-2 need that work. In your protected receiving
+vault, use [save](#reuse-a-confirmed-match) for each confirmed match.
+Then check both issues with one command.
+
+```sh
+dailies team-dependency overview WEB-1 WEB-2 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+If both matches are current and P-9 was reported in the last 24 hours,
+you might see the following summary.
+
+```text
+Portal · Local issues 2 · Requirements 2
+Upstream issues with fresh counts · 1 of 1
+Fresh reports · 2/10 tasks complete · 8 left
+Delivery unknown · Review each condition separately
+```
+
+Read each condition under P-9. For example, the checkout team might
+require a contract review while support needs a successful retry.
+Even a report of 10/10 cannot establish that either condition is met.
+
+- **Scope.** Choose 1–50 distinct local issue keys in one vault. Duplicate
+  inputs count once. Each issue can have up to 24 dependencies. Only
+  current requirements on these issues are checked. A removed reference
+  is absent. Use `show` with the old reference to review its saved key.
+- **What counts.** Each distinct publisher key on this stream contributes
+  once, even across multiple references. Only `reported` groups contribute
+  task counts. Stale, future, missing and unplanned reports contribute
+  nothing. If there are no fresh counts, no percentage can be inferred.
+- **Disagreement.** If selected requirements map the same reference to
+  different publisher keys, both keys are disputed. Check the mappings
+  with the publisher, forget the incorrect pairing and save the correction.
+  The check does not search issues outside your selection or other streams.
+- **What remains separate.** Local dependencies, unmatched references,
+  changed selections and issues without dependencies stay visible.
+  Check `depends LOCAL` for local graph and cycle information. This
+  stream does not carry the publisher's dependency graph.
+- **Missing evidence.** A gap or conflict withholds the whole overview.
+  Check the indicated batch with the publisher. A suspended or retired
+  publisher supplies no totals. An unknown local key or missing
+  issue plan stops the entire request.
+
+For automation, add `--json` and check for `dailies.team-overview.v1`.
+A top-level `current` means the receiver has a contiguous stream. Check
+`groups[].status`, `separate` and `empty` before interpreting `counts`.
+`counts.selected` counts distinct local issues. `counts.fresh` counts
+contributing upstream issues. The fields
+`done`, `total` and `left` describe just their reported tasks. Keep
+this output private because it includes local conditions and references.
+The command does not write records, refresh a folder or send any data.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

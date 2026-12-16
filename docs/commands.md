@@ -955,10 +955,20 @@ dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after 
 Reuse a confirmed dependency in a receiving vault.
 
 ```text
-dailies team-dependency [-h] {save,show,forget} ...
+dailies team-dependency [-h] {overview,save,show,forget} ...
 ```
 
+[Group shared dependencies](team-dashboard.md#group-shared-dependencies)
+
 [Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)
+
+#### dailies team-dependency overview
+
+Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals..
+
+```text
+dailies team-dependency overview [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL [LOCAL ...]
+```
 
 #### dailies team-dependency save
 

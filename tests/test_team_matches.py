@@ -193,3 +193,188 @@ class Matches(unittest.TestCase):
         ):
             self.query("forget")
         self.assertEqual(self.query()["key"], "P-9")
+
+    def overview(self, *keys, text=False, now=1780000010):
+        args = [
+            "team-dependency",
+            "overview",
+            *keys,
+            "--grant",
+            str(self.grant),
+            "--recipient-key",
+            str(self.b.private),
+        ]
+        with patch("time.time", return_value=now), redirect_stdout(io.StringIO()) as out:
+            cli.main(args if text else [*args, "--json"])
+        return out.getvalue() if text else json.loads(out.getvalue())
+
+    def another(self, issue="P-9", ref="demo/api#42"):
+        self.store.write("WEB-2", "plan", "Riley", title="Web", project="App", refs=[])
+        self.store.write("WEB-2", "depends", "Riley", add=ref, condition="Check service")
+        team_matches.command(
+            self.w,
+            "save",
+            "WEB-2",
+            ref,
+            str(self.grant),
+            str(self.b.private),
+            self.b.grant["stream"],
+            issue,
+        )
+
+    def test_overview_shared(self):
+        self.query("save")
+        self.another()
+        self.accept(self.b.two)
+        self.accept(self.b.two)
+        db = self.store.db
+        baseline = db.execute("SELECT * FROM events").fetchall()
+        result = self.overview("WEB-1", "WEB-2", "WEB-1")
+        self.assertEqual(result["schema"], "dailies.team-overview.v1")
+        self.assertEqual(result["selected"], ["WEB-1", "WEB-2"])
+        self.assertEqual(
+            result["counts"],
+            dict(selected=2, requirements=2, upstream=1, fresh=1, done=2, total=10, left=8),
+        )
+        (group,) = result["groups"]
+        self.assertEqual(group["key"], "P-9")
+        self.assertEqual(
+            [r["condition"] for r in group["requirements"]], ["Confirm contract", "Check service"]
+        )
+        self.assertEqual(group["observation"], self.query()["observation"])
+        plain = self.overview("WEB-1", "WEB-2", text=True)
+        self.assertEqual(plain.count("P-9"), 1)
+        self.assertIn("2/10 tasks complete", plain)
+        self.assertIn("Delivery unknown", plain)
+        self.assertNotIn("WEB-2", str(self.overview("WEB-1")))
+        self.assertEqual(db.execute("SELECT * FROM events").fetchall(), baseline)
+
+    def test_overview_incomplete(self):
+        self.store.write("WEB-2", "plan", "Riley", title="Second", project="App", refs=[])
+        self.store.write("WEB-1", "depends", "Riley", add="local:WEB-2", condition="Review locally")
+        result = self.overview("WEB-1", "WEB-2")
+        self.assertEqual(result["empty"], ["WEB-2"])
+        self.assertEqual({r["status"] for r in result["separate"]}, {"local", "unmatched"})
+        self.assertEqual(result["groups"], [])
+        self.assertIn("No dependencies", self.overview("WEB-1", "WEB-2", text=True))
+        self.assertFalse(team_matches.exists(self.store.db))
+        self.query("save")
+        self.store.write("WEB-1", "depends", "Riley", remove="local:WEB-2")
+        result = self.overview("WEB-1")
+        self.assertEqual(result["separate"][0]["status"], "review")
+        self.assertNotIn("P-9", str(result))
+        with self.assertRaisesRegex(Error, "Unknown local"):
+            self.overview("WEB-1", "BAD")
+        with self.assertRaisesRegex(Error, "50 distinct"):
+            self.overview(*map(str, range(51)))
+
+    def test_overview_disputed(self):
+        self.query("save")
+        self.accept(self.b.batch(2, self.b.one, key="P-8"))
+        self.another(issue="P-8")
+        result = self.overview("WEB-1", "WEB-2")
+        self.assertEqual([r["status"] for r in result["groups"]], ["disputed", "disputed"])
+        plain = self.overview("WEB-1", "WEB-2", text=True)
+        self.assertEqual(plain.count("Disputed"), 2)
+        self.assertNotIn("tasks complete", plain)
+        self.assertNotIn("observation", str(result))
+        self.assertEqual(result["counts"]["total"], 0)
+        self.assertEqual(self.overview("WEB-1")["counts"]["done"], 1)
+
+    def test_overview_age(self):
+        self.query("save")
+        self.accept(self.b.batch(2, self.b.one, key="P-8", done=0, total=0))
+        self.another("P-8", "demo/api#43")
+        result = self.overview("WEB-1", "WEB-2")
+        self.assertEqual([r["status"] for r in result["groups"]], ["unplanned", "reported"])
+        self.assertEqual(result["counts"]["fresh"], 1)
+        self.assertIn("No planned tasks", self.overview("WEB-1", "WEB-2", text=True))
+        for delta, status in ((-1, "future"), (team.STALE + 1, "stale")):
+            result = self.overview("WEB-1", now=1780000000 + delta)
+            self.assertEqual(result["groups"][0]["status"], status)
+            self.assertEqual(result["counts"]["fresh"], 0)
+            self.assertEqual(result["counts"]["total"], 0)
+
+    def test_overview_withheld(self):
+        self.query("save")
+        raw = self.grant.read_bytes()
+        with (
+            patch.object(team, "read_regular", side_effect=[raw, b"changed"]),
+            self.assertRaisesRegex(Error, "Grant changed"),
+        ):
+            self.overview("WEB-1")
+        self.accept(self.b.three)
+        schema = "dailies.team-overview.v1"
+        self.assertEqual(self.overview("WEB-1"), dict(schema=schema, status="gap", batch=2))
+        self.assertIn("Progress withheld", self.overview("WEB-1", text=True))
+        self.accept(self.b.two)
+        self.assertEqual(self.overview("WEB-1")["counts"]["done"], 3)
+        self.assertEqual(self.overview("WEB-1", now=2000000001), dict(schema=schema, status="suspended"))
+        self.accept(self.b.batch(3, self.b.two, done=0))
+        self.assertEqual(self.overview("WEB-1"), dict(schema=schema, status="conflict", batch=3))
+        args = (self.w, "pilot", self.b.grant["public_key"])
+        token = team_checkpoints.retire(*args, None)["confirmation"]
+        team_checkpoints.retire(*args, token)
+        self.assertEqual(self.overview("WEB-1"), dict(schema=schema, status="retired"))
+
+    def test_overview_inconsistent(self):
+        self.query("save")
+        with self.store.db:
+            self.store.db.execute("UPDATE progress_matches SET issue='P-8'")
+        with self.assertRaisesRegex(Error, "Saved match inconsistent"):
+            self.overview("WEB-1")
+
+    def test_overview_bounded(self):
+        self.query("save")
+        db = self.store.db
+        scope = team_batches.contract(self.b.grant)
+        identity = team.digest(self.b.grant)
+        with db:
+            db.executemany("INSERT INTO events(feature,event) VALUES ('WEB-1','{}')", [()] * 10000)
+            db.executemany(
+                "INSERT INTO progress_events VALUES(?,?,1,?)",
+                ((scope, i, json.dumps({"key": f"other-{i}"})) for i in range(2, 10002)),
+            )
+            db.executemany(
+                "INSERT INTO progress_matches VALUES(?,?,?,'unknown','','')",
+                ((scope, identity, str(i)) for i in range(10000)),
+            )
+
+        # A scan of any unrelated history or mapping exceeds this instruction budget.
+        def inspect(path, grant, recipient, reader):
+            db.set_progress_handler(lambda: 1, 5000)
+            try:
+                return reader(db, self.b.grant, self.b.receiver[2])
+            finally:
+                db.set_progress_handler(None, 0)
+
+        with patch("dailies.team_progress.receiver", side_effect=inspect):
+            self.assertEqual(self.overview("WEB-1")["counts"]["done"], 1)
+        with db:
+            db.execute("DROP INDEX progress_by_issue")
+        with self.assertRaisesRegex(Error, "team-receive"):
+            self.overview("WEB-1")
+
+    def test_overview_missing_evidence(self):
+        self.query("save")
+        with self.store.db:
+            self.store.db.execute("DELETE FROM progress_events")
+        result = self.overview("WEB-1")
+        self.assertEqual(result["groups"][0]["status"], "missing")
+        self.assertEqual(result["counts"]["fresh"], 0)
+
+    def test_overview_requires_original_plan(self):
+        self.query("save")
+        self.another()
+        db = self.store.db
+        with db:
+            db.execute(
+                "UPDATE events SET event=json_set(event,'$.key','OTHER') WHERE feature='WEB-2' AND json_extract(event,'$.kind')='plan'"
+            )
+        with self.assertRaisesRegex(Error, "missing plan"):
+            self.overview("WEB-1", "WEB-2")
+        with db:
+            db.execute("DELETE FROM events WHERE feature='WEB-2' AND json_extract(event,'$.kind')='plan'")
+        with self.assertRaisesRegex(Error, "missing plan"):
+            self.overview("WEB-1", "WEB-2")
+        self.assertEqual(self.overview("WEB-1")["counts"]["selected"], 1)

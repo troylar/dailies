@@ -236,6 +236,15 @@ Start here
     progress.add_argument("--json", action="store_true")
     matches = sub.add_parser("team-dependency", help="Reuse a confirmed dependency in a receiving vault")
     match_ops = matches.add_subparsers(dest="operation", required=True)
+    overview = match_ops.add_parser(
+        "overview",
+        help="Count shared upstream work once across selected issues",
+        description="Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals.",
+    )
+    overview.add_argument("locals", nargs="+", type=clean, metavar="LOCAL")
+    overview.add_argument("--grant", type=clean, required=True)
+    overview.add_argument("--recipient-key", type=clean, required=True)
+    overview.add_argument("--json", action="store_true")
     for op, description in (
         ("save", "Save the selected issue for a private requirement"),
         ("show", "Read the latest progress for a saved match"),
@@ -980,6 +989,12 @@ def main(args):
 
         return team_outbox.display(team_outbox.command(path, **opts), as_json)
     if action == "team-dependency":
+        if opts["operation"] == "overview":
+            from . import team_overview
+
+            return team_overview.display(
+                team_overview.command(path, opts["locals"], opts["grant"], opts["recipient_key"]), as_json
+            )
         from . import team_matches
 
         return team_matches.display(team_matches.command(path, **opts), as_json)

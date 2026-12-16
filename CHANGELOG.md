@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](docs/recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Shared requirements
+
+See which issues depend on the same work. Count each upstream report once and keep disputed or outdated counts out of the total.
+
+`dailies team-dependency overview --help`
+
+[Group shared dependencies](docs/team-dashboard.md#group-shared-dependencies) · [#314](https://github.com/troylar/dailies/issues/314)
+
 ### Saved matches
 
 Save a confirmed upstream issue in your receiving vault. Check its latest task counts without retyping the publisher issue or stream.
