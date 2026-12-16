@@ -29,6 +29,7 @@ RELEASES = [
             "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
+            "Change feed": 291,
             "Hook pauses": 287,
             "Hook receipts": 182,
             "Assistant startup": 242,
@@ -157,6 +158,11 @@ RELEASES = [
                 "Profile photos",
                 "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
                 "dailies profile --help",
+            ),
+            (
+                "Change feed",
+                "Let a trusted reader track changes in one project without sending titles, note text or actor details. Use --metadata-only with events or hook.",
+                "dailies events --help",
             ),
             (
                 "Hook pauses",

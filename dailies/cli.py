@@ -350,6 +350,11 @@ Start here
             stream.add_argument("--attempts", type=int, default=1, help="total attempts per page, 1–5")
         else:
             stream.add_argument("--after", type=int, default=0)
+        stream.add_argument(
+            "--metadata-only",
+            action="store_true",
+            help="send only change identifiers, scope, kind and time (requires --project)",
+        )
         stream.add_argument("--follow", action="store_true")
         stream.add_argument(
             "--limit", type=int, help="source events to scan (per page with --follow, 1–5000)"

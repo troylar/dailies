@@ -96,6 +96,14 @@ Preview a local image in a protected workspace. Keep initials or explicitly requ
 
 [Choose a photo](docs/web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
 
+### Change feed
+
+Let a trusted reader track changes in one project without sending titles, note text or actor details. Use --metadata-only with events or hook.
+
+`dailies events --help`
+
+[Read change metadata](docs/hooks.md#send-only-change-metadata) · [#291](https://github.com/troylar/dailies/issues/291)
+
 ### Hook pauses
 
 Pause one named consumer while others keep working. Review its history and release each hold before restarting.

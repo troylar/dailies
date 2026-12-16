@@ -897,7 +897,7 @@ dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FI
 Stream committed events as JSON Lines.
 
 ```text
-dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE]
+dailies events [-h] [--after AFTER] [--metadata-only] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE]
 ```
 
 ### hook
@@ -905,7 +905,7 @@ dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--
 Deliver events to a named consumer via stdin. Append -- COMMAND.
 
 ```text
-dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--metadata-only] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
 ```
 
 ### receipt

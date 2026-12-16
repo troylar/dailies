@@ -38,6 +38,23 @@ The last command emits one JSON object per line. A record keeps a custom observa
 | `origin` | Optional update source in Dailies 0.5, such as a CLI or hook. Treat missing or null origins as unknown |
 | `data` | Read the event-specific fields. For `record` look for `topic` and `payload` |
 
+## Send only change metadata
+
+For a dashboard that only needs to refresh when work changes, choose one approved project and use `--metadata-only`. The output is still sensitive. Issue keys, project names, timing and sequence gaps can reveal activity. The event ID can link observations from the same database. Run only a trusted local reader. The projection limits standard input and does not isolate a process from files or environment variables.
+
+<!-- walkthrough -->
+```sh
+dailies events --metadata-only --project Dispatch --feature API-12 --kind record
+dailies hook changes-only --metadata-only --project Dispatch -- python examples/changes.py
+dailies receipt changes-only --json
+```
+
+The first command shows the record from the previous example without the build result. The second counts the plan and record together. Each `dailies.change.v1` line contains exactly `schema`, `id`, `seq`, `project`, `feature`, `kind` and `at` (Unix seconds). Use the event ID for deduplication within this subscription. Titles, notes, custom payloads, user, agent, origin and session are omitted. A record notification does not identify a withdrawal or count as acknowledgment of one.
+
+The project is required. Use the same project, feature, kinds and format each time a named hook resumes. Changing any of them fails before delivery. A different subscription needs its own approval and starts from the beginning. Never change names to bypass a pause. Limits count scanned source events, including filtered rows. A named receipt exposes the scan position even if nothing matched.
+
+Check `dailies hook --help` before upgrading a reader. Metadata subscriptions return `dailies.hook-receipt.v2` with `event_schema` set to `dailies.change.v1` and the same checkpoint fields as v1. Use an updated CLI to inspect these subscriptions. Older versions may mislabel the filters. Existing full subscriptions keep their v1 events and receipts. Never retry a failed metadata command by dropping the flag.
+
 ## Test a named consumer
 
 <!-- walkthrough -->

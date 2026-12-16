@@ -1,10 +1,11 @@
 """Standalone scale exercise. Creates a temporary event database, never the user's."""
 
+import io
 import json
 import statistics
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ from dailies import (
     decisions,
     display,
     handoff,
+    hooks,
     inbox,
     readiness,
     recovery,
@@ -139,6 +141,19 @@ def exercise():
             page = inbox.query(store.db, "Scale", int(time.time()), "needs-you")
             assert not page["items"]
             print("Check personal inbox", round((time.perf_counter() - start) * 1000, 2), "ms")
+            start = time.perf_counter()
+            with redirect_stdout(io.StringIO()) as feed:
+                hooks.dispatch(store, [], project="Project-0", metadata_only=True, limit=5000)
+            changes = [json.loads(line) for line in feed.getvalue().splitlines()]
+            assert len(changes) == 281 and changes[-1]["seq"] == 281
+            assert all(e["project"] == "Project-0" and "data" not in e for e in changes)
+            print(
+                "Scoped changes (5000 scanned)",
+                round((time.perf_counter() - start) * 1000, 2),
+                "ms",
+                len(feed.getvalue()),
+                "bytes",
+            )
             limited = {}
             store.refresh(limited, projects=["Project-0"])
             assert len(limited) == 50
