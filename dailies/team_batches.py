@@ -31,7 +31,8 @@ def fingerprint(value):
 def contract(grant):
     require(
         isinstance(grant, dict)
-        and set(grant)
+        and ("plan_issue" not in grant or team.label(grant["plan_issue"]))
+        and set(grant) - {"plan_issue"}
         == {
             "format",
             "exchange",
@@ -64,7 +65,9 @@ def contract(grant):
 
 def validate(doc, grant):
     require(
-        set(doc) == {"source", "revision", "grant", "previous", "events"}
+        set(doc)
+        == {"source", "revision", "grant", "previous", "events"}
+        | ({"plan"} if "plan_issue" in grant else set())
         and doc["source"] == grant["source"]
         and doc["grant"] == team.digest(grant)
         and positive(doc["revision"])
@@ -88,6 +91,11 @@ def validate(doc, grant):
             "Invalid progress observation.",
         )
     privacy.screen(doc["events"], "progress observations")
+    if "plan_issue" in grant:
+        from . import team_plans
+
+        require(len(doc["events"]) == 1, "Select a single issue plan.")
+        team_plans.validate(doc["plan"], doc["events"][0], grant)
 
 
 def open_batch(raw, grant, recipient):
@@ -185,7 +193,10 @@ def apply_batch(db, scope, position, doc):
             "INSERT OR IGNORE INTO progress_events VALUES (?,?,?,?)", (scope, event["seq"], position, body)
         )
     db.execute("RELEASE batch_events")
-    db.execute("UPDATE progress_batches SET body=NULL WHERE scope=? AND position=?", (scope, position))
+    # Retain only the current plan in addition to pending batches. Older
+    # digests still reject forks. A disputed stream never displays a plan.
+    discard = position - 1 if "plan" in doc else position
+    db.execute("UPDATE progress_batches SET body=NULL WHERE scope=? AND position=?", (scope, discard))
     return True
 
 
@@ -476,7 +487,7 @@ def observations(db, project, issues):
     return rows
 
 
-def queue(db, scope, grant, signer, recipients, issues, replay):
+def queue(db, scope, grant, signer, recipients, issues, replay, reviewed=None):
     from . import rollouts
 
     if replay is not None:
@@ -495,7 +506,8 @@ def queue(db, scope, grant, signer, recipients, issues, replay):
         revision=position,
         grant=team.digest(grant),
         previous=last[1] if last else None,
-        events=observations(db, grant["project"], issues),
+        events=[reviewed["event"]] if reviewed else observations(db, grant["project"], issues),
+        **({"plan": reviewed["plan"]} if reviewed else {}),
     )
     validate(doc, grant)
     bundle = dict(format=FORMAT, exchange=grant["exchange"], snapshot=doc)
@@ -513,7 +525,7 @@ def publisher_tables(db):
             scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
 
 
-def send(path, grant, signing_key, recipients, folder, issue, replay):
+def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=None):
     from . import kits, rollouts, sharing
 
     targets = selected_folders(folder)
@@ -528,6 +540,10 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
     raw = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(raw.decode())
     scope = contract(local)
+    require(
+        replay is not None or ("plan_issue" in local) == (plan is not None),
+        "Use --plan only with a dedicated plan grant and --issue only with a counts grant.",
+    )
     signer = kits.sealing_key(key)
     audience = team_crypto.recipient_list(keys)
     require(
@@ -545,6 +561,16 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 == local["source"],
                 "Grant belongs to a different publisher.",
             )
+            if plan is not None:
+                from . import team_plans
+
+                require(
+                    local["enabled"]
+                    and local["expires"] > time.time()
+                    and team.read_regular(authority, team.MAX_TRUST) == raw
+                    and plan == team_plans.review(store, local)["confirm"],
+                    "Plan or grant changed. Review team-plan preview again.",
+                )
             publisher_tables(db)
             old = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
             identity = team.digest(local)
@@ -567,7 +593,15 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 == identity,
                 "Publication grant changed. Recheck membership.",
             )
-            position, payload = queue(db, scope, local, signer, audience, issue, replay)
+            reviewed = None
+            if plan is not None:
+                from . import team_plans
+
+                reviewed = team_plans.review(store, local)
+                require(
+                    plan == reviewed["confirm"], "Plan or grant changed. Review team-plan preview again."
+                )
+            position, payload = queue(db, scope, local, signer, audience, issue, replay, reviewed)
         # One durable position, separate writes. Recheck permission after each
         # slow folder without holding the writer lock across destinations.
         filename = f"progress-{team_crypto.fingerprint(payload)}.json"

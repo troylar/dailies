@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev28 · Preview
+
+**Review the next shift’s issue plan** · 2026-12-16
+
+### Issue plan exchange
+
+Preview one issue and its dependencies before sharing a pinned copy with a designated receiver.
+
+`dailies team-plan --help`
+
+[Share a reviewed issue plan](docs/team-dashboard.md#share-a-reviewed-issue-plan) · [#396](https://github.com/troylar/dailies/issues/396)
+
 ## 0.5.1.dev27 · Preview
 
 **Publish one update to selected folders** · 2026-12-16

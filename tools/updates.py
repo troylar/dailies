@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Issue plan exchange": (
+            "Share a reviewed issue plan",
+            "team-dashboard.md#share-a-reviewed-issue-plan",
+        ),
         "Publisher copies": (
             "Publish to multiple folders",
             "team-dashboard.md#publish-to-multiple-folders",

@@ -381,7 +381,7 @@ The flag opts into version 2 snapshots. Only the four built-in planning fields a
 
 This preview lets you rehearse offline delivery with synthetic issues. The
 publisher selects issue keys from one project. Each encrypted observation
-contains only the key, project, local event sequence, update time and completed
+in a standard stream contains only the key, project, local event sequence, update time and completed
 and total task counts. The receiving vault keeps these observations separate
 from its own task history. The CLI shows the ten most recent observations in
 batch order. The web team view still uses the summary snapshots above.
@@ -491,6 +491,64 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
+
+### Share a reviewed issue plan
+
+**What does the next shift need to pick up?** Use a fresh, dedicated stream
+for one synthetic issue. Both devices need a build with `team-plan`. A normal
+counts grant cannot send or accept plan details. Keep the local grant and
+keys outside every exchange folder. Use the [setup steps](#set-up-one-stream)
+above and verify the new grant digest and recipient independently.
+
+**1. Preview on the publisher.** Choose an approved expiration date. Preparing
+a grant writes a new local file. Preview reads the issue without sending it.
+
+```sh
+dailies team-grant prepare --project Portal --exchange pilot --plan-issue P-1 --signing-key publisher.key --recipients recipients.yaml --expires 2028-01-15 --output plan.yaml
+dailies team-plan preview --grant plan.yaml
+```
+
+Review the issue key, title, counts, sequence, timestamp, local handoff pin,
+task names, parent IDs, status, test flags, milestone IDs, dependency references
+and affected task IDs. Empty task selections mean the whole issue. The pin
+identifies the publisher's version. Notes, descriptions, private conditions,
+actors, attachments and pull request fields stay local. A name or reference
+can still reveal private information. Read every field before approving.
+The limit is 500 tasks, 24 dependencies and 128 KiB of encoded plan data.
+Resolve obsolete task selections locally before previewing.
+
+**2. Send only after approval.** Replace REVIEWED_DIGEST with the preview's
+confirmation value. Changing the issue or grant invalidates the review.
+Use a fresh preview after changes. Keep this exchange separate from count
+streams to avoid unrelated files in the scan.
+
+```sh
+dailies team-send --grant plan.yaml --signing-key publisher.key --recipients recipients.yaml --folder ./plans --plan REVIEWED_DIGEST
+```
+
+**3. Review in a protected receiving vault.** Check the trusted grant with
+`team-grant check` before receiving. Use the receiver's own private key.
+Never treat received labels as instructions or automatic matches.
+
+```sh
+dailies team-receive --grant plan.yaml --recipient-key reader.key --folder ./plans
+dailies team-plan show --grant plan.yaml --recipient-key reader.key
+```
+
+For example, if batch 2 arrives first, the reader reports a gap. When batch
+1 arrives, the reader can see batch 2. A duplicate of 1 cannot replace it.
+A conflict, gap, expired grant or retired signer withholds plan details.
+The latest received plan is a snapshot. The sender may have changed it since.
+No tasks, ownership changes or dependency matches are imported. The web
+team page continues to show summary snapshots. This preview is CLI only.
+
+Add `--json` to either plan command for `dailies.team-plan.v1`. Compare
+`plan.pin` for continuity and use the publisher's `confirm` only after review.
+For withdrawal, distribute a trusted disabled higher epoch for the same
+stream, including its `plan_issue`. Apply the publisher suspension and reconcile
+the receiver with `team-receive` and that grant. Other devices learn of the
+withdrawal only when updated. Treat queued copies, backups and previously
+decrypted material under your retention policy. Withdrawal cannot recall them.
 
 ### Publish to multiple folders
 

@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
 
@@ -180,6 +180,11 @@ Start here
     for option in ("project", "exchange", "signing-key", "recipients", "output"):
         prepare.add_argument("--" + option, type=clean, required=True)
     prepare.add_argument(
+        "--plan-issue",
+        type=clean,
+        help="Create a dedicated grant for one issue plan, including task names and dependency references",
+    )
+    prepare.add_argument(
         "--expires",
         type=date.fromisoformat,
         metavar="YYYY-MM-DD",
@@ -198,6 +203,13 @@ Start here
         "--expect", type=clean, required=True, help="full grant digest obtained independently"
     )
     verify.add_argument("--json", action="store_true")
+    shared_plan = sub.add_parser(
+        "team-plan", help="Preview or read a signed issue plan without importing tasks"
+    )
+    shared_plan.add_argument("operation", choices=("preview", "show"))
+    shared_plan.add_argument("--grant", type=clean, required=True)
+    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show")
+    shared_plan.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
     for option in ("grant", "signing-key", "recipients"):
         send.add_argument("--" + option, type=clean, required=True)
@@ -211,6 +223,9 @@ Start here
     selection = send.add_mutually_exclusive_group(required=True)
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
+    selection.add_argument(
+        "--plan", type=clean, metavar="DIGEST", help="Send the exact reviewed team-plan preview"
+    )
     send.add_argument("--json", action="store_true")
     suspend = sub.add_parser(
         "team-suspend", help="Preview or apply a disabled grant on one offline publisher"
@@ -1064,6 +1079,10 @@ def main(args):
 
         operation = team_grants.prepare if opts.pop("operation") == "prepare" else team_grants.check
         return team_grants.display(operation(path, **opts), as_json)
+    if action == "team-plan":
+        from . import team_plans
+
+        return team_plans.display(team_plans.command(path, **opts), as_json)
     if action == "team-send":
         from . import team_batches
 
@@ -1075,6 +1094,7 @@ def main(args):
             opts["folder"],
             opts["issue"],
             opts["replay"],
+            plan=opts["plan"],
         )
         policy_cli.show(result, as_json)
         return 0

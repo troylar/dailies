@@ -29,6 +29,7 @@ def _summary(grant: dict, status: str) -> dict:
         epoch=grant["epoch"],
         expires=grant["expires"],
         digest=team.digest(grant),
+        **({"plan_issue": grant["plan_issue"]} if "plan_issue" in grant else {}),
     )
 
 
@@ -52,7 +53,14 @@ def _publisher(store: Store, project: str, generation: int | None = None) -> tup
 
 
 def prepare(
-    path: str, project: str, exchange: str, signing_key: str, recipients: str, expires: date, output: str
+    path: str,
+    project: str,
+    exchange: str,
+    signing_key: str,
+    recipients: str,
+    expires: date,
+    output: str,
+    plan_issue: str | None = None,
 ) -> dict:
     """Write a new local YAML file, expiring at 00:00 UTC on the selected date."""
     workspace = Path(path).expanduser()
@@ -84,6 +92,14 @@ def prepare(
             expires=expiration,
             enabled=True,
         )
+        if plan_issue is not None:
+            require(
+                db.execute(
+                    "SELECT 1 FROM summaries WHERE feature=? AND project=?", (plan_issue, project)
+                ).fetchone(),
+                "Select a plan issue in the granted project.",
+            )
+            grant["plan_issue"] = plan_issue
         team_batches.contract(grant)
         data = yaml.safe_dump(grant, sort_keys=False).encode()
         require(policy.load_yaml(data.decode()) == grant, "Project cannot be represented in grant YAML.")
@@ -173,5 +189,7 @@ def display(result: dict, as_json: bool) -> None:
     )
     print(f"Stream {result['stream']} · Epoch {result['epoch']}")
     print(f"Expires {expires:%Y-%m-%d %H:%M:%S} UTC")
+    if "plan_issue" in result:
+        print("Plan details enabled ·", result["plan_issue"])
     print("Grant digest", result["digest"])
     print("Verify independently · No enrollment or transfer")

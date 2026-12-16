@@ -297,6 +297,7 @@ def with_grants(
         )
         if (
             "code" in result
+            or "plan" in result
             or "groups" in result
             or "items" in result
             or "condition" in result

@@ -86,7 +86,12 @@ def changes(before, after):
 
 def preview(store, key, pin=None):
     """Caller holds one read transaction for both the pinned and latest revisions."""
-    issue = store.read(key)
+    return preview_issue(store, store.read(key), pin)
+
+
+def preview_issue(store, issue: Feature, pin: str | None = None) -> dict:
+    """Use one loaded issue for both the plan and its dependency selections."""
+    key = issue.key
     require(issue.key, "Unknown issue.")
     identity = {"key": key, "tasks": []}
     store.identify(identity)
