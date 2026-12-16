@@ -1345,6 +1345,21 @@ function timerText(n) {
     (sec >= 60 ? Math.floor(sec/60)%60 + "m " : "") + sec%60 + "s";
 }
 let snapshotTick = performance.now();
+let timerRefresh = Infinity;
+// An unchanged event revision can outlive a timer. Revalidate once at the
+// earliest cutoff, using server-relative time rather than the device clock.
+function nextTimerRefresh(snapshot) {
+  const issue = snapshot.issue;
+  if (!issue || snapshot.demo || ["paused","delivered"].includes(issue.status)) return Infinity;
+  let deadline = Infinity;
+  for (const step of issue.steps) {
+    if (!step.stale) deadline = Math.min(deadline, step.expires);
+  }
+  for (const task of issue.tasks) {
+    if (task.status === "active") deadline = Math.min(deadline, task.expires);
+  }
+  return snapshotTick + (deadline - issue.at) * 1000;
+}
 function stopwatch(seconds, live = false, cap = Infinity) {
   const attrs = live && !data.demo && !window.dailiesSnapshot
     ? ` data-clock="${seconds}" data-limit="${cap}" data-tick="${snapshotTick}"` : "";
@@ -2726,7 +2741,8 @@ async function load(force = false) {
   if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
   const headers = { "X-Dailies": "1" };
-  if (!force && query === lastQuery && cachedTag) headers["If-None-Match"] = cachedTag;
+  if (!force && query === lastQuery && cachedTag && performance.now() <= timerRefresh)
+    headers["If-None-Match"] = cachedTag;
   try {
     const transport = window.dailiesSnapshot || fetch;
     const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
@@ -2735,6 +2751,7 @@ async function load(force = false) {
       if (!response.ok) throw new Error(next.error);
       data = next;
       snapshotTick = performance.now();
+      timerRefresh = nextTimerRefresh(next);
       $("#my-waits").hidden=true;
       if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");

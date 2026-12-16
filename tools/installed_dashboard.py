@@ -116,6 +116,32 @@ def check_team_notices(page, url):
     expect(page.locator(".team-report")).not_to_contain_text("1 own tasks")
 
 
+def check_expiring_step(page):
+    """Keep the revision fixed and expire only the selected workflow timer."""
+    endpoint = "**/api/work?*"
+    data = page.evaluate("() => data")
+    step = data["issue"]["steps"][0]
+    step["expires"] = data["issue"]["at"]
+    requests = []
+
+    def respond(route):
+        requests.append(route.request.headers.get("if-none-match"))
+        if len(requests) == 2:
+            step["stale"] = True
+            data["issue"].update(status="stale", working=[])
+        route.fulfill(json=data, headers={"ETag": '"fixed"'})
+
+    page.route(endpoint, respond)
+    try:
+        page.evaluate("() => load(true)")
+        expect(page.locator(".work-timers.quiet")).to_contain_text("Last report", timeout=10000)
+        expect(page.locator(".work-timers .live-ring")).to_have_count(0)
+        page.evaluate("() => load()")
+        assert requests[:3] == [None, None, '"fixed"'], requests
+    finally:
+        page.unroute(endpoint, respond)
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -177,6 +203,7 @@ def exercise(root, browser):
             expect(timers.locator(".live-ring")).to_have_count(1)
             expect(view.locator(".progress .wait-call")).to_contain_text("Review the receipt")
             assert view.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        check_expiring_step(phone)
         cli("end", "verify", "ok", "--lane", "checks")
         cli("pause", "2")
         cli("done", "1")
