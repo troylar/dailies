@@ -338,7 +338,8 @@ def recent(db, now, since, project, search, key=None):
             ).fetchone()
             if not belongs:
                 continue
-        if search and search not in f"{issue or 'unlinked activity'} {name} {provider}".casefold():
+        label = issue or "no issue linked · unlinked activity"
+        if search and search not in f"{label} {name} {provider}".casefold():
             continue
         end = now if finished is None else finished
         if end < started or (issue and interrupted(db, issue, started, end)):

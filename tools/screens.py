@@ -435,9 +435,11 @@ def check_agent_groups(page):
         const base = {provider:"Claude Code", scope:"session1", name:"Shell",
           outcome:"finished", started:data.now-20, finished:data.now-19};
         const calls = Array.from({length:98}, () => base);
+        const pull = {url:"https://github.com/example/project/pull/2", state:"open"};
         calls.push({...base, outcome:"failed"}, {...base, outcome:"running", finished:null});
         document.querySelector(".activity-ledger").insertAdjacentHTML("beforebegin",
-          liveTools([...calls, {...base, issue:"APP-1"}, {...base, provider:"Codex"},
+          liveTools([...calls, {...base, issue:"APP-1", pull},
+            {...base, issue:"APP-1", name:"Build", finished:data.now-2}, {...base, provider:"Codex"},
             {...base, scope:"session2", outcome:"uncertain"}]));
     }""")
     groups = page.locator(".live-tools details")
@@ -454,6 +456,14 @@ def check_agent_groups(page):
     assert "1 incomplete" in groups.nth(1).inner_text()
     summary.press("Space")
     assert not rows.count()
+    linked = groups.filter(has_text="APP-1")
+    assert "Last · Build" in linked.locator("summary").inner_text()
+    linked.locator("summary").press("Enter")
+    links = linked.locator("a")
+    assert links.count() == 2
+    for link in links.all():
+        assert link.get_attribute("id")
+        assert link.evaluate("el => document.getElementById(el.id) === el")
     page.locator(".live-tools").evaluate("el => el.remove()")
 
 

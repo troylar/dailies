@@ -483,6 +483,7 @@ class NativeHooks(unittest.TestCase):
                 self.now += 1
             self.assertEqual(live_tools.recent(self.store.db, self.now, 0, "Portal", "unlinked"), [])
             rows = live_tools.recent(self.store.db, self.now, 0, "", "unlinked")
+            self.assertEqual(rows, live_tools.recent(self.store.db, self.now, 0, "", "no issue linked"))
             self.assertEqual([row["outcome"] for row in rows], ["finished", "uncertain"])
             self.send("before", dict(payload, tool_name="apply_patch"), "codex")
             newest = live_tools.recent(self.store.db, self.now + IDLE + 1, 0, "", "codex")[0]

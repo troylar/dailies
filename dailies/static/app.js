@@ -2232,14 +2232,23 @@ function liveTools(rows, inIssue = false) {
     groups.get(key).push(row);
   }
   const sessions = [...groups].map(([key, calls]) => {
+    // PR enrichment can update an old call after a newer one has finished.
+    calls.sort((a,b) => (b.finished ?? b.started) - (a.finished ?? a.started));
     const latest = calls[0];
     const running = calls.filter(row => row.outcome === "running");
     const failed = calls.filter(row => row.outcome === "failed");
     const unknown = calls.filter(row => ["stale","uncertain"].includes(row.outcome));
     const id = "tools-" + encodeURIComponent(key);
     const expanded = document.getElementById(id)?.parentElement.open;
+    const duplicates = new Map();
+    function pullId(row) {
+      const anchor = id + "-pr-" + row.started + "-" + encodeURIComponent(row.pull.url);
+      const occurrence = duplicates.get(anchor) || 0;
+      duplicates.set(anchor, occurrence + 1);
+      return anchor + "-" + occurrence;
+    }
     const issue = latest.issue && !inIssue
-      ? `<a href="#view=work&issue=${encodeURIComponent(latest.issue)}">Open ${esc(latest.issue)}</a>` : "";
+      ? `<a id="${id}-issue" href="#view=work&issue=${encodeURIComponent(latest.issue)}">Open ${esc(latest.issue)}</a>` : "";
     const status = running.length
       ? `<span class="tool-running">${liveMark} ${esc(running[0].name)} running ${toolClock(running[0])}${running.length > 1 ? " + " + (running.length-1) + " more" : ""}</span>`
       : `<span>Last · ${esc(latest.name)} · ${labels[latest.outcome]} · ${esc(time(latest.finished ?? latest.started))}</span>`;
@@ -2256,11 +2265,11 @@ function liveTools(rows, inIssue = false) {
         </span></summary>
         <p class="quiet">Session ${esc(latest.scope)} · ${issue || "Calls by status, newest first within each status"}</p>
         ${!inIssue && !latest.issue ? `<p class="quiet">The branch or pull request didn’t match a single issue. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
-        <ul>${ordered.map(row => `<li>
+        <ul id="${id}-calls">${ordered.map(row => `<li>
           <span>${esc(stamp(row.started).toLocaleTimeString())}</span>
           <strong>${esc(row.name)}</strong>
           <span>${labels[row.outcome]}</span>${toolClock(row)}
-          ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
+          ${row.pull ? `<a id="${pullId(row)}" href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
         </li>`).join("")}</ul>
       </details>`
     };
