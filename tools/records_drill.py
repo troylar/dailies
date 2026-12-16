@@ -58,66 +58,92 @@ def reconstruct(db, destination, expected):
     return dict(missing=missing, conflicts=conflicts, history=None if missing or conflicts else history)
 
 
-def disposition(db, state, *, due, reopened):
-    if db.execute("SELECT 1 FROM holds LIMIT 1").fetchone():
-        return "held"
-    if state["history"] is None or reopened or not due:
-        return "retain"
-    return "needs owner review"
+def disposition(db, expected, *, due, reopened):
+    """Check current holds and archive contents in one read snapshot."""
+    with db:
+        db.execute("BEGIN")
+        if db.execute("SELECT 1 FROM holds LIMIT 1").fetchone():
+            return "held"
+        if reopened or not due or expected < 1:
+            return "retain"
+        if reconstruct(db, "archive", expected)["history"] is None:
+            return "retain"
+        return "needs owner review"
 
 
-def exercise():
+def _deliver(folder: Path, archive: Path) -> dict:
+    """Only the archive survives the publisher and team scratch directory."""
+    source = folder / "source.json"
+    source.write_text(json.dumps(["draft", "review", "withdrawn"]), encoding="utf-8")
+    with closing(sqlite3.connect(folder / "team.db")) as team, closing(sqlite3.connect(archive)) as db:
+        initialize(team)
+        initialize(db)
+        original = json.loads(source.read_text(encoding="utf-8"))
+        denied = receive(db, "archive", "direct", {"folder"}, 1, original[0])
+        if denied != "denied" or reconstruct(db, "archive", 3)["missing"] != [1, 2, 3]:
+            raise RuntimeError("Unexpected fallback")
+        for seq, body in enumerate(original, 1):
+            receive(team, "collaboration", "direct", ROUTES, seq, body)
+        if reconstruct(team, "collaboration", 3)["history"] != original:
+            raise RuntimeError("Incorrect team history")
+        receive(db, "archive", "folder", ROUTES, 3, original[2])
+        gap = reconstruct(db, "archive", 3)
+        for seq in [1, 2]:
+            receive(db, "archive", "relay", ROUTES, seq, original[seq - 1])
+        duplicate = receive(db, "archive", "folder", ROUTES, 2, original[1])
+        with db:
+            db.executemany("INSERT INTO holds VALUES (?)", [("review",), ("audit",)])
+        receive(team, "collaboration", "relay", ROUTES, 2, "competing review")
+        conflict = reconstruct(team, "collaboration", 3)
+        if conflict["history"] is not None:
+            raise RuntimeError("Conflicting team history remained visible")
+        return dict(
+            folder_only=denied, gap=gap["missing"], duplicate=duplicate, team_conflict=conflict["conflicts"]
+        )
+
+
+def _recover(archive: Path) -> dict:
+    """Reopen the surviving archive without creating a missing database."""
+    with closing(sqlite3.connect(archive.as_uri() + "?mode=rw", uri=True)) as db:
+        recovered = reconstruct(db, "archive", 3)
+        if recovered["history"] != ["draft", "review", "withdrawn"]:
+            raise RuntimeError("Reconstruction failed")
+        with db:
+            db.execute("DELETE FROM holds WHERE name='review'")
+        held = disposition(db, 3, due=True, reopened=False)
+        with db:
+            db.execute("DELETE FROM holds WHERE name='audit'")
+        review = disposition(db, 3, due=True, reopened=False)
+        receive(db, "archive", "relay", ROUTES, 2, "late competing review")
+        late = disposition(db, 3, due=True, reopened=False)
+        return dict(
+            reconstructed=len(recovered["history"]),
+            remaining_hold=held,
+            all_holds_released=review,
+            late_conflict=late,
+        )
+
+
+def exercise() -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "exercise.db"
-        original = ["draft", "review", "withdrawn"]
-        archive = "archive"
-        team = "collaboration"
-        with closing(sqlite3.connect(path)) as db:
-            initialize(db)
-            denied = receive(db, archive, "direct", {"folder"}, 1, original[0])
-            if denied != "denied" or reconstruct(db, archive, 3)["missing"] != [1, 2, 3]:
-                raise RuntimeError("Unexpected fallback")
-            for seq, body in enumerate(original, 1):
-                receive(db, team, "direct", ROUTES, seq, body)
-            if reconstruct(db, team, 3)["history"] != original:
-                raise RuntimeError("Incorrect team history")
-            receive(db, archive, "folder", ROUTES, 3, original[2])
-            gap = reconstruct(db, archive, 3)
-            for seq in [1, 2]:
-                receive(db, archive, "relay", ROUTES, seq, original[seq - 1])
-            duplicate = receive(db, archive, "folder", ROUTES, 2, original[1])
-            with db:
-                db.executemany("INSERT INTO holds VALUES (?)", [("review",), ("audit",)])
-        del original
-        with closing(sqlite3.connect(path)) as db:
-            recovered = reconstruct(db, archive, 3)
-            if recovered["history"] != ["draft", "review", "withdrawn"]:
-                raise RuntimeError("Reconstruction failed")
-            with db:
-                db.execute("DELETE FROM holds WHERE name='review'")
-            held = disposition(db, recovered, due=True, reopened=False)
-            receive(db, team, "relay", ROUTES, 2, "competing review")
-            conflict = reconstruct(db, team, 3)
-            if reconstruct(db, archive, 3) != recovered:
-                raise RuntimeError("Team conflict altered the archive")
-            result = dict(
-                folder_only=denied,
-                gap=gap["missing"],
-                duplicate=duplicate,
-                reconstructed=len(recovered["history"]),
-                remaining_hold=held,
-                team_conflict=conflict["conflicts"],
-            )
-            if result != dict(
-                folder_only="denied",
-                gap=[1, 2],
-                duplicate="duplicate",
-                reconstructed=3,
-                remaining_hold="held",
-                team_conflict=[2],
-            ):
-                raise RuntimeError("Unexpected exercise result")
-            return result
+        archive = Path(tmp).resolve() / "archive.db"
+        with tempfile.TemporaryDirectory(dir=tmp) as origins:
+            result = _deliver(Path(origins), archive)
+        if Path(origins).exists():
+            raise RuntimeError("Source or team data still present")
+        result.update(_recover(archive))
+        if result != dict(
+            folder_only="denied",
+            gap=[1, 2],
+            duplicate="duplicate",
+            reconstructed=3,
+            remaining_hold="held",
+            team_conflict=[2],
+            all_holds_released="needs owner review",
+            late_conflict="retain",
+        ):
+            raise RuntimeError("Unexpected exercise result")
+        return result
 
 
 if __name__ == "__main__":

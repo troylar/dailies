@@ -106,8 +106,9 @@ open.
 ## Rehearse records failures offline
 
 From a source checkout, run `python -m tools.records_drill`. The exercise
-opens a temporary database for one fictional stream. Folder, relay and
-direct are labels. It accepts no files or credentials and makes no connections.
+uses separate temporary publisher, team and archive files for one fictional
+stream. Folder, relay and direct are labels. It accepts no files or credentials
+and makes no connections.
 
 | Exercise | Expected observation |
 | --- | --- |
@@ -116,10 +117,14 @@ direct are labels. It accepts no files or credentials and makes no connections.
 | The same update arrives by another route | The archive recognizes one duplicate and reconstructs three updates after reopening. |
 | The team receives competing versions of update 2 | The team view withholds reconstruction. The separate archive projection stays unchanged. |
 | One of two holds is released | The remaining hold still blocks disposition review. |
+| The publisher and team files are gone | The archive alone reconstructs draft, review and withdrawal in order. |
+| Both holds are released | The complete archive needs owner review. Nothing is deleted. |
+| A conflicting update arrives after review eligibility | The next check reads the archive again and returns **retain**. |
 
 The model assumes a known final sequence. An unseen final update cannot be
-detected without an independent expectation. Both projections live in one
-test file. This exercise cannot establish independent custody, network
-delivery, issuer identity, protected storage or deletion from backups.
+detected without an independent expectation. The rehearsal removes the
+source and team files before reopening the archive on the same computer.
+This exercise cannot establish independent custody, network delivery,
+issuer identity, protected storage or deletion from backups.
 Before any enterprise pilot, obtain tenant and records-owner approval for
 the exact data, destinations, roles, retention schedule and recovery process.
