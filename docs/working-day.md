@@ -30,12 +30,19 @@ A person or agent can run the same commands. Use `dailies time` around a real co
 dailies start APP-42 1
 dailies done APP-42 1 "A reset link expires after 15 minutes"
 dailies start APP-42 2
+dailies result APP-42 2 pass "Expiry setting verified, rejection check pending" --partial
 dailies time APP-42 unit-tests --task 2 -- python -c 'assert 16 * 60 > 15 * 60'
 dailies result APP-42 2 pass "An expired reset link is rejected"
 dailies activity APP-42
 ```
 
-After the command runs, `result` records the verification against the test task. If the test fails, record `fail`, keep the task open, and time the next attempt separately. Agents can report planning, builds and test attempts even when a step spans several tasks. [Track activity across multiple issues](agents.md).
+A final `result pass` completes the test task. If the test fails, record `fail`, keep the task open, and time the next attempt separately. Agents can report planning, builds and test attempts even when a step spans several tasks. [Track activity across multiple issues](agents.md).
+
+### Partial checks
+
+If the build passes but the endurance run is still going, record the part you verified. Include the remaining work in the message. For an open test task, use a command like `dailies result APP-42 2 pass "Build passed, endurance running" --partial`. Use `fail` with `--partial` for a failed subset.
+
+Look for **Partial check passed** or **Partial check failed** in the timeline. This is a task note. When it is the latest meaningful change, the CLI and dashboard resume summaries show a short preview separately from the last result. It leaves progress, ownership, timers, waits and any earlier final failure unchanged. The JSON receipt includes the note ID and `partial_outcome`. The timeline stores the outcome only in the note text so older clients can withdraw it too. You can [withdraw the note](recovery.md#withdraw-a-note) like any other task note. Use a final result when you know the outcome of the whole task.
 
 [![Agent history shows separate planning, implementation and test attempts on the same time axis](images/web-activity.png)](images/web-activity.png)
 

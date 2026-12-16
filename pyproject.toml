@@ -8,7 +8,7 @@ module-name = "dailies"
 
 [project]
 name = "dailies-tracker"
-version = "0.5.1.dev1"
+version = "0.5.1.dev14"
 description = "Local task, delivery and workflow tracking for humans and coding agents"
 readme = "PYPI.md"
 license = "MIT"
@@ -39,6 +39,13 @@ protected = ["keyring>=25,<27", "sqlcipher3==0.6.5"]
 [tool.coverage.run]
 branch = true
 source = ["dailies"]
+source_pkgs = [
+    "tools.issues",
+    "tools.release",
+    "tools.soak",
+    "tools.updates",
+    "tools.verify_publication",
+]
 patch = ["subprocess"]
 sigterm = true
 

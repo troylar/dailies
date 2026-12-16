@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -42,6 +43,117 @@ class Scope(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             cli.main(["withdraw", "A", *args])
         return output.getvalue()
+
+    def test_scoped_changes(self):
+        self.store.write("B", "plan", "Sam", project="Other", title="Other title")
+        with redirect_stdout(io.StringIO()) as out:
+            cli.main(["events", "--metadata-only", "--project", "Work"])
+        events = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([e["kind"] for e in events], ["plan", "note"])
+        for change, full in zip(events, self.store.event_batch(0, 2), strict=True):
+            expected = {k: full[k] for k in ("project", "feature", "kind", "at", "id", "seq")}
+            self.assertEqual(change, dict(expected, schema="dailies.change.v1"))
+        opts = dict(project="Work", metadata_only=True)
+        self.send("alerts", **opts)
+        self.assertEqual(self.run.call_args.kwargs["input"], out.getvalue().encode())
+        self.send("alerts", **opts)
+        self.run.assert_called_once()
+        with redirect_stdout(io.StringIO()) as receipt:
+            cli.main(["receipt", "alerts", "--json"])
+        self.assertEqual(
+            json.loads(receipt.getvalue()),
+            dict(
+                name="alerts",
+                project="Work",
+                feature=None,
+                kinds=[],
+                scanned_through=3,
+                schema="dailies.hook-receipt.v2",
+                event_schema="dailies.change.v1",
+            ),
+        )
+        with redirect_stdout(io.StringIO()) as receipt:
+            cli.main(["receipt", "alerts"])
+        self.assertIn("Metadata only", receipt.getvalue())
+        self.command("--note", self.uid)
+        self.send("alerts", **opts)
+        self.assertEqual(json.loads(self.run.call_args.kwargs["input"])["kind"], "record")
+        self.assertEqual(json.loads(self.command("--status", self.uid, "--json"))["recipients"], [])
+        with self.assertRaisesRegex(Error, "filters changed"):
+            self.send("alerts", project="Work")
+        with self.assertRaisesRegex(Error, "filters changed"):
+            self.send("alerts", kind=["note"], **opts)
+        self.send("journal", project="Work")
+        with self.assertRaisesRegex(Error, "filters changed"):
+            self.send("journal", **opts)
+
+    def test_named_change_reader_and_bad_selector(self):
+        target = self.path.parent / "received.json"
+        reader = "import sys,pathlib; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+        cli.main(
+            [
+                "hook",
+                "listener",
+                "--project",
+                "Work",
+                "--metadata-only",
+                "--kind",
+                "note",
+                "--",
+                sys.executable,
+                "-c",
+                reader,
+                str(target),
+            ]
+        )
+        event = json.loads(target.read_bytes())
+        self.assertEqual(event["schema"], "dailies.change.v1")
+        self.assertNotIn("data", event)
+        with self.store.db as db:
+            db.execute(
+                "UPDATE hook_cursors SET selection=?",
+                (json.dumps(["Work", None, {"schema": "future", "kinds": []}]),),
+            )
+        with self.assertRaisesRegex(Error, "Unsupported hook selection"):
+            cli.main(["receipt", "listener", "--json"])
+
+    def test_change_retry_stops_on_withdrawal(self):
+        self.run.return_value = subprocess.CompletedProcess([], 1)
+        with self.assertRaisesRegex(Error, "Source page changed"):
+            self.send(
+                "alerts",
+                project="Work",
+                metadata_only=True,
+                attempts=2,
+                sleep=lambda _: self.command("--note", self.uid),
+            )
+        self.run.assert_called_once()
+        self.assertEqual(self.store.db.execute("SELECT seq FROM hook_cursors").fetchone()[0], 0)
+
+    def test_change_scope_required_before_checkpoint(self):
+        with self.assertRaisesRegex(Error, "project"):
+            self.send("alerts", metadata_only=True)
+        self.run.assert_not_called()
+        self.assertIsNone(self.store.db.execute("SELECT name FROM hook_cursors").fetchone())
+
+    def test_change_retry_and_pause(self):
+        from dailies import sharing
+
+        first = subprocess.CompletedProcess([], 1)
+        self.run.side_effect = [first, first]
+
+        def stop(seconds):
+            if seconds == 2:
+                with self.store.db:
+                    sharing.pause(self.store, "Review", "Sam")
+
+        with self.assertRaisesRegex(Error, "paused"):
+            self.send("alerts", project="Work", kind=["note"], metadata_only=True, attempts=3, sleep=stop)
+        one, two = self.run.call_args_list
+        self.assertEqual(one.kwargs["input"], two.kwargs["input"])
+        self.assertEqual(json.loads(one.kwargs["input"])["kind"], "note")
+        self.assertNotIn(b"fixture body", one.kwargs["input"])
+        self.assertEqual(self.store.db.execute("SELECT seq FROM hook_cursors").fetchone()[0], 0)
 
     def test_plan_controls_hook_delivery_after_summary_damage(self):
         self.send("journal", project="Work")

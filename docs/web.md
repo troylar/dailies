@@ -216,6 +216,20 @@ The CLI works without the preview flag. A pin identifies the local issue, event 
 
 Drafts are read-only. They never send a message, accept ownership, start a timer or confirm delivery. Run the comparison again for fresh results.
 
+## Browse with the keyboard
+
+Press `/` to focus the issue filter. On a narrow screen, this opens **Browse all work**. Tab and Shift+Tab cycle through the visible controls. Select an issue with Enter to read its heading. If you open another dialog, Escape closes that dialog first. Escape clears a typed filter before it closes the work browser and returns focus to the previous control.
+
+On wider screens the issue list stays beside the selected issue. You can tab directly between the two.
+
+## Check parallel work
+
+An issue can be **Blocked** while a test runs. **In progress** pairs each task or workflow step with its owner and tracked time. The lane identifies the workflow. Expand the list after three entries. A running task and its linked test can overlap, so avoid adding their timers together.
+
+**Check status** shows the last report for a quiet step or when a task timer expired. A task's original start stays visible after a restart. Check that the process is alive before sending a pulse. A note, PR link or new test result on another task does not renew a timer.
+
+Run `dailies show KEY` to inspect each lane. In JSON, read `working`, `steps` and `blocked` together. A stale timer cannot tell you whether a test passed. [Check an interrupted command](help.md#a-timed-command-was-interrupted) before starting it again.
+
 ## Roadmap order
 
 In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
@@ -373,7 +387,7 @@ The scale exercise also checks 10,000 synthetic summaries in a separate database
 
 For a comparison, run the same fixture on both revisions with the same Python version on an idle machine. Alternate revisions for three pairs of runs. For portfolio, project, milestone tasks, briefing and activity, each run reports the median and range of five requests with fresh application caches, then median and p95 over 50 updates with shared caches. SQLite and OS file caches may stay warm. The first and last updates must match a fresh read. Fixture responses must stay under 64 KiB.
 
-Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI.
+Aim for warm p95 below 100 ms per view. Record the median of the three p95 values and any outliers. Keep timing advisory until repeat runs on a dedicated runner establish its variability. Correctness and payload checks run in CI. See [scale report and team limits](maintainers.md#read-the-scale-report) for peak memory, sample counts and nearest-rank p95.
 
 ### Withdrawing a note
 
@@ -412,6 +426,20 @@ In this five-issue example, the checklist can run alongside the web change. The 
 
 Dailies looks only at remaining tasks and the current local workspace. Completed tasks cost zero additional time. Confirm the actual acceptance conditions and delivery separately. Under **Check dependencies**, inspect the affected issues with `dailies depends KEY`. Add missing prerequisites to the watchlist, plan unplanned issues or resolve ambiguous references and cycles before relying on the order. Unknown timings can still show the order.
 
+Expand **Dependency impact** to see which prerequisite affects the most
+unfinished issues in this selection. In the example above, API-24 affects
+WEB-14 and DOC-4 directly, plus QA-12 through WEB-14. Each affected issue
+counts once, even when several paths reach it. Ties have equal reach.
+Review any cycles first. A cycle prevents a task order estimate. Missing
+or ambiguous links can hide additional impact. Check the acceptance
+conditions before calling any of these issues blocked.
+
+The CLI shows the same counts and keys. In JSON, `order.impact.ranking`
+lists prerequisite keys, direct dependents and all affected issues.
+`order.impact.cycles` lists members of all detected cycles. A prerequisite
+never counts itself. To include received reports, use the separate
+[team comparison](team-dashboard.md#rank-dependency-impact).
+
 In `rollup --json`, `order` is null when no unfinished issue records dependencies. Otherwise `first` lists issues with no remaining task prerequisites, `after` lists each subsequent `key` and its `needs` in dependency order and `seconds` gives low, midpoint and high estimates or null. A nonempty `problems` map withholds the order. The result never includes private condition text.
 
 ## Issue context
@@ -444,6 +472,12 @@ Use the ID from **Local files** below the issue title or the CLI list. Each copy
 By default keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
 
 ## Shift receipts
+
+**Inbox → Needs you** shows who needs to act on a local handoff. For example, if Sam asks Maya to verify a fix, Maya sees the request. If Maya asks a question or returns a result, Sam sees the next action. Reassigning replaces the request. Declining, cancelling or acknowledging closes it. Participant labels must match exactly, including case. They are self-reported.
+
+Run `dailies inbox --filter needs-you --user Maya` to check Maya’s local view. In JSON, a handoff has `shift: true` and no task number. Run `dailies shift APP-7` for the current receipt. Reading or snoozing an alert only changes the inbox. It never accepts work, transfers ownership or snoozes a subsequent step.
+
+With the handoff preview enabled, open the alert to compare the sent plan with the current one. **Use current plan** shows the latest scope. **Review sent plan** returns to the latest request or returned result. If the plan changed, ask for a refreshed request or result before proceeding. Without the preview the link opens the issue. Old links always resolve against current local history. The link contains only the view, issue key and handoff flag.
 
 Rehearse handing work from one shift to the next on **one local database**. With `DAILIES_CONTINUITY=1 dailies web`, open **Preview handoff → Current local shift history** after the first request. The history shows the latest 20 receipts. The shareable plan text omits the local journal.
 
@@ -904,11 +938,16 @@ You can replace or remove it later. The importer accepts one JPEG or PNG
 up to 5 MiB and 16 megapixels. It saves a 256 × 256 PNG in the local vault.
 The original file, metadata, email, lookup hash and URL stay out of the store.
 
-The CLI saves immediately. Read the current revision before each edit and
-replace the example numbers with your own.
+Read your revision first. Add `--preview` for a monochrome terminal crop.
+The profile and revision stay unchanged. With `--preview --json`, the
+`image` field contains the actual base64 PNG. Keep that output private.
+Omitting `--preview` imports again and saves immediately. If the source
+changes between commands the saved photo can differ. For Gravatar each
+command requires separate consent and makes a separate request.
 
 ```sh
 dailies profile --json
+dailies profile --photo landscape.png --revision 0 --preview
 dailies profile --photo landscape.png --revision 0
 dailies profile --remove-photo --revision 1
 ```

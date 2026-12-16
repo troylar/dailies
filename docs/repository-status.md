@@ -1,8 +1,69 @@
 # Repository status
 
-Dailies can import a pull request observation from a local YAML or JSON file. Use the **Repositories** tab on an issue to inspect the reported source branch, actual target, branch comparison, review, and checks. GitHub and Bitbucket Data Center support explicit read-only refresh. The file contract also accepts Bitbucket Cloud evidence. [Connector design and follow-up](https://github.com/troylar/dailies/issues/8)
+Dailies can import a pull request observation from a local YAML or JSON file. Use the **Repositories** tab on an issue to inspect the reported source branch, actual target, branch comparison, review, and checks. GitHub, Bitbucket Cloud and Bitbucket Data Center support explicit read-only refresh. [Connector design and follow-up](https://github.com/troylar/dailies/issues/8)
 
 [![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
+
+## Compare a local branch
+
+Before opening a pull request, check what each branch has that the other lacks. Run this from the root of a trusted Git checkout.
+
+```bash
+dailies repo-distance --worktree .
+dailies repo-distance --worktree . --remote upstream --target release/2.1 --json
+```
+
+**2 ahead · 1 behind** means two commits are unique to your checkout and one is unique to the cached target. Review both histories before deciding how to integrate. Counts use [Git’s symmetric difference](https://git-scm.com/docs/git-rev-list) and exclude uncommitted edits. Even a match says nothing about current server state, merge conflicts on a newer target or required checks.
+
+The first command follows the locally cached default for `origin`. If it is missing, specify the intended branch with `--target`. The second compares against `upstream/release/2.1`. Detached checkouts compare the checked-out commit. This CLI check never fetches, rebases, updates a Dailies issue or changes the repository evidence in the web view.
+
+For automation, `dailies.branch-distance.v1` returns `head`, `target_commit`, `target_source`, `observed_at` and `freshness` (always `unknown`). Exit 0 with `status=compared` includes both counts. Exit 1 with `status=unknown` includes a `reason` and null counts. Check the remote and target, use a complete clone for shallow or unrelated history, or retry if a branch moved. Invalid inputs can fail before JSON output.
+
+## Find open pull requests
+
+If you don’t know the PR number, choose **one** repository and provider. This is an explicit network read. Use the same GitHub CLI or Data Center configuration described below. The command works outside a checkout and never opens your Dailies database.
+
+```sh
+dailies repo-open --github example/portal
+dailies repo-open --bitbucket-dc PROJ/portal --json
+```
+
+Look for the source on the left and the actual target on the right. A fork can point to a release branch. For example, this change targets `release/2.1`.
+
+```text
+#7 · Draft · github.com/fork/portal:fix/email (aaaaaaaaaaaa) → github.com/example/portal:release/2.1 (bbbbbbbbbbbb)
+```
+
+To save an observation for APP-42, first confirm that #7 belongs to the issue. Then run `dailies repo APP-42 --github 'example/portal#7'` and open **Repositories** in the dashboard. Discovery alone leaves the dashboard, PR links and gates unchanged. The browser makes no provider requests.
+
+### Read another page
+
+Each command requests up to 25 open inbound PRs. Reuse the same provider and repository. Follow the printed continuation only as far as needed.
+
+| Provider | First request | How to continue |
+| --- | --- | --- |
+| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | Page 1, newest created first | Use `--page 2` after a full first page. A full final page can be followed by an empty one. |
+| [Bitbucket Data Center](https://developer.atlassian.com/server/bitbucket/rest/v1000/api-group-pull-requests/) | Start 0 | Pass the returned position with `--start`. The server can skip positions or return fewer than 25 items. |
+
+**For scripts** · `--json` returns `dailies.open-pulls.v1`. Check `provider`, `repository` and the UTC read time `observed_at`. The `cursor` names the option for the current `position`. Stop when `next` is null. Each entry in `items` includes `number`, `draft`, `head` and `target`. Each available ref has a repository, branch and full commit. Missing source evidence or draft status is null. Treat branch names as data.
+
+Pages can change between requests. Deduplicate by provider, repository and PR number. An absent PR never proves a merge. If the request fails or the target cannot be verified, the command exits with an error. Check access and retry the same page. No local cache or automatic refresh is involved.
+
+## Refresh one Bitbucket Cloud pull request
+
+Use the destination workspace and repository for the [pull request](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/). Replace `APP-42` with an existing Dailies issue.
+
+```bash
+dailies repo APP-42 --bitbucket-cloud 'team/web#7' --json
+dailies repo APP-42
+```
+
+The first command reads from Bitbucket Cloud and records evidence locally. The second reads saved observations offline. Open **Repositories** on the issue to see the same evidence. Refreshing never merges a PR, changes a gate or approves work.
+
+- **Access** is anonymous by default. For private work, have your local secret manager supply a scoped bearer access token in `DAILIES_BITBUCKET_CLOUD_TOKEN` for this process, with read access to pull requests and repositories. Leave it unset for public reads. Keep it out of issue text, arguments and files shared with the team.
+- **Revisions** come from the source and destination recorded on the PR. Dailies resolves shortened hashes in the owning repository and reads [build statuses](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commit-statuses/) for the full source commit. A fork can require separate access to its source. Review remains unknown.
+- **Distance** counts [commits](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) unique to each side within one repository. Forks have no distance here. Each direction must fit in one complete page of at most 100 commits. Checks must fit in one complete page of at most 32 statuses. Missing or conflicting results leave that section unknown.
+- **Limits** are six GET requests at most, seven seconds of socket timeout per request and 1 MiB per response. Dailies never follows redirects or pagination links. If the PR or revisions cannot be verified, the attempt is partial. Check the slug, PR number and access before retrying. Earlier evidence remains historical.
 
 ## Refresh one Bitbucket Data Center pull request
 
@@ -50,8 +111,8 @@ An ahead or behind count describes the recorded commits. A comparison from other
 ## Planned provider refresh
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
-2. Extend the explicit GitHub and Data Center refreshes and add a live Bitbucket Cloud adapter. Page through open PRs and fetch details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
-3. Compare the exact PR head to its actual base, including fork targets. Without a PR use the remote’s advertised default or an explicit override. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
+2. Extend on-demand repository discovery to Bitbucket Cloud. Use discovery pages to refresh details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
+3. Compare the exact PR head to its actual base, including fork targets. Keep live comparisons separate from the local `repo-distance` check. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
 4. Scope approvals and checks to the observed head. Distinguish missing, pending, failed and stale evidence. Keep remote observations separate from team gates and manual decisions. Use explicit links when a feature spans several repositories.
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.
 

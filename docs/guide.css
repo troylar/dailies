@@ -29,8 +29,10 @@ body{font-variant-numeric:tabular-nums}
 .md-typeset h2{font-size:1.65rem;margin:2.2rem 0 .63rem}
 .md-typeset h3{font-weight:650;letter-spacing:-.02em;margin-top:1.5rem}
 .md-typeset a:not(.headerlink){text-underline-offset:.2em;text-decoration:underline;text-decoration-thickness:1px}
+.md-typeset p:has(>.md-button){display:flex;flex-wrap:wrap;gap:.6rem}
 .md-typeset strong{font-weight:650}
 .md-typeset img{border-radius:.42rem;display:block;margin:1.1rem 0;width:100%;cursor:zoom-in}
+.md-typeset progress{display:block;width:min(100%,72ch);height:.65rem;accent-color:var(--md-typeset-a-color)}
 .md-typeset p:has(img),.md-typeset p.caption{max-width:none}
 .md-typeset pre>code{padding:1em 2.4em 1em 1.1em;border-radius:.35rem;font-size:.78rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .md-typeset .highlight .md-clipboard{color:#355864}
@@ -131,4 +133,67 @@ button.lookup{cursor:pointer;display:flex;align-items:center;gap:.55rem;font-siz
 .md-typeset img.phone-capture {
   width: min(100%, 19rem);
   border: 1px solid #839d9a;
+}
+
+/* Keep the short site title stable beside Search as the page scrolls. */
+@media(max-width:48em){
+  .md-header__title .md-header__topic:first-child{opacity:1;transform:none;transition:none}
+  .md-header__topic+.md-header__topic{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .md-header__title .md-header__topic{transition:none}
+}
+
+/* Follow the dashboard palette, including when opened directly from disk. */
+@media screen and (prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;
+    --md-default-bg-color:#14222d;
+    --md-default-bg-color--light:#14222db3;
+    --md-default-bg-color--lighter:#14222d4d;
+    --md-default-bg-color--lightest:#14222d1f;
+    --md-default-fg-color:#e9f2f4;
+    --md-default-fg-color--light:#b3c8d2;
+    --md-default-fg-color--lighter:#78939f;
+    --md-default-fg-color--lightest:#354c57;
+    --md-typeset-a-color:#8bdcbd;
+    --md-accent-fg-color:#ffb182;
+    --md-accent-bg-color:var(--md-default-bg-color);
+    --md-code-bg-color:#213641;
+    --md-code-fg-color:#d2eae6;
+    --md-code-hl-number-color:#ffb182;
+    --md-code-hl-special-color:#ffb182;
+    --md-code-hl-function-color:#e0c0ff;
+    --md-code-hl-constant-color:#c7c6ff;
+    --md-code-hl-keyword-color:#afd6ff;
+    --md-code-hl-string-color:#a2efd1;
+    --md-code-hl-comment-color:#b3c8d2;
+    --guide-panel:#192f39;
+    --guide-highlight:#234839;
+    scrollbar-color:#78939f var(--md-default-bg-color)
+  }
+  .md-typeset .md-button{color:var(--md-typeset-a-color)}
+  .md-typeset .md-button--primary{
+    color:var(--md-default-bg-color);
+    background:var(--md-typeset-a-color);
+    border-color:var(--md-typeset-a-color)
+  }
+  .md-typeset h1,.md-typeset h2,#lookup,#lookup input{color:var(--md-default-fg-color)}
+  .md-typeset h1+p,.md-typeset .caption,.md-typeset .highlight .md-clipboard,
+  .md-nav__item--section>.md-nav__link,.md-nav--secondary .md-nav__title,
+  .matches span,.view-switch button,#lookup input::placeholder{color:var(--md-default-fg-color--light)}
+  .md-nav__link--active,.md-nav__link--active:visited{color:var(--md-typeset-a-color)!important}
+  .md-typeset blockquote,.md-typeset table:not([class]) th,.md-typeset .change code{
+    background:var(--guide-panel);color:var(--md-code-fg-color)
+  }
+  .md-typeset table:not([class]) td,.md-typeset pre>code,.md-typeset .change,
+  #lookup form,.view-switch kbd{border-color:var(--md-default-fg-color--lightest)}
+  .md-typeset .change:before{background:var(--md-typeset-a-color);box-shadow:0 0 0 4px var(--md-default-bg-color)}
+  #lookup{background:var(--md-default-bg-color);border:1px solid var(--md-default-fg-color--lightest)}
+  #lookup input{caret-color:var(--md-typeset-a-color)}
+  #lookup button,.md-typeset .change button,.caption strong,
+  .view-switch button[aria-pressed=true]{color:var(--md-typeset-a-color);border-color:currentColor}
+  .matches a:hover,.matches a:focus{background:var(--guide-highlight)}
+  .view-switch button:hover{color:var(--md-accent-fg-color)}
+  :focus-visible{outline-color:var(--md-accent-fg-color)!important}
 }

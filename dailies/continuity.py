@@ -1,6 +1,7 @@
 """Local decisions derived from recorded work, without changing the tracker."""
 
 import os
+import textwrap
 
 from .reports import attention_items, identity
 from .tracker import is_routine
@@ -94,12 +95,17 @@ def summary(feature, data, viewer, now):
     direct = inbox(data, viewer)
     label, action = next_action(feature, data, direct, now)
     changed = next(e for e in reversed(feature.events) if not is_routine(e))
+    # Keep a partial update separate from evidence, including a prior failed result.
+    partial = None
+    if changed.get("partial_check") and not changed.get("withdrawn"):
+        partial = textwrap.shorten(f"#{changed['id']} · {changed['detail']}", width=180, placeholder="…")
     original = data["original"]
     return dict(
         label=label,
         action=action,
         inbox=direct,
         evidence=evidence(feature),
+        partial=partial,
         changed=changed["at"],
         by=identity(changed),
         origin=changed.get("origin"),

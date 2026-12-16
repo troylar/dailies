@@ -66,6 +66,14 @@ The folder contains readable JSON summaries with the publisher name, tracker ID,
 
 A checksum detects damaged files. In regular sharing mode, contributors report their own names. Use folder permissions to control access. Dailies keeps two alternating files per publisher so the previous report can survive a partial sync. Narrowing your selection does not retract previous copies or file history. Use separate folders for different audiences.
 
+## Resume an interrupted publication
+
+Check the shared folder and the last report your teammate can see. If the publisher process stopped during `dailies share`, the previous report may still be current or a complete new report may already be visible. With the original tracker, review the destination and projects before running the same command again. Check the revision in the returned receipt and verify the reader separately. A local write does not confirm delivery.
+
+Dailies reserves a revision before writing the file. An interruption, a failed write or sharing to another folder can leave gaps in the numbering. The next publication preserves the last valid generation. Readers ignore incomplete `.part` files. An interrupted encrypted attempt can reserve the folder for encryption even when no file arrived. Keep the recipient settings.
+
+If the folder cannot be listed or a prior file cannot be read, check access and confirm the sync client has downloaded it before retrying. If the tracker changed while preparing the report, review the latest work and sharing status first. If Dailies reports a newer copy, stop and identify the authoritative database. Do not reset revision numbers or remove another contributor’s files. These rules cover summary snapshots only. Protected progress batches have their own replay rules.
+
 ## Require signed snapshots
 
 Use a dedicated exchange folder and a trust file kept on the recipient's local
@@ -153,7 +161,14 @@ dailies depends PORTAL-51 --team-folder ./portal-encrypted --team-trust ./portal
   --recipient-key ./maya-recipient.key --json
 ```
 
-The dashboard shows **Encrypted snapshots required**. Only named recipients can
+The dashboard shows **Encrypted snapshots required**. If your key cannot
+open a current report, expand **Reports excluded from totals** to inspect
+publisher IDs. Confirm the intended recipient list with the publisher through
+your agreed channel. Keep private keys on their own devices. If no reports
+are available, treat progress as unknown. Clearing a filter cannot grant
+access. Other warnings, including conflicting records, remain visible.
+
+**What is visible in the folder?** Only named recipients can
 open the report content. The file exposes the exchange, source, revision and key
 fingerprints. The preview uses the library's hybrid ML-KEM-768/X25519 HPKE suite
 to wrap an AES-256-GCM content key per recipient. The existing Ed25519 publisher
@@ -201,12 +216,112 @@ make this decision. A shared folder or a trust file cannot retire a publisher.
    Existing revision checkpoints still apply. If local retirement records
    are invalid, stop using the reports and recover a verified workspace.
 
+Save a [retirement checkpoint](recovery.md#check-publisher-retirements-before-restoring) independently.
 Back up the receiver after retirement. Check the decision again before using
 a restored workspace. A backup from before retirement, an absent workspace,
 an older client or a disconnected receiver may lack this decision. Repeat the
 procedure wherever needed. This does not recall copies, rotate recipient keys,
 change other exchanges or govern unsigned reports. The same local retirement
 also stops [encrypted batch receipt](#publish-and-receive) in this workspace.
+
+## Review a signed retirement notice
+
+A publisher loses a laptop. An authorized operator sends one proposal to
+the team. Each receiving workspace can verify the same file offline. The
+operator must still contact every receiver. Copying the file changes nothing.
+
+### Prepare a notice
+
+Agree on a dedicated retirement authority for this exchange through your
+organization’s independent approval process. Distribute the public key or ML-DSA fingerprint
+through that trusted channel. Never select the authority from the notice or
+the folder containing it. Use a separate key from the publisher, policies
+and other exchanges. Dailies cannot determine your organization’s approvers.
+
+On an authorized POSIX signing machine, use an existing owner-only Ed25519
+key file. For a disposable exercise, `dailies policy keygen ./retirement.key`
+creates a fresh signing key and prints its public key. Keep the private key
+outside the exchange. Set `PUBLISHER` to the verified old signing public key
+and `EXPIRY` to the first invalid UTC day, in YYYY-MM-DD form.
+
+```sh
+dailies team-notice --exchange portal --public-key "$PUBLISHER" \
+  --expires "$EXPIRY" --signing-key ./retirement.key \
+  --output ./portal-retirement.json --json
+```
+
+The new file is signed and **unencrypted**. It discloses the exchange,
+publisher public key and expiry. Send only that file through an approved
+channel. Keep its bytes unchanged. The command does not retire anyone.
+
+### Sign a notice with ML-DSA-65
+
+For a post-quantum signature on the proposal, install the `encrypted-team`
+extra on the signing machine and every receiver. Use the same verified
+Dailies preview build with ML-DSA support. This pilot uses the
+[cryptography ML-DSA API](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa/)
+for [ML-DSA-65](https://csrc.nist.gov/pubs/fips/204/final).
+
+On a POSIX machine, choose a new file on a protected local volume outside
+the shared folder. The owner-only PKCS8 private key file is **unencrypted**.
+Generate it once for the dedicated authority. Keep the original private
+and distribute only the printed `authority` fingerprint independently.
+
+```sh
+dailies team-notice-keygen ./retirement.der --json
+```
+
+Set the same `PUBLISHER` and `EXPIRY` values as above. Use a new output
+file for every proposal. A fresh signature can change the notice digest.
+
+```sh
+dailies team-notice --exchange portal --public-key "$PUBLISHER" \
+  --expires "$EXPIRY" --ml-dsa-key ./retirement.der \
+  --output ./portal-retirement.json --json
+```
+
+The signed file includes the authority’s public key. Each receiver must
+supply the independently obtained `mldsa65:` prefix and all 64 lowercase
+SHA-256 hex digits as one value. If the provider is missing or the notice
+uses a different signature algorithm, stop. Never switch authorities just
+to make verification pass.
+
+This option covers **retirement notice signatures only**. It adds no
+confidentiality. Existing publisher signatures, policy files and other
+team messages are unchanged. This pilot has no independent cryptographic
+certification or automatic enforcement of the organization’s chosen algorithm.
+
+### Review on each receiver
+
+Check `dailies info` and the current UTC date. Set `AUTHORITY` to the
+independently verified Ed25519 public key or full ML-DSA fingerprint. Preview the decision.
+
+```sh
+dailies team-retire --exchange portal --notice ./portal-retirement.json \
+  --authority "$AUTHORITY" --json
+```
+
+Verify `exchange`, `public_key`, `authority`, `expires` and `notice_digest`
+against the approved decision. If the result already says `retired: true`,
+no confirmation is needed. Otherwise, after explicit approval, set `TOKEN`
+to this workspace’s `confirmation` and repeat the command.
+
+```sh
+dailies team-retire --exchange portal --notice ./portal-retirement.json \
+  --authority "$AUTHORITY" --confirm "$TOKEN" --json
+```
+
+The receiver rechecks the file and expiry. Changed notices need a fresh
+preview. An invalid signature, wrong exchange or expired proposal stops
+the operation. Keep the receiver offline if a decision is disputed. Confirm
+`retired: true`, save the [recovery records](recovery.md#recover-missing-retirements-on-a-replacement-device)
+and back up the receiver. Tell the team which receivers still need action.
+
+Expiry limits acceptance. It never undoes a confirmed retirement. A confirmation
+helps prevent mistakes and is scoped to the workspace identity, which restored
+copies share. It does not authenticate the operator. This preview provides
+no authority rotation, automatic delivery
+or proof that all receivers applied a decision.
 
 ## Keep a checkpoint across restarts
 
@@ -273,19 +388,71 @@ batch order. The web team view still uses the summary snapshots above.
 
 ### Set up one stream
 
-Use a regular publishing workspace with sharing enabled and an existing
-[protected receiving workspace](recovery.md). Choose an existing exchange
-directory that supports hard links. Keep both workspaces, private keys, and
-the trusted YAML files outside it. Use the key setup above. Put just the
-recipient's public key in the publisher's recipients list. The source UUID
-comes from the publisher's share receipt. Generate a fresh stream UUID with
-`python -c "import uuid; print(uuid.uuid4())"`.
+**Start with a publisher and a receiver.** Use two disposable workspaces
+and a fictional project for your first rehearsal. The publisher needs a
+regular workspace with sharing allowed and at least one issue in that project.
+The receiver needs an existing [protected workspace](recovery.md). Install
+the encrypted-team extra and use a supported provider and POSIX key files.
+Keep both databases, all keys, recipient lists and grant files outside
+the exchange directory. Use a dedicated local sync directory that supports
+hard links for encrypted batch files only.
 
-Agree on the following local grant over an independently trusted channel.
-Use the same values on both machines. Replace all placeholders, including
-the expiration with a future Unix timestamp. Only grant one project and one
-recipient per stream. Protect these files from incoming changes. Possession
-of a writable grant file gives control over that device's trust settings.
+**1. Agree on keys.** Use the key setup above. The publisher keeps its own
+signing key (`publisher.key`). The receiver keeps its own private key
+(`reader.key`). Verify the public keys through a trusted channel. Put
+exactly one receiver public key in the publisher's local `recipients.yaml`.
+
+```yaml
+- "PASTE_THE_RECEIVER_PUBLIC_KEY_HERE"
+```
+
+**2. Prepare on the publisher.** Select its database with DAILIES_DB.
+Replace the project and exchange names and use the date approved by your team.
+The example expires at the **start** of January 15 in UTC.
+
+```sh
+dailies team-grant prepare --project Portal --exchange portal \
+  --signing-key publisher.key --recipients recipients.yaml \
+  --expires 2028-01-15 --output grant.yaml --json
+```
+
+The command creates a new private YAML file. It reads the workspace identity,
+derives the public identifiers, generates a fresh stream UUID and sets epoch 1.
+Existing files are never replaced. Keep this file for later sends, retries
+and suspension. Preparing again creates a **different stream**.
+
+**3. Compare on the receiver.** Transfer the grant through your team's
+approved channel. Verify the publisher, recipient, project, expiry and the
+full 64-character digest independently. A digest copied from beside an
+untrusted file cannot establish who approved it. Select the receiving
+vault with DAILIES_DB and replace DIGEST with the verified value.
+
+```sh
+dailies team-grant check --grant grant.yaml --recipient-key reader.key \
+  --expect DIGEST --json
+```
+
+Both commands return `dailies.team-grant.v1`. Check the role and status.
+The publisher returns `prepared` and the receiver returns `matched`.
+The digest covers the parsed
+settings, so rearranging YAML fields keeps it unchanged. Changing a setting
+changes the digest. If a check fails, verify the selected vault, recipient
+key, expiry and current membership. A retired publisher or a different
+stored revision needs a separate operator decision. Do not overwrite a
+known grant to clear the error.
+
+**4. Decide whether to proceed.** These commands leave both databases
+unchanged. Preparation briefly takes the publisher write lock to recheck
+sharing before creating the final file. A match describes the local copy at check time. It cannot enroll
+a device, authorize a transfer or detect later file edits. Protect the
+verified copies and check again after changes. Only proceed with publish
+and receive after both operators approve the scope.
+
+#### Grant fields for manual review
+
+The generated file uses the existing format below. The placeholders and
+zero expiration illustrate the fields only. A writable grant file gives
+control over that device's trust settings.
 
 ```yaml
 format: dailies.team.progress.v1
@@ -325,6 +492,501 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
+### Check queued files
+
+If a teammate reports a gap, first check the **publisher's** workspace and
+the folder for the agreed stream. No signing key or recipient list is needed.
+The check reads encrypted bytes. Your sync client may download online-only
+copies when those files are opened.
+
+```sh
+dailies team-outbox --grant grant.yaml --folder ./exchange
+dailies team-outbox --grant grant.yaml --folder ./exchange --json
+```
+
+| Result | Next action |
+| --- | --- |
+| Present locally | The expected file matched the queued bytes when checked. Confirm the other side received it with the recipient. |
+| Missing locally | Confirm the folder, sync status, membership and batch number before authorizing a replay. |
+| Review file | The expected name exists but the contents differ or could not be read safely. Investigate before retrying. Leave the original untouched. |
+| Suspended | The selected grant is disabled or expired. Check current membership with the team. |
+
+For example, if batch 2 is missing after a failed write, a separately
+authorized publisher can use the original `team-send` command with
+`--replay 2` in place of the issue selection. That writes the queued
+ciphertext again. Adding the issue again creates a new batch and leaves
+the gap open. A local match alone cannot confirm remote delivery.
+
+The JSON schema is `dailies.team-outbox.v1`. The queued count includes
+previously written batches. Each page checks up to 50 expected filenames
+in ascending order and ignores unrelated or renamed files. Continue with
+`--start` set to `next_start` until it is null. To start at the position
+a receiver requested, use that number directly. Each invocation is a new
+observation. Keep the workspace, grant, epoch and folder the same and
+restart if they change. Local sync can continue between file checks.
+
+A new stream has zero queued batches. Inspection never adopts a higher
+epoch, changes local state or repairs a file. A paused publisher, changed
+grant, unavailable folder or concurrent append can interrupt a check.
+Review the cause and run it again. Keep the outbox and grant private.
+There is no browser view of these files.
+
+### Compare offline positions
+
+**Did the last update arrive?** A receiver can show **Current** after four
+batches while a fifth is still on the publisher’s laptop. Compare the two
+local records without opening the exchange folder.
+
+1. On the publisher, run `dailies team-compare publisher --grant grant.yaml`.
+   Copy the whole line beginning with `dc1-p-` through an approved private channel.
+2. On the receiver, select the receiving vault with `DAILIES_DB`. Substitute the
+   copied code for `CODE` in the command below.
+
+```sh
+dailies team-compare receiver --grant grant.yaml --recipient-key reader.key --expect CODE
+```
+
+3. If the receiver is **behind**, check the indicated batch and sync status.
+   To check the common history, return its `dc1-r-` code privately and run
+   `dailies team-compare publisher --grant grant.yaml --expect CODE`.
+   **Ahead** confirms a match only through the smaller position.
+4. After normal receipt, compare again with fresh codes. **Matched** means
+   the two recorded positions and their stored chain digests agree.
+
+If the publisher is behind, stop and confirm which tracker is authoritative
+before publishing again. For **different** histories, preserve both copies
+for review. For **wrong-grant**, confirm the grant and epoch on both machines.
+An empty stream needs its first position. A known gap, conflict, retirement
+or suspension prevents code generation.
+
+Either side can go first by omitting `--expect`. Add `--json` for
+`dailies.team-compare.v1`. Check `status` even when the command succeeds.
+The receiver checks for a digest record at every accepted position. If a
+record is missing, stop and review the receiver backup before continuing.
+This local check cannot reconstruct discarded batch bodies, detect later edits,
+revalidate stored files or prove identity, receipt or delivery. Codes reveal
+positions and can link repeated checks. Keep them out of public logs and
+treat them as data. Comparing never authorizes or triggers a replay.
+
+### Suspend an offline publisher
+
+If the sync folder is unavailable, you can stop **one existing stream on this
+publisher** and keep the encrypted queue for review. You need the exact
+previous enabled grant and an independently approved disabled replacement
+for the same participants. Keep both local files outside the exchange.
+This command requires no signing key, recipient key or folder access.
+
+1. Verify the replacement with the team operator through a trusted channel.
+   Its epoch must be higher and `enabled` must be false. Only the epoch,
+   enabled flag and expiration can differ. The files are local trust inputs.
+   Dailies does not authenticate the person who supplied them.
+2. Select the publisher's database with DAILIES_DB. Preview the change.
+
+    ```sh
+    dailies team-suspend --previous active.yaml --grant disabled.yaml --json
+    ```
+
+3. Check the project, exchange, stream, proposed epoch and number of retained
+   batches. If authorized, repeat the command with the confirmation value
+   from this preview.
+
+    ```sh
+    dailies team-suspend --previous active.yaml --grant disabled.yaml --confirm TOKEN
+    ```
+
+A preview leaves publication unchanged. Confirmation updates the stored
+grant for this stream only. It works while workspace sharing is paused and
+leaves that hold in place. Earlier grants can no longer send or replay from
+this publisher. A write that committed before the suspension may already
+have created a file. Existing folder copies, backups and other devices are
+unaffected. Distribute the current decision independently to each device.
+Receivers must reconcile it separately with `team-receive`.
+
+The JSON schema is `dailies.team-suspension.v1`. A preview returns
+`status=preview` and a confirmation token. A successful application returns
+`status=suspended` and `changed=true`. Repeating it reports no change.
+For an already suspended stream, `previous_epoch` is null because the
+stored decision only confirms the current epoch. If a batch arrives, the
+grant changes or you select a different workspace path, preview again.
+A token helps check your selection. It does not grant permissions.
+
+**Before resuming**, preserve any required evidence. The next higher
+authorized grant applied through `team-send` replaces this stream's queue.
+A restored backup may predate the suspension. Keep sharing paused while
+you verify the latest membership and reconcile the restored state. If
+the previous grant is unavailable, keep the publisher paused and recover
+the approved files with your team.
+
+### Inspect received issues
+
+With DAILIES_DB still set to the receiving vault, read the latest stored
+progress for one publisher, project and stream. This works offline. It leaves
+the folder, grant, local tasks and receive position untouched.
+
+```sh
+dailies team-progress --grant grant.yaml --recipient-key reader.key
+dailies team-progress --grant grant.yaml --recipient-key reader.key --json
+```
+
+**Read the batch position first.** If batches 1 and 3 arrived, only batch 1
+counts. Request batch 2 and scan the folder again. A verified batch beyond
+the receive window keeps the gap visible even after the file moves. You
+must supply that batch again when the receiver catches up. A conflict at
+batch 2 also limits totals to batch 1. Resolve the disagreement before
+relying on those figures. A contiguous prefix can still be out of date.
+Check the last folder receipt for skipped files or an offline folder.
+
+**Read the totals once.** For each observed key the highest publisher
+sequence wins, even if an older observation arrived later. If P-1 goes
+from 2/4 to 3/4 and P-2 has no tasks, you see two issues, one unplanned
+and one known task left. This cannot tell you whether the work shipped.
+Issues absent from later batches retain their last observation. Other
+publishers may report the same work. Keep their totals separate.
+
+JSON uses `dailies.team-progress.v1`. Each page repeats the full counts
+and lists up to 50 issues by descending source sequence. Each row includes
+the issue key, sequence, observed time and task counts. Pass `next_after`
+unchanged to `--after` with the same grant and recipient until it is null.
+If the snapshot changes, discard previous pages and start again.
+
+**Upgrading an existing receiver?** If asked to reconcile, verify the
+current grant and preserve any required records first. Run the file-free
+`team-receive` command above to build or repair the local index. A higher
+epoch replaces the previous stream. Inspection alone never adopts it.
+Expired, disabled, retired and mismatched grants withhold issue data.
+Keep these results private. The web dashboard uses separate snapshots.
+
+### Compare a team dependency
+
+**Can I resume WEB-1?** Suppose your local issue requires a contract review
+on `demo/api#42`. Sam reports progress as `API-7`. Three of three tasks may
+be finished while the contract still needs review.
+
+1. In the receiving vault, run `dailies depends WEB-1`. Find the exact
+   condition and reference you already recorded. A qualified Jira URL,
+   a GitHub issue reference or an explicit `dailies:` ID works.
+2. Confirm with Sam which publisher issue belongs to that reference.
+   Check the grant fingerprint separately and use the expected stream
+   ID from your approved setup. The encrypted counts omit tracker links.
+   A similar issue key cannot establish a match.
+3. Substitute your actual stream ID and publisher key below. The comparison
+   can find an issue beyond the first page without paging through the stream.
+
+```sh
+dailies team-progress --grant grant.yaml --recipient-key reader.key \
+  --dependency WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7
+```
+
+```text
+WEB-1 requires https://github.com/demo/api/issues/42 · Confirm contract
+Selected by you · Portal · API-7 · bbbbbbbb-1111-2222-3333-444444444444
+Reported · 3/3 tasks · Updated 2026-05-28T20:26:40+00:00
+Delivery unknown · Review the condition separately
+```
+
+The selection lasts for this query. It never edits a dependency, starts a
+timer, approves delivery or shares the condition. Keep the output private.
+The dashboard still uses its own team snapshots. Never copy a recipient
+key into a browser or an issue.
+
+Add `--json` for `dailies.team-dependency.v1`. The `association` field says
+`operator` because you selected the pair. The grant digest, publisher source,
+stream, epoch and cursor identify the local evidence. `observation.at` is
+the publisher's issue update time in Unix seconds, not the time you received
+the batch. A publisher may have newer work.
+
+| Status | How to read it |
+| --- | --- |
+| `reported` | Review the condition separately even at 100% task completion. |
+| `missing` | No issue with that exact key has been observed. Check with the publisher. |
+| `unplanned` | The selected issue has no planned tasks. No percentage is known. |
+| `stale` or `future` | The update is over 24 hours old or ahead of this clock. Confirm the time and ask for current evidence. |
+| `gap` or `conflict` | Counts are withheld. Review the indicated batch before relying on this stream. |
+| `suspended` or `retired` | No evidence is shown. Check the current grant and publisher with your team. |
+
+The comparison looks up the latest recorded requirement and publisher
+observation directly. On an older receiver, follow the reconciliation
+instructions above once to build the lookup indexes with the approved grant.
+The first run can take longer on a large history. Reading never creates indexes.
+
+A wrong stream, wrong recipient or unrecorded reference stops the command.
+Use `--after` only when listing progress. Never add two publishers' counts
+for the same upstream issue.
+
+### Reuse a confirmed match
+
+**What changed since yesterday?** If Sam confirmed that `API-7` tracks
+`demo/api#42`, you can keep that selection in your receiving vault. Each
+lookup reads Sam's latest received observation. You can work offline.
+
+**Save once.** Check the approved grant and run the
+[one-time comparison](#compare-a-team-dependency) first. Confirm the local
+condition, stream and publisher issue with your teammate. Replace the
+example stream ID with the one you verified.
+
+```sh
+dailies team-dependency save WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+**Check again.** After receiving the next batch, reuse the same grant and
+recipient key. You only need the local issue and its qualified reference.
+
+```sh
+dailies team-dependency show WEB-1 'demo/api#42' \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+If Sam moves from one task complete to three, the next check can show
+`3/3 tasks`. Your contract review is still open. No command here changes
+your plan, task counts, timers or acceptance decision.
+
+If the local dependency list changes, even if you add the same requirement
+back, `show` returns `review` with only the old stream and issue key. Use
+those identifiers to forget the match or independently confirm it again
+before saving. No counts or private condition appear during review.
+
+**Correct a selection.** A different issue cannot silently replace an
+existing match. Specify the exact old pair to forget it, then save the
+correct pair after verifying it. Forgetting keeps all received progress.
+
+```sh
+dailies team-dependency forget WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+| What changed | What to do |
+| --- | --- |
+| No match yet | Verify the reference and exact grant. Receive the publisher issue before saving. |
+| The local dependency list changed | Check the full list again, even if the same reference was removed and added back. Save again to confirm. |
+| Missing or conflicting batch | Resolve the batch first. The saved choice cannot bypass a gap or dispute. |
+| Stale or future update | Confirm the publisher's time and latest work. A match cannot prove freshness. |
+| Membership replaced or backup restored | Verify the current grant and confirm a new selection. Old selections are cleared. |
+| Publisher retired or access suspended | Stop relying on the stream. Use the approved recovery process. |
+
+Append `--json` for `dailies.team-match.v1`. A successful comparison
+includes `association: saved` and the operation. Read `status` first.
+A restricted response may omit the observation. A successful removal
+returns `forgotten`.
+
+**Privacy.** The vault stores the selected publisher issue key and digests
+for the grant, local reference and revision. It never copies counts or
+key paths into the match. Matches stay local and are not shared with
+publishers. An encrypted backup can contain earlier selections. Restoring
+through Dailies discards them. Forgetting a match does not erase old
+backups. Treat command history and output as private. The read-only
+`show` command neither polls the folder nor opens a network connection.
+
+### Group shared dependencies
+
+**What is holding up these issues?** Sam reports two of ten tasks complete
+on P-9. Both WEB-1 and WEB-2 need that work. In your protected receiving
+vault, use [save](#reuse-a-confirmed-match) for each confirmed match.
+Then check both issues with one command.
+
+```sh
+dailies team-dependency overview WEB-1 WEB-2 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+If both matches are current and P-9 was reported in the last 24 hours,
+you might see the following summary.
+
+```text
+Portal · Local issues 2 · Requirements 2
+Upstream issues with fresh counts · 1 of 1
+Fresh reports · 2/10 tasks complete · 8 left
+Delivery unknown · Review each condition separately
+```
+
+Read each condition under P-9. For example, the checkout team might
+require a contract review while support needs a successful retry.
+Even a report of 10/10 cannot establish that either condition is met.
+
+- **Scope.** Choose 1–50 distinct local issue keys in one vault. Duplicate
+  inputs count once. Each issue can have up to 24 dependencies. Only
+  current requirements on these issues are checked. A removed reference
+  is absent. Use `show` with the old reference to review its saved key.
+- **What counts.** Each distinct publisher key on this stream contributes
+  once, even across multiple references. Only `reported` groups contribute
+  task counts. Stale, future, missing and unplanned reports contribute
+  nothing. If there are no fresh counts, no percentage can be inferred.
+- **Disagreement.** If selected requirements map the same reference to
+  different publisher keys, both keys are disputed. Check the mappings
+  with the publisher, forget the incorrect pairing and save the correction.
+  The check does not search issues outside your selection or other streams.
+- **What remains separate.** Local dependencies, unmatched references,
+  changed selections and issues without dependencies stay visible.
+  Check `depends LOCAL` for local graph and cycle information. This
+  stream does not carry the publisher's dependency graph.
+- **Missing evidence.** A gap or conflict withholds the whole overview.
+  Check the indicated batch with the publisher. A suspended or retired
+  publisher supplies no totals. An unknown local key or missing
+  issue plan stops the entire request.
+
+For automation, add `--json` and check for `dailies.team-overview.v1`.
+A top-level `current` means the receiver has a contiguous stream. Check
+`groups[].status`, `separate` and `empty` before interpreting `counts`.
+`counts.selected` counts distinct local issues. `counts.fresh` counts
+contributing upstream issues. The fields
+`done`, `total` and `left` describe just their reported tasks. Keep
+this output private because it includes local conditions and references.
+The command does not write records, refresh a folder or send any data.
+
+### Compare multiple publishers
+
+Two teammates can call the same work P-9 and SUP-1. When both report
+two of ten tasks complete, how much is left? **Eight tasks**, as long
+as you have confirmed that both reports describe the same work and
+both counts are current.
+
+1. In one receiving vault, receive each publisher's batches. Use
+   separate grants for the same exchange and recipient. Independently
+   verify the source, project, signing identity and stream with each team.
+2. [Save each confirmed match](#reuse-a-confirmed-match) with its own
+   grant. For example, match the same WEB-1 requirement on
+   `demo/api#42` to P-9 under the portal grant and SUP-1 under support.
+3. Choose the local issues and repeat `--grant` for each selected stream.
+
+```sh
+dailies team-dependency combined WEB-1 \
+  --grant portal.yaml --grant support.yaml --recipient-key reader.key
+```
+
+With both reports received and fresh, the summary begins like this.
+
+```text
+pilot · Streams 2 · Local issues 1 · Requirements 1
+Fresh upstream groups · 1 of 1
+Fresh reports · 2/10 tasks complete · 8 left
+Delivery unknown · Review each condition separately
+```
+
+**What counts together?** A confirmed qualified reference can connect
+different publisher issues. Multiple references to one source, project
+and issue key connect too. Follow those links within the selected set
+and count each resulting group once. Identical short labels from unrelated
+sources never establish a match. Only confirmed selections participate.
+An enrolled stream with no matching selections supplies no observations.
+
+| What you see | What to do |
+| --- | --- |
+| Reported | Compare the individual reports and review the private requirements. Even 10/10 cannot establish delivery. |
+| Disputed counts | Check with both publishers. The newest report never wins by timestamp. |
+| Disputed identity | Check for different signing keys on one source or multiple issues from that source in a group. Verify the grants and saved matches. |
+| Review | Reconfirm changed selections. A current report stays visible alongside an obsolete choice, but that group cannot contribute until reviewed. |
+| Stale, future, unplanned or missing | Request fresh evidence, check the publisher clock or confirm the plan. Each of these excludes the group from totals. |
+| Gap, conflict, suspended or retired | The entire comparison is withheld. Resolve the indicated stream before reading totals again. |
+
+Choose 1–50 distinct local issues and 2–16 distinct streams. Duplicate
+local keys count once. Duplicate streams or different exchanges fail.
+Each read uses a single local database snapshot. No command here
+refreshes a folder, changes a match or sends a message.
+
+**For a quick check**, add `--summary`. With a current comparison this
+omits names, identifiers, conditions and individual reports. Use
+`--summary --json` for assistant updates. Read `group_status`,
+`separate_status`, `pending_reviews` and `empty` alongside `counts`.
+A stream refusal still identifies the affected stream for troubleshooting.
+Omit `--summary` to inspect details locally.
+
+For automation, add `--json` and verify `dailies.team-combined.v1`.
+A top-level `current` describes the received batch sequences.
+Inspect `streams` for grant digests, epochs and cursors. Use
+`groups[].reports` to trace the observations behind each decision.
+Only `reported` groups contribute to `counts.done`, `counts.total`
+and `counts.left`. Look at `separate` and `empty` for other work.
+Totals cover only the confirmed portion of your selection. Keep
+the output local because it includes private conditions and references.
+
+### Check a saved dashboard
+
+**Which dependencies still matter for this release?** Save your watchlist
+once in the receiving vault. You can check it against one team or compare
+several teams without copying issue keys from the first page.
+
+1. Use the same receiving vault as your [confirmed matches](#reuse-a-confirmed-match).
+   Save a [personal dashboard](web.md) named `launch`. For example, use this
+   local file named `launch.yaml`.
+
+    ```yaml
+    version: 1
+    title: Launch
+    scope:
+      issues: [WEB-1, WEB-2]
+    order: priority
+    widgets: [progress, issues]
+    ```
+
+2. Save once, then repeat either check whenever new reports arrive.
+
+    ```sh
+    dailies views launch --save launch.yaml --base 0
+    dailies team-dependency overview --dashboard launch \
+      --grant portal.yaml --recipient-key reader.key
+    dailies team-dependency combined --dashboard launch \
+      --grant portal.yaml --grant support.yaml --recipient-key reader.key --summary
+    ```
+
+3. Check the revision and coverage. If WEB-1 has a confirmed dependency
+   with 2 of 10 tasks complete and WEB-2 has no dependencies, **8 upstream
+   tasks remain**. That tells you nothing about WEB-2's own remaining tasks.
+   Omit `--summary` for the local keys, conditions and publisher evidence.
+
+| What you choose | What Dailies reads |
+| --- | --- |
+| `--dashboard launch` | The pinned revision, otherwise the latest layout |
+| `--dashboard launch --revision 2` | Revision 2 for this read only. Your pin stays put. |
+| `--user Riley` with a dashboard | Riley's local layout. Otherwise Dailies uses `DAILIES_USER` or the OS username. This selects a profile and grants no access. |
+| `projects: [App]` in the layout | All current issues in App, including issues added after pinning |
+
+A revision fixes the selection rules. Reports and project membership
+stay live. Choose up to 25 explicit issue keys in a dashboard or use
+projects covering up to 50 issues. Missing projects, unknown issues and
+oversized selections stop the comparison. If project membership disagrees
+with the original plans, verify the vault summaries before retrying. Correct the scope or use a
+smaller dashboard. Avoid mixing a dashboard and positional issue keys.
+
+For scripts, add `--json`. A successful detailed result includes
+`dashboard.id` and `dashboard.revision`. A current combined summary
+retains only the revision and aggregate results. Always check the
+top-level status before reading totals. The dashboard never stores
+grants or recipient keys. Supply them separately for each check.
+
+### Rank dependency impact
+
+Which dependency is worth checking first? Use the same issue keys or
+[saved dashboard](#check-a-saved-dashboard) as your normal comparison.
+
+```sh
+dailies team-dependency overview --dashboard launch --impact \
+  --grant portal.yaml --recipient-key reader.key
+dailies team-dependency combined --dashboard launch --impact \
+  --grant portal.yaml --grant support.yaml --recipient-key reader.key
+```
+
+Suppose WEB-1 needs a contract change from another team. WEB-2 needs
+`local:WEB-1`. Both publishers report the same confirmed contract change.
+The group affects **two issues**, WEB-1 directly and WEB-2 indirectly.
+It contributes one task count. Review the report status and each acceptance
+condition before saying either issue is blocked.
+
+- Counts follow saved requirements regardless of local task state. Only
+  explicit `local:` links within the selection extend a path. You cannot
+  see a publisher's internal dependency paths or rule out remote cycles.
+- A group number points to its position in this response, starting at 1.
+  Check its evidence before acting. Stale and disputed groups stay
+  visible with their status and contribute no task totals. Unmatched links,
+  unconfirmed changes and outside local references are excluded from the ranking.
+- With `--json`, read `impact.ranking`, `impact.cycles` and `impact.excluded`
+  after checking the top-level status. Each row includes the affected keys
+  and the subset that depends directly on that prerequisite. A stream
+  failure withholds the ranking. The combined `--summary` option gives
+  only counts in `impact`, including the largest reach across the selection.
+
+For local task planning, use [Briefing or rollup](web.md#watch-a-group-of-issues).
+That view covers unfinished task paths rather than all saved requirements.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose
@@ -336,9 +998,29 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./ex
 
 The command examines top-level `progress-*.json` files once, verifies their
 contents and orders them by authenticated position. Other names and nested
-files stay outside the scan. Repeating a scan is safe. A changed grant at
-commit time rolls back the scan. A newly reconciled membership epoch still
-takes effect independently.
+files stay outside the scan. Repeating a scan is safe.
+
+### Recover after a grant change
+
+If the receiver reports a changed grant, stop and confirm the current file
+and epoch with your team. Check the selected receiving vault before retrying.
+Do not put an older grant back to recover a previous view.
+
+The receiver reads the local grant again at the end of each transaction.
+
+- **Membership check.** If the grant differs at this check, the receiver
+  rolls back the proposed membership change and retains the prior records.
+- **Delivery check.** If it differs here, the receiver rolls back the incoming
+  batches and their progress. An already confirmed membership change remains
+  in force, even if the resulting view is empty.
+
+These checks compare the file at specific moments. They cannot lock an
+external file through a database commit. Distribute decisions through your
+approved channel. An offline publisher can still queue work until it learns
+about the change. Once the receiver records a higher disabled epoch, neither
+fresh work nor a replay from the old grant advances that receiver.
+
+### Read the scan result
 
 | Receipt field | How to use it |
 | --- | --- |

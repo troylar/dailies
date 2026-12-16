@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from contextlib import closing
+from pathlib import Path
 
 from .tracker import require
 
@@ -104,10 +105,18 @@ def is_retired(db, exchange: str, public_key: str) -> bool:
     return current is not None
 
 
-def retire(path, exchange, public_key, confirm):
+def retire(path, exchange, public_key, confirm, *, notice=None, authority=None):
     from .storage import Store
     from .team import EXCHANGE
 
+    details = {}
+    if notice is not None:
+        from . import team_notices
+
+        details = team_notices.verify(notice, exchange, authority)
+        public_key = details.pop("public_key")
+    else:
+        require(authority is None, "Use --authority only with --notice.")
     require(EXCHANGE.fullmatch(exchange), "Choose a lowercase exchange name.")
     require(re.fullmatch("[0-9a-f]{64}", public_key), "Expected a lowercase publisher public key.")
     key = retirement_key(exchange, public_key)
@@ -116,7 +125,11 @@ def retire(path, exchange, public_key, confirm):
             db.execute("BEGIN IMMEDIATE")
         (source,) = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone() or (None,)
         require(isinstance(source, str) and source, "Missing workspace identity.")
-        token = hashlib.sha256(f"{source}:{key}".encode()).hexdigest()[:16]
+        approval = f"{source}:{key}"
+        if details:
+            require(details["expires"] > team_notices.today().isoformat(), "Retirement notice expired.")
+            approval += f":{authority}:{details['notice_digest']}"
+        token = hashlib.sha256(approval.encode()).hexdigest()[:16]
         require(
             confirm is None or confirm == token,
             "Preview this workspace, exchange and key again before confirming.",
@@ -131,6 +144,7 @@ def retire(path, exchange, public_key, confirm):
         retired=already or changed,
         changed=changed,
         confirmation=None if already or changed else token,
+        **details,
     )
 
 
@@ -142,3 +156,62 @@ def receiver_policy(path, prefix, trust):
         publishers = trust["publishers"]
         blocked = retired(db, trust["exchange"], publishers)
         return read(db, prefix, publishers.keys() - blocked), blocked
+
+
+RECORD_HEADER = b"dailies.retirements.v1\n"
+MAX_RECORDS = 100_000
+
+
+def _receiver_digest(db):
+    row = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
+    require(row and isinstance(row[0], str) and row[0], "Missing workspace identity.")
+    return hashlib.sha256(json.dumps(["retirements-v1", row[0]]).encode())
+
+
+def retirement_checkpoint(db, *, save=None) -> dict:
+    """Read one consistent retirement set. Only explicit exports buffer records."""
+    digest = _receiver_digest(db)
+    records = bytearray(RECORD_HEADER)
+    count = 0
+    for key, value in db.execute(
+        "SELECT key,value FROM metadata WHERE key GLOB 'team-retired-v1:*' ORDER BY key"
+    ):
+        require(
+            re.fullmatch(r"team-retired-v1:[0-9a-f]{64}", key) and value == "1",
+            "Invalid local publisher retirement record.",
+        )
+        digest.update(key.encode("ascii"))
+        count += 1
+        if save is not None:
+            require(count <= MAX_RECORDS, "Too many retirement records to export.")
+            records.extend(key[-64:].encode("ascii") + b"\n")
+    if save is not None:
+        from .rollouts import private_file
+
+        private_file(save, lambda path: path.write_bytes(records))
+    return {"checkpoint": digest.hexdigest(), "retirements": count}
+
+
+def recover_retirements(db, path, checkpoint: str) -> None:
+    """Validate the full independent record set before adding missing decisions."""
+    from .team import read_regular
+
+    raw = read_regular(Path(path).expanduser(), len(RECORD_HEADER) + MAX_RECORDS * 65)
+    invalid = "Invalid publisher retirement records."
+    require(raw.startswith(RECORD_HEADER) and raw.endswith(b"\n"), invalid)
+    digest = _receiver_digest(db)
+    previous = b""
+    keys = []
+    for offset in range(len(RECORD_HEADER), len(raw), 65):
+        line = raw[offset : offset + 65]
+        require(re.fullmatch(rb"[a-f0-9]{64}\n", line) and line > previous, invalid)
+        previous = line
+        key = b"team-retired-v1:" + line[:-1]
+        digest.update(key)
+        keys.append((key.decode("ascii"),))
+    require(
+        digest.hexdigest() == checkpoint,
+        "Publisher retirement checkpoint mismatch. Check the saved records.",
+    )
+    # The caller checks the resulting union before committing the staged restore.
+    db.executemany("INSERT OR IGNORE INTO metadata VALUES (?, '1')", keys)

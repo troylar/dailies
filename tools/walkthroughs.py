@@ -12,6 +12,26 @@ from tools.assistant_walkthrough import check_assistants
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK = re.compile(r"<!-- walkthrough -->\s+" + chr(96) * 3 + r"sh\n(.*?)\n" + chr(96) * 3, re.S)
 CHECKS = {
+    "features": """set -- "$TMPDIR"/*/launch.db
+test "$#" = 1 && test -f "$1" || exit 1
+export DAILIES_DB="$1"
+dailies rollup API-1 WEB-2 QA-3 OPS-4 DOC-5 --json > launch.json
+python - <<'CHECK'
+import json
+import os
+from pathlib import Path
+from dailies import web
+
+group = json.loads(Path("launch.json").read_text())
+assert (group["done"], group["total"], group["delivered"], group["issues"]) == (2, 6, 0, 5)
+assert group["order"]["first"] == ["API-1", "OPS-4", "QA-3"]
+assert group["order"]["after"] == [{"key": "WEB-2", "needs": ["API-1"]}]
+assert group["serial"] is group["parallel"] is group["order"]["seconds"] is None
+assert {m["key"] for m in group["members"] if m["status"] == "blocked"} == {"OPS-4"}
+query = "view=briefing&watch=API-1&watch=WEB-2&watch=QA-3&watch=OPS-4&watch=DOC-5"
+snapshot = web.view(Path(os.environ["DAILIES_DB"]), query, None, False)[2]
+assert snapshot["briefing"]["watch"] == group
+CHECK""",
     "assistants": "dailies init --check --all && test -s .agents/skills/dailies/SKILL.md && test -s .kiro/skills/dailies/SKILL.md && test -s .claude/skills/dailies/SKILL.md",
     "changelog": """dailies changelog GH-52 --demo --limit 6 --json | python -c 'import json,sys; data=json.load(sys.stdin); assert data["done"]==6 and len(data["entries"])==6'""",
     "milestones": """dailies milestones show Portal --json | python -c 'import json,sys; d=json.load(sys.stdin); assert d["totals"]["percent"]==33 and d["milestones"][0]["blocked"]==1 and d["approved"]=="v1"'""",
@@ -64,7 +84,7 @@ def main():
                 "DAILIES_USER": "Riley",
                 "workdir": folder,
             }
-            if path.stem == "pilot":
+            if path.stem in ("pilot", "features"):
                 env["TMPDIR"] = folder
             script = "\n".join([*chunks, CHECKS.get(path.stem, "true")])
             result = subprocess.run(

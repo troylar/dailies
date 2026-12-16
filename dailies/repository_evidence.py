@@ -227,7 +227,9 @@ def evidence(feature, now, limit=None):
     return {"observations": output, "count": len(ordered)}
 
 
-def command(store, key, actor, user, path, as_json, *, github=None, bitbucket_dc=None):
+def command(
+    store, key, actor, user, path, as_json, *, github=None, bitbucket_dc=None, bitbucket_cloud=None
+):
     feature = store.read(key)
     require(feature.key, f"Unknown feature {key}. Run dailies list.")
     if path:
@@ -242,7 +244,12 @@ def command(store, key, actor, user, path, as_json, *, github=None, bitbucket_dc
 
         record = refresh(bitbucket_dc, store.clock())
         store.write(key, "record", actor, user=user, topic=TOPIC, payload=record)
-    if path or github or bitbucket_dc:
+    if bitbucket_cloud:
+        from .bitbucket_cloud_evidence import refresh
+
+        record = refresh(bitbucket_cloud, store.clock())
+        store.write(key, "record", actor, user=user, topic=TOPIC, payload=record)
+    if path or github or bitbucket_dc or bitbucket_cloud:
         feature = store.read(key)
     result = evidence(feature, store.clock())
     if as_json:

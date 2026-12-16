@@ -322,6 +322,7 @@ def view(
                 store.db, local_user(), now, params.get("filter", "all"), int(params.get("page", 1))
             )
             report["profile"]["photo_mode"] = photos.mode(store.workspace)
+            report["handoffPreview"] = continuity.handoff_enabled()
             return 200, "", report
     if mode == "thread":
         require(not sample and (vault.selected(path) or path.is_file()), discussions.UNAVAILABLE)
@@ -361,12 +362,22 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
-            report = handoff.preview(store, params.get("key", ""), params.get("pin"))
+            key = params.get("key", "")
+            shift = shifts.status(store.read(key))
+            pin = params.get("pin")
+            state = shift["current"]
+            if params.get("shift") == "1" and state and state["operation"] not in shifts.ENDING:
+                pin = state.get("return_pin", state["request_pin"])
+            report = handoff.preview(store, key, pin)
             return (
                 200,
                 "",
                 dict(
-                    shift=shifts.status(store.read(params["key"])),
+                    shift=shift,
+                    shift_next=shifts.next_actor(state["operation"], state["sender"], state["recipient"])
+                    if state
+                    else None,
+                    shift_action=shifts.prompt(state["operation"], state["mode"]) if state else None,
                     pin=report["pin"],
                     text=handoff.render(report),
                     comparison=handoff.comparison(report),

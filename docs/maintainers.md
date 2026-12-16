@@ -2,6 +2,40 @@
 
 Run the documentation checks from the repository root whenever commands, demo data, terminal layouts or report templates change.
 
+## Read the scale report
+
+Open **Dailies scale check** in a GitHub Actions run summary. The Linux Python 3.13 job runs the disposable workload once. The output separates advisory targets from configured limits. Reproduce the same check from a source checkout.
+
+```sh
+python -B check_scale.py --budgets tools/scale-budgets.yaml
+python -B check_scale.py --budgets tools/scale-budgets.yaml --format json > scale.json
+```
+
+Use `--format markdown` for a table. Both structured formats send progress logs to standard error. Read the exit status before consuming a report. A correctness failure can stop the fixture before it produces any report. The runner refuses optimized Python because disabling assertions would skip checks.
+
+| Metric | Scope | Advisory target |
+| --- | --- | --- |
+| `refresh_ms` | Largest warm p95 among measured web views, including the 10,000-issue portfolio | Under 100 ms |
+| `write_ms` | 50 local task starts | p95 under 50 ms |
+| `search_ms` | 20 repeated local searches after one warmup, with 10,000 decisions and 1,000 issues | p95 under 100 ms |
+| `initial_ms` | First local response for the 10,000-issue portfolio | Under 1,000 ms |
+| `peak_mib` | Peak resident memory of the Python process over the entire exercise, including fixture setup and recovery | Report only |
+
+Times measure local Python calls. Browser rendering, provider latency and file synchronization are outside the measurement. Peak RSS excludes child processes. Linux and macOS report it in MiB after platform-specific conversion. Other platforms show unavailable. Use a fresh process for every run.
+
+**Team limits** are optional. CI reads `tools/scale-budgets.yaml`. Its empty limits keep shared-runner timings advisory. For a controlled runner, [compare revisions](web.md#web-performance) first and review the limits as code. This illustrative file enables two maximums.
+
+```yaml
+version: 1
+limits:
+  refresh_ms: 100
+  peak_mib: 512
+```
+
+Pass the file with `--budgets PATH`. Without that flag no limits are enforced. Each maximum is inclusive and uses the unrounded measurement. An exceeded limit or unavailable required measurement exits 1. Unknown keys, duplicate keys, invalid values and missing configuration files exit 2. A review flag for an advisory target alone does not fail CI.
+
+**Automation** can read `dailies.scale.v1` JSON. Check `passed`, `checks` and `slowest_view`. Each check includes its observed value, configured limit, advisory target and status. `measurements.views` includes separate cold and warm sample counts, minimum, median, nearest-rank p95 and maximum in milliseconds. The report also records writes, search, event count, platform, architecture, logical CPU count and Python version. Compare runs on equivalent hardware with the same fixture and percentile method. A single result cannot establish a performance regression.
+
 ## Read locally
 
 Use a separate Python 3.13 environment for the documentation tools. Have Node.js 22 or later on PATH for the OpenCode walkthrough.
@@ -20,11 +54,139 @@ The walkthroughs run the installed CLI from temporary directories. Local stand-i
 
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
+### Check the handbook theme
+
+The offline guide follows the system’s light or dark preference and prints
+on a light background. [Issue #338](https://github.com/troylar/dailies/issues/338)
+covers the handbook, including search results and the compact phone header.
+Screenshots keep their original colors.
+
+After building the site, run the same keyboard and color checks as the
+Windows Edge job. On macOS and Linux install Chromium for Playwright first.
+
+```sh
+python -m pip install playwright==1.57.0
+# On macOS or Linux
+python -m playwright install chromium
+# On all platforms, from the repository root
+python -I tools/handbook.py site
+```
+
+The check opens local files offline at 375 and 1366 pixels, switches themes
+on the same page and verifies contrast for sample text, search results
+and home page buttons at rest, on hover and on focus.
+It checks focus after Escape and confirms print stays light.
+
+## Installed recovery check
+
+Every Ubuntu, macOS and Windows test lane runs the installed CLI against a disposable local SQLite database. After a pause and resume, the check backs up a running task and completes it in the original. It checks that neither the snapshot nor the live database can be overwritten. An empty backup must leave the restore destination unused. Retrying there with the valid backup must show the earlier running task and its five original events with publication paused. The original must still show the completed task with publication available.
+
+Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on PATH. Look for **Installed backup, overwrite refusal and recovery passed**. Each runner restores its own file. Testing an encrypted workspace or transferring a backup between systems requires separate exercises.
+
+## Encrypted recovery across a policy change
+
+In the **Check native key custody** step on Ubuntu and macOS with Python 3.13,
+look for **Two publisher retirements survived recovery and signed rollback.
+Event publication remains disabled.** Each CLI command runs the installed
+wheel in a fresh process on a disposable runner.
+
+1. Back up a synthetic workspace at rollout 41 with one retired publisher.
+   Apply different rules at 42, retire a second publisher and save both decisions.
+2. Remove the original workspace key. Check that the original is locked.
+   Restoring with the new checkpoint alone must leave no published workspace.
+3. Supply the matching records too. Verify the issue is readable and the
+   restored policy is on hold. Presenting 41 against checkpoint 42 must fail.
+4. Apply signed rollout 43 with the rules from 41. The policy hold should clear,
+   both publishers should remain retired and event publication should stay disabled.
+
+This drill retains the backup key in the same native service. The runner
+simulates separate custody of the records and checkpoint. Loss of the entire
+key service and recovery on another machine remain untested here.
+
+## Native team snapshot checks
+
+The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each reports artifact contains only two public JSON reports and expires after one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
+
+Each reader should show one shared task, three contributors and one completion. An interrupted copy must leave revision one readable after reopening. Retrying with duplicate copies must count the task once. A late first revision must raise a warning and keep revision two in the running reader. The check also compares local file contents before and after reading.
+
+To replay a CI run, download the three reports artifacts for the same wheel, extract their six JSON files into one new directory without renaming them, and run the following with that wheel installed.
+
+```sh
+python -I tools/installed_exchange.py receive /path/to/reports
+```
+
+Each publisher also runs `python -I tools/installed_publish.py` in the installed environment. The drill ends a disposable child process immediately before and after replacing a snapshot. It opens the same tracker again, records another task, publishes and checks both generations. A process exit leaves the operating system running.
+
+### Protected folder rehearsal
+
+The macOS and Ubuntu Python 3.13 jobs run `python -I tools/installed_progress.py` inside
+the disposable runner’s native key service session. A regular publisher and a
+SQLCipher receiver each track their own issue with the same key. The installed
+CLI opens a new process for every command. Only encrypted batches enter the
+temporary folder. No files from this rehearsal are uploaded.
+
+| Delivery | Accepted through | Expected observation |
+| --- | --- | --- |
+| 3 | 0 | Wait for 1 and withhold comparison |
+| 1 | 1 | One open task, waiting for 2 |
+| 2 | 3 | One completed task and a matching comparison |
+| 2 again | 3 | Identical progress, three distinct observations |
+| Conflicting 2, then 3 | 1 | Hold both later positions and preserve the local issue |
+
+The receiver records a higher disabled epoch while a separate publisher
+copy is offline. That copy can still produce a replay and new work. The
+receiver must hold both, reject an earlier grant after restart, and keep its
+local issue and event history intact.
+
+The original publisher then confirms a higher disabled epoch. Sending new work and
+replaying a queued batch with the old grant must both fail without changing
+the folder. Suspension is exercised separately on each host.
+
+### Cross-platform progress checks
+
+Two separate jobs exchange **public test data** in the encrypted format.
+On macOS and Linux, `python -I tools/installed_progress.py publish` signs a
+new synthetic stream with a fresh disposable publisher key. The one-day
+`progress-<wheel artifact ID>-<OS>` artifact contains four encrypted batches,
+a synthetic grant and the expected comparison and platform. The signing key,
+vault, databases and key files stay on the originating runner.
+
+Each fresh reader downloads the **other** platform’s vector and runs
+`python -I tools/installed_progress.py receive` using the verified wheel,
+SQLCipher and its native key service. Check both reader logs for
+`passed replay and conflict checks`. Each must reproduce the table above,
+including the conflicting second position and unchanged local history.
+The same readers open a second disposable vault for a saved dashboard.
+Look for **Pinned and project dashboards counted one upstream task and
+withheld disputed progress.** Revision 1 pins WEB-1. Revision 2 selects
+the project, including WEB-2 and WEB-3 added after the layout was saved.
+WEB-1 and WEB-2 have different conditions on the same upstream issue.
+WEB-3 depends on WEB-2.
+
+| Arrival | Expected result on both platforms |
+| --- | --- |
+| 1 | One open upstream task. The pin covers one issue and the project covers three. |
+| 3 before 2 | Both views withhold counts. The terminal withholds local conditions. |
+| 2 and a retry | One completion, unchanged on replay. The project shows two direct dependents and one indirect dependent. Delivery remains unknown. |
+| A different 2, then another 3 | Both views withhold counts again. No local issue event changes. |
+
+The dashboard check compares the current report with the saved selection,
+never a remote dependency graph. Rerun all jobs if the one-day test data
+has gone stale or the grants have expired.
+
+Anyone can decrypt these examples. The recipient bytes are deliberately public,
+and the comparison and grant travel together for reproducibility. Never reuse
+this setup for private work. It tests interoperability only. Real teams must
+generate private recipient keys and verify the grant independently. Cloud
+sync, confidential delivery between devices, protection of publisher storage,
+offline revocation and power-loss recovery remain separate qualifications.
+Windows currently exercises only the public report exchange.
+
 ## Windows CLI check
 
 The Windows runner checks the packaged wheel against its SHA-256 manifest and installs it outside the checkout. It creates a temporary database in a path containing spaces and non-ASCII characters, pauses and resumes a task, and verifies its completion after reopening. It checks a milestone snapshot, invalid input and two processes contending for a local state lock.
 
-To repeat this check, activate a disposable Python 3.13 environment with the wheel installed. Run `python -I tools/installed_cli.py` with that environment’s `dailies` on PATH. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
+To match the Windows runner, use a disposable Python 3.13 environment. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 
@@ -43,7 +205,7 @@ The normal check compares both the rendered source and the image bytes with the 
 
 ## Update the reference and examples
 
-Reinstall the checkout after changing application code so the installed CLI and the checked-out parser agree. Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. This also syncs the packaged skill from `SKILL.md` and renders the repository, handbook and web notes from `dailies/changelog.py`. Set the first entry’s `date` to the build update date in YYYY-MM-DD format. This date appears next to the version in the footer and stays fixed across installs, time zones and PyPI checks. Add an issue number, a useful action and a command for each change. Freeze the previous version and its status before bumping the package version. Refresh the screenshots and run the checks above. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples. Add a final assertion to `CHECKS` in `tools/walkthroughs.py` for any new guide. Exercise both the returned status and the contents of the JSON response for expected gate failures.
+Reinstall the checkout after changing application code so the installed CLI and the checked-out parser agree. Run `python -m tools.reference` after changing the parser. Review the resulting `docs/commands.md`. This also syncs the packaged skill from `SKILL.md` and renders the repository, handbook and web notes from `dailies/changelog.py`. Set the first entry’s `date` to the build update date in YYYY-MM-DD format. This date appears next to the version in the footer and stays fixed across installs, time zones and PyPI checks. Add an issue number, a useful action and a command for each change. Preserve the previous build’s entire entry, including its date and status. Prepend each new preview in descending numeric order. Only the latest stable build can pass the tag check. Refresh the screenshots and run the checks above. Mark a runnable shell block with `<!-- walkthrough -->` immediately before its fence to exercise it in CI. The walkthrough runner executes trusted repository examples in temporary working directories. It checks selected outcomes as well as exit codes. Keep network calls and real work data out of these examples. Add a final assertion to `CHECKS` in `tools/walkthroughs.py` for any new guide. Exercise both the returned status and the contents of the JSON response for expected gate failures.
 
 Review the [dashboard tour](tour.md) and [first feature](start.md) and the six shortcut labels and captions in `docs/guide.js` when editing the demo. A changed percentage or task name can affect the surrounding explanation even if a screenshot has been refreshed.
 

@@ -13,6 +13,334 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev14",
+        date="2026-12-16",
+        status="Preview",
+        title="See what downstream teams need",
+        issues={"Downstream requirements": 360},
+        changes=[
+            (
+                "Downstream requirements",
+                "Open Blocks in Hierarchy to see each dependent’s task progress and what it needs from the next issue on its path.",
+                "dailies depends --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev13",
+        date="2026-12-16",
+        status="Preview",
+        title="Refresh a Bitbucket Cloud pull request",
+        issues={"Bitbucket Cloud refresh": 40},
+        changes=[
+            (
+                "Bitbucket Cloud refresh",
+                "Read one Bitbucket Cloud pull request into local repository evidence. Check the actual target and source revision before relying on reported builds.",
+                "dailies repo --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev12",
+        date="2026-12-16",
+        status="Preview",
+        title="Compare your branch with its cached target",
+        issues={"Local branch distance": 357},
+        changes=[
+            (
+                "Local branch distance",
+                "Compare HEAD with a locally cached target branch before opening a PR. Missing and shallow history keep the distance unknown.",
+                "dailies repo-distance --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev11",
+        date="2026-12-16",
+        status="Preview",
+        title="Find open pull requests by repository",
+        issues={"Open pull requests": 355},
+        changes=[
+            (
+                "Open pull requests",
+                "List one page of inbound pull requests from GitHub or Bitbucket Data Center. Check the source and target before choosing a pull request to refresh.",
+                "dailies repo-open --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev10",
+        date="2026-12-16",
+        status="Preview",
+        title="Browse issues with the keyboard on narrow screens",
+        issues={"Work browser focus": 351},
+        changes=[
+            (
+                "Work browser focus",
+                "Use Tab to stay inside the open work browser. Escape returns to the previous control. Choose an issue to move focus to its heading.",
+                "dailies web --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev9",
+        date="2026-12-16",
+        status="Preview",
+        title="See what is running alongside a blocker",
+        issues={"Parallel activity": 349},
+        changes=[
+            (
+                "Parallel activity",
+                "See active tasks and steps beside blockers. Check the last report for quiet steps and the timer expiry for stale tasks before resuming.",
+                "dailies show --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev8",
+        date="2026-12-16",
+        status="Preview",
+        title="Follow a dependency across projects",
+        issues={"Dependency paths": 345},
+        changes=[
+            (
+                "Dependency paths",
+                "Open Hierarchy to see direct and indirect dependents. Follow a via link back toward the prerequisite. Issues reached by several paths count once.",
+                "dailies depends --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev7",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep a test open while checks are running",
+        issues={"Partial checks": 343},
+        changes=[
+            (
+                "Partial checks",
+                "Use --partial to record which checks passed or failed and what remains. The task keeps its status, timer and any open wait.",
+                "dailies result --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev6",
+        date="2026-12-16",
+        status="Preview",
+        title="See which team reports count",
+        issues={"Team dashboard": 334},
+        changes=[
+            (
+                "Team dashboard",
+                "Encrypted reports unavailable to your key now share one expandable notice. Check the publisher IDs there if you expected access.",
+                "dailies web --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev5",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep progress when a grant changes",
+        issues={"Membership changes": 331},
+        changes=[
+            (
+                "Membership changes",
+                "The receiver checks your local grant before saving membership and again before saving work. If the file changed, confirm the current grant before retrying.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev4",
+        date="2026-12-16",
+        status="Preview",
+        title="Find a missing team update",
+        issues={"Offline comparison": 327},
+        changes=[
+            (
+                "Offline comparison",
+                "Compare queued and accepted batches privately. Find an unseen last update even when the receiver shows Current.",
+                "dailies team-compare --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev3",
+        date="2026-12-16",
+        status="Preview",
+        title="Resume sharing after an interruption",
+        issues={"Snapshot recovery": 325},
+        changes=[
+            (
+                "Snapshot recovery",
+                "Publish again from the original tracker after an interrupted write. A skipped revision keeps the last valid report available while you retry.",
+                "dailies share --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev2",
+        date="2026-12-16",
+        status="Preview",
+        title="See which work depends on your team",
+        issues={
+            "Assistant versions": 322,
+            "Dependency impact": 320,
+            "Saved watchlists": 318,
+            "Publisher agreement": 316,
+            "Shared requirements": 314,
+            "Saved matches": 312,
+            "Dependency check": 310,
+            "Installed recovery": 308,
+            "Folder setup": 306,
+            "Offline suspension": 304,
+            "Outbox check": 302,
+            "Stream progress": 300,
+            "Writer receipts": 298,
+            "Local writers": 296,
+            "Local subscriptions": 293,
+            "Change feed": 291,
+            "Shift inbox": 289,
+            "Hook pauses": 287,
+            "ML-DSA retirement notices": 283,
+            "Signed retirement notices": 281,
+            "Recover retirements": 279,
+            "Check retired publishers": 277,
+            "Profile photos": 186,
+            "Issue dependencies": 150,
+            "Issue context": 77,
+        },
+        changes=[
+            (
+                "Assistant versions",
+                "Check the CLI, skill and OpenCode plugin together before switching previews. Keep local edits for manual comparison.",
+                "dailies init --all --check",
+            ),
+            (
+                "Dependency impact",
+                "See which prerequisite affects the most watched issues, follow indirect links and review cycles before planning the work.",
+                "dailies team-dependency combined --help",
+            ),
+            (
+                "Saved watchlists",
+                "Check dependencies across a saved dashboard. Follow a pinned release or see what changed for every issue in a project.",
+                "dailies team-dependency combined --help",
+            ),
+            (
+                "Publisher agreement",
+                "Compare reports from different teammates. See shared work once and find disagreements before relying on a task total.",
+                "dailies team-dependency combined --help",
+            ),
+            (
+                "Shared requirements",
+                "See which issues depend on the same work. Count each upstream report once and keep disputed or outdated counts out of the total.",
+                "dailies team-dependency overview --help",
+            ),
+            (
+                "Saved matches",
+                "Save a confirmed upstream issue in your receiving vault. Check its latest task counts without retyping the publisher issue or stream.",
+                "dailies team-dependency --help",
+            ),
+            (
+                "Dependency check",
+                "Compare a private requirement with one received issue. See stale reports and missing batches before deciding whether to resume work.",
+                "dailies team-progress --help",
+            ),
+            (
+                "Installed recovery",
+                "Rehearse an upgrade on a disposable store. Installed CLI checks now verify the original five events after restore and retry an empty backup.",
+                "dailies backup --help",
+            ),
+            (
+                "Folder setup",
+                "Prepare a new stream without typing identifiers or timestamps. Check the recipient’s local copy before sending the first update.",
+                "dailies team-grant --help",
+            ),
+            (
+                "Offline suspension",
+                "Stop a configured publisher stream while its folder is offline. Preview the change and keep queued updates for review.",
+                "dailies team-suspend --help",
+            ),
+            (
+                "Outbox check",
+                "Find missing or changed progress files before replaying an update. Check the local folder without sending anything.",
+                "dailies team-outbox --help",
+            ),
+            (
+                "Stream progress",
+                "See the latest task counts for each issue in a receiving vault. Spot missing batches and conflicts before relying on the totals.",
+                "dailies team-progress --help",
+            ),
+            (
+                "Writer receipts",
+                "Check whether a progress note arrived without sending it again. See when it landed and whether it was withdrawn.",
+                "dailies writer receipts --help",
+            ),
+            (
+                "Local writers",
+                "Give a trusted local tool a time limit and one issue. Retry a progress note without posting it twice.",
+                "dailies writer --help",
+            ),
+            (
+                "Local subscriptions",
+                "Let a trusted tool poll new changes for one project. Set a lifetime, acknowledge each page and revoke access to that subscription.",
+                "dailies subscription --help",
+            ),
+            (
+                "Change feed",
+                "Let a trusted reader track changes in one project without sending titles, note text or actor details. Use --metadata-only with events or hook.",
+                "dailies events --help",
+            ),
+            (
+                "Shift inbox",
+                "Find local handoffs in Needs you. Review the requested plan and see who acts next without changing ownership.",
+                "dailies inbox --filter needs-you",
+            ),
+            (
+                "Hook pauses",
+                "Pause one named consumer while others keep working. Review its history and release each hold before restarting.",
+                "dailies sharing --help",
+            ),
+            (
+                "ML-DSA retirement notices",
+                "Use a dedicated ML-DSA-65 authority for retirement proposals. Receivers verify the independently trusted fingerprint before accepting a notice.",
+                "dailies team-notice-keygen --help",
+            ),
+            (
+                "Signed retirement notices",
+                "Review a signed request to retire a publisher. Each receiver decides whether to apply it locally.",
+                "dailies team-notice --help",
+            ),
+            (
+                "Recover retirements",
+                "Recover missing publisher retirements from a private record file and a separately trusted checkpoint when restoring an older backup.",
+                "dailies retirement-checkpoint --help",
+            ),
+            (
+                "Check retired publishers",
+                "Compare a backup with your saved retirement checkpoint before trusting a restored receiver.",
+                "dailies retirement-checkpoint --json",
+            ),
+            (
+                "Profile photos",
+                "Preview a photo in the dashboard or use profile --preview in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
+                "dailies profile --help",
+            ),
+            (
+                "Issue dependencies",
+                "Open Hierarchy to see dependencies and the issues you block. Ambiguous team reports are flagged separately so local conditions stay together and cycles stay visible.",
+                "dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'",
+            ),
+            (
+                "Issue context",
+                "Explain why an issue matters above its chart. Description edits and routine check-ins preserve recent work order and idle reminders in the CLI and dashboard.",
+                "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev1",
         date="2026-12-15",
         status="Preview",

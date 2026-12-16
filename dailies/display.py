@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime, timezone
 
 from . import roadmap
-from .reports import attention_items, choose, identity, pulls, snapshot
+from .reports import attention_items, choose, identity, last_change, pulls, snapshot
 from .reports import daily as daily
 from .reports import overview as overview
 from .tracker import require
@@ -154,7 +154,7 @@ def ribbon(f):
             + identity(active)
         )
         if active["stale"]:
-            phase += " · STALE"
+            phase += " · STALE · last report " + clock(active["last"], "%Y-%m-%d %H:%M:%S")
     return f"  ◆ {f['lane']}   {phase}   ·   {remaining(f)}"
 
 
@@ -222,10 +222,12 @@ def lines(d, mode, w):
             yield f"  Requests   {direct['count']} for you · oldest since {clock(direct['oldest'], '%Y-%m-%d %H:%M')}"
         if resume["scope_delta"]:
             yield f"  Scope   {resume['scope_delta']:+d} tasks since work began"
+        if partial := resume.get("partial"):
+            yield f"  Last check   {partial}"
         if evidence := resume["evidence"]:
             yield f"  Last result   {evidence['subject']} · {evidence['outcome']} · {clock(evidence['at'], '%Y-%m-%d %H:%M')} · {evidence['by']}"
         else:
-            yield "  No recorded test, workflow or review result"
+            yield "  No final result yet" if partial else "  No recorded test, workflow or review result"
         for pr in resume["heads"]:
             yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
     if flow := d.get("workflow"):
@@ -379,6 +381,8 @@ def lines(d, mode, w):
         for label, field in [("Started", "started"), ("Paused", "paused_at"), ("Finished", "finished")]:
             if a[field] is not None:
                 yield f"    {label} {clock(a[field], '%Y-%m-%d %H:%M:%S')}"
+        if state == "stale":
+            yield "    Timer expired " + clock(a["expires"], "%Y-%m-%d %H:%M:%S")
         for item in a["links"]:
             yield f"    {item['label'] or item['category']} · {item['url']}"
     yield "─" * w
@@ -409,7 +413,7 @@ def board(projects, t, skip=0):
         if d.get("roadmap"):
             yield "  " + roadmap.describe(d["roadmap"])
         a, b = d["done"], d["total"]
-        yield f"  {meter(a, b)}   {percent(a, b)} done  ·  {b - a}/{b} left  ·  {clock(d['updated'], '%b %d %H:%M')}"
+        yield f"  {meter(a, b)}   {percent(a, b)} done  ·  {b - a}/{b} left  ·  {clock(last_change(d), '%b %d %H:%M')}"
         for s in d["steps"]:
             yield f"  ◆ {s['lane']} / {s['pos']}{s['name']}  {duration(s['seconds'])}  @{identity(s)}" + (
                 "  · stale" if s["stale"] else ""
@@ -540,10 +544,11 @@ def navigate(ch, selected, focus, mode, offset, count):
 
 def watch(store, keys, project, active, once, user=None, attention=False, initial=None):
     cache = {}
-    rev = store.refresh(cache, keys=keys, projects=project)
+    revisions = {}
+    rev = store.refresh(cache, keys=keys, projects=project, revisions=revisions)
     for key in keys:
         require(key in cache, "Unknown feature in this selection: " + key)
-    selected = choose(cache, active, store.clock(), user)
+    selected = choose(cache, active, store.clock(), user, revisions=revisions)
     if once or sys.platform == "win32" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         if attention:
             return print_attention(selected, False, now=store.clock())
@@ -578,10 +583,10 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
             h = max(2, h or 24)
             stamp = store.db.execute("PRAGMA data_version").fetchone()[0]
             if stamp != version or dirty:
-                rev = store.refresh(cache, rev, keys, project)
+                rev = store.refresh(cache, rev, keys, project, revisions=revisions)
                 version = stamp
                 dirty = False
-            selected = choose(cache, active, t, user)
+            selected = choose(cache, active, t, user, revisions=revisions)
             current = next((r for r in selected if r["key"] == focus), None)
             data = None
             if current and mode not in ("prs", "attention"):

@@ -25,6 +25,27 @@ REVIEW = {"request", "reassign", "accept", "return", "ack"}
 TEXT = {"request", "reassign", "clarify", "return"}
 
 
+def next_actor(operation: str, sender: str, recipient: str) -> str | None:
+    """The local participant responsible for the current receipt, if still open."""
+    if operation in ("clarify", "return"):
+        return sender
+    if operation in ("request", "reassign", "receive", "accept"):
+        return recipient
+    return None
+
+
+def prompt(operation: str, mode: str) -> str:
+    """Label the current action without including the private shift message."""
+    if operation in ("request", "reassign"):
+        return "Review an ownership transfer" if mode == "transfer" else "Review a verification request"
+    return {
+        "receive": "Decide whether to accept the handoff",
+        "clarify": "Answer the handoff question",
+        "accept": "Return the handoff result",
+        "return": "Review and acknowledge the result",
+    }.get(operation, "Handoff closed")
+
+
 def register(parser):
     parser.add_argument("operation", nargs="?", choices=("status", "request", *RULES), default="status")
     parser.add_argument("--receipt", help="latest receipt for this issue")

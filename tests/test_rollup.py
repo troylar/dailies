@@ -71,6 +71,56 @@ class Rollups(unittest.TestCase):
     def need(self, key, target):
         self.store.write(key, "depends", "Riley", add=target, condition="Private acceptance details")
 
+    def test_impact_counts_diamonds_once(self):
+        for issue, needs in (("C", "A"), ("B", "A"), ("D", "B"), ("D", "C")):
+            self.need(issue, "local:" + needs)
+        expected = dict(
+            cycles=[],
+            ranking=[
+                dict(key="A", direct=["B", "C"], affected=["B", "C", "D"]),
+                dict(key="B", direct=["D"], affected=["D"]),
+                dict(key="C", direct=["D"], affected=["D"]),
+            ],
+        )
+        for keys in ("ABCDE", "EDCBA"):
+            self.assertEqual(json.loads(self.run_cli(*keys, "--json"))["order"]["impact"], expected)
+        self.assertIn("A · 3 affected · 2 direct · 1 indirect", self.run_cli(*"ABCD"))
+        self.save({"projects": ["One", "Two"]})
+        self.assertEqual(
+            json.loads(self.run_cli("--dashboard", "shift", "--user", "Sam", "--json"))["order"]["impact"],
+            expected,
+        )
+
+    def test_cycle_keeps_other_problems_visible(self):
+        self.need("A", "demo/app#1")
+        self.need("A", "local:E")
+        self.need("A", "demo/app#2")
+        self.need("A", "demo/app#3")
+        self.need("B", "local:A")
+        self.store.write("B", "link", "Riley", refs=["demo/app#1"])
+        group = json.loads(self.run_cli("A", "B", "--json"))
+        problems = group["order"]["problems"]
+        self.assertEqual(problems["A"], "Dependency cycle · Outside watchlist · Unresolved")
+        self.assertEqual(problems["B"], "Dependency cycle")
+        self.assertIn(problems["A"], self.run_cli("A", "B"))
+        url = "view=briefing&watch=A&watch=B"
+        self.assertEqual(web.view(self.path, url, None, False)[2]["briefing"]["watch"], group)
+
+    def test_all_cycles(self):
+        for first, second in (("A", "B"), ("C", "D")):
+            ref = f"demo/item#{ord(first)}"
+            self.need(first, ref)
+            self.need(second, "local:" + first)
+            self.store.write(second, "link", "Riley", refs=[ref])
+        self.need("E", "local:A")
+        order = json.loads(self.run_cli(*"ABCDE", "--json"))["order"]
+        self.assertEqual(order["impact"]["cycles"], list("ABCD"))
+        self.assertEqual(
+            order["impact"]["ranking"][0], dict(key="A", direct=["B", "E"], affected=["B", "E"])
+        )
+        self.assertEqual(order["first"], [])
+        self.assertIn("Review dependency cycles · A, B, C, D", self.run_cli(*"ABCDE"))
+
     def test_parallel_paths_and_join(self):
         self.need("C", "local:A")
         self.need("C", "local:B")

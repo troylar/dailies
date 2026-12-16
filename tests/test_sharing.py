@@ -104,6 +104,100 @@ class Sharing(unittest.TestCase):
         self.sharing("resume", uid)
         self.assertIn("Note withdrawn", self.command("events"))
 
+    def test_named_hook_holds_preserve_filters_and_cursor(self):
+        def receipt(name):
+            return json.loads(self.command("receipt", name, "--json"))
+
+        def send(name):
+            hooks.dispatch(self.store, ["trusted"], name=name, feature="A", run=consumer)
+
+        consumer = Mock(return_value=Mock(returncode=0))
+        with self.assertRaisesRegex(Error, "Unknown hook"):
+            self.sharing("pause", "--hook", "missing")
+        with self.assertRaisesRegex(Error, "Unknown hook"):
+            receipt("missing")
+        send("one")
+        send("two")
+        self.assertEqual(self.sharing("status", "--hook", "one")["publication"], "available")
+        before = receipt("one")
+        a = self.sharing("pause", "--hook", "one")["reference"]
+        b = self.sharing("pause", "--hook", "one")["reference"]
+        with self.assertRaisesRegex(Error, "Unknown"):
+            self.sharing("resume", a, "--hook", "two")
+        self.assertEqual(self.sharing("resume", a, "--hook", "one")["active"], 1)
+        self.assertEqual(self.sharing("status")["active"], 0)
+        self.store.write("A", "note", "Dev", detail="More work")
+        with self.assertRaisesRegex(Error, "Hook paused"):
+            send("one")
+        self.assertEqual(receipt("one"), before)
+        self.assertEqual(consumer.call_count, 2)
+        send("two")
+        self.assertEqual(receipt("two")["scanned_through"], 2)
+        global_id = self.pause()
+        status = self.sharing("resume", b, "--hook", "one")
+        self.assertEqual(
+            (status["active"], status["workspace_pauses"], status["publication"]), (0, 1, "paused")
+        )
+        with self.assertRaisesRegex(Error, "Publication paused"):
+            send("one")
+        self.sharing("resume", global_id)
+        send("one")
+        self.assertEqual(receipt("one")["scanned_through"], 2)
+        self.assertEqual(json.loads(consumer.call_args.kwargs["input"])["seq"], 2)
+        history = self.command("sharing", "history", "--hook", "one")
+        self.assertIn("Released", history)
+        self.assertNotIn("More work", history)
+        with patch.dict(os.environ, DAILIES_SESSION="worker", DAILIES_FEATURE="A"):
+            with self.assertRaisesRegex(Error, "assistant session"):
+                self.sharing("pause", "--hook", "one")
+
+    def test_pause_during_filtered_scan_preserves_checkpoint(self):
+        original = self.store.event_batch
+        consumer = Mock()
+
+        def read_page(*args):
+            page = original(*args)
+            self.sharing("pause", "--hook", "other")
+            return page
+
+        with (
+            patch.object(self.store, "event_batch", side_effect=read_page),
+            self.assertRaisesRegex(Error, "Hook paused"),
+        ):
+            hooks.dispatch(self.store, ["trusted"], name="other", feature="B", run=consumer)
+        consumer.assert_not_called()
+        self.assertEqual(json.loads(self.command("receipt", "other", "--json"))["scanned_through"], 0)
+
+    def test_hook_pause_while_waiting_or_retrying(self):
+        def interrupt(_):
+            uid = self.sharing("pause", "--hook", "one")["reference"]
+            self.sharing("resume", uid, "--hook", "one")
+
+        failed = Mock(return_value=Mock(returncode=1))
+        with self.assertRaisesRegex(Error, "Hook settings changed"):
+            hooks.dispatch(self.store, ["trusted"], name="one", run=failed, sleep=interrupt, attempts=2)
+        self.assertEqual(failed.call_count, 1)
+        with self.assertRaisesRegex(Error, "Hook settings changed"):
+            hooks.dispatch(
+                self.store,
+                ["trusted"],
+                name="one",
+                run=Mock(return_value=Mock(returncode=0)),
+                sleep=interrupt,
+                follow=True,
+            )
+        self.store.write("A", "note", "Dev", detail="Retry later")
+        with (
+            patch.object(
+                hooks.hook_scope, "prepare", side_effect=lambda *_: self.sharing("pause", "--hook", "one")
+            ),
+            self.assertRaisesRegex(Error, "Hook paused"),
+        ):
+            hooks.dispatch(self.store, ["trusted"], name="one", run=failed)
+        self.assertEqual(failed.call_count, 1)
+        self.assertIn("hook pauses", self.command("sharing", "status", "--hook", "one"))
+        self.assertEqual(json.loads(self.command("receipt", "one", "--json"))["scanned_through"], 1)
+
     def test_workers(self):
         def quick_pause(_):
             self.sharing("resume", self.pause())

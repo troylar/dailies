@@ -19,6 +19,8 @@ dailies backup "$backup" --json
 
 Choose a private, local directory that already exists when you run the backup command. The command opens the source read-only, snapshots it through SQLite and checks the copy's integrity before writing the finished file. Existing destinations and names with SQLite sidecar files are rejected. The snapshot contains the entire local history, including notes, evidence and hook cursors. Treat it as private data.
 
+**Using coding assistants?** The backup excludes skills, plugins and client settings. [Save the original assistant files](assistants.md#roll-back-assistant-files) before upgrading. If you switch back to the earlier CLI, check both personal and project copies before restarting assistants.
+
 **No database yet?** Skip the backup. Use `dailies demo` to explore in memory. A first real plan creates local storage.
 
 ## Upgrade from 0.3
@@ -354,3 +356,82 @@ Read the results with `dailies storage --reserve-mib 1024`, add `--json` for aut
 The reserve estimate uses **volume-wide free space**, including other applications. It divides current headroom by the median daily loss, rounded up to whole days. It requires eight consecutive UTC samples ending today with no import flags and positive losses between half and twice their median. A change since the latest sample larger than twice the median also hides the estimate. A reached reserve has zero days left. This estimate cannot predict sudden writes or guarantee capacity.
 
 Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.
+
+## Check publisher retirements before restoring
+
+A backup can pass all database checks and still predate the decision to stop
+accepting a lost laptop’s reports. On each receiving workspace, after every
+[retirement](team-dashboard.md#retire-a-lost-publisher-on-this-receiver),
+pause changes and run the following commands.
+
+```sh
+dailies retirement-checkpoint --json
+dailies backup "$HOME/After-retirement.db"
+```
+
+Keep the latest `checkpoint` in a separate trusted record for this receiver.
+The count (`retirements`) alone cannot distinguish two different publishers.
+The digest includes the workspace identity and the complete set of retired
+exchange and key pairs. It does not reveal their individual names or keys.
+
+Before recovery, obtain that independent value as `SAVED_RETIREMENTS`. Choose
+an unused destination. For a protected workspace use a `.backup.vault` archive
+and an unused absolute `.vault` path instead.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/After-retirement.db" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the latest trusted digest}"
+```
+
+You can also pass `--withdrawal-checkpoint` to check note receipts in the same
+restore. Both must match. A mismatch stops the restore before the workspace
+becomes usable. Keep the original, check the receiver and choose a matching
+backup. A failed encrypted restore may leave a staged directory. Retry with
+a fresh destination. Never take a replacement digest from the disputed backup.
+
+Without a supplied digest the restore has no independent retirement check.
+If the latest record is unavailable, keep receiving disabled until you can
+verify and reapply each retirement. The digest cannot restore missing decisions,
+prove its own freshness or revoke a key on other devices.
+
+### Recover missing retirements on a replacement device
+
+Suppose your last good backup is from Monday. On Tuesday you retired a
+publisher. Before the old receiver goes offline, save the decisions on
+approved private storage and retain the printed checkpoint independently.
+Repeat this after each change, choosing a new filename every time.
+
+```sh
+dailies retirement-checkpoint --save "$HOME/Tuesday.records" --json
+```
+
+The file contains a format marker and up to 100,000 sorted hashes of exchange
+and public key pairs. It omits issue data, raw keys and workspace names.
+**The file is unencrypted even for a vault.** Someone with candidate exchange
+names and public keys could match them. Keep it outside shared folders and
+vault directories, on protected storage. Never send the file and digest
+together as proof of authority.
+
+On the replacement device, keep receiving stopped. Recover the **same
+workspace** from Monday’s backup using Tuesday’s file and the latest trusted
+digest. Use a new destination and keep the original backup.
+
+```sh
+DAILIES_DB="$HOME/Replacement.db" dailies restore "$HOME/Monday.db" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the latest trusted digest}" \
+  --retirement-records "$HOME/Tuesday.records"
+DAILIES_DB="$HOME/Replacement.db" dailies retirement-checkpoint --json
+```
+
+Check the resulting digest against your independent record before reconnecting.
+Dailies verifies the complete file against the backup’s workspace identity,
+adds missing decisions and checks the combined set again. An extra retirement
+in the backup stops recovery. Nothing is unretired. If a check fails, preserve
+the files and reconcile the discrepancy with your operator. Never omit a
+required checkpoint to get past a failure.
+
+Only retirement decisions are recovered this way. Other changes since Monday,
+vault key access, receipt custody, policy and folder revision checks still
+need their own recovery procedures. Keep using the separate withdrawal
+checkpoint when applicable. A stale file paired with a stale trusted digest
+cannot reveal a newer decision that is missing from both and the backup.

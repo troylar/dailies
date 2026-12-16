@@ -42,7 +42,7 @@ def matches_index(document, expected):
 
 
 def verify(version, expected, *, fetch=urlopen, sleep=time.sleep):
-    for attempt, delay in enumerate((*RETRY_DELAYS, None), start=1):
+    for delay in (*RETRY_DELAYS, None):
         request = Request(
             f"https://pypi.org/pypi/dailies-tracker/{version}/json?verify={uuid4().hex}",
             headers={"Cache-Control": "no-cache", "Accept": "application/json"},
@@ -59,12 +59,12 @@ def verify(version, expected, *, fetch=urlopen, sleep=time.sleep):
             reason = f"PyPI returned HTTP {error.code}"
         except (URLError, TimeoutError) as error:
             reason = f"Temporary transport error ({type(error).__name__})"
-        if delay is None:
-            raise TimeoutError(
-                f"Public PyPI verification did not converge after {attempt} attempts. {reason}."
-            )
-        print(f"{reason}. Retrying verification in {delay}s.", flush=True)
-        sleep(delay)
+        if delay is not None:
+            print(f"{reason}. Retrying verification in {delay}s.", flush=True)
+            sleep(delay)
+    raise TimeoutError(
+        f"Public PyPI verification did not converge after {len(RETRY_DELAYS) + 1} attempts. {reason}."
+    )
 
 
 def main():

@@ -4,6 +4,354 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev14 · Preview
+
+**See what downstream teams need** · 2026-12-16
+
+### Downstream requirements
+
+Open Blocks in Hierarchy to see each dependent’s task progress and what it needs from the next issue on its path.
+
+`dailies depends --help`
+
+[Trace a dependency](docs/hierarchy.md#trace-a-dependency) · [#360](https://github.com/troylar/dailies/issues/360)
+
+## 0.5.1.dev13 · Preview
+
+**Refresh a Bitbucket Cloud pull request** · 2026-12-16
+
+### Bitbucket Cloud refresh
+
+Read one Bitbucket Cloud pull request into local repository evidence. Check the actual target and source revision before relying on reported builds.
+
+`dailies repo --help`
+
+[Refresh one Bitbucket Cloud pull request](docs/repository-status.md#refresh-one-bitbucket-cloud-pull-request) · [#40](https://github.com/troylar/dailies/issues/40)
+
+## 0.5.1.dev12 · Preview
+
+**Compare your branch with its cached target** · 2026-12-16
+
+### Local branch distance
+
+Compare HEAD with a locally cached target branch before opening a PR. Missing and shallow history keep the distance unknown.
+
+`dailies repo-distance --help`
+
+[Compare a local branch](docs/repository-status.md#compare-a-local-branch) · [#357](https://github.com/troylar/dailies/issues/357)
+
+## 0.5.1.dev11 · Preview
+
+**Find open pull requests by repository** · 2026-12-16
+
+### Open pull requests
+
+List one page of inbound pull requests from GitHub or Bitbucket Data Center. Check the source and target before choosing a pull request to refresh.
+
+`dailies repo-open --help`
+
+[Find open pull requests](docs/repository-status.md#find-open-pull-requests) · [#355](https://github.com/troylar/dailies/issues/355)
+
+## 0.5.1.dev10 · Preview
+
+**Browse issues with the keyboard on narrow screens** · 2026-12-16
+
+### Work browser focus
+
+Use Tab to stay inside the open work browser. Escape returns to the previous control. Choose an issue to move focus to its heading.
+
+`dailies web --help`
+
+[Browse with the keyboard](docs/web.md#browse-with-the-keyboard) · [#351](https://github.com/troylar/dailies/issues/351)
+
+## 0.5.1.dev9 · Preview
+
+**See what is running alongside a blocker** · 2026-12-16
+
+### Parallel activity
+
+See active tasks and steps beside blockers. Check the last report for quiet steps and the timer expiry for stale tasks before resuming.
+
+`dailies show --help`
+
+[Check parallel work](docs/web.md#check-parallel-work) · [#349](https://github.com/troylar/dailies/issues/349)
+
+## 0.5.1.dev8 · Preview
+
+**Follow a dependency across projects** · 2026-12-16
+
+### Dependency paths
+
+Open Hierarchy to see direct and indirect dependents. Follow a via link back toward the prerequisite. Issues reached by several paths count once.
+
+`dailies depends --help`
+
+[Trace a dependency](docs/hierarchy.md#trace-a-dependency) · [#345](https://github.com/troylar/dailies/issues/345)
+
+## 0.5.1.dev7 · Preview
+
+**Keep a test open while checks are running** · 2026-12-16
+
+### Partial checks
+
+Use --partial to record which checks passed or failed and what remains. The task keeps its status, timer and any open wait.
+
+`dailies result --help`
+
+[Record a partial check](docs/working-day.md#partial-checks) · [#343](https://github.com/troylar/dailies/issues/343)
+
+## 0.5.1.dev6 · Preview
+
+**See which team reports count** · 2026-12-16
+
+### Team dashboard
+
+Encrypted reports unavailable to your key now share one expandable notice. Check the publisher IDs there if you expected access.
+
+`dailies web --help`
+
+[Share work with your team](docs/team-dashboard.md) · [#334](https://github.com/troylar/dailies/issues/334)
+
+## 0.5.1.dev5 · Preview
+
+**Keep progress when a grant changes** · 2026-12-16
+
+### Membership changes
+
+The receiver checks your local grant before saving membership and again before saving work. If the file changed, confirm the current grant before retrying.
+
+`dailies team-receive --help`
+
+[Recover after a grant change](docs/team-dashboard.md#recover-after-a-grant-change) · [#331](https://github.com/troylar/dailies/issues/331)
+
+## 0.5.1.dev4 · Preview
+
+**Find a missing team update** · 2026-12-16
+
+### Offline comparison
+
+Compare queued and accepted batches privately. Find an unseen last update even when the receiver shows Current.
+
+`dailies team-compare --help`
+
+[Compare offline positions](docs/team-dashboard.md#compare-offline-positions) · [#327](https://github.com/troylar/dailies/issues/327)
+
+## 0.5.1.dev3 · Preview
+
+**Resume sharing after an interruption** · 2026-12-16
+
+### Snapshot recovery
+
+Publish again from the original tracker after an interrupted write. A skipped revision keeps the last valid report available while you retry.
+
+`dailies share --help`
+
+[Check the last report](docs/team-dashboard.md#resume-an-interrupted-publication) · [#325](https://github.com/troylar/dailies/issues/325)
+
+## 0.5.1.dev2 · Preview
+
+**See which work depends on your team** · 2026-12-16
+
+### Assistant versions
+
+Check the CLI, skill and OpenCode plugin together before switching previews. Keep local edits for manual comparison.
+
+`dailies init --all --check`
+
+[Check skills and plugins](docs/assistants.md#match-skills-and-plugins-to-the-cli) · [#322](https://github.com/troylar/dailies/issues/322)
+
+### Dependency impact
+
+See which prerequisite affects the most watched issues, follow indirect links and review cycles before planning the work.
+
+`dailies team-dependency combined --help`
+
+[Rank dependency impact](docs/team-dashboard.md#rank-dependency-impact) · [#320](https://github.com/troylar/dailies/issues/320)
+
+### Saved watchlists
+
+Check dependencies across a saved dashboard. Follow a pinned release or see what changed for every issue in a project.
+
+`dailies team-dependency combined --help`
+
+[Check a saved dashboard](docs/team-dashboard.md#check-a-saved-dashboard) · [#318](https://github.com/troylar/dailies/issues/318)
+
+### Publisher agreement
+
+Compare reports from different teammates. See shared work once and find disagreements before relying on a task total.
+
+`dailies team-dependency combined --help`
+
+[Compare multiple publishers](docs/team-dashboard.md#compare-multiple-publishers) · [#316](https://github.com/troylar/dailies/issues/316)
+
+### Shared requirements
+
+See which issues depend on the same work. Count each upstream report once and keep disputed or outdated counts out of the total.
+
+`dailies team-dependency overview --help`
+
+[Group shared dependencies](docs/team-dashboard.md#group-shared-dependencies) · [#314](https://github.com/troylar/dailies/issues/314)
+
+### Saved matches
+
+Save a confirmed upstream issue in your receiving vault. Check its latest task counts without retyping the publisher issue or stream.
+
+`dailies team-dependency --help`
+
+[Reuse a confirmed match](docs/team-dashboard.md#reuse-a-confirmed-match) · [#312](https://github.com/troylar/dailies/issues/312)
+
+### Dependency check
+
+Compare a private requirement with one received issue. See stale reports and missing batches before deciding whether to resume work.
+
+`dailies team-progress --help`
+
+[Compare a team dependency](docs/team-dashboard.md#compare-a-team-dependency) · [#310](https://github.com/troylar/dailies/issues/310)
+
+### Installed recovery
+
+Rehearse an upgrade on a disposable store. Installed CLI checks now verify the original five events after restore and retry an empty backup.
+
+`dailies backup --help`
+
+[Rehearse a restore](docs/recovery.md#rehearse-on-a-new-path) · [#308](https://github.com/troylar/dailies/issues/308)
+
+### Folder setup
+
+Prepare a new stream without typing identifiers or timestamps. Check the recipient’s local copy before sending the first update.
+
+`dailies team-grant --help`
+
+[Set up one stream](docs/team-dashboard.md#set-up-one-stream) · [#306](https://github.com/troylar/dailies/issues/306)
+
+### Offline suspension
+
+Stop a configured publisher stream while its folder is offline. Preview the change and keep queued updates for review.
+
+`dailies team-suspend --help`
+
+[Suspend a publisher](docs/team-dashboard.md#suspend-an-offline-publisher) · [#304](https://github.com/troylar/dailies/issues/304)
+
+### Outbox check
+
+Find missing or changed progress files before replaying an update. Check the local folder without sending anything.
+
+`dailies team-outbox --help`
+
+[Check queued files](docs/team-dashboard.md#check-queued-files) · [#302](https://github.com/troylar/dailies/issues/302)
+
+### Stream progress
+
+See the latest task counts for each issue in a receiving vault. Spot missing batches and conflicts before relying on the totals.
+
+`dailies team-progress --help`
+
+[Inspect received issues](docs/team-dashboard.md#inspect-received-issues) · [#300](https://github.com/troylar/dailies/issues/300)
+
+### Writer receipts
+
+Check whether a progress note arrived without sending it again. See when it landed and whether it was withdrawn.
+
+`dailies writer receipts --help`
+
+[Check a request](docs/hooks.md#did-the-note-arrive) · [#298](https://github.com/troylar/dailies/issues/298)
+
+### Local writers
+
+Give a trusted local tool a time limit and one issue. Retry a progress note without posting it twice.
+
+`dailies writer --help`
+
+[Post a progress note](docs/hooks.md#post-a-progress-note) · [#296](https://github.com/troylar/dailies/issues/296)
+
+### Local subscriptions
+
+Let a trusted tool poll new changes for one project. Set a lifetime, acknowledge each page and revoke access to that subscription.
+
+`dailies subscription --help`
+
+[Poll a project](docs/hooks.md#poll-a-local-subscription) · [#293](https://github.com/troylar/dailies/issues/293)
+
+### Change feed
+
+Let a trusted reader track changes in one project without sending titles, note text or actor details. Use --metadata-only with events or hook.
+
+`dailies events --help`
+
+[Read change metadata](docs/hooks.md#send-only-change-metadata) · [#291](https://github.com/troylar/dailies/issues/291)
+
+### Shift inbox
+
+Find local handoffs in Needs you. Review the requested plan and see who acts next without changing ownership.
+
+`dailies inbox --filter needs-you`
+
+[Review a handoff](docs/web.md#shift-receipts) · [#289](https://github.com/troylar/dailies/issues/289)
+
+### Hook pauses
+
+Pause one named consumer while others keep working. Review its history and release each hold before restarting.
+
+`dailies sharing --help`
+
+[Pause a consumer](docs/hooks.md#pause-one-named-hook) · [#287](https://github.com/troylar/dailies/issues/287)
+
+### ML-DSA retirement notices
+
+Use a dedicated ML-DSA-65 authority for retirement proposals. Receivers verify the independently trusted fingerprint before accepting a notice.
+
+`dailies team-notice-keygen --help`
+
+[Choose ML-DSA](docs/team-dashboard.md#sign-a-notice-with-ml-dsa-65) · [#283](https://github.com/troylar/dailies/issues/283)
+
+### Signed retirement notices
+
+Review a signed request to retire a publisher. Each receiver decides whether to apply it locally.
+
+`dailies team-notice --help`
+
+[Review a notice](docs/team-dashboard.md#review-a-signed-retirement-notice) · [#281](https://github.com/troylar/dailies/issues/281)
+
+### Recover retirements
+
+Recover missing publisher retirements from a private record file and a separately trusted checkpoint when restoring an older backup.
+
+`dailies retirement-checkpoint --help`
+
+[Recover missing decisions](docs/recovery.md#recover-missing-retirements-on-a-replacement-device) · [#279](https://github.com/troylar/dailies/issues/279)
+
+### Check retired publishers
+
+Compare a backup with your saved retirement checkpoint before trusting a restored receiver.
+
+`dailies retirement-checkpoint --json`
+
+[Check a backup](docs/recovery.md#check-publisher-retirements-before-restoring) · [#277](https://github.com/troylar/dailies/issues/277)
+
+### Profile photos
+
+Preview a photo in the dashboard or use profile --preview in a protected workspace. Keep initials or explicitly request one Gravatar lookup.
+
+`dailies profile --help`
+
+[Choose a photo](docs/web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
+
+### Issue dependencies
+
+Open Hierarchy to see dependencies and the issues you block. Ambiguous team reports are flagged separately so local conditions stay together and cycles stay visible.
+
+`dailies depends APP-7 --add local:API-4 --condition 'Approve the contract'`
+
+[Track dependencies](docs/hierarchy.md#dependencies) · [#150](https://github.com/troylar/dailies/issues/150)
+
+### Issue context
+
+Explain why an issue matters above its chart. Description edits and routine check-ins preserve recent work order and idle reminders in the CLI and dashboard.
+
+`dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'`
+
+[Explain an issue](docs/web.md#issue-context) · [#77](https://github.com/troylar/dailies/issues/77)
+
 ## 0.5.1.dev1 · Preview
 
 **Plan through delivery** · 2026-12-15

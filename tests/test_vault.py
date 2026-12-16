@@ -181,11 +181,27 @@ class Vault(unittest.TestCase):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")
         args = ("team-retire", "--exchange", "portal", "--public-key", "ab" * 32, "--json")
+        old = self.root.with_name("old.backup.vault")
+        self.command("backup", str(old))
         confirm = json.loads(self.command(*args))["confirmation"]
         self.command(*args, "--confirm", confirm)
+        records = self.root.with_name("decisions")
+        pin = json.loads(self.command("retirement-checkpoint", "--save", str(records), "--json"))[
+            "checkpoint"
+        ]
         self.command("backup", str(backup))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("stale.vault"))):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(old), "--retirement-checkpoint", pin)
+            self.assertFalse(list(self.root.with_name("stale.vault").glob("*.cipher")))
         with patch.dict(os.environ, DAILIES_DB=str(target)):
-            self.command("restore", str(backup))
+            self.command("restore", str(backup), "--retirement-checkpoint", pin)
+            self.assertTrue(json.loads(self.command(*args))["retired"])
+
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("rebuilt.vault"))):
+            self.command(
+                "restore", str(old), "--retirement-checkpoint", pin, "--retirement-records", str(records)
+            )
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
     def test_encrypted_backup(self):
@@ -313,6 +329,9 @@ class Vault(unittest.TestCase):
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
             with old.db:
                 sharing.pause(old, "incident", "Sam")
+            old.checkpoint("example", "[null, null, []]")
+            with redirect_stdout(io.StringIO()):
+                sharing.command(old, "Sam", "pause", None, True, hook="example")
             hook_scope.ensure_table(old.db)
             hook_scope.ensure_acceptances(old.db)
             live_tools.ensure_tables(old.db)
@@ -326,6 +345,8 @@ class Vault(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_DB=str(target)):
             self.command("restore", str(archive))
             self.assertIn("disabled", self.command("sharing", "status"))
+            hook = json.loads(self.command("sharing", "status", "--hook", "example", "--json"))
+            self.assertEqual((hook["publication"], hook["active"]), ("disabled", 1))
             with self.assertRaisesRegex(Error, "Protected"):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))

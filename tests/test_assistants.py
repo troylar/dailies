@@ -163,6 +163,19 @@ class AssistantTests(unittest.TestCase):
             self.assertEqual(launch(claim), 1)
             self.assertIn("Could not close", err.getvalue())
 
+    def test_preview_notes(self):
+        history = json.loads(self.cmd("changelog", "--json"))["releases"]
+        versions = [item["version"] for item in history]
+        index = versions.index("0.5.1.dev2")
+        current, previous = history[index : index + 2]
+        self.assertEqual(
+            (previous["version"], previous["date"], previous["status"]),
+            ("0.5.1.dev1", "2026-12-15", "Preview"),
+        )
+        self.assertIn("Dependency impact", current["issues"])
+        self.assertNotIn("Dependency impact", previous["issues"])
+        self.assertIn("Dependency impact", self.cmd("changelog", "--search", "#320"))
+
     def test_notes(self):
         self.assertIn("What’s new", self.cmd("changelog", tty=True))
         self.assertIn("releases", json.loads(self.cmd("changelog", "--json")))

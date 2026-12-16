@@ -11,7 +11,18 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, kits, recovery, rollouts, team, team_batches, team_checkpoints, team_crypto, vault
+from dailies import (
+    cli,
+    kits,
+    recovery,
+    rollouts,
+    team,
+    team_batches,
+    team_checkpoints,
+    team_crypto,
+    team_progress,
+    vault,
+)
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -61,6 +72,248 @@ class Batches(unittest.TestCase):
 
     def accept(self, doc):
         return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
+
+    def test_dependency_lookup_is_bounded(self):
+        self.accept(self.one)
+        scope = team_batches.contract(self.grant)
+        self.db.execute(
+            "INSERT INTO events(feature,event) VALUES (?,?)",
+            ("A", json.dumps(dict(dependency=True, payload={"dailies:api": "Review"}))),
+        )
+        self.db.executemany("INSERT INTO events(feature,event) VALUES ('A','{}')", [()] * 4000)
+        self.db.executemany(
+            "INSERT INTO progress_events VALUES(?,?,1,?)",
+            ((scope, i, json.dumps({"key": f"other-{i}"})) for i in range(2, 4002)),
+        )
+        # A scan of either unrelated history exceeds this SQLite instruction budget.
+        self.db.set_progress_handler(lambda: 1, 5000)
+        try:
+            result = team_progress.snapshot(
+                self.db,
+                self.grant,
+                self.receiver[2],
+                dependency=["A", "dailies:api", self.grant["stream"], "P-9"],
+            )
+        finally:
+            self.db.set_progress_handler(None, 0)
+        self.assertEqual(result["observation"]["seq"], 1)
+
+    def test_dependency_reads_recorded_facts(self):
+        store = Store(self.root / "testing.db")
+        self.addCleanup(store.db.close)
+        store.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+        store.write("WEB-1", "depends", "Riley", add="dailies:contract", condition="Confirm review")
+        self.accept(self.one)
+        self.accept(self.two)
+
+        def compare(ref="dailies:contract"):
+            return team_progress.snapshot(
+                self.db,
+                self.grant,
+                self.receiver[2],
+                dependency=["WEB-1", ref, self.grant["stream"], "P-9"],
+            )
+
+        self.db.execute("DROP INDEX progress_by_issue")
+        self.db.execute("DROP INDEX dependency_events")
+        with self.assertRaisesRegex(Error, "Run team-receive"):
+            compare()
+        self.db.commit()
+        team_batches.receive(self.db, self.grant, self.receiver)
+        self.db.execute("UPDATE progress_heads SET seq=1")
+        self.assertEqual(compare()["observation"]["done"], 2)
+        self.db.execute(
+            "UPDATE summaries SET body=json_set(body,'$.dependencies',json(?)) WHERE feature='WEB-1'",
+            (json.dumps({"dailies:other": "Invented"}),),
+        )
+        self.assertEqual(compare()["condition"], "Confirm review")
+        with self.assertRaisesRegex(Error, "qualified dependency"):
+            compare("dailies:other")
+        self.db.commit()
+        store.write("WEB-1", "depends", "Riley", remove="dailies:contract")
+        with self.assertRaisesRegex(Error, "qualified dependency"):
+            compare()
+
+    def test_compare_dependency(self):
+        store = Store(self.root / "testing.db")
+        self.addCleanup(store.db.close)
+        store.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+        store.write("WEB-1", "depends", "Riley", add="Demo/API#42", condition="Confirm contract")
+        doc = self.batch(1, None, done=3, total=3)
+        doc["events"] += [dict(doc["events"][0], seq=i, key=f"Other-{i}") for i in range(2, 62)]
+        self.accept(doc)
+        self.accept(doc)
+
+        def compare(key="P-9", reference="demo/api#42", now=1780000000, stream=None):
+            with patch("dailies.team_progress.time.time", return_value=now):
+                return team_progress.snapshot(
+                    self.db,
+                    self.grant,
+                    self.receiver[2],
+                    dependency=["WEB-1", reference, stream or self.grant["stream"], key],
+                )
+
+        before = self.db.total_changes
+        result = compare()
+        self.assertEqual(result["schema"], "dailies.team-dependency.v1")
+        self.assertEqual(result["association"], "operator")
+        self.assertEqual(result["status"], "reported")
+        self.assertEqual(result["target"], "https://github.com/demo/api/issues/42")
+        self.assertEqual(result["condition"], "Confirm contract")
+        self.assertEqual(result["observation"], dict(seq=1, at=1780000000, done=3, total=3))
+        self.assertNotIn("Other-", json.dumps(result))
+        self.assertNotIn("counts", result)
+        self.assertEqual(compare(now=1780086400), result)
+        self.assertEqual(compare(now=1780086401)["status"], "stale")
+        self.assertEqual(compare(now=1779999999)["status"], "future")
+        missing = compare("P-90")
+        self.assertEqual(missing["status"], "missing")
+        self.assertNotIn("observation", missing)
+        with self.assertRaisesRegex(Error, "expected publisher"):
+            compare(stream="another")
+        for ref in ["local:WEB-1", "API-42", "demo/api#43"]:
+            with self.assertRaisesRegex(Error, "qualified dependency"):
+                compare(reference=ref)
+        self.assertEqual(self.db.total_changes, before)
+        second = self.batch(2, doc, seq=62, done=0, total=0)
+        self.accept(second)
+        empty = compare()
+        self.assertEqual(empty["status"], "unplanned")
+        self.assertEqual(empty["observation"]["seq"], 62)
+        self.accept(self.batch(4, self.batch(3, second), seq=64))
+        gap = compare()
+        self.assertEqual(gap, dict(schema=team_progress.DEPENDENCY, status="gap", batch=3))
+        self.accept(self.batch(2, doc, seq=63))
+        self.assertEqual(compare(), dict(schema=team_progress.DEPENDENCY, status="conflict", batch=2))
+        for item, expected in [
+            (gap, "Review batch 3"),
+            (missing, "No observation"),
+            (empty, "No planned tasks"),
+            (result, "3/3 tasks"),
+        ]:
+            with redirect_stdout(io.StringIO()) as output:
+                team_progress.display(item, False)
+            self.assertIn(expected, output.getvalue())
+        self.grant["enabled"] = False
+        self.assertEqual(compare(), dict(schema=team_progress.DEPENDENCY, status="suspended"))
+
+    def test_progress_pages_and_prefix(self):
+        def page(after=None):
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2], after)
+
+        with self.assertRaisesRegex(Error, "team-receive"):
+            page()
+        self.accept(self.three)
+        self.assertEqual(page()["missing"], 1)
+        self.assertEqual(page()["items"], [])
+        with redirect_stdout(io.StringIO()) as text:
+            team_progress.display(page(), False)
+        self.assertIn("Request batch 1", text.getvalue())
+        self.accept(self.one)
+        self.assertEqual(page()["counts"]["done"], 1)
+        self.accept(self.two)
+        self.assertEqual(page()["counts"], dict(issues=1, unplanned=0, done=3, total=10, left=7))
+        self.accept(self.three)
+        self.assertEqual(page()["counts"]["issues"], 1)
+        self.accept(self.batch(2, self.one, done=0))
+        result = page()
+        self.assertEqual((result["cursor"], result["dispute"], result["counts"]["done"]), (1, 2, 1))
+        with redirect_stdout(io.StringIO()) as text:
+            team_progress.display(result, False)
+        self.assertIn("Review batch 2", text.getvalue())
+        self.assertEqual(self.db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+
+    def test_latest_issue_and_stale_token(self):
+        def page(after=None):
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2], after)
+
+        doc = self.batch(1, None)
+        doc["events"] = [
+            dict(seq=i + 10, key=f"K{i}", project="Portal", at=1780000000, done=1, total=3)
+            for i in range(60)
+        ]
+        doc["events"].append(dict(doc["events"][0], seq=80, key="Long" * 200, done=0, total=0))
+        self.accept(doc)
+        first = page()
+        token = first["next_after"]
+        second = page(token)
+        self.assertEqual([len(first["items"]), len(second["items"])], [50, 11])
+        self.assertIsNone(second["next_after"])
+        self.assertEqual(
+            [item["seq"] for item in first["items"] + second["items"]], [80, *range(69, 9, -1)]
+        )
+        self.assertEqual(second["counts"], dict(issues=61, unplanned=1, done=60, total=180, left=120))
+        with redirect_stdout(io.StringIO()) as text:
+            team_progress.display(first, False)
+        self.assertIn("Continue with --after " + token, text.getvalue())
+        self.accept(self.batch(2, doc, seq=1, key="K0", done=0))
+        with self.assertRaisesRegex(Error, "Start again"):
+            page(token)
+        self.assertEqual(page()["counts"], first["counts"])
+        self.assertEqual(page()["items"][0]["seq"], 80)
+        self.db.execute("DROP TABLE progress_counts")
+        self.db.execute("DROP TABLE progress_heads")
+        with self.assertRaisesRegex(Error, "team-receive"):
+            page()
+        team_batches.receive(self.db, self.grant, self.receiver)
+        self.assertEqual(page()["counts"], first["counts"])
+        self.assertEqual(len(page()["items"]), 50)
+
+    def test_repair_missing_heads(self):
+        def read():
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2])
+
+        self.accept(self.one)
+        for statement in ("DROP TABLE progress_heads", "DELETE FROM progress_heads"):
+            with self.db:
+                self.db.execute(statement)
+            with self.assertRaisesRegex(Error, "team-receive"):
+                read()
+            team_batches.receive(self.db, self.grant, self.receiver)
+            self.assertEqual(read()["items"][0]["done"], 1)
+        self.accept(self.two)
+        self.assertEqual(read()["counts"], dict(issues=1, unplanned=0, done=2, total=10, left=8))
+
+    def test_deferred_horizon(self):
+        def read():
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2])
+
+        folder = self.root / "incoming"
+        folder.mkdir()
+        self.accept(self.one)
+        (folder / "progress-3.json").write_bytes(self.seal(self.three))
+        with patch.object(team_batches, "MAX_PENDING", 1):
+            team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        self.assertEqual(read()["missing"], 2)
+        self.assertEqual(self.accept(self.two)["status"], "gap")
+        self.assertEqual(read()["missing"], 3)
+        self.accept(self.three)
+        self.assertEqual(read()["status"], "current")
+
+    def test_progress_access(self):
+        self.accept(self.one)
+
+        def snapshot(**changes):
+            return team_progress.snapshot(self.db, dict(self.grant, **changes), self.receiver[2])
+
+        with self.assertRaisesRegex(Error, "recipient"):
+            team_progress.snapshot(self.db, self.grant, "other")
+        with self.assertRaisesRegex(Error, "team-receive"):
+            snapshot(epoch=2)
+        self.assertEqual(snapshot()["cursor"], 1)
+        for result in [snapshot(enabled=False), snapshot(expires=1)]:
+            self.assertEqual(result, dict(schema=team_progress.SCHEMA, status="suspended"))
+            with redirect_stdout(io.StringIO()) as text:
+                team_progress.display(result, False)
+            self.assertNotIn("Portal", text.getvalue())
+        team_batches.receive(self.db, dict(self.grant, epoch=2, enabled=False), self.receiver)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress_heads").fetchone()[0], 0)
+        with self.assertRaisesRegex(Error, "team-receive"):
+            snapshot()
+        args = (self.root / "testing.db", "pilot", self.grant["public_key"])
+        confirm = team_checkpoints.retire(*args, None)["confirmation"]
+        team_checkpoints.retire(*args, confirm)
+        self.assertEqual(snapshot(), dict(schema=team_progress.SCHEMA, status="retired"))
 
     def test_retired_during_scan_preserves_projection_and_blocks_new_epoch(self):
         self.assertEqual(self.accept(self.one)["cursor"], 1)
@@ -181,6 +434,75 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.accept(self.three)["dispute"], 3)
         self.assertEqual(self.db.execute("SELECT count(*) FROM progress_events").fetchone()[0], 2)
 
+    def test_replaced_membership_does_not_discard_history(self):
+        self.accept(self.one)
+        self.accept(self.three)
+        path = self.root / "grant.yaml"
+        path.write_text(json.dumps(self.grant))
+
+        def state():
+            return {
+                name: self.db.execute(f"SELECT * FROM {name} ORDER BY rowid").fetchall()
+                for name in (
+                    "progress_streams",
+                    "progress_events",
+                    "progress_batches",
+                    "progress_counts",
+                    "progress_heads",
+                )
+            }
+
+        before = state()
+        for enabled in (False, True):
+            replacement = dict(self.grant, epoch=2, enabled=enabled)
+            raw = json.dumps(replacement).encode()
+            with self.assertRaisesRegex(Error, "grant changed"):
+                team_batches.receive(self.db, replacement, self.receiver, authority=(path, raw))
+            self.assertEqual(state(), before)
+        self.assertEqual(self.accept(self.two)["cursor"], 3)
+
+    def test_changed_grant_during_scan_keeps_only_confirmed_membership(self):
+        self.accept(self.one)
+        replacement = dict(self.grant, epoch=2)
+        path = self.root / "grant.yaml"
+        raw = json.dumps(replacement).encode()
+        path.write_bytes(raw)
+
+        def replace_during_scan(*args):
+            path.write_text(json.dumps(dict(replacement, epoch=3, enabled=False)))
+            return [], 0
+
+        with (
+            patch.object(team_batches, "scan", side_effect=replace_during_scan),
+            self.assertRaisesRegex(Error, "grant changed"),
+        ):
+            team_batches.receive(
+                self.db, replacement, self.receiver, folder=self.root, authority=(path, raw)
+            )
+        self.assertEqual(self.db.execute("SELECT epoch,cursor FROM progress_streams").fetchall(), [(2, 0)])
+        self.assertEqual(self.db.execute("SELECT * FROM progress_counts").fetchall(), [])
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.accept(self.two)
+
+    def test_grant_changes_while_finalizing_cursor(self):
+        self.accept(self.one)
+        path = self.root / "grant.yaml"
+        raw = json.dumps(self.grant).encode()
+        path.write_bytes(raw)
+
+        def suspend():
+            path.write_text(json.dumps(dict(self.grant, epoch=2, enabled=False)))
+
+        self.db.create_function("suspend", 0, suspend)
+        self.db.execute("""CREATE TEMP TRIGGER replace_grant AFTER UPDATE OF cursor
+                        ON progress_streams BEGIN SELECT suspend(); END""")
+        with self.assertRaisesRegex(Error, "grant changed"):
+            team_batches.receive(
+                self.db, self.grant, self.receiver, self.seal(self.two), authority=(path, raw)
+            )
+        self.assertEqual(self.db.execute("SELECT cursor FROM progress_streams").fetchall(), [(1,)])
+        self.assertEqual(self.db.execute("SELECT position FROM progress_batches").fetchall(), [(1,)])
+
     def test_scope_sequence_and_membership(self):
         with self.assertRaisesRegex(Error, "Unreadable"):
             team_batches.receive(self.db, self.grant, self.receiver, b"{")
@@ -268,6 +590,54 @@ class Batches(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as human:
                 self.assertEqual(cli.main(args[:-1]), 0)
             self.assertIn("Portal · P-9 · 1/10 done", human.getvalue())
+            local = Store(workspace)
+            with closing(local.db):
+                local.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+                local.write("WEB-1", "depends", "Riley", add="dailies:contract", condition="Confirm review")
+            inspect = ["team-progress", *args[1:]]
+            pair = [*inspect, "--dependency", "WEB-1", "dailies:contract", self.grant["stream"], "P-9"]
+            with redirect_stdout(io.StringIO()) as compared:
+                cli.main(pair)
+            comparison = json.loads(compared.getvalue())
+            self.assertEqual(comparison["condition"], "Confirm review")
+            self.assertEqual(comparison["observation"]["done"], 1)
+            with (
+                patch.object(team, "read_regular", side_effect=[grant.read_bytes(), b"changed"]),
+                self.assertRaisesRegex(Error, "Grant changed"),
+            ):
+                cli.main(pair)
+            with redirect_stdout(io.StringIO()) as page:
+                cli.main(inspect)
+            self.assertEqual(json.loads(page.getvalue())["counts"]["left"], 9)
+            with redirect_stdout(io.StringIO()) as text:
+                cli.main(inspect[:-1])
+            self.assertIn("1 of 10 tasks done · 9 left · Delivery unknown", text.getvalue())
+            with (
+                patch.dict(os.environ, DAILIES_DB=str(self.root / "testing.db")),
+                self.assertRaisesRegex(Error, "protected"),
+            ):
+                cli.main(inspect)
+            grant.write_text(json.dumps(dict(self.grant, enabled=False)))
+            with redirect_stdout(io.StringIO()) as restricted:
+                cli.main(inspect)
+            self.assertEqual(
+                json.loads(restricted.getvalue()), dict(schema=team_progress.SCHEMA, status="suspended")
+            )
+            grant.write_text(json.dumps(self.grant))
+            original = team.read_regular
+
+            def changed(path, limit):
+                result = original(path, limit)
+                if path == grant:
+                    grant.write_text(result.decode() + " ")
+                return result
+
+            with (
+                patch.object(team, "read_regular", side_effect=changed),
+                self.assertRaisesRegex(Error, "Grant changed"),
+            ):
+                cli.main(inspect)
+            grant.write_text(json.dumps(self.grant))
             (folder / "progress-next.json").write_bytes(self.seal(self.two))
             with redirect_stdout(io.StringIO()) as result:
                 self.assertEqual(cli.main([*args, "--folder", str(folder)]), 0)

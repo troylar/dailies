@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import policy, privacy, team, team_checkpoints, team_crypto, vault
+from . import policy, privacy, team, team_checkpoints, team_crypto, team_progress, vault
 from .storage import Store
 from .tracker import Error, require
 
@@ -108,6 +108,7 @@ def open_batch(raw, grant, recipient):
 
 
 def tables(db):
+    team_progress.tables(db)
     db.execute("""CREATE TABLE IF NOT EXISTS progress_streams(
         scope TEXT PRIMARY KEY, epoch INTEGER, grant_hash TEXT, cursor INTEGER, dispute INTEGER)""")
     db.execute("""CREATE TABLE IF NOT EXISTS progress_batches(
@@ -115,6 +116,11 @@ def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS progress_events(
         scope TEXT, seq INTEGER, position INTEGER, body TEXT, PRIMARY KEY(scope, seq))""")
     db.execute("CREATE INDEX IF NOT EXISTS progress_order ON progress_events(scope,position,seq)")
+    # Compare the original records directly, even if a derived summary is stale.
+    db.execute("""CREATE INDEX IF NOT EXISTS progress_by_issue
+                  ON progress_events(scope,json_extract(body,'$.key'),seq)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS dependency_events
+                  ON events(feature,seq) WHERE json_extract(event,'$.dependency')=1""")
 
 
 def admit(db, scope, grant):
@@ -126,6 +132,11 @@ def admit(db, scope, grant):
         require(state[:2] == (epoch, identity), "Stale or conflicting stream grant.")
         return state[2:]
     # Every membership change starts a fresh sequence and retires the old projection.
+    from .team_matches import clear
+
+    clear(db, scope)
+    team_progress.clear(db, scope)
+    db.execute("DELETE FROM progress_horizon WHERE scope=?", (scope,))
     db.execute("DELETE FROM progress_events WHERE scope=?", (scope,))
     db.execute("DELETE FROM progress_batches WHERE scope=?", (scope,))
     db.execute("INSERT OR REPLACE INTO progress_streams VALUES (?,?,?,0,NULL)", (scope, epoch, identity))
@@ -255,6 +266,15 @@ def scan(folder, grant, recipient):
 
 def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None):
     """Reconcile membership, then atomically apply authenticated observations."""
+
+    def check_authority() -> None:
+        # Both transactions can replace stored state, even when no file is delivered.
+        if authority is not None:
+            require(
+                team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
+                "Receiver grant changed during delivery. Run again with the current grant.",
+            )
+
     scope = contract(grant)
     require(recipient[2] == grant["recipient"], "Select the granted recipient key.")
     if file:
@@ -268,6 +288,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             return {"status": "retired"}
         tables(db)
         cursor, dispute = admit(db, scope, grant)
+        check_authority()
         if not grant["enabled"] or grant["expires"] <= time.time():
             return {"status": "suspended", "cursor": cursor}
 
@@ -291,12 +312,15 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
                 continue
             dispute = enqueue(db, scope, doc, cursor, dispute)
             cursor, dispute = advance(db, scope, cursor, dispute)
-        if authority is not None:
-            require(
-                team.read_regular(authority[0], team.MAX_TRUST) == authority[1],
-                "Receiver grant changed during delivery. Run again with the current grant.",
+        if deferred:
+            # Sorted scan. Remember only the furthest authenticated position, never the deferred payload.
+            db.execute(
+                """INSERT INTO progress_horizon VALUES(?,?) ON CONFLICT(scope)
+                        DO UPDATE SET position=max(position,excluded.position)""",
+                (scope, documents[-1]["revision"]),
             )
-        require(grant["expires"] > time.time(), "Expired progress grant.")
+        ahead = team_progress.horizon(db, scope)
+        team_progress.refresh(db, scope, grant, cursor)
         db.execute("UPDATE progress_streams SET cursor=?,dispute=? WHERE scope=?", (cursor, dispute, scope))
         pending = db.execute(
             "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
@@ -309,7 +333,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             (scope, cursor),
         )
         result = dict(
-            status="conflict" if dispute else "gap" if pending or deferred else "current",
+            status="conflict" if dispute else "gap" if pending or ahead > cursor else "current",
             cursor=cursor,
             withheld=pending,
             dispute=dispute,
@@ -326,6 +350,8 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
                 advanced=max(0, cursor - before),
                 missing=cursor + 1 if result["status"] == "gap" else None,
             )
+        check_authority()
+        require(grant["expires"] > time.time(), "Expired progress grant.")
         return result
 
 

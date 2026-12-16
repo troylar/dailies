@@ -61,6 +61,22 @@ class Photos(unittest.TestCase):
     def read(self):
         return web.view(self.path, "view=photo", None, False)[2]["image"]
 
+    def test_preview(self):
+        args = ("profile", "--revision", "0", "--preview")
+        for invalid in [(), ("--remove-photo",), ("--name", "Other")]:
+            with self.assertRaisesRegex(Error, "Choose"):
+                self.command(*args, *invalid)
+        local = ("--photo", str(self.file))
+        with self.assertRaisesRegex(Error, "revision"):
+            self.command(*args, *local, "--revision", "3")
+        self.assertIn("Preview only", self.command(*args, *local))
+        preview = json.loads(self.command(*args, *local, "--json"))
+        self.assertEqual(base64.b64decode(preview["image"]), photos.thumbnail(self.body))
+        self.assertIsNone(self.read())
+        self.command("profile", "--revision", "0", *local)
+        self.assertEqual(self.read(), preview["image"])
+        self.client.assert_not_called()
+
     def test_import(self):
         from PIL import Image
 
@@ -128,13 +144,17 @@ class Photos(unittest.TestCase):
         response.status = 200
         response.read.return_value = self.body
         with patch("builtins.input", return_value="yes"):
+            preview = json.loads(self.command(*args, "--preview", "--json"))
+            self.assertEqual(base64.b64decode(preview["image"]), photos.thumbnail(self.body))
+            self.assertIsNone(self.read())
+        with patch("builtins.input", return_value="yes"):
             result = self.command(*args, "--json")
         digest = hashlib.sha256(b"sam@example.org").hexdigest()
         conn.request.assert_called_with("GET", f"/avatar/{digest}?s=256&r=g&d=404")
         self.assertNotIn(digest, result)
         self.assertNotIn("example.org", result)
         self.assertTrue(self.read())
-        self.assertEqual(conn.close.call_count, 2)
+        self.assertEqual(conn.close.call_count, 3)
 
     def test_web(self):
         server = self.enterContext(web.server(self.path, 0, False))

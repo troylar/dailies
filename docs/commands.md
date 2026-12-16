@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 96 commands with `dailies` or `python -m dailies`.
+Use these 109 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev14 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -145,7 +145,7 @@ dailies inbox [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--r
 Set a local name, photo, role and quiet hours.
 
 ```text
-dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--photo FILE | --gravatar | --remove-photo]
+dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--preview] [--photo FILE | --gravatar | --remove-photo]
 ```
 
 ### views
@@ -404,10 +404,10 @@ dailies done [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATU
 
 ### result
 
-Record a test result.
+Pass completes a test, fail marks it failed. Use --partial for a subset.
 
 ```text
-dailies result [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK {pass,fail} [detail]
+dailies result [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--partial] FEATURE TASK {pass,fail} [detail]
 ```
 
 ### drop
@@ -584,13 +584,35 @@ List tracked pull requests.
 dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] [keys ...]
 ```
 
+### repo-distance
+
+Compare HEAD with a cached remote branch without fetching.
+
+```text
+dailies repo-distance [-h] --worktree WORKTREE [--remote REMOTE] [--target TARGET] [--json]
+```
+
+[Compare a local branch](repository-status.md#compare-a-local-branch)
+
+### repo-open
+
+List one page of open pull requests without opening the tracker.
+
+```text
+dailies repo-open [-h] (--github OWNER/REPOSITORY | --bitbucket-dc PROJECT/REPOSITORY) [--page PAGE] [--start START] [--json]
+```
+
+[Find open pull requests](repository-status.md#find-open-pull-requests)
+
 ### repo
 
 Read or import revision-specific repository evidence.
 
 ```text
-dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER | --bitbucket-cloud WORKSPACE/REPOSITORY#NUMBER] FEATURE
 ```
+
+[Refresh one Bitbucket Cloud pull request](repository-status.md#refresh-one-bitbucket-cloud-pull-request)
 
 ### preflight
 
@@ -707,7 +729,7 @@ dailies workflow [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [
 Pause or review outbound publication for the local workspace.
 
 ```text
-dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] {status,history,pause,resume} [ID]
+dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--hook NAME] {status,history,pause,resume} [ID]
 ```
 
 ### withdraw
@@ -726,6 +748,14 @@ Check local withdrawal receipts and print their recovery digest.
 dailies withdrawal-checkpoint [-h] [--json]
 ```
 
+### retirement-checkpoint
+
+Print a recovery digest for local publisher retirements.
+
+```text
+dailies retirement-checkpoint [-h] [--save FILE] [--json]
+```
+
 ### backup
 
 Back up to a new file or a .backup.vault directory for protected workspaces.
@@ -741,7 +771,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
@@ -844,12 +874,54 @@ Record verified folder revisions in this workspace.
 dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
 ```
 
+### team-notice-keygen
+
+Create a dedicated ML-DSA-65 retirement authority and print its fingerprint.
+
+```text
+dailies team-notice-keygen [-h] [--json] PRIVATE_FILE
+```
+
+### team-notice
+
+Sign a publisher retirement proposal for other receivers.
+
+```text
+dailies team-notice [-h] --exchange EXCHANGE --public-key PUBLIC_KEY (--ml-dsa-key FILE | --signing-key FILE) --expires YYYY-MM-DD --output FILE [--json]
+```
+
 ### team-retire
 
 Preview or permanently retire a publisher on this receiver.
 
 ```text
-dailies team-retire [-h] --exchange EXCHANGE --public-key PUBLIC_KEY [--confirm CONFIRM] [--json]
+dailies team-retire [-h] --exchange EXCHANGE [--notice FILE] [--authority AUTHORITY] [--public-key PUBLIC_KEY] [--confirm CONFIRM] [--json]
+```
+
+### team-grant
+
+Prepare a new folder grant or check a receiver copy offline.
+
+```text
+dailies team-grant [-h] {prepare,check} ...
+```
+
+[Set up one stream](team-dashboard.md#set-up-one-stream)
+
+#### dailies team-grant prepare
+
+Write a new local YAML file for one project and one recipient. Expiry is at the start of the selected UTC date.
+
+```text
+dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT --expires YYYY-MM-DD [--json]
+```
+
+#### dailies team-grant check
+
+Compare the local recipient, grant digest and stored membership without enrolling.
+
+```text
+dailies team-grant check [-h] --grant GRANT --recipient-key RECIPIENT_KEY --expect EXPECT [--json]
 ```
 
 ### team-send
@@ -868,12 +940,112 @@ Receive an encrypted progress batch in a protected workspace.
 dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
 ```
 
+### team-outbox
+
+Check queued progress files in a local folder without sending.
+
+```text
+dailies team-outbox [-h] --grant GRANT --folder FOLDER [--start START] [--json]
+```
+
+[Check queued files](team-dashboard.md#check-queued-files)
+
+### team-compare
+
+Compare offline progress positions without sending.
+
+```text
+dailies team-compare [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expect CODE] [--json] {publisher,receiver}
+```
+
+[Compare offline positions](team-dashboard.md#compare-offline-positions)
+
+### team-suspend
+
+Preview or apply a disabled grant on one offline publisher.
+
+```text
+dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--confirm CONFIRM] [--json]
+```
+
+[Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)
+
+### team-progress
+
+Inspect latest issue counts in a received progress stream.
+
+```text
+dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after AFTER | --dependency LOCAL REFERENCE STREAM KEY] [--json]
+```
+
+[Inspect received issues](team-dashboard.md#inspect-received-issues)
+
+[Compare a team dependency](team-dashboard.md#compare-a-team-dependency)
+
+### team-dependency
+
+Reuse a confirmed dependency in a receiving vault.
+
+```text
+dailies team-dependency [-h] {combined,overview,save,show,forget} ...
+```
+
+[Rank dependency impact](team-dashboard.md#rank-dependency-impact)
+
+[Check a saved dashboard](team-dashboard.md#check-a-saved-dashboard)
+
+[Compare multiple publishers](team-dashboard.md#compare-multiple-publishers)
+
+[Group shared dependencies](team-dashboard.md#group-shared-dependencies)
+
+[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)
+
+#### dailies team-dependency combined
+
+Check 1–50 local issues across 2–16 streams of one exchange. Each shared upstream issue counts once..
+
+```text
+dailies team-dependency combined [-h] --grant FILE --recipient-key FILE [--summary] [--json] [--impact] [--dashboard ID] [--revision REVISION] [--user USER] [LOCAL ...]
+```
+
+#### dailies team-dependency overview
+
+Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals..
+
+```text
+dailies team-dependency overview [-h] [--impact] [--dashboard ID] [--revision REVISION] [--user USER] --grant GRANT --recipient-key RECIPIENT_KEY [--json] [LOCAL ...]
+```
+
+#### dailies team-dependency save
+
+Save the selected issue for a private requirement.
+
+```text
+dailies team-dependency save [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE STREAM KEY
+```
+
+#### dailies team-dependency show
+
+Read the latest progress for a saved match.
+
+```text
+dailies team-dependency show [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE
+```
+
+#### dailies team-dependency forget
+
+Forget only the specified match.
+
+```text
+dailies team-dependency forget [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE STREAM KEY
+```
+
 ### events
 
 Stream committed events as JSON Lines.
 
 ```text
-dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE]
+dailies events [-h] [--after AFTER] [--metadata-only] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE]
 ```
 
 ### hook
@@ -881,7 +1053,7 @@ dailies events [-h] [--after AFTER] [--follow] [--limit LIMIT] [--kind KIND] [--
 Deliver events to a named consumer via stdin. Append -- COMMAND.
 
 ```text
-dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
+dailies hook [-h] [--timeout TIMEOUT] [--attempts ATTEMPTS] [--metadata-only] [--follow] [--limit LIMIT] [--kind KIND] [--project PROJECT] [--feature FEATURE] name
 ```
 
 ### receipt
@@ -891,6 +1063,26 @@ Inspect the last scanned sequence for a named hook.
 ```text
 dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] name
 ```
+
+### subscription
+
+Manage local pull subscriptions for project changes.
+
+```text
+dailies subscription [-h] {create,list,status,read,ack,revoke} ...
+```
+
+[Poll a local subscription](hooks.md#poll-a-local-subscription)
+
+### writer
+
+Permit a trusted local tool to post progress to one issue.
+
+```text
+dailies writer [-h] {list,receipts,create,status,note,revoke} ...
+```
+
+[Post a progress note](hooks.md#post-a-progress-note)
 
 ### record
 

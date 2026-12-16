@@ -126,6 +126,11 @@ class UpdateTests(unittest.TestCase):
                 cli.main(["update", "--apply", "1.2.0"])
 
     def test_preview_skill_upgrade(self):
+        # The saved-match preview (#313) used different instructions under dev1.
+        self.assertEqual(
+            assistants.SKILL_VERSIONS["f75971c4265d2b351fb88100988abb4a56235db9ec860af7f2b990ce9d23d7c7"],
+            "0.5.1.dev1",
+        )
         old = b"preview skill"
         shared = self.root / assistants.PROVIDERS["codex"].skill
         shared.parent.mkdir(parents=True)

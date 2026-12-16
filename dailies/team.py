@@ -222,6 +222,22 @@ def trust_file(path, folder, cached=(None, None)):
     return raw, trust
 
 
+def _reserve_revision(store, revision: int, marker: str | None, generation: int) -> None:
+    """Make a revision durable before exposing its file, then reclaim the writer lock."""
+    db = store.db
+    version = db.execute("PRAGMA data_version").fetchone()[0]
+    db.execute("INSERT OR REPLACE INTO metadata VALUES ('team_revision',?)", (str(revision),))
+    if marker:
+        db.execute("INSERT OR IGNORE INTO metadata VALUES (?, '1')", (marker,))
+    db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    sharing.permit(store, generation)
+    require(
+        db.execute("PRAGMA data_version").fetchone()[0] == version,
+        "Tracker changed while preparing the snapshot. Retry publication.",
+    )
+
+
 def publish(
     store,
     folder,
@@ -257,7 +273,7 @@ def publish(
     require(folder.is_dir(), "Choose an existing shared folder.")
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
-        sharing.permit(store)
+        generation = sharing.permit(store)
         metadata = dict(store.db.execute("SELECT key,value FROM metadata"))
         source = metadata["source"]
         revision = int(metadata.get("team_revision", 0)) + 1
@@ -265,10 +281,19 @@ def publish(
         require(
             encryption or encryption_marker not in metadata, "Use --recipients in this encrypted folder."
         )
-        for existing in folder.glob(f"dailies-{source}-*.json"):
+        newest = 0
+        # Path.glob can suppress scan failures, which would make a stale
+        # publisher mistake an unavailable folder for an empty one.
+        try:
+            paths = [p for p in folder.iterdir() if p.match(f"dailies-{source}-*.json")]
+        except OSError as exc:
+            raise Error("Cannot list team snapshots. Check folder access before retrying.") from exc
+        for existing in paths:
             try:
                 prior = read_bundle(existing)
-            except (OSError, ValueError, RecursionError):
+            except (OSError, Error) as exc:
+                raise Error("Cannot read a prior snapshot. Check folder sync before retrying.") from exc
+            except (ValueError, RecursionError):
                 continue
             if isinstance(prior, dict) and prior.get("format") == team_crypto.FORMAT:
                 require(encryption, "Use --recipients in this encrypted folder.")
@@ -285,6 +310,11 @@ def publish(
                 prior_revision < revision,
                 "A newer copy of this tracker has published here. Check the original database.",
             )
+            newest = max(newest, prior_revision)
+        # Failed attempts and publications to other folders can leave gaps.
+        # Preserve the previous valid slot while retaining revision parity.
+        if newest and revision % 2 == newest % 2:
+            revision += 1
         rows = {}
         store.refresh(rows, projects=projects)
         require(
@@ -311,9 +341,7 @@ def publish(
         payload = encoded(team_crypto.seal(bundle, key, encryption) if encryption else bundle)
         require(len(payload) <= MAX_BYTES, "Snapshot exceeds 16 MiB. Publish a smaller project scope.")
         target = folder / f"dailies-{source}-{revision % 2}.json"
-        store.db.execute("INSERT OR REPLACE INTO metadata VALUES ('team_revision',?)", (str(revision),))
-        if encryption:
-            store.db.execute("INSERT OR IGNORE INTO metadata VALUES (?, '1')", (encryption_marker,))
+        _reserve_revision(store, revision, encryption_marker if encryption else None, generation)
         with tempfile.NamedTemporaryFile(dir=folder, suffix=".part", delete=False) as stream:
             temporary = Path(stream.name)
             try:

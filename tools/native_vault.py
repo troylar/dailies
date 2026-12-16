@@ -1,9 +1,12 @@
 """Verify cross-process OS key custody on disposable GitHub-hosted runners only."""
 
+import json
 import os
 import subprocess
 import sys
 from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -102,6 +105,110 @@ def interruption_drill(backup, run):
     print("Interrupted before and after atomic restore publication. Archive unchanged.")
 
 
+@dataclass(frozen=True)
+class _Recovery:
+    packages: dict[int, str]
+    original: str
+    publishers: list[tuple[str, ...]]
+    records: str
+    checkpoint: str
+
+
+def _prepare_backup(backup, run) -> _Recovery:
+    folder = backup.parent
+    signer = folder / "policy.key"
+    public = json.loads(run("policy", "keygen", str(signer), "--json"))["public_key"]
+    expires = (datetime.now(UTC).date() + timedelta(days=30)).isoformat()
+    packages = {}
+    for number, config in ((41, "teams"), (42, "web-revision-2"), (43, "teams")):
+        packages[number] = str(folder / f"policy-{number}.json")
+        run(
+            "policy",
+            "sign",
+            "Portal",
+            "--config",
+            f"examples/{config}.yaml",
+            "--team",
+            "web",
+            "--rollout",
+            str(number),
+            "--expires",
+            expires,
+            "--reason",
+            "Synthetic recovery",
+            "--signing-key",
+            str(signer),
+            "--output",
+            packages[number],
+        )
+    run("policy", "apply", "Portal", packages[41], "--trust", public, "--checkpoint", "41")
+    run("plan", "TEST-1", "Synthetic activity", "--project", "Portal")
+    assert "Synthetic activity" in run("list", "--json")
+    policies = []
+    publishers = []
+    for index in (1, 2):
+        policy = json.loads(run("policy", "status", "Portal", "--json"))
+        policies.append(policy["digest"])
+        key = json.loads(run("policy", "keygen", str(folder / f"sender-{index}.key"), "--json"))
+        flags = ("team-retire", "--exchange", "portal", "--public-key", key["public_key"], "--json")
+        publishers.append(flags)
+        token = json.loads(run(*flags))["confirmation"]
+        run(*flags, "--confirm", token)
+        if index == 1:
+            assert json.loads(run("retirement-checkpoint", "--json"))["retirements"] == 1
+            run("backup", str(backup))
+            run("policy", "apply", "Portal", packages[42])
+    assert policies[0] != policies[1]
+    records = str(folder / "retirements")
+    pin = json.loads(run("retirement-checkpoint", "--save", records, "--json"))
+    assert pin["retirements"] == 2
+    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"])
+
+
+def _restore_backup(backup, target, run, scenario):
+    rejected = target.parent / "incomplete.vault"
+    args = ("restore", str(backup), "--retirement-checkpoint", scenario.checkpoint)
+    try:
+        run(*args, workspace=rejected)
+    except subprocess.CalledProcessError as error:
+        assert "Encrypted copy failed" in error.stderr
+        assert not list(rejected.glob("*.cipher"))
+    else:
+        raise AssertionError("Restored a stale backup without the missing retirement")
+    finally:
+        for staged in rejected.glob("*.staged"):
+            vault.backend().delete_password(vault.SERVICE, staged.stem)
+    run(*args, "--retirement-records", scenario.records, workspace=target)
+
+
+def _verify_recovery(target, run, scenario):
+
+    def read(*args):
+        return json.loads(run(*args, "--json", workspace=target))
+
+    assert "Synthetic activity" in run("list", "--json", workspace=target)
+    before = read("policy", "status", "Portal")
+    assert before["hold"] and before["rollout"] == 41
+    assert read("sharing", "status")["publication"] == "disabled"
+    try:
+        run("policy", "apply", "Portal", scenario.packages[41], "--checkpoint", "42", workspace=target)
+    except subprocess.CalledProcessError as error:
+        assert "does not match the trusted checkpoint" in error.stderr
+    else:
+        raise AssertionError("Accepted an obsolete policy against a newer checkpoint")
+    assert read("policy", "status", "Portal") == before
+    run("policy", "apply", "Portal", scenario.packages[43], "--checkpoint", "43", workspace=target)
+    after = read("policy", "status", "Portal")
+    assert after["rollout"] == 43 and after["digest"] == scenario.original and not after["hold"]
+    assert read("sharing", "status")["publication"] == "disabled"
+    assert read("retirement-checkpoint") == {"retirements": 2, "checkpoint": scenario.checkpoint}
+    for flags in scenario.publishers:
+        assert json.loads(run(*flags, workspace=target))["retired"]
+    print(
+        "Two publisher retirements survived recovery and signed rollback. Event publication remains disabled."
+    )
+
+
 def exercise():
     if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
         raise SystemExit("This test requires an ephemeral GitHub-hosted runner.")
@@ -113,7 +220,7 @@ def exercise():
 
         def run(*args, workspace=root):
             return subprocess.run(
-                [sys.executable, "-m", "dailies", *args],
+                [sys.executable, "-I", "-m", "dailies", *args],
                 env=dict(os.environ, DAILIES_DB=str(workspace)),
                 check=True,
                 capture_output=True,
@@ -124,9 +231,7 @@ def exercise():
         run("vault-create", str(root))
         (file,) = root.glob("*.cipher")
         try:
-            run("plan", "TEST-1", "Synthetic activity")
-            assert "Synthetic activity" in run("list", "--json")
-            run("backup", str(backup))
+            scenario = _prepare_backup(backup, run)
         finally:
             vault.backend().delete_password(vault.SERVICE, file.stem)
         try:
@@ -138,12 +243,12 @@ def exercise():
         (archive,) = backup.glob("*.snapshot")
         try:
             interruption_drill(backup, run)
-            run("restore", str(backup), workspace=target)
+            _restore_backup(backup, target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)
         (restored,) = target.glob("*.cipher")
         try:
-            assert "Synthetic activity" in run("list", "--json", workspace=target)
+            _verify_recovery(target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE, restored.stem)
         print("Native service creation, reopen, locked state and independent backup recovery passed.")

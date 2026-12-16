@@ -38,6 +38,96 @@ The last command emits one JSON object per line. A record keeps a custom observa
 | `origin` | Optional update source in Dailies 0.5, such as a CLI or hook. Treat missing or null origins as unknown |
 | `data` | Read the event-specific fields. For `record` look for `topic` and `payload` |
 
+## Send only change metadata
+
+For a dashboard that only needs to refresh when work changes, choose one approved project and use `--metadata-only`. The output is still sensitive. Issue keys, project names, timing and sequence gaps can reveal activity. The event ID can link observations from the same database. Run only a trusted local reader. The projection limits standard input and does not isolate a process from files or environment variables.
+
+<!-- walkthrough -->
+```sh
+dailies events --metadata-only --project Dispatch --feature API-12 --kind record
+dailies hook changes-only --metadata-only --project Dispatch -- python examples/changes.py
+dailies receipt changes-only --json
+```
+
+The first command shows the record from the previous example without the build result. The second counts the plan and record together. Each `dailies.change.v1` line contains exactly `schema`, `id`, `seq`, `project`, `feature`, `kind` and `at` (Unix seconds). Use the event ID for deduplication within this subscription. Titles, notes, custom payloads, user, agent, origin and session are omitted. A record notification does not identify a withdrawal or count as acknowledgment of one.
+
+The project is required. Use the same project, feature, kinds and format each time a named hook resumes. Changing any of them fails before delivery. A different subscription needs its own approval and starts from the beginning. Never change names to bypass a pause. Limits count scanned source events, including filtered rows. A named receipt exposes the scan position even if nothing matched.
+
+Check `dailies hook --help` before upgrading a reader. Metadata subscriptions return `dailies.hook-receipt.v2` with `event_schema` set to `dailies.change.v1` and the same checkpoint fields as v1. Use an updated CLI to inspect these subscriptions. Older versions may mislabel the filters. Existing full subscriptions keep their v1 events and receipts. Never retry a failed metadata command by dropping the flag.
+
+## Poll a local subscription
+
+Use a subscription when a trusted local tool needs **new** change notifications and you want to control its scope and lifetime without having Dailies launch a command. A subscription starts after the current event. It cannot replay earlier work. Use a new, unique name and run creation and revocation outside a bound assistant session.
+
+In the practice database above, watch new notes on one issue for an hour. Inspect the page before acknowledging it. This example verifies the note notification, then acknowledges that page.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create cart-watch --project Dispatch --feature API-12 --kind note --minutes 60
+dailies note API-12 "Ready for review"
+dailies subscription read cart-watch --json > page.json
+receipt=$(python -c 'import json; p=json.load(open("page.json")); assert p["schema"]=="dailies.subscription.v1" and [e["kind"] for e in p["changes"]]==["note"]; print(p["receipt"])')
+dailies subscription ack cart-watch "$receipt"
+dailies subscription status cart-watch
+dailies subscription revoke cart-watch
+```
+
+**Build a reader.** Use `--json` on every command. Check the envelope for `dailies.subscription.v1` and each change for `dailies.change.v1`. Create requires one project, 1–32 explicit `--kind` options and a lifetime of 1–1440 minutes. Without `--feature`, any issue in that exact project can match. Labels are limited to 128 characters. Names are case sensitive and cannot be reused in this database.
+
+1. Read a page. Up to 250 source events are scanned, including unrelated activity. `scanned_through` is the committed position. `through` is the proposed position.
+2. If `receipt` is null, wait before polling again. Otherwise process `changes` and deduplicate by event ID. **An empty changes list with a receipt still needs acknowledgment** to pass filtered events.
+3. Acknowledge only after saving your result. An interrupted read repeats the pending page, including its receipt. Repeating the last successful acknowledgment is safe. An older or incorrect receipt fails. If the pending projection changes, stop and review the source. There is no skip command.
+
+**Manage subscriptions.** Run `dailies subscription list` for up to 50 names and continue with `--after NAME`. Check `publication_paused` separately from lifecycle status. A workspace publication pause blocks creation, reads and acknowledgments. You can still inspect or revoke during a pause. Resume does not revive a revoked subscription. Restoring with Dailies invalidates previous subscriptions even after releasing the restore hold. Review missed changes separately before creating a new one. The local clock determines expiry.
+
+**Trust boundary.** These controls apply to this subscription interface only. Names and operator labels do not authenticate people. A trusted reader with shell or database access may have other ways to read data. A workspace pause cannot recall a page already read. Metadata reveals identifiers, timing and sequence gaps. Operator labels and cursor state are retained locally. Acknowledgments do not prove external processing or deletion. Protected workspaces disable this interface.
+
+## Post a progress note
+
+Give a **trusted local tool** permission through this interface to add plain notes to one issue for a limited time. For example, a build runner can report a test result after a lost response without adding it twice. This does not change task state, pass a gate or start a timer.
+
+Use the practice database above. Review the project, issue and lifetime before creating a writer. Choose a fresh name for each grant. Save the request ID, input, revision and flags before sending. This example sends the same progress note twice and verifies a single receipt.
+
+<!-- walkthrough -->
+```sh
+dailies writer create build --project Dispatch --feature API-12 --minutes 30
+dailies writer status build --json > writer.json
+revision=$(python -c 'import json; w=json.load(open("writer.json")); assert w["schema"]=="dailies.writer.v1" and w["status"]=="active" and not w["paused"]; print(w["revision"])')
+printf '%s\n' 'Tests passed' | dailies writer note build --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json > first.json
+printf '%s\n' 'Tests passed' | dailies writer note build --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json > retry.json
+python -c 'import json; a=json.load(open("first.json")); assert a["note"] and a==json.load(open("retry.json"))'
+dailies writer list
+dailies writer revoke build
+```
+
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Writer names and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+
+**After a timeout.** Repeat the original command with the same input. A successful JSON receipt has schema `dailies.writer.v1`, writer `name`, `project`, `feature`, `request`, the original `previous` revision, resulting `revision`, `note` ID and Unix timestamp `at`. The revision is a workspace sequence number for the issue and can skip numbers. An identical retry returns the earlier receipt even if other notes arrived. A changed request, withdrawn note or stale new write fails. Inspect the issue before choosing a new request. Never bypass a refusal by changing names. Replays require an unexpired, unrevoked grant and no publication pause.
+
+**Local boundaries.** The grant, operator labels and receipts remain in the local database. A note follows ordinary timeline, withdrawal and publication rules. Revocation stops future submissions through this interface and leaves prior notes intact. Restoring a backup invalidates its grants. Check the local clock and issue a new grant deliberately. Protected workspaces and bound assistant sessions cannot use writers. A writer name identifies a source but cannot authenticate a person. Anyone with shell or database access may have other ways to change work. Do not give an untrusted process access to your workspace.
+
+### Did the note arrive?
+
+If a runner loses its response, check the request ID before sending any text again. The practice writer above has already been revoked. Its local history remains available for review.
+
+<!-- walkthrough -->
+```sh
+dailies writer receipts build --request run-1
+dailies writer receipts build --request run-1 --json > audit.json
+python -c 'import json; a=json.load(open("audit.json")); assert a["schema"]=="dailies.writer-receipts.v1" and a["status"]=="revoked" and a["items"]==[dict(json.load(open("first.json")),state="recorded")]'
+```
+
+| Result | What to do |
+| --- | --- |
+| `recorded` | Match the writer, project, feature and request. Keep the note ID. No resend is needed. |
+| `withdrawn` | Respect the withdrawal. Do not recreate the note. |
+| Empty `items` | No matching record exists in this local history. Check the workspace and restore history before deciding whether a retry is appropriate. |
+| Error | Stop. Verify the name and review inconsistent data with the workspace owner. |
+
+For a chronological review, omit `--request`. Each page contains up to 25 entries ordered by revision. Pass a non-null `next_after` as `--after REVISION` on the next call. Each call reads a fresh snapshot. Later notes can appear on later pages.
+
+The response separates the writer's current `status` and workspace `paused` flag from each note's `state`. Each entry carries the original receipt fields including Unix seconds in `at`. No title or note body is returned. Names, request IDs, timestamps and revision gaps can still reveal activity. Treat this as private operator data. The command cross-checks local event identities and receipt metadata. It cannot prove the original text, remote delivery or who controlled the process.
+
 ## Test a named consumer
 
 <!-- walkthrough -->
@@ -150,3 +240,17 @@ Before retrying, Dailies checks the publication hold, cursor and source page.
 A change stops the retry. Inspect the current scope and incident status before
 restarting. A pause cannot recall data already delivered or cancel a process
 already running. Stop older workers separately.
+
+## Pause one named hook
+
+Use this when one outbound consumer needs review and the others should keep working. Check `dailies sharing --help` for `--hook` first. Stop older workers and upgrade them before relying on the pause. Older versions do not enforce it.
+
+1. Check the subscription and its filters with `dailies receipt build-log --json`.
+2. Run `dailies sharing pause --hook build-log` outside an assistant session. Save the returned pause ID. The name must already exist.
+3. Inspect `dailies sharing status --hook build-log --json`. In `dailies.hook-pauses.v1`, `active` counts open holds on this subscription and `workspace_pauses` counts global holds. Either makes publication unavailable. The protected workspace setting disables publication independently.
+4. Review the consumer and any work already sent. Run `dailies sharing history --hook build-log` for local operator labels, pause IDs and release times. Labels are self-reported.
+5. After approval, use `dailies sharing resume PAUSE_ID --hook build-log` for each relevant ID. Recheck status before manually restarting the consumer with its original filters. Releasing a pause does not run anything.
+
+The checkpoint stays in place while a subscription is stopped. A worker checks before sending each page and retrying. Even a pause released during retry backoff stops that worker. A page containing only filtered events is checked again before its checkpoint commits. An invocation that has already passed its check may still run and acknowledge its page. Failed attempts can have downstream effects. Reconcile those effects before retrying.
+
+This control covers only that exact local subscription name. Other names, exported files, assistant callbacks and readers with direct database access are outside its scope. For a broader incident, [pause publication across the workspace](recovery.md#pause-publication). Inspect the restored holds before resuming a backup. Changes made after the backup are absent from that copy.

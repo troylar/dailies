@@ -5,6 +5,7 @@ import sqlite3
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from . import (
@@ -99,6 +100,10 @@ class Store:
             "CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, feature TEXT NOT NULL, event TEXT NOT NULL)"
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS by_feature ON events(feature,seq)")
+
+        # Keep the latest shift lookup sparse even on large activity histories.
+        self.db.execute("""CREATE INDEX IF NOT EXISTS shift_events ON events(feature,seq)
+                        WHERE instr(event,'"shift"')>0""")
 
         if schema < SCHEMA_VERSION:
             # Upgrade under the writer lock. Keep existing v3 feature projections intact.
@@ -265,7 +270,7 @@ class Store:
         for task in detail["tasks"]:
             task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
 
-    def write(self, key, action, actor, now=None, **data):
+    def write(self, key, action, actor, now=None, *, writer_request=None, **data):
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
         require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
         privacy.screen((key, actor, self.origin), "issue identity")
@@ -283,6 +288,11 @@ class Store:
             data["add"] = artifacts.prepare(data["add"])
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if writer_request is not None:
+                require(action == "note" and writer_request.feature == key, "Invalid writer target.")
+                now = self.clock()
+                if receipt := writer_request.authorize(self, now, data):
+                    return [receipt]
             feature = self.read(key)
             feature.origin = self.origin
             if self.binding:
@@ -440,6 +450,8 @@ class Store:
                 changes[0].update(planning=True, detail="Roadmap updated")
             else:
                 changes = feature.change(action, t, actor, **data)
+            if action == "result" and changes[0]["kind"] == "note":
+                action = "note"
             if action == "note":
                 changes[0]["nonce"] = uuid.uuid4().hex
             if action == "plan" and defaults:
@@ -483,6 +495,8 @@ class Store:
                 # Resolve under the same writer lock. Another client may append
                 # immediately after commit, before the CLI prints a receipt.
                 uid = withdrawals.identity(withdrawals.source(self.db), seq, key, changes[0])
+                if writer_request is not None:
+                    return [writer_request.record(self.db, seq, uid, t)]
                 return [dict(changes[0], note=uid)]
             if action == "decision" and data.get("redact"):
                 withdrawals.receipt(self.db, "decision", data["redact"])
@@ -553,12 +567,24 @@ class Store:
             )
             return seq
 
-    def acknowledge(self, name: str, after: int, seq: int, *, accepted: tuple[int, ...] = ()) -> None:
+    def acknowledge(
+        self,
+        name: str,
+        after: int,
+        seq: int,
+        *,
+        accepted: tuple[int, ...] = (),
+        check_scan: Callable[[], None] | None = None,
+    ) -> None:
         with self.db:
             update = self.db.execute(
                 "UPDATE hook_cursors SET seq=? WHERE name=? AND seq=?", (seq, name, after)
             )
             require(update.rowcount == 1, "Hook checkpoint changed. Run only one worker per name.")
+            # The cursor write holds the writer lock. Roll it back if a pause
+            # arrived while scanning a page without an external invocation.
+            if check_scan is not None:
+                check_scan()
             if accepted:
                 hook_scope.ensure_acceptances(self.db)
                 self.db.executemany(

@@ -725,7 +725,7 @@ function openInbox() {
         ${report.items.map(item=>`<article>
           <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
           <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
-          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.message?"Open reply":"Task #"+item.task}</small>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
           ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
         </article>`).join("")||"<p>No items in this view.</p>"}
         <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
@@ -1129,16 +1129,19 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
-function previewPlan(key) {
+function previewPlan(key, fromShift=false) {
   const dialog = document.createElement("dialog");
   dialog.id = "plan-draft";
   dialog.setAttribute("aria-labelledby", "draft-title");
   dialog.innerHTML = `<button class="text-action" id="close-plan">Close</button>
-    <h2 id="draft-title">Local handoff draft</h2>
-    <p>Review names before sharing. Notes, session text and custom fields are omitted. No message is sent.</p>
+    <h2 id="draft-title">${fromShift ? "Handoff review" : "Local handoff draft"}</h2>
+    <p>${fromShift ? esc(key) + " · Local only. Reviewing this plan leaves ownership unchanged." :
+      "Review names before sharing. Notes, session text and custom fields are omitted. No message is sent."}</p>
+    <section id="shift-action" hidden></section>
     <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
     <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
     <div><button class="text-action" id="compare-plan">Compare pin</button>
+    ${fromShift ? '<button class="text-action" id="sent-plan">Review sent plan</button>' : ''}
     <button class="text-action" id="latest-plan">Use current plan</button></div>
     <p role="status"></p><pre></pre>`;
   document.body.append(dialog);
@@ -1146,15 +1149,17 @@ function previewPlan(key) {
   const message = dialog.querySelector("[role=status]");
   const plan = dialog.querySelector("#plan-draft > pre");
   const shift = dialog.querySelector("#local-shift");
+  const action = dialog.querySelector("#shift-action");
   let job;
-  async function read(value) {
+  async function read(value, reviewShift=false) {
     job?.abort();
     const request = new AbortController();
     job = request;
-    shift.hidden=true;
+    action.hidden=shift.hidden=true;
     shift.querySelector("pre").textContent="";
     const params = new URLSearchParams({view:"handoff",key});
     if (value) params.set("pin",value);
+    if (reviewShift) params.set("shift","1");
     plan.textContent = "";
     message.textContent = "Reading local plan…";
     try {
@@ -1165,6 +1170,13 @@ function previewPlan(key) {
       const state = preview.shift?.current;
       shift.hidden = !state;
       if (state) {
+        if (fromShift) {
+          const text = state.message || state.next_action;
+          action.innerHTML=`<strong>${esc(preview.shift_action)}</strong>
+            ${preview.shift_next ? `<p>${esc(text)}</p><small>Next · ${esc(preview.shift_next)} · </small>` : " "}
+            <small>Owner · ${esc(state.owner)}</small>`;
+          action.hidden=false;
+        }
         shift.querySelector("pre").textContent = [
           "Local labels · no message sent",
           "Accountable owner · " + state.owner,
@@ -1181,18 +1193,23 @@ function previewPlan(key) {
       if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
     }
   }
-  dialog.onclose = () => { job?.abort(); dialog.remove(); };
+  dialog.onclose = () => {
+    job?.abort();
+    dialog.remove();
+    if (fromShift) document.querySelector("#preview-plan")?.focus();
+  };
   dialog.querySelector("#close-plan").onclick = () => dialog.close();
   dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  if (fromShift) dialog.querySelector("#sent-plan").onclick = () => read("",true);
   dialog.querySelector("#latest-plan").onclick = () => read("");
   pin.oninput = () => {
     job?.abort();
     plan.textContent = "";
-    shift.hidden=true;
+    action.hidden=shift.hidden=true;
     message.textContent = "Compare this pin to load its plan.";
   };
   dialog.showModal();
-  read("");
+  read("",fromShift);
 }
 function resumeBrief(r) {
   if (!r) return "";
@@ -1203,10 +1220,11 @@ function resumeBrief(r) {
   return `<section class="resume-brief" aria-label="Resume summary">
     <div><b>${esc(r.label)}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
     ${request.count ? `<small>${esc(request.task)} · ${esc(request.sender)} · since ${esc(when(request.oldest))}</small>` : ""}
+    ${r.partial ? updateEvidence(r.partial, "resume-partial") : ""}
     <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
     <div><b>Last recorded result ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}</b>
       ${result ? `${updateEvidence(outcome ? result.subject : result.outcome + " · " + result.subject, "resume-outcome")}<small>${esc(when(result.at))} · ${esc(result.by)}</small>`
-        : "<span>No recorded test, workflow or review result</span>"}
+        : r.partial ? "<span>No final result yet</span>" : "<span>No recorded test, workflow or review result</span>"}
       ${r.heads.length ? `<details data-evidence="resume-heads">
         <summary data-evidence-toggle="resume-heads">Recorded PR revisions (${r.heads.length})</summary>
         ${r.heads.map(p => `<small>${esc(p.ref)} @ <code>${esc(p.head.slice(0,12))}</code></small>`).join("")}
@@ -1237,9 +1255,9 @@ function pickup(issue) {
         "pickup-wait-"+t.id+"-"+w.start));
       lines.push(["Waiting on " + (w.on || "unassigned"), "#" + t.id, w.reason, "since " + when(w.start)].join(" · "));
     } else if (t.status === "stale") {
-      rows.push(updateRow({label:"Confirm before resuming", title:"#"+t.id+" "+t.name, actor:t.actor,
-        origin:t.origin, at:t.started ?? issue.updated}, "pickup-task-"+t.id));
-      lines.push("Confirm before resuming · #" + t.id + " " + t.name + " · " + t.actor);
+      rows.push(updateRow({label:"Timer expired · Confirm before resuming", title:"#"+t.id+" "+t.name, actor:t.actor,
+        origin:t.origin, at:t.expires}, "pickup-task-"+t.id));
+      lines.push("Confirm before resuming · #" + t.id + " " + t.name + " · " + t.actor + " · timer expired " + when(t.expires));
     }
   }
   for (const event of highlights) {
@@ -1257,6 +1275,35 @@ function pickup(issue) {
     <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
 }
+function currentWork(issue) {
+  if (["paused","delivered"].includes(issue.status)) return "";
+  const live = [], quiet = [];
+  for (const step of issue.steps) (step.stale ? quiet : live).push(step);
+  for (const task of issue.tasks) {
+    if (task.status === "active") live.push(task);
+    if (task.status === "stale") quiet.push(task);
+  }
+  function row(item, running) {
+    const owner = [...new Set([item.user,item.actor].filter(Boolean))].join(" / ");
+    const context = [item.lane || "Task #" + item.id,owner].filter(Boolean).join(" · ");
+    const until = Math.max(0,item.expires - issue.at);
+    const timing = running ? stopwatch(item.seconds,true,until)
+      : item.lane ? "Last report " + instant(item.last) : "Timer expired " + instant(item.expires);
+    return `<li><div>${esc(item.name)}<small>${esc(context)}</small></div><div>${timing}</div></li>`;
+  }
+  function group(items, running) {
+    if (!items.length) return "";
+    const key = running ? "work-live" : "work-quiet";
+    const label = running ? "In progress" : "Check status";
+    const list = entries => "<ul>" + entries.map(item=>row(item,running)).join("") + "</ul>";
+    return `<div class="now work-timers ${running ? "" : "quiet"}">
+      <strong>${running ? liveMark : icon("clock")}${label}</strong>
+      <div>${list(items.slice(0,3))}
+      ${items.length > 3 ? `<details data-evidence="${key}"><summary data-evidence-toggle="${key}">${items.length-3} more ${running ? "running" : "to check"}</summary>${list(items.slice(3))}</details>` : ""}
+      </div></div>`;
+  }
+  return group(live,true) + group(quiet,false);
+}
 function summary(issue) {
   const number = pct(issue);
   const estimate = issue.eta
@@ -1269,17 +1316,7 @@ function summary(issue) {
       <p>${issue.done} of ${issue.total} done <b>·</b> ${issue.left} left</p>
       <div class="estimate" title="${esc(issue.reason)}">${icon("clock")}${estimate.length ? [...new Set(estimate)].join(" – ") + " est. left" : duration(issue.times.elapsed) + " elapsed"}</div>
     </div>${chart(issue)}
-    ${
-      issue.status === "active" && issue.working.length
-        ? `<div class="now">
-      ${liveMark}<strong>In progress</strong><span>${issue.working.map(esc).join(" · ")}</span>
-      <small>${issue.steps
-        .filter((step) => !step.stale)
-        .map((step) => esc(step.actor) + " · " + duration(step.seconds))
-        .join(", ")}</small>
-    </div>`
-        : ""
-    }
+    ${currentWork(issue)}
     ${attentionBar(issue)}
   </section>`;
 }
@@ -1308,6 +1345,21 @@ function timerText(n) {
     (sec >= 60 ? Math.floor(sec/60)%60 + "m " : "") + sec%60 + "s";
 }
 let snapshotTick = performance.now();
+let timerRefresh = Infinity;
+// An unchanged event revision can outlive a timer. Revalidate once at the
+// earliest cutoff, using server-relative time rather than the device clock.
+function nextTimerRefresh(snapshot) {
+  const issue = snapshot.issue;
+  if (!issue || snapshot.demo || ["paused","delivered"].includes(issue.status)) return Infinity;
+  let deadline = Infinity;
+  for (const step of issue.steps) {
+    if (!step.stale) deadline = Math.min(deadline, step.expires);
+  }
+  for (const task of issue.tasks) {
+    if (task.status === "active") deadline = Math.min(deadline, task.expires);
+  }
+  return snapshotTick + (deadline - issue.at) * 1000;
+}
 function stopwatch(seconds, live = false, cap = Infinity) {
   const attrs = live && !data.demo && !window.dailiesSnapshot
     ? ` data-clock="${seconds}" data-limit="${cap}" data-tick="${snapshotTick}"` : "";
@@ -1431,6 +1483,7 @@ function taskRow(t, scoped, indent) {
   const clock = [];
   if (t.started != null) clock.push("Task started "+instant(t.started));
   else if (t.finished != null) clock.push("Start not recorded");
+  if (t.status === "stale") clock.push("Timer expired "+instant(t.expires));
   if (paused) clock.push("Paused "+instant(t.paused_at));
   if (t.finished != null) clock.push("Finished "+instant(t.finished));
   const actions = [];
@@ -1756,7 +1809,7 @@ function hierarchyItem(item, role) {
 
 function dependencyView(graph) {
   if (!graph) return "";
-  const {needs,blocks,count,limit,offset} = graph;
+  const {needs,impact,limit,offset} = graph;
   const jump = key => `<button class="text-action" data-key="${esc(key)}" data-cross-project data-issue-project="">${esc(key)}</button>`;
   const compact = ref => ref.replace("https://github.com/","").replace("/issues/","#").replace("https://","").replace("/browse/"," / ");
   const target = row => row.local ? jump(row.local) : row.target.startsWith("https://")
@@ -1766,12 +1819,26 @@ function dependencyView(graph) {
     ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
       <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
       ${row.requirements ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small></li>`).join("")}</ul>` : ""}
+      ${(row.ambiguous_refs || []).map(ref=>`<div><small>Ambiguous team report ignored · ${esc(compact(ref))}</small></div>`).join("")}
       ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
       </div>`).join("")}
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
-    <h2>Blocks · ${count}</h2>${blocks.map(jump).join(" ")}
-    ${count>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous blockers</button>
-      <button data-dependency-page="${offset+limit}" ${offset+limit<count?"":"disabled"}>More blockers</button></div>` : ""}
+    <h2 tabindex="-1" id="dependent-heading">Blocks · ${impact.total}</h2>
+    <small>${impact.direct} direct · ${impact.indirect} indirect across local projects</small>
+    ${impact.total ? '<p class="quiet">Task progress belongs to each dependent. Check its requirements separately.</p>' : ""}
+    ${impact.items.map(item => `<div>
+      <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
+      <div class="dependency-status"><small>${esc(item.project)}</small>
+        ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
+        <small>${item.total ? `${item.done} of ${item.total} ${item.total === 1 ? "task" : "tasks"} done` : "No tasks planned"}</small>
+        ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
+      </div>
+      <div class="dependency-requirements">
+        <small>Needs from ${esc(item.via)}</small>
+        ${item.conditions.map(condition=>`<div>${esc(condition)}</div>`).join("")}
+      </div></div>`).join("")}
+    ${impact.total>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous issues</button>
+      <button data-dependency-page="${offset+limit}" ${offset+limit<impact.total?"":"disabled"}>More issues</button></div>` : ""}
     </section>`;
 }
 
@@ -1969,6 +2036,28 @@ function watchRange(values) {
   return esc(low === high ? low : low + "–" + high);
 }
 
+function watchImpact(impact, id) {
+  if (!impact || (!impact.ranking.length && !impact.cycles.length)) return "";
+  const {ranking, cycles} = impact, first = ranking[0];
+  const count = first?.affected.length;
+  const leaders = ranking.filter(row => row.affected.length === count);
+  const headline = cycles.length ? "Review cycles · " + cycles.map(esc).join(", ") :
+    (leaders.length > 1 ? leaders.length + " tied" : esc(first.key)) + " · " +
+    count + (count === 1 ? " issue affected" : " issues affected") + (leaders.length > 1 ? " each" : "");
+  return `<details class="watch-impact" ${document.getElementById(id)?.parentElement.open ? "open" : ""}>
+    <summary id="${id}">Dependency impact<span class="${cycles.length ? "cycle" : ""}">${headline}</span></summary>
+    <small>Links between unfinished issues in this selection. Confirm conditions before treating them as blockers.</small>
+    <ol>${ranking.map(({key, direct, affected}) => {
+      const indirect = affected.filter(issue => !direct.includes(issue));
+      return `<li><div class="impact-title"><b>${esc(key)}</b>
+          <span aria-hidden="true">${affected.map((_, n) => n < direct.length ? "<i></i>" : "<i class=indirect></i>").join("")}</span>
+          ${affected.length} affected</div>
+        <small>${direct.length} direct · ${esc(direct.join(", "))}</small>
+        ${indirect.length ? `<small>${indirect.length} indirect · ${esc(indirect.join(", "))}</small>` : ""}</li>`;
+    }).join("")}</ol>
+  </details>`;
+}
+
 function watchOrder(order, toggleId = "order-toggle") {
   if (!order) return "";
   const problems = Object.entries(order.problems);
@@ -1984,7 +2073,8 @@ function watchOrder(order, toggleId = "order-toggle") {
       <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>
       <ul>${lines.map(line => `<li>${line}</li>`).join("")}</ul>
       <small>Task order only. Confirm conditions and delivery separately.</small>
-    </details></div>`;
+    </details>
+    ${watchImpact(order.impact, toggleId+"-impact")}</div>`;
 }
 
 function watchTiming(watch) {
@@ -2268,6 +2358,30 @@ let teamSearch = "";
 if (view === "team") projectName = "";
 const openReports = new Set();
 
+function teamCount(n, noun) {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+function teamNotices(messages, encrypted) {
+  const excluded = [];
+  const alerts = [];
+  for (const message of messages) {
+    const match = encrypted && /^Current encrypted snapshot is unavailable to this recipient · ([0-9a-f-]{36})$/i.exec(message);
+    if (match) excluded.push(match[1]);
+    else alerts.push(`<p class="attention">${esc(message)}</p>`);
+  }
+  if (excluded.length) {
+    const open = $("#team-excluded")?.open;
+    alerts.push(`<details id="team-excluded" ${open ? "open" : ""}>
+      <summary id="team-excluded-toggle">${teamCount(excluded.length, "report")} excluded from totals</summary>
+      <p>Your key can’t open ${excluded.length === 1 ? "this report" : "these reports"}. If you expected access, confirm the recipient list with the publisher.</p>
+      <small>Publisher IDs</small>
+      <ul>${excluded.map(id => `<li><code>${esc(id)}</code></li>`).join("")}</ul>
+    </details>`);
+  }
+  return { html: alerts.join(""), excluded: excluded.length };
+}
+
 function teamSidebar(board) {
   $("#count").textContent = board.count;
   $("#project").innerHTML = '<option value="">All projects</option>' +
@@ -2276,7 +2390,7 @@ function teamSidebar(board) {
   const sources = board.sources.map((source) => `<button class="issue" data-person="${esc(source.owner)}"
     aria-current="${teamPerson === source.owner}">
     <span class="issue-info"><strong>${esc(source.owner)}</strong>
-      <span class="mini">${source.count} items</span></span>
+      <span class="mini">${teamCount(source.count, "item")}</span></span>
     <small class="${source.stale ? "attention" : ""}">${source.stale ? "Stale · " : ""}Published ${esc(date(source.published))} · ${esc(time(source.published))}</small>
   </button>`).join("");
   $("#list").innerHTML = `<section><h3>Contributors</h3>
@@ -2287,8 +2401,8 @@ function teamSidebar(board) {
 
 function teamReport(record) {
   return `<div class="team-report"><div><strong>${esc(record.owner)}</strong>
-    <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${record.total} own tasks</span>
-    <span>${esc(record.status)}${record.blockers ? " · " + record.blockers + " blockers" : ""}
+    <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${teamCount(record.total, "own task")}</span>
+    <span>${esc(record.status)}${record.blockers ? " · " + teamCount(record.blockers, "blocker") : ""}
       ${record.working.map((activity) => " · " + esc(activity)).join("")}</span>
     <small>Updated ${esc(date(record.updated))} ${esc(time(record.updated))} · Published ${esc(date(record.published))} ${esc(time(record.published))} · Revision ${record.revision}</small>
     ${record.pr_updated != null ? `<small>Last PR update ${esc(date(record.pr_updated))} ${esc(time(record.pr_updated))}</small>` : ""}
@@ -2331,10 +2445,12 @@ function teamWorkspace(board) {
   teamSidebar(board);
   const totals = board.totals;
   const filters = [teamProject, teamPerson, teamSearch].filter(Boolean);
-  const warnings = board.warnings.map((msg) => `<p class="attention">${esc(msg)}</p>`).join("");
+  const notices = teamNotices(board.warnings, data.encrypted);
   const incomplete = totals.disputed
     ? `<p class="attention">Totals exclude ${totals.disputed} disputed progress ${totals.disputed === 1 ? "report" : "reports"}. Expand the rows marked Review.</p>` : "";
-  const empty = data.configured ? "No published work matches this view." :
+  const empty = notices.excluded && !board.sources.length
+    ? "No reports available with this key. Check the recipient list with your team."
+    : data.configured ? "No published work matches this view." :
     "Open a shared folder with dailies web --team-folder DIR.";
   $("#detail").innerHTML = `<section class="team-board">
     <div class="overview-heading"><h1>Team progress</h1>
@@ -2342,13 +2458,13 @@ function teamWorkspace(board) {
       ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
         `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
     </select></label>
-    <p>${board.count} items · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    <p>${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
     ${data.encrypted ? '<p class="quiet">Encrypted snapshots required</p>' : data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
-    ${warnings}${incomplete}
+    ${notices.html}${incomplete}
     ${board.items.length ? `<section class="team-total">
-      <div><strong>${totals.done} of ${totals.total} tasks complete</strong>
+      <div><strong>${totals.done} of ${teamCount(totals.total, "task")} complete</strong>
         <span>${totals.total - totals.done} remaining</span></div>
       ${totals.total ? `<progress aria-label="Team task progress" max="${totals.total}" value="${totals.done}"></progress>` : ""}
     </section>
@@ -2589,6 +2705,7 @@ function render() {
   showPanel();
 }
 function taskViewKey() {
+  if (data?.forecast) return "forecast:" + data.forecast.key;
   const issue = $("#detail").dataset.issue;
   return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
 }
@@ -2630,20 +2747,25 @@ async function load(force = false) {
   if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
   const headers = { "X-Dailies": "1" };
-  if (!force && query === lastQuery && cachedTag) headers["If-None-Match"] = cachedTag;
+  if (!force && query === lastQuery && cachedTag && performance.now() <= timerRefresh)
+    headers["If-None-Match"] = cachedTag;
   try {
     const transport = window.dailiesSnapshot || fetch;
     const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
     if (response.status !== 304) {
       const next = await response.json();
       if (!response.ok) throw new Error(next.error);
+      const oldScope = taskViewKey();
       data = next;
       snapshotTick = performance.now();
+      timerRefresh = nextTimerRefresh(next);
       $("#my-waits").hidden=true;
       if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
+      const inBrowser = workBrowser.contains(focus);
+      const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
       const focusAttribute = [...disclosureFocus, "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
@@ -2651,7 +2773,6 @@ async function load(force = false) {
       const focusId = focus.id;
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
       const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
-      const oldScope = taskViewKey();
       render();
       const sameScope = oldScope && oldScope === taskViewKey();
       if (sameScope) {
@@ -2662,9 +2783,12 @@ async function load(force = false) {
         [...document.querySelectorAll("[" + focusAttribute + "]")]
           .find((b) => b.getAttribute(focusAttribute) === restore)
           ?.focus({ preventScroll: true });
+      } else if (onHeading && sameScope) {
+        focusWorkHeading();
       } else if (focusId) {
         document.getElementById(focusId)?.focus({ preventScroll: true });
       }
+      if (inBrowser && document.activeElement === document.body) $("#search").focus();
     }
     startUpdateChecks();
     firstLook();
@@ -2725,9 +2849,78 @@ document.addEventListener("change", async (event) => {
     $("#issue-priority")?.setAttribute("aria-busy", "false");
   }
 });
+const compactBrowser = matchMedia("(max-width: 970px)");
+const workBrowser = $("#sidebar");
+let browserOpener = null;
+// The detail pane is replaced during polling. Only restore a unique match
+// in the original scope, never a different task at the same list position.
+function refreshedOpener(element) {
+  if (element.id) return document.getElementById(element.id);
+  const identity = Object.entries(element.dataset);
+  const href = element.getAttribute("href");
+  if (!identity.length && !href) return null;
+  const matches = [...$("#detail").querySelectorAll("button,a[href],summary,input,select")]
+    .filter(candidate => candidate.tagName === element.tagName &&
+      candidate.getAttribute("href") === href &&
+      identity.every(([key, value]) => candidate.dataset[key] === value));
+  return matches.length === 1 ? matches[0] : null;
+}
 function drawer(open) {
+  const menu = $("#menu");
+  const wasOpen = document.body.classList.contains("browse");
+  if (open && !compactBrowser.matches) {
+    $("#search").focus();
+    return;
+  }
+  if (open && !wasOpen) {
+    const element = document.activeElement;
+    browserOpener = {element, scope: taskViewKey(), heading: element.matches("#detail h1")};
+    firstVisit = null;
+  }
   document.body.classList.toggle("browse", open);
-  if (open) $("#search").focus();
+  menu.setAttribute("aria-expanded", String(open));
+  workBrowser.setAttribute("role", open ? "dialog" : "complementary");
+  if (open) workBrowser.setAttribute("aria-modal","true");
+  else workBrowser.removeAttribute("aria-modal");
+  $("header").inert = $("main").inert = open;
+  if (open) {
+    $("#search").focus();
+  } else if (wasOpen) {
+    if (compactBrowser.matches) {
+      const {element, scope, heading} = browserOpener;
+      let opener = element;
+      if (!element.isConnected && scope && scope === taskViewKey()) {
+        opener = heading ? $("#detail h1") : refreshedOpener(element);
+        if (heading && opener) opener.tabIndex = -1;
+      }
+      opener?.focus({preventScroll:true});
+      if (document.activeElement !== opener || opener === document.body) menu.focus({preventScroll:true});
+    } else if (document.activeElement === document.body || document.activeElement === $("#dismiss")) {
+      $("#search").focus();
+    }
+    browserOpener = null;
+  }
+}
+compactBrowser.addEventListener("change", () => {
+  if (!compactBrowser.matches) drawer(false);
+  else if (workBrowser.contains(document.activeElement)) $("#menu").focus();
+});
+workBrowser.addEventListener("keydown", event => {
+  if (event.key !== "Tab" || !document.body.classList.contains("browse")) return;
+  const controls = [...workBrowser.querySelectorAll("button,input,select,a[href]")]
+    .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+  const first = controls[0], last = controls.at(-1);
+  if (event.shiftKey ? event.target === first : event.target === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+});
+function focusWorkHeading() {
+  const heading = $("#detail h1");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+  }
 }
 function filter() {
   if (view === "team") teamSearch = $("#search").value;
@@ -2861,7 +3054,6 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (tourIndex >= 0) visitChapter(-1);
     drawer(true);
-    $("#search").focus();
   }
   if (e.key === "Escape") {
     if ($("#search").value) {
@@ -3105,14 +3297,15 @@ document.addEventListener("click", async (e) => {
     } else {
       view = "work";
     }
+    const fromBrowser = workBrowser.contains(button) && document.body.classList.contains("browse");
     setSelection(d.key, fromMilestone);
     drawer(false);
     window.scrollTo(0, 0);
     await load();
-    if (fromMilestone && view === "work" && selected === d.key) {
-      const title = $("#detail h1");
-      if (title) { title.tabIndex = -1; title.focus({preventScroll:true}); }
-    }
+    const openedIssue = view === "work" && data?.issue?.key === d.key;
+    const openedForecast = view === "forecast" && data?.forecast?.key === d.key;
+    if (selected === d.key && ((fromBrowser && (openedIssue || openedForecast)) ||
+        (openedIssue && (fromMilestone || button.closest(".dependency-list"))))) focusWorkHeading();
   }
   if (d.page) {
     page += Number(d.page);
@@ -3138,7 +3331,9 @@ document.addEventListener("click", async (e) => {
   }
   if (d.dependencyPage) {
     dependencyOffset = Number(d.dependencyPage);
-    load();
+    const issueKey = selected;
+    await load();
+    if (selected === issueKey && tab === "Hierarchy") $("#dependent-heading")?.focus();
   }
   if (d.tab) {
     tab = d.tab;
@@ -3222,7 +3417,8 @@ load().then(()=>{
     row?.focus();
     row?.scrollIntoView({block:"center"});
   }
-  if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
+  if(route.get("shift")==="1" && data?.issue?.handoffPreview && route.get("issue")===data.issue.key) previewPlan(data.issue.key,true);
+  else if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
   setInterval(checkInbox, 30000);

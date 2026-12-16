@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, rollouts, team, team_view, web
+from dailies import cli, rollouts, sharing, team, team_view, web
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -198,6 +198,86 @@ class TeamTests(unittest.TestCase):
         with patch.object(team_view, "PAGE_SIZE", 2):
             self.assertTrue(self.board()["more"])
             self.assertEqual(self.board(page=99)["page"], 1)
+
+    def test_unreadable_publication_cannot_be_overwritten(self):
+        self.share()
+        stale = self.tracker("old")
+        self.a.db.backup(stale.db)
+        self.a.write("X", "add", "Riley", name="New scope")
+        newest = self.share()
+        previous = {path: path.read_bytes() for path in self.path.iterdir()}
+        read = team.read_bundle
+
+        def unavailable(path):
+            if path == newest:
+                raise PermissionError("sync pending")
+            return read(path)
+
+        with patch.object(team, "read_bundle", side_effect=unavailable):
+            for writer in (stale, self.a):
+                with self.assertRaisesRegex(Error, "Cannot read"):
+                    self.share(writer)
+        with (
+            patch.object(Path, "iterdir", side_effect=PermissionError),
+            self.assertRaisesRegex(Error, "Cannot list"),
+        ):
+            self.share()
+        self.assertEqual(previous, {path: path.read_bytes() for path in self.path.iterdir()})
+        with self.assertRaisesRegex(Error, "newer copy"):
+            self.share(stale)
+        self.assertEqual(team.read_file(self.share())["revision"], 3)
+
+    def test_reservation_preserves_the_previous_generation(self):
+        first = self.share()
+        original = first.read_bytes()
+        with patch.object(team.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+            self.share()
+        latest = self.share()
+        self.assertEqual(team.read_file(latest)["revision"], 4)
+        self.assertEqual(first.read_bytes(), original)
+        alternate = self.base / "alternate"
+        alternate.mkdir()
+        self.assertEqual(team.publish(self.a, alternate, ["Portal"], "Riley")["revision"], 5)
+        self.assertEqual(team.read_file(self.share())["revision"], 7)
+        self.assertEqual(team.read_file(latest)["revision"], 4)
+
+    def test_concurrent_commit_invalidates_the_prepared_report(self):
+        other = Store(self.base / "A", clock=lambda: NOW)
+        self.addCleanup(other.db.close)
+
+        class Connection:
+            def __getattr__(_, key):
+                return getattr(original, key)
+
+            def __enter__(_):
+                return original.__enter__()
+
+            def __exit__(_, *args):
+                return original.__exit__(*args)
+
+            def commit(_):
+                original.commit()
+                change()
+
+        original = self.a.db
+
+        def edit():
+            other.write("X", "add", "Riley", name="Late change")
+
+        def pause():
+            with other.db:
+                sharing.pause(other, "Hold", "Riley")
+
+        for change, message in [(edit, "Tracker changed"), (pause, "Publication paused")]:
+            with patch.object(self.a, "db", Connection()), self.assertRaisesRegex(Error, message):
+                self.share()
+            self.assertEqual(list(self.path.iterdir()), [])
+            if change == edit:
+                report = team.read_file(self.share())
+                child = next(issue for issue in report["issues"] if issue["key"] == "X")
+                self.assertEqual(child["total"], 2)
+                for path in self.path.iterdir():
+                    path.unlink()
 
     def test_validation_and_publication_failure_preserve_prior_data(self):
         with self.assertRaises(Error):

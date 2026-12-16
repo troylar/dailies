@@ -30,6 +30,11 @@ def register(profile, inbox):
         "--revision", type=int, help="current profile revision, required to change settings"
     )
     profile.add_argument("--reset", action="store_true", help="clear personal settings and the saved photo")
+    profile.add_argument(
+        "--preview",
+        action="store_true",
+        help="preview --photo or --gravatar without saving (JSON includes the thumbnail)",
+    )
     images = profile.add_mutually_exclusive_group()
     images.add_argument(
         "--photo", metavar="FILE", help="import a local JPEG or PNG in a protected workspace"
@@ -45,6 +50,8 @@ def register(profile, inbox):
 
 
 def writing(action, opts):
+    if opts.get("preview"):
+        return False
     keys = (
         ("name", "role", "zone", "quiet", "revision")
         if action == "profile"
@@ -140,6 +147,27 @@ def sources(db):
         json_extract(r.value,'$.start') at,json_extract(r.value,'$.task') task,NULL message,
         coalesce(nullif(json_extract(r.value,'$.user'),''),json_extract(r.value,'$.actor')) author,json_extract(r.value,'$.reason') subject
         FROM summaries s,json_each(s.body,'$.requests') r WHERE mine(json_extract(r.value,'$.on'))"""
+    # Select the last receipt *before* filtering by participant. A reassignment
+    # or terminal step must retire the old alert, including on pre-index stores.
+    sql += """
+        UNION ALL SELECT 'needs-you',e.feature,item_id('shift',e.feature,json_extract(e.event,'$.payload.receipt')),
+          json_extract(e.event,'$.at'),NULL,NULL,
+          CASE WHEN action IN ('clarify','return') THEN recipient ELSE sender END,
+          shift_prompt(action,mode)
+        FROM (
+          SELECT e.feature, e.event,
+            json_extract(e.event,'$.payload.operation') action,
+            json_extract(e.event,'$.payload.mode') mode,
+            json_extract(e.event,'$.payload.sender') sender,
+            json_extract(e.event,'$.payload.recipient') recipient
+          FROM events e JOIN (
+            SELECT max(seq) latest FROM events
+            WHERE instr(event,'"shift"')>0 AND json_extract(event,'$.shift')=1
+            GROUP BY feature
+          ) last_shift ON e.seq=last_shift.latest
+        ) e
+        WHERE shift_actor(action,sender,recipient)=:viewer
+        """
     if discussions.available(db):
         # One current digest per thread. A new peer reply gets a new receipt identity.
         sql += """
@@ -167,6 +195,11 @@ def query(db, viewer, now, mode="all", page=1, target=None):
         "needs-you": "category='needs-you'",
     }
     require(isinstance(mode, str) and mode in filters, "Unknown inbox filter.")
+    from .shifts import next_actor, prompt
+
+    db.create_function("shift_actor", 3, next_actor)
+
+    db.create_function("shift_prompt", 2, prompt)
     db.create_function("mine", 1, lambda name: name.casefold() == viewer.casefold())
     db.create_function("item_id", -1, digest)
     state = "SELECT a.*,0 seen,0 until FROM alerts a"
@@ -196,10 +229,12 @@ def query(db, viewer, now, mode="all", page=1, target=None):
 
     items = []
     for category, key, uid, at, task, message, author, subject, seen, until in rows[:PAGE]:
+        shift = message is None and task is None
+        target_fields = {"shift": 1} if shift else {"task": task}
         link = (
             discussions.link(message)
             if message
-            else "#" + urlencode(dict(view="work", issue=key, task=task))
+            else "#" + urlencode(dict(view="work", issue=key, **target_fields))
         )
         items.append(
             dict(
@@ -216,6 +251,7 @@ def query(db, viewer, now, mode="all", page=1, target=None):
                 read=bool(seen),
                 until=until if until > now else None,
                 link=link,
+                **({"shift": True} if shift else {}),
             )
         )
     return dict(
@@ -260,10 +296,19 @@ def update(db, viewer, now, payload):
 def command(store, action, opts, as_json):
     viewer = opts["user"]
     db, now = store.db, store.clock()
+    if opts.get("preview"):
+        require(opts["photo"] is not None or opts["gravatar"], "Choose --photo or --gravatar to preview.")
+        png = photos.candidate(store, viewer, opts)
+        if as_json:
+            print(json.dumps(photos.preview(png)))
+        else:
+            print(photos.terminal_preview(png))
+        return
     if writing(action, opts):
         if action == "profile":
             if opts["photo"] is not None or opts["gravatar"] or opts["remove_photo"]:
-                photos.command(store, viewer, opts)
+                png = photos.candidate(store, viewer, opts)
+                photos.replace(store, viewer, opts["revision"], png)
             else:
                 update(db, viewer, now, dict(opts, op="profile"))
         else:
@@ -305,6 +350,7 @@ def command(store, action, opts, as_json):
             item["local_at"],
             "·",
             item["subject"],
+            *([f"· dailies shift {item['key']}"] if item.get("shift") else []),
         )
         print(
             "Snoozed until " + item["local_until"]

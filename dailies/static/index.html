@@ -10,7 +10,7 @@
   </head>
   <body>
     <header>
-      <button id="menu" aria-label="Browse all work" data-icon="menu"></button>
+      <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-haspopup="dialog" aria-label="Browse all work" data-icon="menu"></button>
       <div class="brand">
         <svg viewBox="0 0 36 36" aria-hidden="true">
           <path
@@ -42,7 +42,7 @@
       ></button>
     </header>
     <section id="tour" hidden aria-label="Demo tour"></section>
-    <aside id="sidebar" aria-label="Work browser">
+    <div id="sidebar" role="complementary" aria-label="Work browser">
       <div class="filters">
         <div class="rail-title">
           <h2>All work <span id="count"></span></h2>
@@ -94,8 +94,8 @@
         </label>
       </div>
       <nav id="list" aria-label="Issues"></nav>
-    </aside>
-    <button id="shade" aria-label="Dismiss work browser"></button>
+    </div>
+    <div id="shade" aria-hidden="true"></div>
     <main>
       <div id="error" role="alert" hidden></div>
       <div id="sharing-pause" role="status" hidden></div>

@@ -9,27 +9,33 @@ from pathlib import Path
 
 
 def exercise(root):
+    if not __debug__:
+        raise RuntimeError("Run this check with assertions enabled.")
     title = "Résumé · Manila 東京"
     database = root / "Local data" / "día.db"
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
         HOME=str(root),
         USERPROFILE=str(root),
-        DAILIES_DB=str(database),
         DAILIES_USER="Riley",
         PYTHONUTF8="1",
     )
 
-    def run(*args, failure=False):
+    def run(*args, failure=False, db=database):
         process = subprocess.run(
-            ["dailies", *args], env=env, cwd=root, capture_output=True, encoding="utf-8", timeout=30
+            ["dailies", *args],
+            env=dict(env, DAILIES_DB=str(db)),
+            cwd=root,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=30,
         )
         if (process.returncode != 0) != failure or "Traceback" in process.stderr:
             raise RuntimeError(f"{args[0]} returned {process.returncode}: {process.stderr}")
         return process.stderr if failure else process.stdout
 
-    def read(*args):
-        return json.loads(run(*args, "--json"))
+    def read(*args, db=database):
+        return json.loads(run(*args, "--json", db=db))
 
     run("plan", "WIN-1", title, "--project", "Portal")
     assert database.is_file()
@@ -37,6 +43,16 @@ def exercise(root):
     run("start", "WIN-1", task)
     run("pause", "WIN-1", task)
     run("start", "WIN-1", task)
+    # A snapshot must recover the earlier state, even after more work is recorded.
+    backup = root / "Before completion 東京.db"
+    recovered = root / "Restored copy día.db"
+    history = read("timeline", "WIN-1")
+    active = read("show", "WIN-1")
+    assert active["tasks"][0]["status"] == "active"
+    expected = ["plan", "add", "start", "pause", "start"]
+    assert [event["kind"] for event in history["events"]] == expected
+    assert read("backup", str(backup))["result"] == "backed up"
+    snapshot = backup.read_bytes()
     run("done", "WIN-1", task)
     issue = read("show", "WIN-1")
     assert issue["title"] == title and issue["tasks"][0]["status"] == "done"
@@ -45,6 +61,26 @@ def exercise(root):
     assert read("milestones", "show", "Portal")["unassigned"]["done"] == 1
     assert "Profile ready" in run("milestones", "watch", "--demo")
     assert read("show", "WIN-1")["event_count"] == issue["event_count"]
+
+    finished_history = read("timeline", "WIN-1")
+    assert [event["kind"] for event in finished_history["events"]] == [*expected, "done"]
+    for operation in ("backup", "restore"):
+        assert "unused destination" in run(operation, str(backup), failure=True)
+    empty = root / "empty.db"
+    empty.touch()
+    assert "supported Dailies database" in run("restore", str(empty), db=recovered, failure=True)
+    assert not recovered.exists()
+    assert read("restore", str(backup), db=recovered)["result"] == "restored"
+    restored = read("show", "WIN-1", db=recovered)
+    assert restored["title"] == title and restored["tasks"][0]["status"] == "active"
+    assert restored["event_count"] == active["event_count"]
+    assert read("timeline", "WIN-1", db=recovered) == history
+    assert read("sharing", "status", db=recovered)["publication"] == "paused"
+    assert read("sharing", "status")["publication"] == "available"
+    assert read("show", "WIN-1")["tasks"][0]["status"] == "done"
+    assert read("timeline", "WIN-1") == finished_history
+    assert backup.read_bytes() == snapshot
+    print("Installed backup, overwrite refusal and recovery passed")
 
     if sys.platform == "win32":
         assert "require macOS or Linux" in run("web", "status", failure=True)

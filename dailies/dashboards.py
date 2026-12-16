@@ -259,10 +259,8 @@ def layout(db, viewer, slug, revision, views):
     return dict(id=slug, **entry, **saved)
 
 
-def remaining(store, viewer, slug, revision, now):
-    """Resolve the chosen layout and current task histories in the caller's read transaction."""
-    db = store.db
-    saved = layout(db, viewer, slug, revision, index(db, viewer))
+def scope_keys(db, saved: dict, limit: int) -> list[str]:
+    """Expand the full saved selection in the caller's snapshot, independent of pagination."""
     scope = saved["definition"]["scope"]
     if "issues" in scope:
         keys = scope["issues"]
@@ -271,17 +269,25 @@ def remaining(store, viewer, slug, revision, now):
         rows = db.execute(
             """SELECT feature, project FROM summaries
             WHERE project IN (SELECT value FROM json_each(?)) LIMIT ?""",
-            (json.dumps(projects), rollup.LIMIT + 1),
+            (json.dumps(projects), limit + 1),
         ).fetchall()
         require(
-            len(rows) <= rollup.LIMIT,
-            "More than 25 issues. Narrow the dashboard to estimate remaining work.",
+            len(rows) <= limit,
+            f"More than {limit} issues. Narrow the dashboard scope.",
         )
         require(
             {row[1] for row in rows} == set(projects),
-            "Resolve unmatched projects before estimating remaining work.",
+            "Resolve unmatched projects before checking this dashboard.",
         )
         keys = sorted(row[0] for row in rows)
+    return keys
+
+
+def remaining(store, viewer, slug, revision, now):
+    """Resolve the chosen layout and current task histories in the caller's read transaction."""
+    db = store.db
+    saved = layout(db, viewer, slug, revision, index(db, viewer))
+    keys = scope_keys(db, saved, rollup.LIMIT)
     result = rollup.watch(store, keys, now)
     result["dashboard"] = dict(id=slug, revision=saved["revision"], captured=now)
     return result

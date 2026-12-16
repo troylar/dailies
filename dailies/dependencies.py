@@ -1,7 +1,9 @@
 """Private directed requirements. Resolve only explicit, qualified identities."""
 
 import json
+import sqlite3
 from collections import defaultdict
+from itertools import islice
 
 from . import reports, team, team_checkpoints, team_view
 from .tracker import require
@@ -67,6 +69,62 @@ def reachable(edges, key):
     return visited
 
 
+def routes(reverse: dict[str, set[str]], key: str) -> dict[str, tuple[int, str]]:
+    """One shortest hop toward key per dependent, ordered by distance then key."""
+    paths = {}
+    frontier = [key]
+    distance = 0
+    while frontier:
+        distance += 1
+        layer = {}
+        for parent in frontier:
+            for child in reverse.get(parent, ()):
+                if child != key and child not in paths:
+                    # Sorted parents make shared paths deterministic across refreshes.
+                    layer.setdefault(child, (distance, parent))
+        frontier = sorted(layer)
+        paths.update((child, layer[child]) for child in frontier)
+    return paths
+
+
+def impact_page(
+    db: sqlite3.Connection,
+    paths: dict[str, tuple[int, str]],
+    upstream: set[str],
+    offset: int,
+    rows: dict,
+    aliases: dict,
+) -> list[dict]:
+    """Fetch only visible labels and counts in the same read transaction as the graph."""
+    keys = list(islice(paths, offset, offset + LIMIT))
+    if not keys:
+        return []
+    labels = {
+        k: (title, project, done, total)
+        for k, title, project, done, total in db.execute(
+            "SELECT feature,json_extract(body,'$.title'),project,"
+            "json_extract(body,'$.done'),json_extract(body,'$.total') FROM summaries WHERE feature IN ("
+            + ",".join("?" for _ in keys)
+            + ")",
+            keys,
+        )
+    }
+    return [
+        dict(
+            key=k,
+            title=labels[k][0],
+            project=labels[k][1],
+            distance=paths[k][0],
+            via=paths[k][1],
+            done=labels[k][2],
+            total=labels[k][3],
+            conditions=[condition for ref, condition in rows[k].items() if aliases[ref] == {paths[k][1]}],
+            cycle=k in upstream,
+        )
+        for k in keys
+    ]
+
+
 def revise(db, feature, *, add=None, remove=None, condition=None):
     require(bool(add) != bool(remove), "Choose one dependency change.")
     target = canonical(add or remove)
@@ -114,7 +172,8 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     require(key in rows, "Unknown issue.")
     edges = rows[key]
     forward, reverse = graph(rows, aliases)
-    downstream = reachable(reverse, key)
+    paths = routes(reverse, key)
+    downstream = paths.keys() | {key}
     upstream = reachable(forward, key)
     remote = defaultdict(list)
     ambiguous_targets = set()
@@ -146,7 +205,7 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     for target, condition in edges.items():
         candidates = aliases[target]
         local = None
-        if len(candidates) > 1 or target in ambiguous_targets:
+        if len(candidates) > 1 or (not candidates and target in ambiguous_targets):
             state = "Ambiguous"
         elif candidates:
             local = next(iter(candidates))
@@ -180,12 +239,22 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
             needs.append(node)
             if local is not None:
                 by_local[local] = node
-    blocked = sorted(reverse[key])
+        # Ambiguous reports cannot change a unique local identity or its graph.
+        if local is not None and target in ambiguous_targets:
+            by_local[local].setdefault("ambiguous_refs", []).append(target)
+    direct = len(reverse[key] - {key})
+    page = impact_page(db, paths, upstream, offset, rows, aliases)
     return dict(
         key=key,
         needs=needs,
-        blocks=blocked[offset : offset + LIMIT],
-        count=len(blocked),
+        blocks=[item["key"] for item in page if item["distance"] == 1],
+        count=direct,
+        impact=dict(
+            total=len(paths),
+            direct=direct,
+            indirect=len(paths) - direct,
+            items=page,
+        ),
         cyclic=sorted((downstream & upstream) - {key})[:LIMIT],
         offset=offset,
         limit=LIMIT,
@@ -237,6 +306,8 @@ def command(
         print(" ", row["target"], "·", row["condition"], "·", row["state"], row["local"] or "")
         for requirement in row.get("requirements", ())[1:]:
             print("   ", requirement["target"], "·", requirement["condition"])
+        for ref in row.get("ambiguous_refs", ()):
+            print("    Ambiguous team report ignored ·", ref)
         if row.get("reports"):
             print(
                 "   ",
@@ -244,7 +315,16 @@ def command(
                 "report ·" if row["reports"] == 1 else "reports ·",
                 ", ".join(row["reporters"]),
             )
-    print("Blocks ·", report["count"], *report["blocks"])
-    if offset + LIMIT < report["count"]:
+    impact = report["impact"]
+    print(f"Blocks · {impact['direct']} direct · {impact['indirect']} indirect across local projects")
+    for item in impact["items"]:
+        route = "Direct" if item["distance"] == 1 else f"{item['distance']} links via {item['via']}"
+        warning = " · Cycle" if item["cycle"] else ""
+        unit = "task" if item["total"] == 1 else "tasks"
+        progress = f"{item['done']} of {item['total']} {unit} done" if item["total"] else "No tasks planned"
+        print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning} · {progress}")
+        for condition in item["conditions"]:
+            print(f"    Needs from {item['via']} · {condition}")
+    if offset + LIMIT < impact["total"]:
         print("More · --offset", offset + LIMIT)
-    print("Review each condition separately. Dependency reports never close tasks.")
+    print("Review each condition separately. Links alone do not prove work is blocked.")

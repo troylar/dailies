@@ -101,6 +101,24 @@ class Dependencies(unittest.TestCase):
         self.assertNotIn("requirements", node)
         self.assertEqual(node["target"], "local:B")
 
+    def test_downstream_alias_conditions_and_progress(self):
+        self.add("A", "local:B")
+        self.show("A", "--add", REF, "--condition", "Confirm API <v2>")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertIn("Needs from B · Confirm API <v2>", self.show("B"))
+        self.assertIn("0 of 1 task done", self.show("B"))
+        self.local.write("A", "done", "Riley", id=1)
+        (item,) = self.read("B")["impact"]["items"]
+        self.assertEqual((item["done"], item["total"]), (1, 1))
+        self.assertIn("1 of 1 task done", self.show("B"))
+        self.local.write("A", "add", "Riley", name="Check")
+        self.assertIn("1 of 2 tasks done", self.show("B"))
+        self.assertEqual(item["conditions"], ["Confirm contract", "Confirm API <v2>"])
+        self.local.write("C", "plan", "Riley", title="Another", refs=[REF])
+        (item,) = self.read("B")["impact"]["items"]
+        self.assertEqual(item["conditions"], ["Confirm contract"])
+        self.assertNotIn("Confirm API", self.show("B"))
+
     def test_signed_dependency_evidence_requires_a_current_publisher(self):
         self.add("A", REF)
         peer = self.make(self.root / "peer.db", "Peer", [REF])
@@ -202,6 +220,33 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(node["state"], "Disputed")
         self.assertEqual(len(node["requirements"]), 3)
 
+    def test_ambiguous_team_report_keeps_local_identity_and_cycle(self):
+        self.add("A", REF)
+        peer = self.make(self.root / "peer.db", "Peer", [REF, "demo/other#2"])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        args = ("--team-folder", str(self.folder))
+        self.assertEqual(self.read("A", *args)["needs"][0]["state"], "Ambiguous")
+        self.add("B", "local:A")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        (node,) = self.read("A", *args)["needs"]
+        self.assertEqual(node["state"], "Cycle")
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
+        self.assertNotIn("ambiguous_refs", self.read()["needs"][0])
+        self.assertIn("Ambiguous team report", self.show("A", *args))
+
+    def test_ambiguous_team_report_does_not_split_grouped_conditions(self):
+        self.add("A", "local:B")
+        self.add("A", REF)
+        self.local.write("B", "link", "Riley", refs=[REF])
+        peer = self.make(self.root / "peer.db", "Peer", [REF, "demo/other#2"])
+        team.publish(peer, self.folder, ["One"], "Sam")
+        (node,) = self.read("A", "--team-folder", str(self.folder))["needs"]
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
+        self.assertEqual(node["state"], self.read()["needs"][0]["state"])
+        self.assertEqual(len(node["requirements"]), 2)
+
     def test_invalid_changes(self):
         seq = self.local.latest_sequence()
         for args in [
@@ -278,7 +323,81 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(state(), "Disputed")
         peer.write("Z", "link", "Riley", refs=["demo/test#9"])
         team.publish(peer, self.folder, ["One"], "2")
-        self.assertEqual(state(), "Ambiguous")
+        (node,) = self.read("A", "--team-folder", str(self.folder))["needs"]
+        self.assertEqual(node["state"], "Local · ready")
+        self.assertEqual(node["local"], "B")
+        self.assertEqual(node["ambiguous_refs"], [REF])
+
+    def test_cross_project_diamond_matches_web(self):
+        self.add("B", "local:A")
+        self.local.write("C", "plan", "Riley", title="Mobile", project="Three")
+        self.add("C", "local:A")
+        self.local.write("D", "plan", "Riley", title="Release", project="Four")
+        self.show("D", "--add", "local:C", "--condition", "Check mobile")
+        self.add("D", "demo/test#4")
+        self.local.write("E", "plan", "Riley", title="Review")
+        self.add("E", "local:D")
+        self.add("E", "local:A")
+        revision = self.local.latest_sequence()
+        data = self.read("A")
+        self.assertEqual(data["blocks"], ["B", "C", "E"])
+        self.assertEqual(data["count"], 3)
+        impact = data["impact"]
+        self.assertEqual([impact[k] for k in ("total", "direct", "indirect")], [4, 3, 1])
+        self.assertEqual(
+            [(r["key"], r["distance"], r["via"]) for r in impact["items"]],
+            [("B", 1, "A"), ("C", 1, "A"), ("E", 1, "A"), ("D", 2, "B")],
+        )
+        self.assertIn("D · Release · Four · 2 links via B · No tasks planned", self.show("A"))
+        self.assertEqual(impact["items"][-1]["conditions"], ["Confirm contract"])
+        self.assertNotIn("Check mobile", self.show("A"))
+        query = "view=work&key=A&dependencies=0"
+        _, tag, payload = web.view(self.path, query, None, False)
+        self.assertEqual(payload["issue"]["hierarchy"]["dependencies"], data)
+        self.assertEqual(self.local.latest_sequence(), revision)
+        self.assertEqual(self.read("A", "--offset", "100")["impact"]["items"], [])
+        self.show("D", "--remove", "demo/test#4")
+        status, _, updated = web.view(self.path, query, tag, False)
+        self.assertEqual(status, 200)
+        rerouted = updated["issue"]["hierarchy"]["dependencies"]["impact"]["items"][-1]
+        self.assertEqual((rerouted["via"], rerouted["conditions"]), ("C", ["Check mobile"]))
+        self.assertEqual(hierarchy.read(self.local, "A")["total"], 1)
+
+    def test_late_cycles_and_ambiguous_paths(self):
+        self.add("A", REF)
+        self.add("B", "local:A")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertTrue(self.read()["impact"]["items"][0]["cycle"])
+        self.assertIn("Cycle", self.show("A"))
+        self.assertEqual(self.read()["impact"]["total"], 1)
+        self.local.write("C", "plan", "Riley", title="Ambiguous", refs=[REF])
+        self.assertFalse(self.read()["impact"]["items"][0]["cycle"])
+        self.assertEqual(self.read("B")["impact"]["total"], 0)
+        self.add("C", "demo/test#45")
+        self.local.write("C", "link", "Riley", refs=["demo/test#45"])
+        graph = self.read("C")
+        self.assertEqual(graph["needs"][0]["state"], "Cycle")
+        self.assertEqual(graph["blocks"], [])
+        self.assertEqual(graph["impact"]["total"], 0)
+
+    def test_indirect_paging(self):
+        self.add("B", "local:A")
+        for n in range(25):
+            key = f"Leaf-{n:02}"
+            self.local.write(key, "plan", "Riley", title=key)
+            self.add(key, "local:B")
+        self.assertIn("--offset 24", self.show("A"))
+        page = self.read("A", "--offset", "24")
+        self.assertEqual(page["blocks"], [])
+        self.assertEqual([r["key"] for r in page["impact"]["items"]], ["Leaf-23", "Leaf-24"])
+        self.assertEqual(page["impact"]["total"], 26)
+        self.assertEqual(
+            web.view(self.path, "key=A&dependencies=24", None, False)[2]["issue"]["hierarchy"][
+                "dependencies"
+            ],
+            page,
+        )
+        self.assertNotIn("dependencies", web.view(self.path, "key=A", None, False)[2]["issue"]["hierarchy"])
 
     def test_many_blocked_and_stale_local(self):
         self.local.write("A", "start", "Riley", id=1)

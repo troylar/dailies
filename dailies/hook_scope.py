@@ -5,7 +5,21 @@ import json
 from . import privacy, withdrawals
 from .tracker import require
 
+CHANGE_SCHEMA = "dailies.change.v1"
 LIMITS = "Named hooks only. Removal unverified. Older attempts, exports and other copies may be missing."
+
+
+def decode_selector(selector: object) -> tuple[list[str], bool]:
+    """Legacy cursors contain only the kinds list. New ones bind the projection too."""
+    metadata_only = isinstance(selector, dict)
+    kinds = selector.get("kinds") if metadata_only else selector
+    require(
+        isinstance(kinds, list)
+        and all(isinstance(k, str) for k in kinds)
+        and (not metadata_only or selector == {"schema": CHANGE_SCHEMA, "kinds": kinds}),
+        "Unsupported hook selection. Check the installed version.",
+    )
+    return kinds, metadata_only
 
 
 def ensure_table(db):
@@ -81,7 +95,12 @@ def report(store, key, uid):
         for name, selection, cursor in db.execute(
             "SELECT name,selection,seq FROM hook_cursors ORDER BY name"
         ):
-            scope, issue, kinds = json.loads(selection)
+            scope, issue, selector = json.loads(selection)
+            kinds, metadata_only = decode_selector(selector)
+            # A change notification cannot convey a note body or its withdrawal.
+            # Retain prior exposure evidence even when the selector has changed.
+            if metadata_only and name not in known:
+                continue
             outside = (scope and scope != project) or (issue and issue != key)
             if name not in known and (outside or (kinds and "note" not in kinds)):
                 continue
@@ -89,7 +108,7 @@ def report(store, key, uid):
             if marker or (attempt is None and cursor < seq):
                 continue
             privacy.screen(name, "hook name")
-            if outside or (kinds and "record" not in kinds):
+            if metadata_only or outside or (kinds and "record" not in kinds):
                 status = "filtered"
             elif cursor < change[0]:
                 status = "pending"

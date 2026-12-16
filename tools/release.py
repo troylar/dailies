@@ -11,6 +11,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from dailies import __version__
+from dailies.assistants import integration_order
 from dailies.changelog import RELEASES
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -26,11 +27,16 @@ def validate_version(project, runtime, releases, tag=None):
     preview = ".dev" in version
     if releases[0]["status"] != ("Preview" if preview else "Released"):
         raise ValueError("Changelog status disagrees with the version")
-    prior = tuple(map(int, version.split(".")[:3]))
+    prior = integration_order(version)
     for entry in releases[1:]:
-        if entry["status"] not in ("Released", "Tagged") or not re.fullmatch(STABLE, entry["version"]):
-            raise ValueError("Historical releases must be stable")
-        current = tuple(map(int, entry["version"].split(".")))
+        historical = entry["version"]
+        if re.fullmatch(rf"{STABLE}\.dev{NUMBER}", historical):
+            valid = entry["status"] == "Preview"
+        else:
+            valid = re.fullmatch(STABLE, historical) and entry["status"] in ("Released", "Tagged")
+        if not valid:
+            raise ValueError("Historical version and status must agree")
+        current = integration_order(historical)
         if current >= prior:
             raise ValueError("List versions in descending order without duplicates")
         prior = current
