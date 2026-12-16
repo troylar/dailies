@@ -57,7 +57,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-retire team-send team-receive events hook receipt record observe",
 }
 
@@ -262,6 +262,10 @@ Start here
         "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
     )
     checkpoint.add_argument("--json", action="store_true")
+    retirements = sub.add_parser(
+        "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
+    )
+    retirements.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -923,6 +927,12 @@ def main(args):
             imported=opts["import_day"],
             details=opts["breakdown"],
         )
+    if action == "retirement-checkpoint":
+        from . import team_checkpoints
+
+        with closing(Store(path, read_only=True, existing=True).db) as db:
+            db.execute("BEGIN")
+            return policy_cli.show(team_checkpoints.retirement_checkpoint(db), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals
 

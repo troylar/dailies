@@ -201,6 +201,7 @@ make this decision. A shared folder or a trust file cannot retire a publisher.
    Existing revision checkpoints still apply. If local retirement records
    are invalid, stop using the reports and recover a verified workspace.
 
+Save a [retirement checkpoint](recovery.md#check-publisher-retirements-before-restoring) independently.
 Back up the receiver after retirement. Check the decision again before using
 a restored workspace. A backup from before retirement, an absent workspace,
 an older client or a disconnected receiver may lack this decision. Repeat the

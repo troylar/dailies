@@ -354,3 +354,40 @@ Read the results with `dailies storage --reserve-mib 1024`, add `--json` for aut
 The reserve estimate uses **volume-wide free space**, including other applications. It divides current headroom by the median daily loss, rounded up to whole days. It requires eight consecutive UTC samples ending today with no import flags and positive losses between half and twice their median. A change since the latest sample larger than twice the median also hides the estimate. A reached reserve has zero days left. This estimate cannot predict sudden writes or guarantee capacity.
 
 Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.
+
+## Check publisher retirements before restoring
+
+A backup can pass all database checks and still predate the decision to stop
+accepting a lost laptop’s reports. On each receiving workspace, after every
+[retirement](team-dashboard.md#retire-a-lost-publisher-on-this-receiver),
+pause changes and run the following commands.
+
+```sh
+dailies retirement-checkpoint --json
+dailies backup "$HOME/After-retirement.db"
+```
+
+Keep the latest `checkpoint` in a separate trusted record for this receiver.
+The count (`retirements`) alone cannot distinguish two different publishers.
+The digest includes the workspace identity and the complete set of retired
+exchange and key pairs. It does not reveal their individual names or keys.
+
+Before recovery, obtain that independent value as `SAVED_RETIREMENTS`. Choose
+an unused destination. For a protected workspace use a `.backup.vault` archive
+and an unused absolute `.vault` path instead.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/After-retirement.db" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the latest trusted digest}"
+```
+
+You can also pass `--withdrawal-checkpoint` to check note receipts in the same
+restore. Both must match. A mismatch stops the restore before the workspace
+becomes usable. Keep the original, check the receiver and choose a matching
+backup. A failed encrypted restore may leave a staged directory. Retry with
+a fresh destination. Never take a replacement digest from the disputed backup.
+
+Without a supplied digest the restore has no independent retirement check.
+If the latest record is unavailable, keep receiving disabled until you can
+verify and reapply each retirement. The digest cannot restore missing decisions,
+prove its own freshness or revoke a key on other devices.

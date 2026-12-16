@@ -61,6 +61,10 @@ def updates(handbook):
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
         "Folder receipt": ("Scan a folder", "team-dashboard.md#receive-a-folder-in-one-pass"),
         "Progress batches": ("Exchange progress", "team-dashboard.md#exchange-progress-batches"),
+        "Check retired publishers": (
+            "Check a backup",
+            "recovery.md#check-publisher-retirements-before-restoring",
+        ),
         "Stop retired streams": ("Review stream status", "team-dashboard.md#publish-and-receive"),
         "Retire a publisher": (
             "Replace a publisher",

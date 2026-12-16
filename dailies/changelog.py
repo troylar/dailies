@@ -61,6 +61,7 @@ RELEASES = [
             "Folder watcher": 230,
             "Folder receipt": 228,
             "Progress batches": 224,
+            "Check retired publishers": 277,
             "Stop retired streams": 273,
             "Retire a publisher": 271,
             "Team checkpoints": 222,
@@ -311,6 +312,11 @@ RELEASES = [
                 "Progress batches",
                 "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
                 "dailies team-receive --help",
+            ),
+            (
+                "Check retired publishers",
+                "Compare a backup with your saved retirement checkpoint before trusting a restored receiver.",
+                "dailies retirement-checkpoint --json",
             ),
             (
                 "Stop retired streams",

@@ -181,11 +181,18 @@ class Vault(unittest.TestCase):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")
         args = ("team-retire", "--exchange", "portal", "--public-key", "ab" * 32, "--json")
+        old = self.root.with_name("old.backup.vault")
+        self.command("backup", str(old))
         confirm = json.loads(self.command(*args))["confirmation"]
         self.command(*args, "--confirm", confirm)
+        pin = json.loads(self.command("retirement-checkpoint", "--json"))["checkpoint"]
         self.command("backup", str(backup))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("stale.vault"))):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(old), "--retirement-checkpoint", pin)
+            self.assertFalse(list(self.root.with_name("stale.vault").glob("*.cipher")))
         with patch.dict(os.environ, DAILIES_DB=str(target)):
-            self.command("restore", str(backup))
+            self.command("restore", str(backup), "--retirement-checkpoint", pin)
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
     def test_encrypted_backup(self):

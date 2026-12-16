@@ -20,7 +20,7 @@ def fingerprint(db, schema):
     return digest.digest()
 
 
-def copy(source, destination, restore, withdrawal_checkpoint):
+def copy(source, destination, restore, withdrawal_checkpoint, retirement_checkpoint):
     source_file, key = vault.material(source, False, ".snapshot" if restore else ".cipher")
     with closing(
         vault.connect(
@@ -41,10 +41,10 @@ def copy(source, destination, restore, withdrawal_checkpoint):
             db.execute("SELECT sqlcipher_export('main','original')").fetchall()
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("DETACH DATABASE original")
-    finish(destination, expected, restore, withdrawal_checkpoint)
+    finish(destination, expected, restore, withdrawal_checkpoint, retirement_checkpoint)
 
 
-def finish(destination, expected, restore, withdrawal_checkpoint=None):
+def finish(destination, expected, restore, withdrawal_checkpoint=None, retirement_checkpoint=None):
     store = Store(destination, _staged=True)
     with closing(store.db) as db:
         require(
@@ -54,7 +54,7 @@ def finish(destination, expected, restore, withdrawal_checkpoint=None):
             vault.LOCKED,
         )
     if restore:
-        recovery.reconcile(Store(destination, _staged=True), withdrawal_checkpoint)
+        recovery.reconcile(Store(destination, _staged=True), withdrawal_checkpoint, retirement_checkpoint)
     with closing(Store(destination, _staged=True).db) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], vault.LOCKED)
     (staged,) = destination.glob("*.staged")
@@ -70,7 +70,7 @@ def publish(staged, final):
     os.rename(staged, final)
 
 
-def transfer(source, destination, restore, withdrawal_checkpoint=None):
+def transfer(source, destination, restore, withdrawal_checkpoint=None, retirement_checkpoint=None):
     require(
         vault.selected(source)
         and vault.selected(destination)
@@ -85,9 +85,9 @@ def transfer(source, destination, restore, withdrawal_checkpoint=None):
         "Choose an unused absolute destination outside the source.",
     )
     try:
-        copy(source, destination, restore, withdrawal_checkpoint)
+        copy(source, destination, restore, withdrawal_checkpoint, retirement_checkpoint)
     except Exception:
         raise Error(
-            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts and space."
+            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts, publisher retirements and space."
         ) from None
     return {"file": str(destination), "result": "restored" if restore else "backed up", "protected": True}

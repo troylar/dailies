@@ -142,3 +142,21 @@ def receiver_policy(path, prefix, trust):
         publishers = trust["publishers"]
         blocked = retired(db, trust["exchange"], publishers)
         return read(db, prefix, publishers.keys() - blocked), blocked
+
+
+def retirement_checkpoint(db) -> dict:
+    """Commit to one receiver's sorted retirement set inside a read transaction."""
+    row = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
+    require(row and isinstance(row[0], str) and row[0], "Missing workspace identity.")
+    digest = hashlib.sha256(json.dumps(["retirements-v1", row[0]]).encode())
+    count = 0
+    for key, value in db.execute(
+        "SELECT key,value FROM metadata WHERE key GLOB 'team-retired-v1:*' ORDER BY key"
+    ):
+        require(
+            re.fullmatch(r"team-retired-v1:[0-9a-f]{64}", key) and value == "1",
+            "Invalid local publisher retirement record.",
+        )
+        digest.update(key.encode("ascii"))
+        count += 1
+    return {"checkpoint": digest.hexdigest(), "retirements": count}

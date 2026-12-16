@@ -63,6 +63,12 @@ def register(sub, clean):
         cmd = sub.add_parser(name, help=description, description=description)
         if name == "restore":
             cmd.add_argument(
+                "--retirement-checkpoint",
+                type=clean,
+                metavar="DIGEST",
+                help="Require the independently saved publisher retirement checkpoint",
+            )
+            cmd.add_argument(
                 "--withdrawal-checkpoint",
                 type=clean,
                 metavar="DIGEST",
@@ -77,7 +83,11 @@ def admin(action, path, opts):
         return recovery.snapshot(path, opts["file"])
     if action == "restore":
         return recovery.snapshot(
-            opts["file"], path, restore=True, withdrawal_checkpoint=opts["withdrawal_checkpoint"]
+            opts["file"],
+            path,
+            restore=True,
+            withdrawal_checkpoint=opts["withdrawal_checkpoint"],
+            retirement_checkpoint=opts["retirement_checkpoint"],
         )
     operation = opts.pop("operation")
     if operation == "keygen":

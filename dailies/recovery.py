@@ -9,13 +9,18 @@ from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
 
-def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None):
+def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None, retirement_checkpoint=None):
     require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
+    require(retirement_checkpoint is None or restore, "Retirement checkpoints apply only to restores.")
     if vault.selected(source) or vault.selected(destination):
         from .protected_copy import transfer
 
         return transfer(
-            Path(source).expanduser(), Path(destination).expanduser(), restore, withdrawal_checkpoint
+            Path(source).expanduser(),
+            Path(destination).expanduser(),
+            restore,
+            withdrawal_checkpoint,
+            retirement_checkpoint,
         )
     source = Path(source).expanduser().resolve()
     require(source.is_file(), "Choose an existing Dailies database.")
@@ -46,7 +51,7 @@ def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None):
             )
         if restore:
             store = Store(tmp)
-            reconcile(store, withdrawal_checkpoint)
+            reconcile(store, withdrawal_checkpoint, retirement_checkpoint)
 
     rollouts.private_file(destination, copy)
     result = {"file": str(destination), "result": "restored" if restore else "backed up"}
@@ -55,9 +60,16 @@ def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None):
     return result
 
 
-def reconcile(store, withdrawal_checkpoint=None):
+def reconcile(store, withdrawal_checkpoint=None, retirement_checkpoint=None):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
+        if retirement_checkpoint is not None:
+            from .team_checkpoints import retirement_checkpoint as current_retirements
+
+            require(
+                current_retirements(store.db)["checkpoint"] == retirement_checkpoint,
+                "Publisher retirement checkpoint mismatch. Choose a matching backup.",
+            )
         # SQLite integrity does not establish completeness of derived summaries.
         if not store.workspace:
             sharing.pause(store, "restore", "recovery")

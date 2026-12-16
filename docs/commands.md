@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 96 commands with `dailies` or `python -m dailies`.
+Use these 97 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -726,6 +726,14 @@ Check local withdrawal receipts and print their recovery digest.
 dailies withdrawal-checkpoint [-h] [--json]
 ```
 
+### retirement-checkpoint
+
+Print a recovery digest for local publisher retirements.
+
+```text
+dailies retirement-checkpoint [-h] [--json]
+```
+
 ### backup
 
 Back up to a new file or a .backup.vault directory for protected workspaces.
@@ -741,7 +749,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).

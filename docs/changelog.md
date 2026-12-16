@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### Check retired publishers
+
+Compare a backup with your saved retirement checkpoint before trusting a restored receiver.
+
+`dailies retirement-checkpoint --json`
+
+[Check a backup](recovery.md#check-publisher-retirements-before-restoring) · [#277](https://github.com/troylar/dailies/issues/277)
+
 ### Stop retired streams
 
 Retiring a publisher now stops encrypted progress imports on this receiver, even when the watched folder is offline.

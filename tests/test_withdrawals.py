@@ -97,6 +97,51 @@ class NoteWithdrawal(unittest.TestCase):
                 self.assertNotIn("synthetic-private-note", str(replica))
                 self.assertIn("Keep this one", str(replica))
 
+    def test_retirement_checkpoint(self):
+        def current():
+            return json.loads(self.run_cli("retirement-checkpoint", "--json"))
+
+        empty = current()
+        self.assertEqual(empty["retirements"], 0)
+        self.assertIn(empty["checkpoint"], self.run_cli("retirement-checkpoint"))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root / "other.db")):
+            self.run_cli("plan", "B", "Other")
+            unrelated = current()
+        self.assertNotEqual(empty, unrelated)
+        flags = ("team-retire", "--exchange", "demo", "--public-key", "ab" * 32, "--json")
+        token = json.loads(self.run_cli(*flags))["confirmation"]
+        self.run_cli(*flags, "--confirm", token)
+        pin = current()["checkpoint"]
+        self.run_cli(*flags, "--confirm", token)
+        self.assertEqual(current(), {"checkpoint": pin, "retirements": 1})
+        self.assertNotEqual(pin, empty["checkpoint"])
+        latest = self.root / "latest.db"
+        recovery.snapshot(self.path, latest)
+        target = self.root / "out.db"
+        withdrawal = json.loads(self.run_cli("withdrawal-checkpoint", "--json"))["checkpoint"]
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            for archive, digest in (
+                (self.archive, pin),
+                (latest, unrelated["checkpoint"]),
+                (latest, "bad"),
+            ):
+                with self.assertRaisesRegex(Error, "mismatch"):
+                    self.run_cli("restore", str(archive), "--retirement-checkpoint", digest)
+                self.assertFalse(target.exists())
+            self.run_cli(
+                "restore",
+                str(latest),
+                "--retirement-checkpoint",
+                pin,
+                "--withdrawal-checkpoint",
+                withdrawal,
+            )
+            self.assertTrue(json.loads(self.run_cli(*flags))["retired"])
+        with closing(Store(self.path).db) as db, db:
+            db.execute("UPDATE metadata SET value='?' WHERE key GLOB 'team-retired-v1:*'")
+        with self.assertRaisesRegex(Error, "Invalid local"):
+            current()
+
     def test_withdrawal_checkpoint(self):
         def current():
             return json.loads(self.run_cli("withdrawal-checkpoint", "--json"))
