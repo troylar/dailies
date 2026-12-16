@@ -20,11 +20,17 @@ The walkthroughs run the installed CLI from temporary directories. Local stand-i
 
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
+## Installed recovery check
+
+Every Ubuntu, macOS and Windows test lane runs the installed CLI against a disposable local SQLite database. After a pause and resume, the check backs up a running task and completes it in the original. It checks that neither the snapshot nor the live database can be overwritten. A fresh restore must show the earlier running task and the same timeline with publication paused. The original must still show the completed task with publication available.
+
+Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on PATH. Look for **Installed backup, overwrite refusal and recovery passed**. Each runner restores its own file. Testing an encrypted workspace or transferring a backup between systems requires separate exercises.
+
 ## Windows CLI check
 
 The Windows runner checks the packaged wheel against its SHA-256 manifest and installs it outside the checkout. It creates a temporary database in a path containing spaces and non-ASCII characters, pauses and resumes a task, and verifies its completion after reopening. It checks a milestone snapshot, invalid input and two processes contending for a local state lock.
 
-To repeat this check, activate a disposable Python 3.13 environment with the wheel installed. Run `python -I tools/installed_cli.py` with that environment’s `dailies` on PATH. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
+To match the Windows runner, use a disposable Python 3.13 environment. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 

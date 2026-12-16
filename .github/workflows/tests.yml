@@ -121,6 +121,7 @@ jobs:
           python -m pip install ./*.whl
           python -m pip check
           test "$(dailies --version)" = "Dailies $VERSION"
+          python -I "$GITHUB_WORKSPACE/tools/installed_cli.py"
           dailies init --all
           dailies init --all --check
           dailies changelog --demo --json
