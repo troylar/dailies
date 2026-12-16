@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev33 · Preview
+
+**Review and stop local subscriptions together** · 2026-12-16
+
+### Review audiences
+
+Find labelled groups, inspect their subscriptions and revoke up to 50 selected names together. A missing name cancels the whole change.
+
+`dailies subscription audiences --help`
+
+[Review and stop subscriptions](docs/hooks.md#review-and-stop-subscriptions) · [#410](https://github.com/troylar/dailies/issues/410)
+
 ## 0.5.1.dev32 · Preview
 
 **Keep subscription audiences separate** · 2026-12-16

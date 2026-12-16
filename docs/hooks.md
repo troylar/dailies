@@ -152,6 +152,48 @@ This helps a trusted operator avoid accidental mixing. Anyone who controls
 the local CLI can choose another label. Keep the database and CLI private.
 A label provides no identity check or permission to share data externally.
 
+### Review and stop subscriptions
+
+After a handoff, start with the local audience directory. It includes groups
+with expired and revoked subscriptions. A label alone tells you nothing
+about current access. Review the project, issue, event kinds, expiry and
+count permission using `list` or `status`. Check unlabelled subscriptions separately.
+
+<!-- walkthrough -->
+```sh
+dailies subscription audiences --json
+dailies subscription list --audience ops --json
+dailies subscription list --json
+```
+
+Expect `dailies.subscription-audiences.v1`. Each page has up to 50 labels
+in `items`, in database key order. Pass the returned `next_after` unchanged
+to `audiences --after LABEL` until it is null. Restart the review if groups
+changed during paging. The directory omits project and issue details.
+
+**Revocation is permanent.** Outside a bound assistant session, choose
+1–50 distinct names from one labelled audience. Only the listed names
+are affected. The original unlabelled group still uses single-name
+`subscription revoke NAME`. These examples create two disposable grants
+in the practice database and immediately stop them.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create progress --project Dispatch --feature API-12 --kind done --minutes 15 --audience practice
+dailies subscription create changes --project Dispatch --feature API-12 --kind note --minutes 15 --audience practice
+dailies subscription list --audience practice
+dailies subscription revoke-many progress changes --audience practice --json
+dailies subscription status progress --audience practice
+```
+
+Check `dailies.subscription-revocations.v1` for the selected `audience`,
+`revoked` names and `already_revoked` names. Retry the exact selection after
+a lost response. Previously revoked grants keep their original operator and
+time. A missing name cancels the transaction. Check the audience and names
+before trying again. Revocation clears pending pages, works during a sharing
+pause and survives a downgrade to an audience-aware client. Copies already
+read by another process remain outside the scope of revocation.
+
 ### Combine approved issues
 
 A dashboard following several issues can ask for one consistent total.

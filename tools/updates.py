@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Review audiences": ("Review and stop subscriptions", "hooks.md#review-and-stop-subscriptions"),
         "Subscription audiences": (
             "Separate subscription audiences",
             "hooks.md#separate-subscription-audiences",
