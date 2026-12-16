@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Local branch distance": ("Compare a local branch", "repository-status.md#compare-a-local-branch"),
         "Open pull requests": ("Find open pull requests", "repository-status.md#find-open-pull-requests"),
         "Work browser focus": ("Browse with the keyboard", "web.md#browse-with-the-keyboard"),
         "Parallel activity": ("Check parallel work", "web.md#check-parallel-work"),

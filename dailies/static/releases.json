@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev12",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Compare your branch with its cached target",
+    "issues": {
+      "Local branch distance": 357
+    },
+    "changes": [
+      [
+        "Local branch distance",
+        "Compare HEAD with a locally cached target branch before opening a PR. Missing and shallow history keep the distance unknown.",
+        "dailies repo-distance --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev11",
     "date": "2026-12-16",
     "status": "Preview",

@@ -4,6 +4,21 @@ Dailies can import a pull request observation from a local YAML or JSON file. Us
 
 [![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
 
+## Compare a local branch
+
+Before opening a pull request, check what each branch has that the other lacks. Run this from the root of a trusted Git checkout.
+
+```bash
+dailies repo-distance --worktree .
+dailies repo-distance --worktree . --remote upstream --target release/2.1 --json
+```
+
+**2 ahead · 1 behind** means two commits are unique to your checkout and one is unique to the cached target. Review both histories before deciding how to integrate. Counts use [Git’s symmetric difference](https://git-scm.com/docs/git-rev-list) and exclude uncommitted edits. Even a match says nothing about current server state, merge conflicts on a newer target or required checks.
+
+The first command follows the locally cached default for `origin`. If it is missing, specify the intended branch with `--target`. The second compares against `upstream/release/2.1`. Detached checkouts compare the checked-out commit. This CLI check never fetches, rebases, updates a Dailies issue or changes the repository evidence in the web view.
+
+For automation, `dailies.branch-distance.v1` returns `head`, `target_commit`, `target_source`, `observed_at` and `freshness` (always `unknown`). Exit 0 with `status=compared` includes both counts. Exit 1 with `status=unknown` includes a `reason` and null counts. Check the remote and target, use a complete clone for shallow or unrelated history, or retry if a branch moved. Invalid inputs can fail before JSON output.
+
 ## Find open pull requests
 
 If you don’t know the PR number, choose **one** repository and provider. This is an explicit network read. Use the same GitHub CLI or Data Center configuration described below. The command works outside a checkout and never opens your Dailies database.
@@ -81,7 +96,7 @@ An ahead or behind count describes the recorded commits. A comparison from other
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
 2. Extend the explicit GitHub and Data Center refreshes and add a live Bitbucket Cloud adapter. Use discovery pages to refresh details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
-3. Compare the exact PR head to its actual base, including fork targets. Without a PR use the remote’s advertised default or an explicit override. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
+3. Compare the exact PR head to its actual base, including fork targets. Keep live comparisons separate from the local `repo-distance` check. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
 4. Scope approvals and checks to the observed head. Distinguish missing, pending, failed and stale evidence. Keep remote observations separate from team gates and manual decisions. Use explicit links when a feature spans several repositories.
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.
 

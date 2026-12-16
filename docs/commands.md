@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 108 commands with `dailies` or `python -m dailies`.
+Use these 109 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev11 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev12 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -583,6 +583,16 @@ List tracked pull requests.
 ```text
 dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] [keys ...]
 ```
+
+### repo-distance
+
+Compare HEAD with a cached remote branch without fetching.
+
+```text
+dailies repo-distance [-h] --worktree WORKTREE [--remote REMOTE] [--target TARGET] [--json]
+```
+
+[Compare a local branch](repository-status.md#compare-a-local-branch)
 
 ### repo-open
 

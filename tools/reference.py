@@ -51,6 +51,8 @@ def reference():
             lines.extend(
                 [f"### {name}", "", descriptions[name].rstrip(".") + ".", "", "```text", usage, "```", ""]
             )
+            if name == "repo-distance":
+                lines.extend(["[Compare a local branch](repository-status.md#compare-a-local-branch)", ""])
             if name == "repo-open":
                 lines.extend(
                     ["[Find open pull requests](repository-status.md#find-open-pull-requests)", ""]

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev12 · Preview
+
+**Compare your branch with its cached target** · 2026-12-16
+
+### Local branch distance
+
+Compare HEAD with a locally cached target branch before opening a PR. Missing and shallow history keep the distance unknown.
+
+`dailies repo-distance --help`
+
+[Compare a local branch](docs/repository-status.md#compare-a-local-branch) · [#357](https://github.com/troylar/dailies/issues/357)
+
 ## 0.5.1.dev11 · Preview
 
 **Find open pull requests by repository** · 2026-12-16
