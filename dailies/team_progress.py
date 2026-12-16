@@ -3,6 +3,7 @@
 import json
 import time
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import policy, team, team_checkpoints, team_crypto, vault
@@ -10,6 +11,7 @@ from .storage import Store
 from .tracker import require
 
 SCHEMA = "dailies.team-progress.v1"
+DEPENDENCY = "dailies.team-dependency.v1"
 PAGE = 50
 RECONCILE = "Run team-receive with the current grant before inspecting progress."
 STALE = "Progress changed. Start again without --after."
@@ -89,16 +91,75 @@ def refresh(db, scope: str, grant: dict, cursor: int) -> None:
     )
 
 
-def snapshot(db, grant: dict, recipient: str, after: str | None = None) -> dict:
+def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> dict:
+    """Compare only an explicit pair. The publisher never asserts the association."""
+    local, reference, _, key = dependency
+    require(team.label(key), "Specify a publisher issue key of at most 1024 characters.")
+    target = team.reference(reference)
+    require(
+        db.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN ('dependency_events','progress_by_issue')"
+        ).fetchone()[0]
+        == 2,
+        RECONCILE,
+    )
+    row = db.execute(
+        """SELECT event FROM events INDEXED BY dependency_events WHERE feature=? AND json_extract(event,'$.dependency')=1
+           ORDER BY seq DESC LIMIT 1""",
+        (local,),
+    ).fetchone()
+    conditions = json.loads(row[0])["payload"] if row else {}
+    require(target in conditions, "Select an existing qualified dependency from depends.")
+    result = dict(
+        schema=DEPENDENCY,
+        local=local,
+        target=target,
+        condition=conditions[target],
+        project=grant["project"],
+        stream=grant["stream"],
+        epoch=grant["epoch"],
+        cursor=cursor,
+        key=key,
+        association="operator",
+        source=grant["source"],
+        grant=team.digest(grant),
+        status="missing",
+    )
+    row = db.execute(
+        """SELECT seq,body FROM progress_events INDEXED BY progress_by_issue
+           WHERE scope=? AND json_extract(body,'$.key')=? AND position<=?
+           ORDER BY seq DESC LIMIT 1""",
+        (scope, key, cursor),
+    ).fetchone()
+    if not row:
+        return result
+    seq, raw = row
+    item = json.loads(raw)
+    require((item["key"], item["project"], item["seq"]) == (key, grant["project"], seq), RECONCILE)
+    age = time.time() - item["at"]
+    status = "reported" if item["total"] else "unplanned"
+    if age < 0:
+        status = "future"
+    elif age > team.STALE:
+        status = "stale"
+    return dict(result, status=status, observation={k: item[k] for k in ("seq", "at", "done", "total")})
+
+
+def snapshot(
+    db, grant: dict, recipient: str, after: str | None = None, *, dependency: list[str] | None = None
+) -> dict:
     """Read only the already reconciled epoch. Never admit a new grant on inspection."""
     from .team_batches import contract
 
     scope = contract(grant)
     require(recipient == grant["recipient"], "Select the granted recipient key.")
+    schema = DEPENDENCY if dependency else SCHEMA
+    if dependency:
+        require(dependency[2] == grant["stream"], "Select the expected publisher stream.")
     if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
-        return dict(schema=SCHEMA, status="retired")
+        return dict(schema=schema, status="retired")
     if not grant["enabled"] or grant["expires"] <= time.time():
-        return dict(schema=SCHEMA, status="suspended")
+        return dict(schema=schema, status="suspended")
     require(
         db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_counts','progress_heads','progress_horizon')"
@@ -117,10 +178,14 @@ def snapshot(db, grant: dict, recipient: str, after: str | None = None) -> dict:
     pending = db.execute(
         "SELECT count(*) FROM progress_batches WHERE scope=? AND position>?", (scope, cursor)
     ).fetchone()[0]
-    counts = json.loads(body)
-    require(head_count(db, scope) == counts["issues"], RECONCILE)
     ahead = horizon(db, scope)
     status = "conflict" if dispute else "gap" if pending or ahead > cursor else "current"
+    if dependency:
+        if status != "current":
+            return dict(schema=DEPENDENCY, status=status, batch=dispute or cursor + 1)
+        return compare(db, scope, grant, cursor, dependency)
+    counts = json.loads(body)
+    require(head_count(db, scope) == counts["issues"], RECONCILE)
     head = db.execute(
         "SELECT digest FROM progress_batches WHERE scope=? AND position=?", (scope, cursor)
     ).fetchone()
@@ -163,7 +228,9 @@ def snapshot(db, grant: dict, recipient: str, after: str | None = None) -> dict:
     )
 
 
-def command(path, grant: str, recipient_key: str, after: str | None) -> dict:
+def command(
+    path, grant: str, recipient_key: str, after: str | None, dependency: list[str] | None = None
+) -> dict:
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     authority = Path(grant).expanduser()
     raw = team.read_regular(authority, team.MAX_TRUST)
@@ -171,12 +238,12 @@ def command(path, grant: str, recipient_key: str, after: str | None) -> dict:
     recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
     with closing(Store(Path(path).expanduser(), read_only=True).db) as db:
         db.execute("BEGIN")
-        result = snapshot(db, local, recipient[2], after)
+        result = snapshot(db, local, recipient[2], after, dependency=dependency)
         require(
             team.read_regular(authority, team.MAX_TRUST) == raw,
             "Grant changed. Check membership and start again.",
         )
-        if "items" in result:
+        if "items" in result or "condition" in result:
             require(local["expires"] > time.time(), "Expired progress grant.")
         return result
 
@@ -186,6 +253,26 @@ def display(result: dict, as_json: bool) -> None:
         print(json.dumps(result))
         return
     status = result["status"]
+    if "batch" in result:
+        print(status.capitalize(), "· Review batch", result["batch"], "· Progress withheld")
+        return
+    if "condition" in result:
+        print(result["local"], "requires", result["target"], "·", result["condition"])
+        print("Selected by you ·", result["project"], "·", result["key"], "·", result["stream"])
+        if item := result.get("observation"):
+            stamp = datetime.fromtimestamp(int(item["at"]), timezone.utc).isoformat()
+            label = {
+                "future": "Check publisher clock",
+                "stale": "Stale",
+                "unplanned": "No planned tasks",
+                "reported": "Reported",
+            }[status]
+            counts = f"{item['done']}/{item['total']} tasks" if item["total"] else "No task count"
+            print(label, "·", counts, "· Updated", stamp)
+        else:
+            print("No observation for this issue")
+        print("Delivery unknown · Review the condition separately")
+        return
     if "items" not in result:
         print(status.capitalize(), "· Progress withheld")
         return

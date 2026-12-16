@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Dependency check": ("Compare a team dependency", "team-dashboard.md#compare-a-team-dependency"),
         "Folder setup": ("Set up one stream", "team-dashboard.md#set-up-one-stream"),
         "Offline suspension": ("Suspend a publisher", "team-dashboard.md#suspend-an-offline-publisher"),
         "Outbox check": ("Check queued files", "team-dashboard.md#check-queued-files"),

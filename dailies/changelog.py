@@ -14,7 +14,7 @@ from .tracker import require, web_url
 RELEASES = [
     dict(
         version="0.5.1.dev1",
-        date="2026-12-15",
+        date="2026-12-16",
         status="Preview",
         title="Plan through delivery",
         issues={
@@ -64,6 +64,7 @@ RELEASES = [
             "Interrupted timers": 226,
             "Withdrawal checkpoint": 234,
             "Publisher migration": 232,
+            "Dependency check": 310,
             "Folder setup": 306,
             "Offline suspension": 304,
             "Outbox check": 302,
@@ -340,6 +341,11 @@ RELEASES = [
                 "Publisher migration",
                 "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
                 "dailies vault-import --help",
+            ),
+            (
+                "Dependency check",
+                "Compare a private requirement with one received issue. See stale reports and missing batches before deciding whether to resume work.",
+                "dailies team-progress --help",
             ),
             (
                 "Folder setup",

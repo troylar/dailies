@@ -224,7 +224,15 @@ Start here
     )
     progress.add_argument("--grant", required=True, type=clean)
     progress.add_argument("--recipient-key", required=True, type=clean)
-    progress.add_argument("--after", type=clean, help="continue with the preceding page token")
+    mode = progress.add_mutually_exclusive_group()
+    mode.add_argument("--after", type=clean, help="continue with the preceding page token")
+    mode.add_argument(
+        "--dependency",
+        nargs=4,
+        type=clean,
+        metavar=("LOCAL", "REFERENCE", "STREAM", "KEY"),
+        help="compare a private requirement with one explicitly selected publisher issue",
+    )
     progress.add_argument("--json", action="store_true")
     receive = sub.add_parser(
         "team-receive", help="Receive an encrypted progress batch in a protected workspace"

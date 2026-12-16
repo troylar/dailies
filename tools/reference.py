@@ -58,6 +58,9 @@ def reference():
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-progress":
                 lines.extend(["[Inspect received issues](team-dashboard.md#inspect-received-issues)", ""])
+                lines.extend(
+                    ["[Compare a team dependency](team-dashboard.md#compare-a-team-dependency)", ""]
+                )
             if name == "writer":
                 lines.extend(["[Post a progress note](hooks.md#post-a-progress-note)", ""])
             if name == "subscription":

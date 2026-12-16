@@ -73,6 +73,130 @@ class Batches(unittest.TestCase):
     def accept(self, doc):
         return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
 
+    def test_dependency_lookup_is_bounded(self):
+        self.accept(self.one)
+        scope = team_batches.contract(self.grant)
+        self.db.execute(
+            "INSERT INTO events(feature,event) VALUES (?,?)",
+            ("A", json.dumps(dict(dependency=True, payload={"dailies:api": "Review"}))),
+        )
+        self.db.executemany("INSERT INTO events(feature,event) VALUES ('A','{}')", [()] * 4000)
+        self.db.executemany(
+            "INSERT INTO progress_events VALUES(?,?,1,?)",
+            ((scope, i, json.dumps({"key": f"other-{i}"})) for i in range(2, 4002)),
+        )
+        # A scan of either unrelated history exceeds this SQLite instruction budget.
+        self.db.set_progress_handler(lambda: 1, 5000)
+        try:
+            result = team_progress.snapshot(
+                self.db,
+                self.grant,
+                self.receiver[2],
+                dependency=["A", "dailies:api", self.grant["stream"], "P-9"],
+            )
+        finally:
+            self.db.set_progress_handler(None, 0)
+        self.assertEqual(result["observation"]["seq"], 1)
+
+    def test_dependency_reads_recorded_facts(self):
+        store = Store(self.root / "testing.db")
+        self.addCleanup(store.db.close)
+        store.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+        store.write("WEB-1", "depends", "Riley", add="dailies:contract", condition="Confirm review")
+        self.accept(self.one)
+        self.accept(self.two)
+
+        def compare(ref="dailies:contract"):
+            return team_progress.snapshot(
+                self.db,
+                self.grant,
+                self.receiver[2],
+                dependency=["WEB-1", ref, self.grant["stream"], "P-9"],
+            )
+
+        self.db.execute("DROP INDEX progress_by_issue")
+        self.db.execute("DROP INDEX dependency_events")
+        with self.assertRaisesRegex(Error, "Run team-receive"):
+            compare()
+        self.db.commit()
+        team_batches.receive(self.db, self.grant, self.receiver)
+        self.db.execute("UPDATE progress_heads SET seq=1")
+        self.assertEqual(compare()["observation"]["done"], 2)
+        self.db.execute(
+            "UPDATE summaries SET body=json_set(body,'$.dependencies',json(?)) WHERE feature='WEB-1'",
+            (json.dumps({"dailies:other": "Invented"}),),
+        )
+        self.assertEqual(compare()["condition"], "Confirm review")
+        with self.assertRaisesRegex(Error, "qualified dependency"):
+            compare("dailies:other")
+        self.db.commit()
+        store.write("WEB-1", "depends", "Riley", remove="dailies:contract")
+        with self.assertRaisesRegex(Error, "qualified dependency"):
+            compare()
+
+    def test_compare_dependency(self):
+        store = Store(self.root / "testing.db")
+        self.addCleanup(store.db.close)
+        store.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+        store.write("WEB-1", "depends", "Riley", add="Demo/API#42", condition="Confirm contract")
+        doc = self.batch(1, None, done=3, total=3)
+        doc["events"] += [dict(doc["events"][0], seq=i, key=f"Other-{i}") for i in range(2, 62)]
+        self.accept(doc)
+        self.accept(doc)
+
+        def compare(key="P-9", reference="demo/api#42", now=1780000000, stream=None):
+            with patch("dailies.team_progress.time.time", return_value=now):
+                return team_progress.snapshot(
+                    self.db,
+                    self.grant,
+                    self.receiver[2],
+                    dependency=["WEB-1", reference, stream or self.grant["stream"], key],
+                )
+
+        before = self.db.total_changes
+        result = compare()
+        self.assertEqual(result["schema"], "dailies.team-dependency.v1")
+        self.assertEqual(result["association"], "operator")
+        self.assertEqual(result["status"], "reported")
+        self.assertEqual(result["target"], "https://github.com/demo/api/issues/42")
+        self.assertEqual(result["condition"], "Confirm contract")
+        self.assertEqual(result["observation"], dict(seq=1, at=1780000000, done=3, total=3))
+        self.assertNotIn("Other-", json.dumps(result))
+        self.assertNotIn("counts", result)
+        self.assertEqual(compare(now=1780086400), result)
+        self.assertEqual(compare(now=1780086401)["status"], "stale")
+        self.assertEqual(compare(now=1779999999)["status"], "future")
+        missing = compare("P-90")
+        self.assertEqual(missing["status"], "missing")
+        self.assertNotIn("observation", missing)
+        with self.assertRaisesRegex(Error, "expected publisher"):
+            compare(stream="another")
+        for ref in ["local:WEB-1", "API-42", "demo/api#43"]:
+            with self.assertRaisesRegex(Error, "qualified dependency"):
+                compare(reference=ref)
+        self.assertEqual(self.db.total_changes, before)
+        second = self.batch(2, doc, seq=62, done=0, total=0)
+        self.accept(second)
+        empty = compare()
+        self.assertEqual(empty["status"], "unplanned")
+        self.assertEqual(empty["observation"]["seq"], 62)
+        self.accept(self.batch(4, self.batch(3, second), seq=64))
+        gap = compare()
+        self.assertEqual(gap, dict(schema=team_progress.DEPENDENCY, status="gap", batch=3))
+        self.accept(self.batch(2, doc, seq=63))
+        self.assertEqual(compare(), dict(schema=team_progress.DEPENDENCY, status="conflict", batch=2))
+        for item, expected in [
+            (gap, "Review batch 3"),
+            (missing, "No observation"),
+            (empty, "No planned tasks"),
+            (result, "3/3 tasks"),
+        ]:
+            with redirect_stdout(io.StringIO()) as output:
+                team_progress.display(item, False)
+            self.assertIn(expected, output.getvalue())
+        self.grant["enabled"] = False
+        self.assertEqual(compare(), dict(schema=team_progress.DEPENDENCY, status="suspended"))
+
     def test_progress_pages_and_prefix(self):
         def page(after=None):
             return team_progress.snapshot(self.db, self.grant, self.receiver[2], after)
@@ -397,7 +521,22 @@ class Batches(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as human:
                 self.assertEqual(cli.main(args[:-1]), 0)
             self.assertIn("Portal · P-9 · 1/10 done", human.getvalue())
+            local = Store(workspace)
+            with closing(local.db):
+                local.write("WEB-1", "plan", "Riley", title="Screen", project="Mobile", refs=[])
+                local.write("WEB-1", "depends", "Riley", add="dailies:contract", condition="Confirm review")
             inspect = ["team-progress", *args[1:]]
+            pair = [*inspect, "--dependency", "WEB-1", "dailies:contract", self.grant["stream"], "P-9"]
+            with redirect_stdout(io.StringIO()) as compared:
+                cli.main(pair)
+            comparison = json.loads(compared.getvalue())
+            self.assertEqual(comparison["condition"], "Confirm review")
+            self.assertEqual(comparison["observation"]["done"], 1)
+            with (
+                patch.object(team, "read_regular", side_effect=[grant.read_bytes(), b"changed"]),
+                self.assertRaisesRegex(Error, "Grant changed"),
+            ):
+                cli.main(pair)
             with redirect_stdout(io.StringIO()) as page:
                 cli.main(inspect)
             self.assertEqual(json.loads(page.getvalue())["counts"]["left"], 9)

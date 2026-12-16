@@ -116,6 +116,11 @@ def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS progress_events(
         scope TEXT, seq INTEGER, position INTEGER, body TEXT, PRIMARY KEY(scope, seq))""")
     db.execute("CREATE INDEX IF NOT EXISTS progress_order ON progress_events(scope,position,seq)")
+    # Compare the original records directly, even if a derived summary is stale.
+    db.execute("""CREATE INDEX IF NOT EXISTS progress_by_issue
+                  ON progress_events(scope,json_extract(body,'$.key'),seq)""")
+    db.execute("""CREATE INDEX IF NOT EXISTS dependency_events
+                  ON events(feature,seq) WHERE json_extract(event,'$.dependency')=1""")
 
 
 def admit(db, scope, grant):

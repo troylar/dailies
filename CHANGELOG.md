@@ -6,7 +6,7 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 ## 0.5.1.dev1 · Preview
 
-**Plan through delivery** · 2026-12-15
+**Plan through delivery** · 2026-12-16
 
 ### Offline client board
 
@@ -375,6 +375,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 `dailies vault-import --help`
 
 [Convert a backup](docs/recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
+
+### Dependency check
+
+Compare a private requirement with one received issue. See stale reports and missing batches before deciding whether to resume work.
+
+`dailies team-progress --help`
+
+[Compare a team dependency](docs/team-dashboard.md#compare-a-team-dependency) · [#310](https://github.com/troylar/dailies/issues/310)
 
 ### Folder setup
 

@@ -943,10 +943,12 @@ dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--confirm CONFIRM] 
 Inspect latest issue counts in a received progress stream.
 
 ```text
-dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after AFTER] [--json]
+dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after AFTER | --dependency LOCAL REFERENCE STREAM KEY] [--json]
 ```
 
 [Inspect received issues](team-dashboard.md#inspect-received-issues)
+
+[Compare a team dependency](team-dashboard.md#compare-a-team-dependency)
 
 ### events
 

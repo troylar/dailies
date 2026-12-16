@@ -604,6 +604,63 @@ epoch replaces the previous stream. Inspection alone never adopts it.
 Expired, disabled, retired and mismatched grants withhold issue data.
 Keep these results private. The web dashboard uses separate snapshots.
 
+### Compare a team dependency
+
+**Can I resume WEB-1?** Suppose your local issue requires a contract review
+on `demo/api#42`. Sam reports progress as `API-7`. Three of three tasks may
+be finished while the contract still needs review.
+
+1. In the receiving vault, run `dailies depends WEB-1`. Find the exact
+   condition and reference you already recorded. A qualified Jira URL,
+   a GitHub issue reference or an explicit `dailies:` ID works.
+2. Confirm with Sam which publisher issue belongs to that reference.
+   Check the grant fingerprint separately and use the expected stream
+   ID from your approved setup. The encrypted counts omit tracker links.
+   A similar issue key cannot establish a match.
+3. Substitute your actual stream ID and publisher key below. The comparison
+   can find an issue beyond the first page without paging through the stream.
+
+```sh
+dailies team-progress --grant grant.yaml --recipient-key reader.key \
+  --dependency WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7
+```
+
+```text
+WEB-1 requires https://github.com/demo/api/issues/42 · Confirm contract
+Selected by you · Portal · API-7 · bbbbbbbb-1111-2222-3333-444444444444
+Reported · 3/3 tasks · Updated 2026-05-28T20:26:40+00:00
+Delivery unknown · Review the condition separately
+```
+
+The selection lasts for this query. It never edits a dependency, starts a
+timer, approves delivery or shares the condition. Keep the output private.
+The dashboard still uses its own team snapshots. Never copy a recipient
+key into a browser or an issue.
+
+Add `--json` for `dailies.team-dependency.v1`. The `association` field says
+`operator` because you selected the pair. The grant digest, publisher source,
+stream, epoch and cursor identify the local evidence. `observation.at` is
+the publisher's issue update time in Unix seconds, not the time you received
+the batch. A publisher may have newer work.
+
+| Status | How to read it |
+| --- | --- |
+| `reported` | Review the condition separately even at 100% task completion. |
+| `missing` | No issue with that exact key has been observed. Check with the publisher. |
+| `unplanned` | The selected issue has no planned tasks. No percentage is known. |
+| `stale` or `future` | The update is over 24 hours old or ahead of this clock. Confirm the time and ask for current evidence. |
+| `gap` or `conflict` | Counts are withheld. Review the indicated batch before relying on this stream. |
+| `suspended` or `retired` | No evidence is shown. Check the current grant and publisher with your team. |
+
+The comparison looks up the latest recorded requirement and publisher
+observation directly. On an older receiver, follow the reconciliation
+instructions above once to build the lookup indexes with the approved grant.
+The first run can take longer on a large history. Reading never creates indexes.
+
+A wrong stream, wrong recipient or unrecorded reference stops the command.
+Use `--after` only when listing progress. Never add two publishers' counts
+for the same upstream issue.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose
