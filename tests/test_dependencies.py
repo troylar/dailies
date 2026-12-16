@@ -101,6 +101,21 @@ class Dependencies(unittest.TestCase):
         self.assertNotIn("requirements", node)
         self.assertEqual(node["target"], "local:B")
 
+    def test_downstream_alias_conditions_and_progress(self):
+        self.add("A", "local:B")
+        self.show("A", "--add", REF, "--condition", "Confirm API <v2>")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertIn("Needs from B · Confirm API <v2>", self.show("B"))
+        self.assertIn("0 of 1 tasks done", self.show("B"))
+        self.local.write("A", "done", "Riley", id=1)
+        (item,) = self.read("B")["impact"]["items"]
+        self.assertEqual((item["done"], item["total"]), (1, 1))
+        self.assertEqual(item["conditions"], ["Confirm contract", "Confirm API <v2>"])
+        self.local.write("C", "plan", "Riley", title="Another", refs=[REF])
+        (item,) = self.read("B")["impact"]["items"]
+        self.assertEqual(item["conditions"], ["Confirm contract"])
+        self.assertNotIn("Confirm API", self.show("B"))
+
     def test_signed_dependency_evidence_requires_a_current_publisher(self):
         self.add("A", REF)
         peer = self.make(self.root / "peer.db", "Peer", [REF])
@@ -315,7 +330,7 @@ class Dependencies(unittest.TestCase):
         self.local.write("C", "plan", "Riley", title="Mobile", project="Three")
         self.add("C", "local:A")
         self.local.write("D", "plan", "Riley", title="Release", project="Four")
-        self.add("D", "local:C")
+        self.show("D", "--add", "local:C", "--condition", "Check mobile")
         self.add("D", "demo/test#4")
         self.local.write("E", "plan", "Riley", title="Review")
         self.add("E", "local:D")
@@ -330,7 +345,9 @@ class Dependencies(unittest.TestCase):
             [(r["key"], r["distance"], r["via"]) for r in impact["items"]],
             [("B", 1, "A"), ("C", 1, "A"), ("E", 1, "A"), ("D", 2, "B")],
         )
-        self.assertIn("D · Release · Four · 2 links via B", self.show("A"))
+        self.assertIn("D · Release · Four · 2 links via B · No tasks planned", self.show("A"))
+        self.assertEqual(impact["items"][-1]["conditions"], ["Confirm contract"])
+        self.assertNotIn("Check mobile", self.show("A"))
         query = "view=work&key=A&dependencies=0"
         _, tag, payload = web.view(self.path, query, None, False)
         self.assertEqual(payload["issue"]["hierarchy"]["dependencies"], data)
@@ -339,7 +356,8 @@ class Dependencies(unittest.TestCase):
         self.show("D", "--remove", "demo/test#4")
         status, _, updated = web.view(self.path, query, tag, False)
         self.assertEqual(status, 200)
-        self.assertEqual(updated["issue"]["hierarchy"]["dependencies"]["impact"]["items"][-1]["via"], "C")
+        rerouted = updated["issue"]["hierarchy"]["dependencies"]["impact"]["items"][-1]
+        self.assertEqual((rerouted["via"], rerouted["conditions"]), ("C", ["Check mobile"]))
         self.assertEqual(hierarchy.read(self.local, "A")["total"], 1)
 
     def test_late_cycles_and_ambiguous_paths(self):

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Downstream requirements": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Bitbucket Cloud refresh": (
             "Refresh one Bitbucket Cloud pull request",
             "repository-status.md#refresh-one-bitbucket-cloud-pull-request",

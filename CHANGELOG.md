@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev14 · Preview
+
+**See what downstream teams need** · 2026-12-16
+
+### Downstream requirements
+
+Open Blocks in Hierarchy to see each dependent’s task progress and what it needs from the next issue on its path.
+
+`dailies depends --help`
+
+[Trace a dependency](docs/hierarchy.md#trace-a-dependency) · [#360](https://github.com/troylar/dailies/issues/360)
+
 ## 0.5.1.dev13 · Preview
 
 **Refresh a Bitbucket Cloud pull request** · 2026-12-16

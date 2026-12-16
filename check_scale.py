@@ -90,6 +90,7 @@ def large_portfolio(path: Path) -> None:
         assert impact["total"] == 10000 and impact["direct"] == 1 and impact["indirect"] == 9999
         assert len(impact["items"]) == 16 and impact["items"][-1]["distance"] == 10000
         assert impact["items"][-1]["via"] == "9998"
+        assert impact["items"][-1]["conditions"] == ["Review"]
         size = len(json.dumps(chain).encode())
         assert size < 16 * 1024
         print(f"10,000 dependency links, last page {elapsed_ms:.1f} ms, {size} bytes")

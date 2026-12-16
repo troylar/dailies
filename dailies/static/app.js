@@ -1825,12 +1825,17 @@ function dependencyView(graph) {
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
     <h2 tabindex="-1" id="dependent-heading">Blocks · ${impact.total}</h2>
     <small>${impact.direct} direct · ${impact.indirect} indirect across local projects</small>
-    ${impact.total ? '<p class="quiet">These links show who depends on this issue. Check each condition to see who is still waiting.</p>' : ""}
+    ${impact.total ? '<p class="quiet">Task progress belongs to each dependent. Check its requirements separately.</p>' : ""}
     ${impact.items.map(item => `<div>
       <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
       <div class="dependency-status"><small>${esc(item.project)}</small>
         ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
+        <small>${item.total ? `${item.done} of ${item.total} tasks done` : "No tasks planned"}</small>
         ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
+      </div>
+      <div class="dependency-requirements">
+        <small>Needs from ${esc(item.via)}</small>
+        ${item.conditions.map(condition=>`<div>${esc(condition)}</div>`).join("")}
       </div></div>`).join("")}
     ${impact.total>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous issues</button>
       <button data-dependency-page="${offset+limit}" ${offset+limit<impact.total?"":"disabled"}>More issues</button></div>` : ""}

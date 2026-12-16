@@ -88,16 +88,22 @@ def routes(reverse: dict[str, set[str]], key: str) -> dict[str, tuple[int, str]]
 
 
 def impact_page(
-    db: sqlite3.Connection, paths: dict[str, tuple[int, str]], upstream: set[str], offset: int
+    db: sqlite3.Connection,
+    paths: dict[str, tuple[int, str]],
+    upstream: set[str],
+    offset: int,
+    rows: dict,
+    aliases: dict,
 ) -> list[dict]:
-    """Fetch only visible labels in the same read transaction as the graph."""
+    """Fetch only visible labels and counts in the same read transaction as the graph."""
     keys = list(islice(paths, offset, offset + LIMIT))
     if not keys:
         return []
     labels = {
-        k: (title, project)
-        for k, title, project in db.execute(
-            "SELECT feature,json_extract(body,'$.title'),project FROM summaries WHERE feature IN ("
+        k: (title, project, done, total)
+        for k, title, project, done, total in db.execute(
+            "SELECT feature,json_extract(body,'$.title'),project,"
+            "json_extract(body,'$.done'),json_extract(body,'$.total') FROM summaries WHERE feature IN ("
             + ",".join("?" for _ in keys)
             + ")",
             keys,
@@ -110,6 +116,9 @@ def impact_page(
             project=labels[k][1],
             distance=paths[k][0],
             via=paths[k][1],
+            done=labels[k][2],
+            total=labels[k][3],
+            conditions=[condition for ref, condition in rows[k].items() if aliases[ref] == {paths[k][1]}],
             cycle=k in upstream,
         )
         for k in keys
@@ -234,7 +243,7 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
         if local is not None and target in ambiguous_targets:
             by_local[local].setdefault("ambiguous_refs", []).append(target)
     direct = len(reverse[key] - {key})
-    page = impact_page(db, paths, upstream, offset)
+    page = impact_page(db, paths, upstream, offset, rows, aliases)
     return dict(
         key=key,
         needs=needs,
@@ -311,7 +320,10 @@ def command(
     for item in impact["items"]:
         route = "Direct" if item["distance"] == 1 else f"{item['distance']} links via {item['via']}"
         warning = " · Cycle" if item["cycle"] else ""
-        print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning}")
+        progress = f"{item['done']} of {item['total']} tasks done" if item["total"] else "No tasks planned"
+        print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning} · {progress}")
+        for condition in item["conditions"]:
+            print(f"    Needs from {item['via']} · {condition}")
     if offset + LIMIT < impact["total"]:
         print("More · --offset", offset + LIMIT)
     print("Review each condition separately. Links alone do not prove work is blocked.")

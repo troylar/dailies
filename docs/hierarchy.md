@@ -66,6 +66,9 @@ dailies plan API "Publish the contract" --project Platform
 dailies plan MOBILE "Update the mobile client" --project Mobile
 dailies plan WEB "Update the web client" --project Web
 dailies plan RELEASE "Launch both clients" --project Delivery
+dailies add MOBILE "Read the new response"
+dailies add MOBILE "Verify the error screen"
+dailies done MOBILE 1
 dailies depends MOBILE --add local:API --condition "Confirm the response format"
 dailies depends WEB --add local:API --condition "Confirm the response format"
 dailies depends RELEASE --add local:MOBILE --condition "Verify mobile"
@@ -73,8 +76,16 @@ dailies depends RELEASE --add local:WEB --condition "Verify web"
 dailies depends API
 ```
 
-Expect **2 direct** and **1 indirect**. RELEASE counts once. Select **MOBILE** beside **2 links via** to follow one shortest path back toward API. When paths tie, Dailies chooses the next issue by key. Open RELEASE to see both conditions.
+Expect **2 direct** and **1 indirect**. RELEASE counts once. Each row shows that issue’s own task progress and what it needs from the next issue on the displayed path.
 
-The list shows 24 issues per page in order of distance, then key. Use **More issues** or `dailies depends API --offset 24` for the next page. In JSON, `count` and `blocks` cover direct dependents. `impact.total` includes direct and indirect dependents. Each entry in `impact.items` includes its project, title, distance, next key toward the prerequisite (`via`) and whether it shares a cycle with the selected issue.
+| Dependent | Tasks | Needs from | Condition |
+| --- | --- | --- | --- |
+| MOBILE | 1 of 2 done | API | Confirm the response format |
+| WEB | No tasks planned | API | Confirm the response format |
+| RELEASE | No tasks planned | MOBILE | Verify mobile |
+
+Select **MOBILE** beside **2 links via** to follow one shortest path back toward API. When paths tie, Dailies chooses the next issue by key. Open RELEASE to see both conditions. If its MOBILE link is removed, the path changes to WEB and the displayed requirement becomes **Verify web**. A finished task plan cannot confirm a requirement was met.
+
+The list shows 24 issues per page in order of distance, then key. Use **More issues** or `dailies depends API --offset 24` for the next page. In JSON, `count` and `blocks` cover direct dependents. `impact.total` includes direct and indirect dependents. Each entry in `impact.items` includes its project, title, distance, next key toward the prerequisite (`via`) and whether it shares a cycle with the selected issue. The `done` and `total` counts belong to that dependent. Its `conditions` list contains all requirements that map uniquely to `via`, including references that later resolved to the same issue. These conditions stay local.
 
 Only references with one local match extend a path. Ambiguous references and remote reports cannot add inferred links. The selected issue never counts itself. Review a **Cycle** before using its path to plan work.

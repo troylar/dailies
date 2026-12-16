@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev14",
+        date="2026-12-16",
+        status="Preview",
+        title="See what downstream teams need",
+        issues={"Downstream requirements": 360},
+        changes=[
+            (
+                "Downstream requirements",
+                "Open Blocks in Hierarchy to see each dependent’s task progress and what it needs from the next issue on its path.",
+                "dailies depends --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev13",
         date="2026-12-16",
         status="Preview",
