@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev25",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep partial exports out of the destination",
+    "issues": {
+      "Local exports": 195
+    },
+    "changes": [
+      [
+        "Local exports",
+        "Local attachment exports appear at the requested name only after the copy finishes. Existing files keep their contents.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev24",
     "date": "2026-12-16",
     "status": "Preview",

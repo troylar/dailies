@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev25 · Preview
+
+**Keep partial exports out of the destination** · 2026-12-16
+
+### Local exports
+
+Local attachment exports appear at the requested name only after the copy finishes. Existing files keep their contents.
+
+`dailies attach --help`
+
+[Export a local revision](web.md#export-a-local-revision) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev24 · Preview
 
 **See which tasks can overlap** · 2026-12-16

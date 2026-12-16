@@ -11,6 +11,7 @@ import sys
 import tempfile
 from contextlib import closing, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from dailies import artifacts, team, team_view
 from dailies.storage import Store
@@ -51,6 +52,47 @@ def revision_snapshot(store):
     )
 
 
+def check_exit(operation, args, expected):
+    child = multiprocessing.get_context("spawn").Process(target=operation, args=args)
+    child.start()
+    child.join(30)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        raise TimeoutError("Attachment child did not exit")
+    assert child.exitcode == expected, child.exitcode
+
+
+def interrupt_export(root, uid, target, phase):
+    write = Path.write_bytes
+    link = os.link
+
+    def partial(path, content):
+        assert 0 < write(path, content[:3]) < len(content)
+        os._exit(43)
+
+    def publish(staged, output):
+        link(staged, output)
+        os._exit(44)
+
+    stop = (
+        patch.object(Path, "write_bytes", partial)
+        if phase == "writing"
+        else patch.object(os, "link", publish)
+    )
+    with closing(Store(root / "día.db", read_only=True).db) as db, stop:
+        artifacts.read(db, "APP-1", uid, target, True)
+
+
+def check_export_recovery(root, revisions):
+    uid, expected = next(iter(revisions.items()))
+    target = root / "review.bin"
+    check_exit(interrupt_export, (root, uid, target, "writing"), 43)
+    assert not target.exists()
+    check_exit(interrupt_export, (root, uid, target, "published"), 44)
+    assert target.read_bytes() == expected
+
+
 def check_revision_recovery(root, owner):
     """Prove rollback and retry on a disposable database owned by this publisher."""
     source = root / "revision.bin"
@@ -64,16 +106,7 @@ def check_revision_recovery(root, owner):
         base = before[1][0]["id"]
     source.write_bytes(b"replacement")
     for interrupt, expected in ((True, 41), (False, 42)):
-        child = multiprocessing.get_context("spawn").Process(
-            target=revise, args=(root, owner, base, interrupt)
-        )
-        child.start()
-        child.join(30)
-        if child.is_alive():
-            child.kill()
-            child.join()
-            raise TimeoutError("Attachment revision child did not exit")
-        assert child.exitcode == expected, child.exitcode
+        check_exit(revise, (root, owner, base, interrupt), expected)
         store = Store(path, clock=lambda: NOW)
         with closing(store.db):
             after = revision_snapshot(store)
@@ -159,7 +192,9 @@ def publish(destination, owner):
                     assert hashlib.sha256(content).hexdigest() not in report
                     assert base64.b64encode(content).decode() not in report
                 (destination / Path(result["file"]).name).write_bytes(data)
+        check_export_recovery(root, revisions)
         check_exports(root, revisions)
+        print(f"{owner} verified interrupted exports before and after publication")
 
 
 def check(reader, revision, incomplete=False):

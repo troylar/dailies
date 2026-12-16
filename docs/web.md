@@ -490,7 +490,20 @@ dailies attach SHIFT-1 --get ID --output review.png
 dailies attach SHIFT-1 --remove ID
 ```
 
-Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path in a private local folder. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+
+### Export a local revision
+
+Choose the exact revision ID and a new destination. Dailies writes a temporary
+copy in the destination folder, then creates the requested name with a hard
+link. If another program saves there first, its file stays intact. If the
+filesystem cannot create hard links, choose another private local folder.
+
+After an abrupt exit, check the destination before retrying. A complete export
+may already exist. An interrupted process can also leave a temporary directory
+containing a partial or complete copy named `output`. Keep the directory private.
+Review its contents and ownership before removing anything. Avoid synced folders.
+
 
 By default keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
 

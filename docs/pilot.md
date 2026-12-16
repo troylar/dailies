@@ -27,8 +27,13 @@ The check compares the stored bytes, revision records and event history, then
 retries and exits immediately after commit. A second reopen must show exactly
 one replacement and its original parent. Both revisions must be readable.
 
-This covers abrupt process exit on local storage. Power loss, interrupted file
-exports, synced folders and incoming team files remain outside this check.
+The publisher also exits after writing three bytes of a local export. The
+requested filename must still be absent. Retrying and exiting immediately after
+publication must leave exactly the selected bytes at that name. The disposable
+test directory contains any abandoned staging files.
+
+This covers abrupt process exit on local storage. Power loss, synced folders
+and incoming team files remain outside this check.
 
 ## 1. Leave a decision for the next shift
 
