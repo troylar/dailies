@@ -282,10 +282,18 @@ def publish(
             encryption or encryption_marker not in metadata, "Use --recipients in this encrypted folder."
         )
         newest = 0
-        for existing in folder.glob(f"dailies-{source}-*.json"):
+        # Path.glob can suppress scan failures, which would make a stale
+        # publisher mistake an unavailable folder for an empty one.
+        try:
+            paths = [p for p in folder.iterdir() if p.match(f"dailies-{source}-*.json")]
+        except OSError as exc:
+            raise Error("Cannot list team snapshots. Check folder access before retrying.") from exc
+        for existing in paths:
             try:
                 prior = read_bundle(existing)
-            except (OSError, ValueError, RecursionError):
+            except (OSError, Error) as exc:
+                raise Error("Cannot read a prior snapshot. Check folder sync before retrying.") from exc
+            except (ValueError, RecursionError):
                 continue
             if isinstance(prior, dict) and prior.get("format") == team_crypto.FORMAT:
                 require(encryption, "Use --recipients in this encrypted folder.")

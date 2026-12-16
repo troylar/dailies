@@ -72,7 +72,7 @@ Check the shared folder and the last report your teammate can see. If the publis
 
 Dailies reserves a revision before writing the file. An interruption, a failed write or sharing to another folder can leave gaps in the numbering. The next publication preserves the last valid generation. Readers ignore incomplete `.part` files. An interrupted encrypted attempt can reserve the folder for encryption even when no file arrived. Keep the recipient settings.
 
-If the tracker changed while preparing the report, review the latest work and sharing status first. If Dailies reports a newer copy, stop and identify the authoritative database. Do not reset revision numbers or remove another contributor’s files. These rules cover summary snapshots only. Protected progress batches have their own replay rules.
+If the folder cannot be listed or a prior file cannot be read, check access and confirm the sync client has downloaded it before retrying. If the tracker changed while preparing the report, review the latest work and sharing status first. If Dailies reports a newer copy, stop and identify the authoritative database. Do not reset revision numbers or remove another contributor’s files. These rules cover summary snapshots only. Protected progress batches have their own replay rules.
 
 ## Require signed snapshots
 

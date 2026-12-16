@@ -199,6 +199,34 @@ class TeamTests(unittest.TestCase):
             self.assertTrue(self.board()["more"])
             self.assertEqual(self.board(page=99)["page"], 1)
 
+    def test_unreadable_publication_cannot_be_overwritten(self):
+        self.share()
+        stale = self.tracker("old")
+        self.a.db.backup(stale.db)
+        self.a.write("X", "add", "Riley", name="New scope")
+        newest = self.share()
+        previous = {path: path.read_bytes() for path in self.path.iterdir()}
+        read = team.read_bundle
+
+        def unavailable(path):
+            if path == newest:
+                raise PermissionError("sync pending")
+            return read(path)
+
+        with patch.object(team, "read_bundle", side_effect=unavailable):
+            for writer in (stale, self.a):
+                with self.assertRaisesRegex(Error, "Cannot read"):
+                    self.share(writer)
+        with (
+            patch.object(Path, "iterdir", side_effect=PermissionError),
+            self.assertRaisesRegex(Error, "Cannot list"),
+        ):
+            self.share()
+        self.assertEqual(previous, {path: path.read_bytes() for path in self.path.iterdir()})
+        with self.assertRaisesRegex(Error, "newer copy"):
+            self.share(stale)
+        self.assertEqual(team.read_file(self.share())["revision"], 3)
+
     def test_reservation_preserves_the_previous_generation(self):
         first = self.share()
         original = first.read_bytes()
