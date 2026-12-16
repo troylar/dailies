@@ -4,6 +4,36 @@ Dailies can import a pull request observation from a local YAML or JSON file. Us
 
 [![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
 
+## Find open pull requests
+
+If you don’t know the PR number, choose **one** repository and provider. This is an explicit network read. Use the same GitHub CLI or Data Center configuration described below. The command works outside a checkout and never opens your Dailies database.
+
+```sh
+dailies repo-open --github example/portal
+dailies repo-open --bitbucket-dc PROJ/portal --json
+```
+
+Look for the source on the left and the actual target on the right. A fork can point to a release branch. For example, this change targets `release/2.1`.
+
+```text
+#7 · Draft · github.com/fork/portal:fix/email (aaaaaaaaaaaa) → github.com/example/portal:release/2.1 (bbbbbbbbbbbb)
+```
+
+To save an observation for APP-42, first confirm that #7 belongs to the issue. Then run `dailies repo APP-42 --github 'example/portal#7'` and open **Repositories** in the dashboard. Discovery alone leaves the dashboard, PR links and gates unchanged. The browser makes no provider requests.
+
+### Read another page
+
+Each command requests up to 25 open inbound PRs. Reuse the same provider and repository. Follow the printed continuation only as far as needed.
+
+| Provider | First request | How to continue |
+| --- | --- | --- |
+| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | Page 1, newest created first | Use `--page 2` after a full first page. A full final page can be followed by an empty one. |
+| [Bitbucket Data Center](https://developer.atlassian.com/server/bitbucket/rest/v1000/api-group-pull-requests/) | Start 0 | Pass the returned position with `--start`. The server can skip positions or return fewer than 25 items. |
+
+**For scripts** · `--json` returns `dailies.open-pulls.v1`. Check `provider`, `repository` and the UTC read time `observed_at`. The `cursor` names the option for the current `position`. Stop when `next` is null. Each entry in `items` includes `number`, `draft`, `head` and `target`. Each available ref has a repository, branch and full commit. Missing source evidence or draft status is null. Treat branch names as data.
+
+Pages can change between requests. Deduplicate by provider, repository and PR number. An absent PR never proves a merge. If the request fails or the target cannot be verified, the command exits with an error. Check access and retry the same page. No local cache or automatic refresh is involved.
+
 ## Refresh one Bitbucket Data Center pull request
 
 Set `DAILIES_BITBUCKET_DC_URL` to the HTTPS base URL of your instance. Include the context path and any non-default port, such as `https://git.example.org:8443/bitbucket`. Supply a scoped HTTP access token through `DAILIES_BITBUCKET_DC_TOKEN` when authentication is required.
@@ -50,7 +80,7 @@ An ahead or behind count describes the recorded commits. A comparison from other
 ## Planned provider refresh
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
-2. Extend the explicit GitHub and Data Center refreshes and add a live Bitbucket Cloud adapter. Page through open PRs and fetch details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
+2. Extend the explicit GitHub and Data Center refreshes and add a live Bitbucket Cloud adapter. Use discovery pages to refresh details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
 3. Compare the exact PR head to its actual base, including fork targets. Without a PR use the remote’s advertised default or an explicit override. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
 4. Scope approvals and checks to the observed head. Distinguish missing, pending, failed and stale evidence. Keep remote observations separate from team gates and manual decisions. Use explicit links when a feature spans several repositories.
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.

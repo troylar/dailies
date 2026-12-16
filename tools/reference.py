@@ -51,6 +51,10 @@ def reference():
             lines.extend(
                 [f"### {name}", "", descriptions[name].rstrip(".") + ".", "", "```text", usage, "```", ""]
             )
+            if name == "repo-open":
+                lines.extend(
+                    ["[Find open pull requests](repository-status.md#find-open-pull-requests)", ""]
+                )
             if name == "add":
                 lines.extend(
                     [

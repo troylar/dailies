@@ -58,7 +58,7 @@ GROUPS = {
     "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
-    "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
+    "Review and deliver": "config defaults stages stage delivery pr prs repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
@@ -745,6 +745,13 @@ Start here
     a.add_argument("--sort", choices=roadmap.SORTS)
     workflow.register(cmd("workflow", "Inspect or sign an issue workflow transition"))
     roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
+    a = sub.add_parser("repo-open", help="List one page of open pull requests without opening the tracker")
+    source = a.add_mutually_exclusive_group(required=True)
+    source.add_argument("--github", dest="github_slug", metavar="OWNER/REPOSITORY", type=clean)
+    source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY", type=clean)
+    a.add_argument("--page", type=int, help="GitHub page number, starting at 1")
+    a.add_argument("--start", type=int, help="Data Center start position, initially 0")
+    a.add_argument("--json", action="store_true")
     a = cmd("repo", "Read or import revision-specific repository evidence")
     source = a.add_mutually_exclusive_group()
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
@@ -967,6 +974,11 @@ def main(args):
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "repo-open":
+        from . import open_pulls
+
+        open_pulls.show(open_pulls.discover(**opts), as_json)
+        return 0
     if action == "note" and opts["markdown"] and opts["detail"] == "-":
         opts["detail"] = sys.stdin.read(8193)
     if action == "changelog":

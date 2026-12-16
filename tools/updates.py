@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Open pull requests": ("Find open pull requests", "repository-status.md#find-open-pull-requests"),
         "Work browser focus": ("Browse with the keyboard", "web.md#browse-with-the-keyboard"),
         "Parallel activity": ("Check parallel work", "web.md#check-parallel-work"),
         "Dependency paths": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),

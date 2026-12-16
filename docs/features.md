@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.5.1.dev10 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.5.1.dev11 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 
@@ -13,6 +13,7 @@ If you installed 0.5.0, start with [the 0.5 features](#added-in-05). The options
 | Can I keep this view? | [Save a dashboard](web.md#saved-dashboards) with local edits enabled. Choose **Remaining work** to capture an estimate for that layout. |
 | What changed while I was away? | [Review your inbox](web.md#personal-inbox), [see concurrent work](web.md#check-parallel-work) or [resume a handoff](web.md#local-handoff-drafts). |
 | Who else depends on this? | [Trace a dependency](hierarchy.md#trace-a-dependency) or [compare selected team reports](team-dashboard.md#rank-dependency-impact). Check freshness and confirm the match. |
+| Which PR is open for this branch? | [Find open pull requests](repository-status.md#find-open-pull-requests) by repository, then explicitly refresh the selected PR for an issue. |
 | How can a script report work? | [Read local changes](hooks.md#poll-a-local-subscription) or [post a scoped progress note](hooks.md#post-a-progress-note). Both run locally. |
 
 ## Five issues, one launch
@@ -128,7 +129,7 @@ The launcher tests use local stand-ins. Verify skill discovery and permissions w
 
 ## Still planned
 
-- Repository-wide PR discovery and polling, live Bitbucket Cloud refresh, and background updates from issue trackers and build systems.
+- Automatic PR polling, live Bitbucket Cloud refresh, and background updates from issue trackers and build systems.
 - A delivery-date forecast that also accounts for reviewer availability, future waits and deployments.
 - A public network API and MCP integration. Local commands, subscriptions and writer receipts are available in this build.
 

@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev11",
+        date="2026-12-16",
+        status="Preview",
+        title="Find open pull requests by repository",
+        issues={"Open pull requests": 355},
+        changes=[
+            (
+                "Open pull requests",
+                "List one page of inbound pull requests from GitHub or Bitbucket Data Center. Check the source and target before choosing a pull request to refresh.",
+                "dailies repo-open --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev10",
         date="2026-12-16",
         status="Preview",

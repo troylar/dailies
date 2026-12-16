@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 107 commands with `dailies` or `python -m dailies`.
+Use these 108 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev10 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev11 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -583,6 +583,16 @@ List tracked pull requests.
 ```text
 dailies prs [-h] [--json] [--open] [--project PROJECT] [--user USER] [--active] [keys ...]
 ```
+
+### repo-open
+
+List one page of open pull requests without opening the tracker.
+
+```text
+dailies repo-open [-h] (--github OWNER/REPOSITORY | --bitbucket-dc PROJECT/REPOSITORY) [--page PAGE] [--start START] [--json]
+```
+
+[Find open pull requests](repository-status.md#find-open-pull-requests)
 
 ### repo
 

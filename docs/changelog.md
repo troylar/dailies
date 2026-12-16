@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev11 · Preview
+
+**Find open pull requests by repository** · 2026-12-16
+
+### Open pull requests
+
+List one page of inbound pull requests from GitHub or Bitbucket Data Center. Check the source and target before choosing a pull request to refresh.
+
+`dailies repo-open --help`
+
+[Find open pull requests](repository-status.md#find-open-pull-requests) · [#355](https://github.com/troylar/dailies/issues/355)
+
 ## 0.5.1.dev10 · Preview
 
 **Browse issues with the keyboard on narrow screens** · 2026-12-16
