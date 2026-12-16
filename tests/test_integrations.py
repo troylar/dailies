@@ -10,7 +10,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -281,6 +281,55 @@ class NativeHooks(unittest.TestCase):
                 "activity"
             ]
 
+    def test_dedicated_branch_link(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, check=True)
+
+        args = ("link", "UI-126", "--current-branch", "--json")
+        git("init", "--initial-branch=demo/one")
+        git("remote", "add", "origin", "git@github.com:sample/demo.git")
+        self.store.write("UI-127", "plan", "Sam", title="Next", project="Portal")
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            chdir(self.path),
+            patch("dailies.storage.time.time", return_value=self.now),
+            patch("dailies.web.time.time", return_value=self.now),
+        ):
+            with self.assertRaisesRegex(Error, "dedicated"):
+                self.cmd(*args)
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
+            with self.assertRaisesRegex(Error, "alone"):
+                self.cmd(*args, "--task", "1")
+            with self.assertRaisesRegex(Error, "Supply"):
+                self.cmd("link", "UI-126")
+            for provider in ("claude", "codex"):
+                payload = dict(tool_name="bash", session_id="same", tool_use_id="same", cwd=str(self.path))
+                self.send("before", payload, provider)
+            self.assertEqual([r["issue"] for r in self.view()["live"]], [None, None])
+            link = json.loads(self.cmd(*args))
+            self.assertEqual(link["attachment"]["url"], "https://github.com/sample/demo/tree/demo/one")
+            before = self.store.read("UI-126").events
+            self.assertEqual(json.loads(self.cmd(*args))["result"], "already linked")
+            self.assertEqual(self.store.read("UI-126").events, before)
+            self.assertEqual([r["issue"] for r in self.view()["live"]], ["UI-126", "UI-126"])
+            self.assertEqual(len(json.loads(self.cmd("activity", "UI-126", "--json"))["live"]), 2)
+            with self.assertRaisesRegex(Error, "another issue"):
+                self.cmd("link", "UI-127", "--current-branch")
+            blob = (
+                subprocess.check_output(["git", "hash-object", "-w", "--stdin"], input=b"tag")
+                .decode()
+                .strip()
+            )
+            git("update-ref", "refs/tags/release", blob)
+            for branch in ("release", "main", "master"):
+                git("symbolic-ref", "HEAD", "refs/heads/" + branch)
+                with self.assertRaisesRegex(Error, "dedicated"):
+                    self.cmd(*args)
+            git("symbolic-ref", "HEAD", "refs/heads/demo/two")
+            self.cmd("link", "UI-127", "--current-branch")
+            self.assertEqual(len(self.store.read("UI-127").events), 2)
+            self.assertEqual(self.store.read("UI-126").events, before)
+
     def test_automatic_activity_tracks_checkout_then_resolves_existing_branch_link(self):
         def git(*args):
             subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, check=True)
@@ -536,9 +585,11 @@ class NativeHooks(unittest.TestCase):
             ("ssh://git@bitbucket.org/group/repo.git", "https://bitbucket.org/group/repo/branch/demo/one"),
             ("https://github.com/group/repo.git", "https://github.com/group/repo/tree/demo/one"),
         ):
-            with patch.object(live_tools, "git", side_effect=["demo/one", origin]):
+            with patch.object(live_tools, "git", side_effect=["refs/heads/demo/one", origin]):
                 self.assertIn(ref, live_tools.branch_refs(self.path.as_posix()))
-        with patch.object(live_tools, "git", side_effect=["demo", "https://example.com/test/../repo"]):
+        with patch.object(
+            live_tools, "git", side_effect=["refs/heads/demo", "https://example.com/test/../repo"]
+        ):
             self.assertEqual(live_tools.branch_refs(self.path.as_posix()), [])
         with patch.object(live_tools, "git", side_effect=OSError):
             self.assertEqual(live_tools.branch_refs(self.path.as_posix()), [])

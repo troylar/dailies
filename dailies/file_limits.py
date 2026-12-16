@@ -45,16 +45,39 @@ def baseline(required, candidate):
 
 def project_usage(db, project, cap, warn):
     """Count retained local payloads in a single snapshot, never reading file bodies."""
+    tables = [
+        name
+        for (name,) in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('attachments','file_blobs')"
+        )
+    ]
+    if tables:
+        # Check one indexed plan event per owner. An incorrect project in the
+        # derived index would otherwise hide every retained file on that issue.
+        owners = " UNION ".join(f"SELECT DISTINCT feature FROM {table}" for table in tables)
+        unknown = db.execute(
+            f"""SELECT 1 FROM ({owners}) AS owners
+                LEFT JOIN summaries USING(feature)
+                WHERE summaries.project IS NULL OR summaries.project=''
+                   OR summaries.project IS NOT (
+                       SELECT CASE WHEN json_extract(event,'$.kind')='plan'
+                                   THEN json_extract(event,'$.project') END
+                       FROM events WHERE feature=owners.feature ORDER BY seq LIMIT 1
+                   ) LIMIT 1"""
+        ).fetchone()
+        require(
+            unknown is None,
+            "Project attachment usage unknown. Restore the issue summary from history before saving.",
+        )
     stored = 0
-    for table in ("attachments", "file_blobs"):
-        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-            # Each inline legacy copy costs bytes. Pooled revisions hold an empty
-            # placeholder and share one row per issue and digest in file_blobs.
-            stored += db.execute(
-                f"""SELECT coalesce(sum(length(content)),0) FROM {table}
-                    WHERE feature IN (SELECT feature FROM summaries WHERE project=?)""",
-                (project,),
-            ).fetchone()[0]
+    for table in tables:
+        # Each inline legacy copy costs bytes. Pooled revisions hold an empty
+        # placeholder and share one row per issue and digest in file_blobs.
+        stored += db.execute(
+            f"""SELECT coalesce(sum(length(content)),0) FROM {table}
+                WHERE feature IN (SELECT feature FROM summaries WHERE project=?)""",
+            (project,),
+        ).fetchone()[0]
     limit = cap * MIB
     return dict(
         stored_bytes=stored,

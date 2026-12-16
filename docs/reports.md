@@ -82,9 +82,9 @@ Use a curated YAML file for an offline review with a client. List the stories in
 dailies client-board examples/client-board.yaml -o client.html
 ```
 
-Open the HTML in a browser. Move a story with the arrows or drag it, choose **Request this order**, then choose **Download priority request**. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Acceptance and competing edits in the HTML are simulations. To produce a new accepted revision, review the downloaded request using the command below.
+Open the HTML in a browser. Move a story with the arrows or drag it, choose **Review order**, then choose **Download priority request**. Send the saved file to the team through your approved channel. No request leaves the browser automatically. **Edit order** returns to your draft. **Reset order** restores the original ranking and keeps your notes and screenshots in the tab. The downloaded JSON contains the board name, base revision, a fingerprint of the curated fields and the ordered story IDs. Use `--rehearse` with sample data to practice acceptance and competing edits. Only practice boards show those controls.
 
-Review the YAML and generated HTML before sharing. The command reads only the supplied file and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. Attach PNG or JPEG screenshots when a note needs visual context.
+Review the YAML and generated HTML before sharing. The command reads only the supplied files and does not open a database. Give each story a unique ID and a title, delivery status, description, update and note. Use empty strings for updates or notes you want to omit. Notes are separate from priority requests. Download them as feedback before closing the tab. Attach PNG or JPEG screenshots when a note needs visual context.
 
 The input accepts one to 40 stories in a UTF-8 file up to 64 KiB. The HTML includes everything it needs for offline use. Store or send it using the same access controls as the curated text.
 
@@ -96,7 +96,7 @@ Use the YAML for the currently accepted order. The review shows each moved story
 ```sh
 dailies client-priority board.yaml dailies-priority-request.json
 dailies client-priority board.yaml dailies-priority-request.json --accept REVIEW_DIGEST -o board-next.yaml
-dailies client-board board-next.yaml -o client-next.html
+dailies client-board board-next.yaml --receipt board.yaml dailies-priority-request.json -o client-next.html
 ```
 
 Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes a new YAML file and preserves the old one. Use a single current revision for each handed-off board. If two people propose different orders based on the same revision, accept one and send the updated board for the next request. Changes to story text, IDs or order make old requests stale, even if a revision number was reused. Version 1 sample requests from the earlier preview need a fresh download.
@@ -104,9 +104,57 @@ Replace `REVIEW_DIGEST` with the value from the first command. Acceptance writes
 The accepted YAML changes story order and advances the revision. It preserves the story content and each delivery status. The local digest matches the reviewed content and does not identify the requester or verify team membership. Use your team's established approval process for the decision.
 
 
+### Show clients what changed
+
+Open **Priority receipt** in the returned HTML. In this example the team moved accessible rooms from third to first while keeping the review status and delivery dates separate.
+
+![The returned booking board shows two changes between revisions 12 and 13](images/client-receipt.png)
+
+Use `--receipt PREVIOUS REQUEST` only for the same audience and the exact next board from the acceptance step. The export checks the previous board fingerprint, the requested order, the revision and every story field. A stale request, a skipped revision, an unchanged order or an edited story stops the export. Return to the reviewed files and retry. For a board with additional changes, omit the receipt and explain the updates in the curated stories.
+
+The receipt lists the previous revision and moved stories with their IDs, titles and old and new ranks. With `--json`, read `receipt.previous` and `receipt.moves`. The request and feedback formats stay the same. The receipt compares files. Confirm the decision maker and recipient through your existing process before sharing. Anyone with the HTML can read its contents.
+
+### Reply to a client or team message
+
+A guest asks whether a wheelchair will fit through the door. The team asks which units to display. To respond to that question, choose **Reply** beside the team message, write your answer, and choose **Add reply**. **In reply to** takes you to the earlier message. **Cancel reply** keeps your draft and screenshot as a new note.
+
+![The team asks which measurements to display and the client drafts a reply](images/client-discussion.png)
+
+Try the booking example offline.
+
+<!-- walkthrough -->
+```sh
+dailies client-board examples/client-discussion.yaml -o discussion.html
+```
+
+Open `discussion.html`, reply to **Team · units**, then choose **Download feedback**. Send the file through the approved channel. The reviewer uses the same YAML the client received.
+
+```sh
+dailies client-feedback examples/client-discussion.yaml dailies-client-feedback.json --report review.html
+```
+
+**Preparing the next board.** Copy only messages approved for this audience into the story's optional `messages` list. Use a fresh revision when content changes. Keep the existing `note` field, even if it is empty. To continue an exchange, give the approved response a stable ID, keep its parent on the story and add your next question.
+
+```yaml
+messages:
+  - id: access
+    author: client
+    text: Can guests check the door width before booking?
+  - id: units
+    author: team
+    replyTo: access
+    text: Should we show measurements in both inches and centimeters?
+```
+
+- Use up to 20 messages per story with 1–800 printable characters per message. Each ID must be unique across the board and contain 1–32 letters from A–Z or a–z, digits, dashes or underscores. A parent must appear earlier on the same story.
+- The labels `client` and `team` describe the exchange. They do not authenticate anyone. Everyone with the HTML can read all included stories and messages. Use separate curated boards for audiences with different access.
+- Each story keeps its own draft and reply target in the open tab. Finish the reply and download feedback before leaving. A locally added note becomes a reply target only if the team publishes it with an ID in the next board.
+- A download with replies uses feedback version 3 and carries `replyTo` only on replies. It excludes the parent text. Ordinary notes still use version 2. The review command reads versions 1–3 and resolves the quoted message from the exact matching board. In review JSON, look for `replyTo` and `context` on each reply.
+- Check the quoted parent before accepting a local link. The new discussion records the story ID, board revision and parent ID in its title. The body contains only the client's feedback. If a message is missing or the revision changed, recover the original board before reviewing the file.
+
 ### Return notes from an offline board
 
-Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text.
+Open a story, add a note, then choose **Download feedback**. One file contains up to 20 newly written notes, with each note labeled by its story ID. The download excludes the board's original notes and draft text. At 20 notes, download the feedback before closing the tab. If you need another batch, open a fresh copy of the same board and add only the remaining notes. At three screenshots you can still add text.
 
 ```sh
 dailies client-feedback board.yaml dailies-client-feedback.json

@@ -172,6 +172,8 @@ Keep the original until you have verified the restored history, decisions, miles
 
 ## Offline conversion
 
+Conversion compares each index name, table and stored definition with a fresh Dailies schema. An unknown or changed index stops conversion before a finished archive appears. Older snapshots may omit an index that the current application creates. If conversion stops, preserve the original, verify which application produced the backup and retry with a fresh supported snapshot and an unused destination. Avoid editing the original to force a match.
+
 Use this preview with synthetic data and a trusted offline schema 6 backup you created yourself. Do not point it at a running database, an unfamiliar attachment or a shared folder. You need the protected dependencies and a working OS key service. Reserve room for both the new archive and the restored workspace.
 
 1. Stop writers, including watch processes, hooks and the local web server. Confirm the selected ordinary database with `dailies info --json`. Follow the [backup steps](#before-an-upgrade) above. That original backup is readable plaintext and needs a private location.
@@ -226,6 +228,47 @@ Stop sharing and check retention requirements first. Use this only with authorit
 This is logical withdrawal. It leaves original archives unchanged and cannot guarantee erasure from disk, SQLite journals or previously exported data. Follow your incident and records procedures for those copies. New decision redactions also create local receipts. [Verify a withdrawn revision](web.md#decision-log) by its stable ID. Redactions made before this feature have no receipt. Check older archives before using them.
 
 Check [named hook delivery](hooks.md#check-withdrawal-delivery) with `dailies withdraw APP-42 --status ID`. A filtered subscription can skip the withdrawal even after processing newer work.
+
+### Check withdrawal receipts before restoring
+
+A backup from Monday can contain a note you withdrew on Friday. Save the
+latest receipt checkpoint **after** withdrawing a note or redacting a decision.
+Run this against the current workspace after stopping writers.
+
+```sh
+dailies withdrawal-checkpoint --json
+```
+
+Keep the returned `checkpoint` (64 hexadecimal characters) independently of
+the backup and receipt folder. Keep a private copy of the latest receipt
+folder too. The checkpoint cannot reconstruct a lost receipt. The command
+reads the local inventory and checks for receipts missing from known note
+withdrawals and decision redactions. Its output includes only the digest and
+receipt count. Older redactions that predate receipts can prevent checkpoint
+creation. Keep those copies isolated for manual review.
+
+When recovering, restore access to the original account's receipt folder.
+Set `SAVED_DIGEST` from your independently kept record. Use an unused
+destination. The first example is for an ordinary backup and the second is
+for a protected archive.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Before.db" --withdrawal-checkpoint "${SAVED_DIGEST:?Set the saved checkpoint}"
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Day1.backup.vault" --withdrawal-checkpoint "${SAVED_DIGEST:?Set the saved checkpoint}"
+```
+
+A mismatch stops recovery before the finished workspace appears. A protected
+restore can leave a staged directory. Keep it unused. Check the selected
+workspace, missing receipts and any more recent withdrawals before retrying
+at a new path. Never generate a replacement digest from a suspect backup to
+make the check pass.
+
+The digest binds a particular receipt set to a workspace lineage. It cannot
+prove that the saved checkpoint is the newest, authenticate its custodian or
+detect a newer withdrawal missing from both records. Keep writers stopped
+through verification. Without this option, restore still applies available
+local receipts but has no independent inventory to compare.
+
 
 ## Pause publication
 
@@ -301,6 +344,8 @@ The report contains no issue titles, paths, file contents or viewer names.
 Use the ordinary storage check for routine monitoring.
 
 ### Daily growth
+
+For a protected workspace select the entire `.vault` directory. Daily history is unavailable there. Selecting an internal database or backup file directly is refused.
 
 For an ordinary local workspace, run `dailies storage --record-day` at about the same time each day. Use `dailies storage --import-day` on days with a one-off import. Repeat measurements replace today's UTC sample and preserve its import flag. The next save drops observations older than 30 days. There is no background scan or automatic cleanup.
 

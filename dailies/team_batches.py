@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import policy, privacy, team, team_crypto, vault
+from . import policy, privacy, team, team_checkpoints, team_crypto, vault
 from .storage import Store
 from .tracker import Error, require
 
@@ -253,12 +253,19 @@ def scan(folder, grant, recipient):
     return documents, skipped
 
 
-def receive(db, grant, recipient, raw=None, *, folder=None, authority=None):
+def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None):
     """Reconcile membership, then atomically apply authenticated observations."""
     scope = contract(grant)
     require(recipient[2] == grant["recipient"], "Select the granted recipient key.")
+    if file:
+        # An unreadable input must not reconcile a higher grant epoch.
+        if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
+            return {"status": "retired"}
+        raw = team.read_regular(Path(file).expanduser(), MAX_BATCH)
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
+            return {"status": "retired"}
         tables(db)
         cursor, dispute = admit(db, scope, grant)
         if not grant["enabled"] or grant["expires"] <= time.time():
@@ -270,6 +277,10 @@ def receive(db, grant, recipient, raw=None, *, folder=None, authority=None):
         documents = [] if raw is None else [open_batch(raw, grant, recipient)]
     with db:
         db.execute("BEGIN IMMEDIATE")
+        # The scan runs outside the write transaction. Recheck before admitting
+        # an epoch or touching the projection, including on a status-only read.
+        if team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"]):
+            return {"status": "retired"}
         cursor, dispute = admit(db, scope, grant)
         require(grant["expires"] > time.time(), "Expired progress grant.")
         deferred = 0
@@ -326,13 +337,17 @@ def command(path, grant, recipient_key, file=None, folder=None, *, expected=None
         shared = Path(file).expanduser().parent if file else directory
         for private in (workspace, authority, key):
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
-    raw = team.read_regular(Path(file).expanduser(), MAX_BATCH) if file else None
     trusted = team.read_regular(authority, team.MAX_TRUST)
     require(expected is None or trusted == expected, "Grant changed. Review and restart the receiver.")
     local = policy.load_yaml(trusted.decode())
     recipient = team_crypto.recipient_key(key)
     with closing(Store(workspace, existing=True).db) as db:
-        return receive(db, local, recipient, raw, folder=directory, authority=(authority, trusted))
+        return receive(db, local, recipient, file=file, folder=directory, authority=(authority, trusted))
+
+
+def _retired_on_disk(path, grant: dict) -> bool:
+    with closing(Store(path, read_only=True).db) as db:
+        return team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"])
 
 
 def follow(path, grant, recipient_key, folder, interval):
@@ -358,6 +373,11 @@ def follow(path, grant, recipient_key, folder, interval):
         require(
             team_crypto.recipient_key(key)[2] == local["recipient"], "Select the granted recipient key."
         )
+        # A local retirement changes neither the grant nor the sync directory.
+        # Check on every poll, even when the directory is offline.
+        if _retired_on_disk(path, local):
+            yield {"status": "retired"}
+            return
         suspended = not local["enabled"] or local["expires"] <= time.time()
         try:
             current = None if suspended else signature(directory)
@@ -375,7 +395,7 @@ def follow(path, grant, recipient_key, folder, interval):
             if snapshot != last:
                 last = snapshot
                 yield result
-            if result["status"] in ("suspended", "conflict"):
+            if result["status"] in ("suspended", "conflict", "retired"):
                 return
         time.sleep(min(interval, max(0, local["expires"] - time.time())))
 

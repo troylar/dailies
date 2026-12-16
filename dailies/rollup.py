@@ -1,8 +1,9 @@
 """Read-only watch sets. Each issue contributes its current leaves just once."""
 
 import json
+from graphlib import CycleError, TopologicalSorter
 
-from . import reports
+from . import dependencies, reports
 from .display import span
 from .tracker import combine_estimates, require, task_eta
 
@@ -30,11 +31,62 @@ def progress(rows):
     }
 
 
+def work_order(db, members, requirements, timed):
+    """Longest remaining task path at each endpoint, without a barrier between waves."""
+    if not requirements:
+        return None
+    watched = {m["key"] for m in members}
+    pending = {m["key"]: m["eta"] for m in members if m["done"] < m["total"]}
+    unplanned = {m["key"] for m in members if not m["total"]}
+    graph = {key: set() for key in pending}
+    problems = {}
+    aliases = None
+    for key, targets in requirements.items():
+        for target in targets:
+            if target.startswith(dependencies.LOCAL):
+                upstream = target.removeprefix(dependencies.LOCAL)
+            else:
+                if aliases is None:
+                    _, aliases = dependencies.index(db)
+                matches = aliases[target]
+                if len(matches) != 1:
+                    problems[key] = "Ambiguous" if matches else "Unresolved"
+                    continue
+                upstream = next(iter(matches))
+            if upstream not in watched:
+                problems[key] = "Outside watchlist"
+            elif upstream in unplanned:
+                problems[key] = "Unplanned prerequisite"
+            elif upstream in pending:
+                graph[key].add(upstream)
+    sorter = TopologicalSorter({key: sorted(graph[key]) for key in sorted(graph)})
+    try:
+        order = list(sorter.static_order())
+    except CycleError as error:
+        problems.update(dict.fromkeys(error.args[1], "Dependency cycle"))
+    if problems:
+        return dict(seconds=None, first=[], after=[], problems=problems)
+    finish = {}
+    if timed:
+        for key in order:
+            finish[key] = [
+                seconds + max((finish[parent][i] for parent in graph[key]), default=0)
+                for i, seconds in enumerate(pending[key])
+            ]
+    return dict(
+        seconds=[max(part) for part in zip(*finish.values(), strict=True)] if timed else None,
+        first=sorted(key for key in order if not graph[key]),
+        after=[dict(key=key, needs=sorted(graph[key])) for key in order if graph[key]],
+        problems={},
+    )
+
+
 def watch(store, keys, now):
     unique = dict.fromkeys(keys)
     require(0 < len(unique) <= LIMIT, "Watch 1–25 different issues.")
     members = []
     estimates = []
+    requirements = {}
     missing = []
     for key in unique:
         feature = store.read(key)
@@ -42,6 +94,8 @@ def watch(store, keys, now):
             missing.append(key)
             continue
         row = reports.overview(feature, now)
+        if row["done"] < row["total"] and (edges := dependencies.current(feature.events)):
+            requirements[key] = edges
         reason, estimate = task_eta(feature, now)
         if row["status"] in ("paused", "stale", "blocked", "waiting"):
             reason, estimate = row["status"], None
@@ -61,26 +115,42 @@ def watch(store, keys, now):
         )
     result = progress(members)
     needed = sum(m["done"] < m["total"] for m in members)
+    timing = combine_estimates(estimates, needed, missing or result["unplanned"])
     return dict(
         **result,
+        order=work_order(store.db, members, requirements, timing["serial"]),
         members=members,
         missing=missing,
-        **combine_estimates(estimates, needed, missing or result["unplanned"]),
+        **timing,
     )
 
 
-def display(store, keys, as_json):
-    store.db.execute("BEGIN")
-    group = watch(store, keys, store.clock())
+def display(group, as_json):
     if as_json:
         print(json.dumps(group))
         return
+    if source := group.get("dashboard"):
+        print(f"{source['id']} · layout v{source['revision']} · current task snapshot")
     done, total = group["done"], group["total"]
     percent = f"{100 * done // total}%" if total else "No tasks"
     print(
         f"{percent} · {done}/{total} tasks · {total - done} left · {group['delivered']}/{group['issues']} delivered"
     )
+    if order := group["order"]:
+        if order["problems"]:
+            print("Check dependencies before estimating the order")
+            for key, reason in order["problems"].items():
+                print(key, reason, sep=" · ")
+        else:
+            if order["seconds"]:
+                print("With dependencies ·", span(order["seconds"]))
+            print("No remaining task prerequisites ·", ", ".join(order["first"]))
+            for step in order["after"]:
+                print(step["key"], "after", ", ".join(step["needs"]))
+        print("Task order only. Confirm conditions and delivery separately.")
     if group["serial"]:
+        if group["order"]:
+            print("Ignoring dependencies")
         print(
             f"Remaining task time · sequential {span(group['serial'])} · fully parallel {span(group['parallel'])}"
         )

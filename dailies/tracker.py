@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from .policy import evaluate
 
 IDLE = 90 * 60
+COMMAND_HEARTBEAT = 5 * 60
 PR_STATES = ("draft", "open", "review", "changes", "approved", "merged", "closed")
 
 
@@ -134,6 +135,11 @@ class Task:
         self.detail = event.get("detail", "")
 
 
+def step_expiry(attempt: dict) -> float:
+    """Unix deadline. Older events retain their original 90-minute allowance."""
+    return attempt["last"] + attempt.get("idle_seconds", IDLE)
+
+
 @dataclass
 class Flow:
     names: list = field(default_factory=list)
@@ -144,14 +150,14 @@ class Flow:
         return next((a["outcome"] for a in reversed(self.attempts) if a["name"] == name), "todo")
 
     def stale(self, t):
-        return bool(self.current) and self.current["start"] is not None and t - self.current["last"] > IDLE
+        return bool(self.current) and self.current["start"] is not None and t > step_expiry(self.current)
 
     def open(self, t):
         if not self.current:
             return {}
         a = self.current
         seconds = merged(a["pieces"]) + (
-            min(t, a["last"] + IDLE) - a["start"] if a["start"] is not None else 0
+            min(t, step_expiry(a)) - a["start"] if a["start"] is not None else 0
         )
         return {**a, "seconds": seconds, "stale": self.stale(t)}
 
@@ -160,7 +166,7 @@ class Flow:
         if self.current:
             spans.extend(self.current["pieces"])
             if self.current["start"] is not None:
-                spans.append((self.current["start"], min(t, self.current["last"] + IDLE)))
+                spans.append((self.current["start"], min(t, step_expiry(self.current))))
         return spans
 
 
@@ -182,6 +188,13 @@ class Delivery:
     @property
     def finished(self):
         return bool(self.stages) and self.index == len(self.stages)
+
+    def replay(self, e):
+        """Project delivery events, including a policy's first stage assignment."""
+        if e["kind"] in ("stages", "stage"):
+            self.apply(e)
+        elif e["kind"] == "policy" and not self.stages:
+            self.apply(dict(kind="stages", names=e["profile"]["stages"], at=e["at"]))
 
     def apply(self, e):
         t = e["at"]
@@ -307,8 +320,7 @@ class Feature:
         if kind == "resume":
             for sid in self.live_sessions.values():
                 self.sessions[sid]["last"] = e["at"]
-        if kind in ("stages", "stage"):
-            self.delivery.apply(e)
+        self.delivery.replay(e)
         if kind == "correct":
             if e["id"] is None:
                 self.title = e["title"]
@@ -318,8 +330,6 @@ class Feature:
             self.parent = e["parent"]
         if kind == "policy":
             self.profile = e["profile"]
-            if not self.delivery.stages:
-                self.delivery.apply(dict(kind="stages", names=self.profile["stages"], at=e["at"]))
             for lane, names in self.profile.get("workflows", {}).items():
                 if lane not in self.flows and not self.profile["managed"]["hold"]:
                     self.flows[lane] = Flow()
@@ -393,7 +403,7 @@ class Feature:
                 a = f.current
                 if a:
                     if self.paused:
-                        a["pieces"].append((a["start"], min(e["at"], a["last"] + IDLE)))
+                        a["pieces"].append((a["start"], min(e["at"], step_expiry(a))))
                         a["start"] = None
                     else:
                         a["start"] = a["last"] = e["at"]
@@ -428,7 +438,7 @@ class Feature:
                 f.current["last"] = e["at"]
             if kind == "end":
                 a = f.current
-                cutoff = min(e["at"], a["last"] + IDLE) if e["outcome"] == "stopped" else e["at"]
+                cutoff = min(e["at"], step_expiry(a)) if e["outcome"] == "stopped" else e["at"]
                 a["pieces"].append((a["start"], cutoff))
                 f.attempts.append(
                     {
@@ -827,7 +837,14 @@ class Feature:
 
             for i in data.get("tasks", []):
                 self.task(i)
-            emit(lane=lane, name=name, tasks=data.get("tasks", []), wrapped=data.get("wrapped", False))
+            wrapped = data.get("wrapped", False)
+            emit(
+                lane=lane,
+                name=name,
+                tasks=data.get("tasks", []),
+                wrapped=wrapped,
+                idle_seconds=3 * COMMAND_HEARTBEAT if wrapped else IDLE,
+            )
         else:
             a = f.current
             require(a and a["name"] == data["name"], "No matching active step.")

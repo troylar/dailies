@@ -1,8 +1,8 @@
 """Private, local reading positions. Never append to the work event stream."""
 
-import fcntl
 import json
 import os
+import sys
 import time
 from collections import Counter
 from contextlib import closing, contextmanager
@@ -71,6 +71,19 @@ def matches(db, root, key, seq, token):
 def locked_folder(root):
     """Serialize marker comparisons across dashboard processes sharing a profile."""
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        import msvcrt
+
+        # Lock a stable byte range across processes. Closing releases the lock,
+        # even on exceptions. Removing the file would split waiting writers.
+        with (root / ".lock").open("a+b") as handle:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            yield
+        return
+
+    import fcntl
+
     fd = os.open(root, os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)

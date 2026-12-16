@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from operator import itemgetter
 
 from . import roadmap
 from .observations import Observations
@@ -15,6 +16,7 @@ from .tracker import (
     pr_key,
     require,
     session_status,
+    step_expiry,
     task_eta,
     web_url,
 )
@@ -68,7 +70,8 @@ def overview(f, t):
             steps.append(
                 {
                     "lane": lane,
-                    "expires": a["last"] + IDLE,
+                    "expires": step_expiry(a),
+                    "last": a["last"],
                     "pos": f"{flow.names.index(a['name']) + 1}/{len(flow.names)}  " if flow.names else "",
                     "name": a["name"],
                     "seconds": a["seconds"],
@@ -245,6 +248,11 @@ def snapshot(f, mode, t, hist, day=None):
     reason, eta = task_eta(f, t)
     if data["status"] in ("paused", "blocked", "stale"):
         eta, reason = None, data["status"].title()
+    workflow = next(
+        (event["workflow_receipt"] for event in reversed(f.events) if event.get("workflow_receipt")), None
+    )
+    if workflow:
+        data["workflow"] = workflow
     attached = links(f)
     data["links"] = list(attached[None].values())
     tasks = {}
@@ -371,26 +379,27 @@ def choose(cache, active, t, users=None, *, preserve_order=False):
             )
         ):
             rows.append(d)
-    return rows if preserve_order else sorted(rows, key=lambda r: -r["updated"])
+    return rows if preserve_order else sorted(rows, key=itemgetter("updated"), reverse=True)
 
 
-def attention_items(rows, t, mine=None):
+def attention_items(rows, t, mine=None, *, include_title: bool = False):
     """Derive actionable observations from the current summaries, including clock-only changes."""
     items = []
     for r in rows:
 
         def add(kind, text, since, priority=1, *, row=r):
-            items.append(
-                dict(
-                    key=row["key"],
-                    project=row["project"],
-                    kind=kind,
-                    text=text,
-                    since=since,
-                    seconds=max(0, t - since),
-                    priority=priority,
-                )
+            item = dict(
+                key=row["key"],
+                project=row["project"],
+                kind=kind,
+                text=text,
+                since=since,
+                seconds=max(0, t - since),
+                priority=priority,
             )
+            if include_title:
+                item["title"] = row["title"]
+            items.append(item)
 
         if mine:
             for wait in r.get("requests", []):
@@ -404,7 +413,7 @@ def attention_items(rows, t, mine=None):
             continue
         delivered = r["status"] == "delivered"
         gate = r.get("gate")
-        pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else set()
+        pending = {pr["ref"] for pr in gate["prs"] if not pr["passed"]} if gate else ()
         for p in r["prs"]:
             status = p["status"]
             if "changes_since" in p and status != "closed":
@@ -449,7 +458,7 @@ def attention_items(rows, t, mine=None):
                 add(kind, reason, since, 0)
         for step in r["steps"]:
             if t > step["expires"]:
-                add("stale", step["lane"] + "/" + step["name"], step["expires"] - IDLE)
+                add("stale", step["lane"] + "/" + step["name"], step.get("last", step["expires"] - IDLE))
         for s in r["sessions"]:
             if s["status"] == "handoff":
                 add("handoff", s["session"] + " · " + s["reason"], s["last"])

@@ -146,6 +146,6 @@ Use `dailies note APP-42 '**Next** Review the invite' --markdown` to emphasize a
 - Verify the `invite` command
 ```
 
-In the timeline, focus **Read full update** and press Enter to expand. The web view supports these four forms. Images, links, HTML and checkbox markers remain text. A checkmark in a note never completes a task. The CLI and copied text preserve the original syntax. Older notes and new notes without `--markdown` stay literal.
+In the timeline, focus **Read full update** and press Enter to expand. The web view supports these four forms. Inline code uses a theme-aware color in both light and dark mode. Images, links, HTML and checkbox markers remain text. A checkmark in a note never completes a task. The CLI and copied text preserve the original syntax. Older notes and new notes without `--markdown` stay literal.
 
 Use printable characters and line breaks, up to 8,192 characters and 128 lines including a trailing blank line. For an ordinary check-in, add `--check-in` to preserve the issue’s position. Use `NO_COLOR=1 dailies changelog APP-42` for a plain terminal history. Run `dailies changelog --latest` for product news and `dailies init --all --check` to inspect project skills without installing them.

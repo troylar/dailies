@@ -166,6 +166,48 @@ key, it withholds the superseded report in that session. [Record the newer gener
 so the existing receiving workspace keeps withholding the superseded report after a restart. Use a new key and restart the dashboard when rotating its
 recipient identity.
 
+## Retire a lost publisher on this receiver
+
+If a publisher loses a device, stop relying on its reports. On **each receiving
+workspace**, verify the exchange name and the old signing public key against
+your independent enrollment record. Anyone who can write this workspace can
+make this decision. A shared folder or a trust file cannot retire a publisher.
+
+1. Check the selected workspace with `dailies info --json`. Use an existing
+   workspace outside the shared folder. Preview the decision without writing.
+   Replace `OLD_PUBLIC_KEY` with the 64 lowercase hex characters of the
+   publisher’s signing public key. Never enter private key material.
+
+    ```sh
+    dailies team-retire --exchange portal --public-key OLD_PUBLIC_KEY --json
+    ```
+
+2. Check the workspace, exchange and full key. **Retirement is permanent
+   in this workspace for this exchange**, across all source IDs and recipient
+   keys. Replace `TOKEN` with the returned `confirmation`. The token guards
+   against a mix-up and grants no permissions.
+
+    ```sh
+    dailies team-retire --exchange portal --public-key OLD_PUBLIC_KEY --confirm TOKEN --json
+    ```
+
+3. Check for `retired: true`. Repeating the preview verifies the decision
+   after an interruption. Confirming twice makes no further change. On the
+   next refresh, signed and encrypted Team views drop the old reports.
+   Other trusted publishers remain visible. Coordinate removal of the old
+   reports from the exchange and remove the old trust entries locally.
+   Dependency checks withhold remote evidence while folder warnings remain.
+4. Verify the replacement signing key separately and authorize it explicitly.
+   Existing revision checkpoints still apply. If local retirement records
+   are invalid, stop using the reports and recover a verified workspace.
+
+Back up the receiver after retirement. Check the decision again before using
+a restored workspace. A backup from before retirement, an absent workspace,
+an older client or a disconnected receiver may lack this decision. Repeat the
+procedure wherever needed. This does not recall copies, rotate recipient keys,
+change other exchanges or govern unsigned reports. The same local retirement
+also stops [encrypted batch receipt](#publish-and-receive) in this workspace.
+
 ## Keep a checkpoint across restarts
 
 From the existing receiving workspace, record verified snapshots in the local
@@ -280,6 +322,7 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Current** means all observed positions are contiguous. The receiver cannot tell whether the publisher has newer work offline.
 - **Gap** means delivery is out of order. Request the position immediately after the cursor. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
 - **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
+- **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
 ### Receive a folder in one pass
@@ -333,7 +376,11 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./ex
 The first line is a receipt. Each subsequent JSON line reports a change.
 Omit `--json` for readable output. Press **Ctrl+C** to stop. A missing folder
 reports **offline** once. Restore the folder at the same path to resume.
-A late batch can close a gap without restarting the command.
+A late batch can close a gap without restarting the command. Every poll also
+checks the local retirement decision, even when the folder is offline or
+unchanged. A retired signer ends the watch. If retirement occurs during a
+scan, the receiver checks again before saving observations. It cannot undo
+an earlier committed delivery or stop a sender on another device.
 
 Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
 It verifies the whole folder on changes and at the first poll after five

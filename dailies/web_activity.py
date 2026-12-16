@@ -6,7 +6,7 @@ from itertools import chain
 from threading import Lock
 
 from .observations import Observations
-from .tracker import IDLE, merged
+from .tracker import IDLE, merged, step_expiry
 
 ISSUES_PER_PAGE = 8
 LANES_PER_ISSUE = 4
@@ -41,7 +41,7 @@ def attempt_rows(flow, paused, start, now):
             outcome = "paused" if paused else "stale" if flow.stale(now) else "running"
             spans = list(attempt["pieces"])
             if attempt["start"] is not None:
-                spans.append((attempt["start"], min(now, attempt["last"] + IDLE)))
+                spans.append((attempt["start"], min(now, step_expiry(attempt))))
         clipped = [[max(a, start), min(b, now)] for a, b in spans if b > start and a < now and b > a]
         if end is None and attempt["last"] < start and not clipped:
             continue

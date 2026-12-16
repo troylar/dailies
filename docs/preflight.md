@@ -104,7 +104,7 @@ For github.com use the owner and repository. For other hosts record the same qua
 
 A changed head, closed or merged PR invalidates linked readiness. If repository observations exist for this PR, stale, conflicting or unavailable data and branch or revision differences also put readiness on hold. Without a provider observation only the locally recorded PR is compared. Refresh provider state explicitly. An unbound receipt makes no claim about a PR.
 
-**Reported results** come from the submitted receipt. **Checkout matched** means a current CLI invocation verified the clean branch and local revisions against that receipt for the repository name you supplied. It does not authenticate the reporter or establish that tests ran. The web view never inspects your checkout. The separate review checklist is evaluated for each reported PR head and required source. It adds no tasks to the plan.
+**Reported results** come from the submitted receipt. **Checkout matched** means a current CLI invocation verified the clean branch and local revisions against that receipt for the repository name you supplied. It does not authenticate the reporter or establish that tests ran. The web view never inspects your checkout. When a receipt is on hold, **Stale evidence** means the check no longer establishes readiness. Read the reason above the checks. For example, a new PR head needs a fresh receipt for that commit. The separate review checklist is evaluated for each reported PR head and required source. It adds no tasks to the plan.
 
 ## Check the current checkout
 

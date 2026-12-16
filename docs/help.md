@@ -24,13 +24,19 @@ processes launched by the child separately.
 
 A forced shutdown or an uncatchable signal can leave a timer running.
 Check `dailies activity KEY` and confirm that the command has exited. Once
-the last heartbeat is over 90 minutes old, use the original step and lane
+the timer is marked stale, use the original step and lane
 to record the interruption. For example, for a step named unit-tests on
 the regression lane, run
 
 ```sh
 dailies end KEY unit-tests stopped "Process interrupted" --lane regression
 ```
+
+New `dailies time` commands send a heartbeat every five minutes. After more
+than 15 minutes of silence the timer becomes stale and stops accumulating
+time. Manual steps and timers recorded before this change keep their
+90-minute window. Sleep can also delay a heartbeat. Stale means the status
+is unknown. It does not prove the command exited or that a test failed.
 
 Retry the command on that lane to record a fresh result.
 

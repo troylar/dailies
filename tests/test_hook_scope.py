@@ -43,6 +43,54 @@ class Scope(unittest.TestCase):
             cli.main(["withdraw", "A", *args])
         return output.getvalue()
 
+    def test_plan_controls_hook_delivery_after_summary_damage(self):
+        self.send("journal", project="Work")
+        self.send("other", project="Other")
+        self.command("--note", self.uid)
+        with self.store.db as db:
+            db.execute("UPDATE summaries SET project='Other' WHERE feature='A'")
+        self.run.reset_mock()
+        self.send("other", project="Other")
+        self.run.assert_not_called()
+        self.assertIn("journal", self.command("--status", self.uid))
+        with db:
+            db.execute("DELETE FROM summaries WHERE feature='A'")
+        self.assertIn("pending", self.command("--status", self.uid))
+        self.send("journal", project="Work")
+        self.run.assert_called_once()
+        self.assertIn(withdrawals.TOPIC.encode(), self.run.call_args.kwargs["input"])
+        self.assertIn("hook accepted", self.command("--status", self.uid))
+
+    def test_cursor_alone_is_not_acceptance(self):
+        self.send("journal", project="Work")
+        self.command("--note", self.uid)
+        with self.store.db as db:
+            db.execute("UPDATE hook_cursors SET seq=?", (self.store.latest_sequence(),))
+            self.store.rebuild_summaries()
+        result = json.loads(self.command("--status", self.uid, "--json"))
+        self.assertEqual(result["recipients"][0]["status"], "unconfirmed")
+        query = f"view=withdrawal&key=A&note={self.uid}"
+        self.assertEqual(web.view(self.path, query, None, False)[2], result)
+
+    def test_previous_exposure_outside_plan_still_requires_follow_up(self):
+        self.send("legacy", project="Work")
+        with self.store.db as db:
+            db.execute("UPDATE hook_cursors SET selection=?", (json.dumps(["Other", "", []]),))
+        self.command("--note", self.uid)
+        self.assertIn("legacy  ·  note attempted  ·  filtered", self.command("--status", self.uid))
+
+    def test_acceptance_and_checkpoint_rollback_together(self):
+        self.send("journal")
+        self.command("--note", self.uid)
+        with (
+            patch.object(hook_scope, "ensure_acceptances", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            self.send("journal")
+        self.assertIn("pending", self.command("--status", self.uid))
+        self.send("journal")
+        self.assertIn("hook accepted", self.command("--status", self.uid))
+
     def test_status(self):
         with self.assertRaisesRegex(Error, "withdrawn"):
             self.command("--status", self.uid)

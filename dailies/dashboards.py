@@ -247,11 +247,44 @@ def read(db, viewer, now, slug=None, revision=None, page=1):
                 for k, v in views.items()
             ]
         )
+    saved = layout(db, viewer, slug, revision, views)
+    return dict(**saved, **render(db, viewer, saved["definition"], now, page))
+
+
+def layout(db, viewer, slug, revision, views):
     valid_id(slug)
     require(slug in views, "Dashboard unavailable.")
     entry = views[slug]
     saved = get(db, viewer, slug, (entry["pin"] or entry["head"]) if revision is None else revision)
-    return dict(id=slug, **entry, **saved, **render(db, viewer, saved["definition"], now, page))
+    return dict(id=slug, **entry, **saved)
+
+
+def remaining(store, viewer, slug, revision, now):
+    """Resolve the chosen layout and current task histories in the caller's read transaction."""
+    db = store.db
+    saved = layout(db, viewer, slug, revision, index(db, viewer))
+    scope = saved["definition"]["scope"]
+    if "issues" in scope:
+        keys = scope["issues"]
+    else:
+        projects = scope["projects"]
+        rows = db.execute(
+            """SELECT feature, project FROM summaries
+            WHERE project IN (SELECT value FROM json_each(?)) LIMIT ?""",
+            (json.dumps(projects), rollup.LIMIT + 1),
+        ).fetchall()
+        require(
+            len(rows) <= rollup.LIMIT,
+            "More than 25 issues. Narrow the dashboard to estimate remaining work.",
+        )
+        require(
+            {row[1] for row in rows} == set(projects),
+            "Resolve unmatched projects before estimating remaining work.",
+        )
+        keys = sorted(row[0] for row in rows)
+    result = rollup.watch(store, keys, now)
+    result["dashboard"] = dict(id=slug, revision=saved["revision"], captured=now)
+    return result
 
 
 def display(report):

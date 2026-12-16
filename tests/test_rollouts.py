@@ -90,6 +90,14 @@ class PolicyPilot(unittest.TestCase):
     def apply(self, store, path, **kw):
         return rollouts.activate(store, "Portal", path, **kw)
 
+    def test_workflow_inspection_after_policy_supplies_stages(self):
+        self.a.write("A", "plan", "Sam", title="Demo", project="Portal")
+        self.apply(self.a, self.one, **self.first)
+        self.a.write("A", "stage", "Sam", name="build")
+        with patch.dict(os.environ, DAILIES_DB=str(self.db)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["workflow", "A", "--json"])
+        self.assertIsNone(json.loads(out.getvalue())["state"])
+
     def test_project_budget_across_issues(self):
         cap = dict(rules(), attachments={"max_project_mib": 2})
         self.apply(self.a, self.bundle(41, cap, file="cap"), **self.first)
@@ -135,6 +143,26 @@ class PolicyPilot(unittest.TestCase):
         self.assertEqual(usage()["over_bytes"], file_limits.MIB)
         self.a.write("A", "attach", "Sam", remove=artifacts.listing(self.a.db, "A")[0]["id"])
         self.assertEqual(usage()["over_bytes"], 0)
+
+    def test_inconsistent_attachment_owner_holds_budget_until_rebuilt(self):
+        profile = dict(rules(), attachments={"max_project_mib": 1})
+        self.apply(self.a, self.bundle(41, profile, file="cap"), **self.first)
+        for key in ("A", "B"):
+            self.a.write(key, "plan", "Sam", title=key, project="Portal")
+        sample = self.path / "file.txt"
+        sample.write_bytes(b"a" * file_limits.MIB)
+        self.a.write("A", "attach", "Sam", add=str(sample))
+        for damage in ("DELETE FROM summaries", "UPDATE summaries SET project='Wrong'"):
+            with self.a.db as db:
+                db.execute(damage + " WHERE feature='A'")
+            with self.assertRaisesRegex(Error, "summary"):
+                self.a.write("B", "attach", "Sam", add=str(sample))
+            self.assertEqual(artifacts.listing(db, "B"), [])
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                self.a.rebuild_summaries()
+        with self.assertRaisesRegex(Error, "Project attachment"):
+            self.a.write("B", "attach", "Sam", add=str(sample))
 
     def test_project_budget_race_and_legacy(self):
         profile = dict(rules(), attachments={"max_project_mib": 1})

@@ -63,6 +63,38 @@ class Environment(unittest.TestCase):
         with self.assertRaises(Error):
             self.run_check(self.home)
 
+    def test_unrelated_shared_settings_do_not_duplicate_user_hooks(self):
+        for name in ("claude", "codex"):
+            self.write(self.home, integrations.USER[name], integrations.config(name).encode())
+            self.write(self.one, assistants.PROVIDERS[name].skill, self.skill)
+            for settings in (
+                {"model": "local"},
+                {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}},
+            ):
+                body = json.dumps(settings).encode()
+                path = self.write(self.one, integrations.PROJECT[name], body)
+                code, output = self.run_check(self.one, name, "--hook-scope", "user", "--json")
+                self.assertEqual(code, 0, output)
+                self.assertEqual(json.loads(output)["assistants"][0]["hook"]["project"], "missing")
+                self.assertEqual(path.read_bytes(), body)
+            for body in (
+                b'{"hooks":[]}',
+                b'{"hooks":{},"hooks":{}}',
+                b'{"disableAllHooks":true}',
+                b'{"hooks":{"Stop":[{"hooks":[{"command":"Dailies custom"}]}]}}',
+            ):
+                path.write_bytes(body)
+                self.assertEqual(self.run_check(self.one, name)[0], 1)
+
+    def test_custom_dedicated_hook_files_still_need_review(self):
+        for name in ("kiro", "copilot"):
+            path = self.write(self.one, integrations.PROJECT[name], b"{}")
+            code, output = self.run_check(self.one, name, "--json")
+            self.assertEqual(code, 1)
+            hook = json.loads(output)["assistants"][0]["hook"]
+            self.assertEqual((hook["project"], hook["result"]), ("custom", "review"))
+            self.assertEqual(path.read_bytes(), b"{}")
+
     def test_mixed_hooks_and_unknowns(self):
         hook = integrations.PROJECT["claude"]
         settings = json.loads(integrations.config("claude"))

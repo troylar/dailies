@@ -161,12 +161,32 @@ class Vault(unittest.TestCase):
             self.command("decision", "A", "--redact", decision)
             uid = json.loads(self.command("withdraw", "A", "--json"))[0]["note"]
             self.command("withdraw", "A", "--note", uid)
+            report = json.loads(self.command("withdrawal-checkpoint", "--json"))
+            self.assertEqual(report["receipts"], 2)
+            rejected = self.root.with_name("mismatch.vault")
+            with (
+                patch.dict(os.environ, DAILIES_DB=str(rejected)),
+                self.assertRaisesRegex(Error, "withdrawal"),
+            ):
+                self.command("restore", str(backup), "--withdrawal-checkpoint", "0" * 64)
+            self.assertFalse(list(rejected.glob("*.cipher")))
             with patch.dict(os.environ, DAILIES_DB=str(target)):
-                self.command("restore", str(backup))
+                self.command("restore", str(backup), "--withdrawal-checkpoint", report["checkpoint"])
                 output = self.command("timeline", "A", "--json")
                 self.assertIn("Withdrawn", self.command("decision", "A", "--show", decision))
                 self.assertNotIn("Synthetic private note", output)
                 self.assertIn("[Note withdrawn]", output)
+
+    def test_retirement_survives_encrypted_restore(self):
+        backup = self.root.with_name("daily.backup.vault")
+        target = self.root.with_name("restored.vault")
+        args = ("team-retire", "--exchange", "portal", "--public-key", "ab" * 32, "--json")
+        confirm = json.loads(self.command(*args))["confirmation"]
+        self.command(*args, "--confirm", confirm)
+        self.command("backup", str(backup))
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            self.command("restore", str(backup))
+            self.assertTrue(json.loads(self.command(*args))["retired"])
 
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
@@ -294,6 +314,7 @@ class Vault(unittest.TestCase):
             with old.db:
                 sharing.pause(old, "incident", "Sam")
             hook_scope.ensure_table(old.db)
+            hook_scope.ensure_acceptances(old.db)
             live_tools.ensure_tables(old.db)
             live_tools.ensure_receipts(old.db)
             with self.assertRaisesRegex(Error, "offline"):
@@ -312,6 +333,10 @@ class Vault(unittest.TestCase):
             self.assertIn("Check project", self.command("views", "local", "--user", "Sam"))
             with patch.dict(os.environ, DAILIES_USER="Sam"):
                 self.assertNotIn("template", web.view(target, "view=views&id=local", None, False)[2])
+                group = web.view(target, "view=views&id=local&remaining=1", None, False)[2]
+                self.assertNotIn("template", group)
+                self.assertEqual([m["key"] for m in group["members"]], ["X"])
+                self.assertIn("local · layout v1", self.command("rollup", "--dashboard", "local"))
             with self.assertRaises(Error):
                 self.command("views", "local", "--user", "Sam", "--share")
             self.assertIn("Asia/Manila", self.command("inbox", "--user", "Sam", "--json"))
@@ -373,6 +398,29 @@ class Vault(unittest.TestCase):
                 with self.assertRaisesRegex(Error, "Conversion stopped"):
                     vault_import.convert(source, rejected)
                 self.assertFalse(list(rejected.glob("*.snapshot")))
+
+    def test_import_checks_index_definitions_before_publication(self):
+        from dailies import recovery, vault_import
+
+        path = self.root.with_name("old.db")
+        source = self.root.with_name("legacy.db")
+        with closing(Store(path).db):
+            recovery.snapshot(path, source)
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("DROP INDEX by_parent")
+        vault_import.convert(source, self.root.with_name("legacy.backup.vault"))
+        for name in ("extra_index", "by_parent"):
+            with self.subTest(name=name):
+                with closing(sqlite3.connect(source)) as db:
+                    db.execute(f"CREATE INDEX {name} ON events(seq)")
+                before = source.read_bytes()
+                destination = self.root.with_name(f"{name}.backup.vault")
+                with self.assertRaisesRegex(Error, "Conversion stopped"):
+                    vault_import.convert(source, destination)
+                self.assertFalse(list(destination.glob("*.snapshot")))
+                self.assertEqual(source.read_bytes(), before)
+                with closing(sqlite3.connect(source)) as db:
+                    db.execute(f"DROP INDEX {name}")
 
     def test_minimal_import(self):
         from dailies import recovery, vault_import

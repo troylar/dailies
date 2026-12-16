@@ -48,13 +48,21 @@
           <h2>All work <span id="count"></span></h2>
           <button id="dismiss" aria-label="Close work browser" data-icon="close"></button>
         </div>
-        <button id="global-find" hidden class="text-action" aria-haspopup="dialog">Search local work <kbd>⌘ / Ctrl K</kbd></button>
-        <button id="saved-views" class="text-action" aria-haspopup="dialog" hidden>Dashboards</button>
-        <button id="inbox-button" aria-haspopup="dialog" hidden>Inbox</button>
-        <button id="my-waits" hidden></button>
+        <div class="rail-actions" role="group" aria-label="Workspace">
+          <button id="global-find" hidden aria-haspopup="dialog">
+            <i data-icon="search"></i>Search local work <kbd>⌘ / Ctrl K</kbd>
+          </button>
+          <button id="saved-views" aria-haspopup="dialog" hidden>
+            <i data-icon="grid"></i>Dashboards
+          </button>
+        </div>
+        <div class="rail-actions" role="group" aria-label="Personal updates">
+          <button id="inbox-button" aria-haspopup="dialog" hidden>Inbox</button>
+          <button id="my-waits" hidden></button>
+        </div>
         <label class="search"
           ><i data-icon="search"></i
-          ><input type="search" id="search" placeholder="Find work…" aria-label="Search work" /><kbd
+          ><input type="search" id="search" placeholder="Filter issues…" aria-label="Search work" /><kbd
             >/</kbd
           ></label
         >
@@ -72,7 +80,7 @@
           <button id="current-status" hidden></button>
         </div>
         <label class="project" id="issue-order">
-          <i data-icon="clock"></i>
+          <i data-icon="sort"></i>
           <select id="sort" aria-label="Sort issues">
             <option value="recent">Recent changes</option>
             <option value="roadmap">Roadmap order</option>

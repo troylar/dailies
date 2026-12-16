@@ -72,7 +72,7 @@ def local_user():
     return os.environ.get("DAILIES_USER") or getpass.getuser()
 
 
-def portfolio(store, params, now, viewer, root, priorities_by_issue):
+def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=False):
     """Page through summaries. Only replay events for the selected issue."""
     project = params.get("project", "")
     search = params.get("q", "").casefold().strip()
@@ -158,7 +158,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue):
         count=count,
         selected=selected,
         priorities_by_issue=priorities_by_issue,
-        mine=mine,
+        mine=mine and continuity.visible(sample),
     )
 
 
@@ -213,7 +213,7 @@ def issue_page(
             dict(
                 {name: row[name] for name in fields},
                 **({"roadmap": roadmap.public(row["roadmap"])} if row.get("roadmap") else {}),
-                **({"inbox": continuity.inbox(row, viewer, now)} if mine and continuity.enabled() else {}),
+                **({"inbox": continuity.inbox(row, viewer)} if mine else {}),
                 updated=row.get("change_at", row["updated"]),
                 priority=priorities_by_issue.get(row["key"], "normal"),
                 unread=seen.changed(root, row["key"], row.get("change_seq", row["sequence"])),
@@ -292,7 +292,16 @@ def view(
         store = Store(path, read_only=True)
         with closing(store.db):
             store.db.execute("BEGIN")
-            revision = int(params["revision"]) if "revision" in params else None
+            try:
+                revision = int(params["revision"]) if "revision" in params else None
+            except ValueError:
+                return 400, "", {"error": "Choose a positive revision."}
+            if params.get("remaining") == "1":
+                try:
+                    result = dashboards.remaining(store, local_user(), params.get("id"), revision, now)
+                except Error as exc:
+                    return 400, "", {"error": str(exc)}
+                return 200, "", result
             result = dashboards.read(
                 store.db, local_user(), now, params.get("id"), revision, int(params.get("page", 1))
             )
@@ -346,7 +355,7 @@ def view(
             )
     if mode == "handoff":
         require(
-            continuity.enabled() and not sample and (vault.selected(path) or path.is_file()),
+            continuity.handoff_enabled() and not sample and (vault.selected(path) or path.is_file()),
             "Handoff preview unavailable.",
         )
         store = Store(path, read_only=True)
@@ -381,6 +390,14 @@ def view(
                 "SELECT max(revision) FROM milestone_plans WHERE project=? AND approved IS NOT NULL",
                 (project,),
             ).fetchone()[0]
+        # Approving a plan does not advance the issue event sequence. Work can
+        # select an issue from any project, including the first matching result.
+        if mode == "work":
+            plan_revision = dict(
+                store.db.execute(
+                    "SELECT project, max(revision) FROM milestone_plans WHERE approved IS NOT NULL GROUP BY project"
+                )
+            )
         viewer = "Riley" if sample else local_user()
         root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
         priority_enabled = mode == "work" and root is not None
@@ -407,7 +424,8 @@ def view(
             viewer,
             seen.version(root) if root else None,
             priority_enabled,
-            continuity.enabled(),
+            continuity.visible(sample),
+            continuity.handoff_enabled(),
             saved_priorities,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
@@ -425,7 +443,7 @@ def view(
         ):
             data = overview_page(rows, revisions, params, viewer, root, now)
         else:
-            data = portfolio(store, params, now, viewer, root, saved_priorities)
+            data = portfolio(store, params, now, viewer, root, saved_priorities, sample=sample)
         if pauses:
             data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
@@ -470,32 +488,12 @@ def view(
                 brief = data["briefing"] = daily.read(
                     store, rows, now, source, sequence, days=int(params.get("days", "1"))
                 )
-                brief["overall"] = rollup.progress(rows)
+                cache = milestones or web_overview.MilestoneCache()
+                web_overview.add_progress(
+                    brief, rows, project, lambda: cache.read(store, project, now, source, sequence)
+                )
                 if keys := parse_qs(query).get("watch"):
                     brief["watch"] = rollup.watch(store, keys, now)
-                if project and rows:
-                    cache = milestones or web_overview.MilestoneCache()
-                    report = cache.read(store, project, now, source, sequence)
-                    brief["forecast"] = report["forecast"]
-                    groups = report["milestones"]
-                    if plan_revision and report["unassigned"]["total"]:
-                        groups.append(report["unassigned"])
-                    brief["goals"] = [
-                        {
-                            k: g[k]
-                            for k in (
-                                "id",
-                                "name",
-                                "done",
-                                "total",
-                                "percent",
-                                "blocked",
-                                "finished_today",
-                                "forecast",
-                            )
-                        }
-                        for g in groups
-                    ]
         if mode in ("work", "forecast") and data["rows"]:
             key = selected or data["rows"][0]["key"]
             feature = store.read(key)
@@ -510,9 +508,16 @@ def view(
                 detail = reports.snapshot(feature, "show", now, store.history(feature))
                 if not sample:
                     store.identify(detail)
-                if continuity.enabled():
+                if continuity.handoff_enabled() and not sample:
+                    detail["handoffPreview"] = True
+                if continuity.visible(sample):
                     detail["resume"] = continuity.summary(feature, detail, viewer, now)
                 detail["description"] = description(feature)
+                if feature.project in plan_revision:
+                    cache = milestones or web_overview.MilestoneCache()
+                    detail["milestones"] = cache.memberships(
+                        store, feature, source, plan_revision[feature.project]
+                    )
                 detail["attachments"] = artifacts.listing(store.db, feature.key)
                 detail["file_limits"] = file_limits.summary(
                     file_limits.effective(store.db, feature, now, measure=False), detail["attachments"]
