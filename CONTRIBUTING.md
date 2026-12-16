@@ -49,10 +49,13 @@ python -m pip install '.[test]'
 python -m coverage erase
 python -B -m coverage run -m unittest discover -s tests -t . -v
 python -m coverage report --fail-under=100
+python -m coverage report --fail-under=100 tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
 python -m coverage html
 ```
 
-Open `htmlcov/index.html` for individual lines and missing branches. The report includes all modules in `dailies/` and Python subprocesses launched by the tests. Examples, tests and documentation tooling are outside that package. CI checks the combined statement and branch result on Ubuntu with Python 3.13. A covered line still needs an assertion about observable behavior.
+Open `htmlcov/index.html` to inspect missing lines and branches. The first report covers the entire `dailies/` package and the five tools listed in `source_pkgs` in `pyproject.toml`. Coverage follows Python subprocesses launched by the tests. The second report names the files explicitly so a tool that was never imported still fails the check. Ubuntu CI requires both reports to reach 100% statements and branches on Python 3.13.
+
+These five tools check commit references, release artifacts, recovery, changelog rendering and public file digests. The tests use a temporary database and simulated registry responses. Exercising the clock checks in a test does not qualify a real 72-hour run. Other tooling, tests, examples and browser code are outside these two reports.
 
 Use a disposable Store for each test. Supply a clock to `Store` or pass `now` for individual events. Exercise navigation with `display.navigate` and `milestone_view.navigate`. For subprocess failures, supply `spawn` to `cli.timed` or `run` and `sleep` to `hooks.dispatch`. Keep the real terminal, SQLite and installed CLI tests as a second check.
 

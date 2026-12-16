@@ -1,13 +1,17 @@
 """Validate release policy without touching a remote or invoking a publisher."""
 
 import io
+import runpy
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
 import warnings
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from tools import release
 
@@ -160,7 +164,6 @@ class ReleaseTests(unittest.TestCase):
                         release.verify_dist(dist, "1.2.3", ">=3.11", root=root)
 
     def test_guide_tracks_current_release(self):
-        from unittest.mock import patch
 
         from tools import reference, updates
 
@@ -183,3 +186,35 @@ class ReleaseTests(unittest.TestCase):
                     if status == "Released":
                         self.assertNotIn("preview", commands.split("## Get started")[0].lower())
                         self.assertIn("Before upgrading", notes)
+
+    def test_invalid_project(self):
+        for name, version in (("other", "1.2.3"), ("dailies-tracker", "01.2.3")):
+            with (
+                self.subTest(name=name, version=version),
+                self.assertRaisesRegex(ValueError, "Expected dailies-tracker"),
+            ):
+                release.validate_version(dict(name=name, version=version), version, [])
+
+    def test_command_verifies_checkout_and_appends_manifest_outputs(self):
+        with patch("sys.argv", ["release"]), redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(release.__file__, run_name="__main__")
+        self.assertIn(f"Verified dailies-tracker {release.__version__}", output.getvalue())
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            actions = dist / "outputs"
+            actions.write_text("earlier=value\n", encoding="utf-8")
+            checksums = "a" * 64 + "  demo.whl\n"
+            with (
+                patch("sys.argv", ["release", "--dist", tmp, "--output", str(actions)]),
+                patch.object(release, "verify_dist", return_value=checksums) as verify,
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                release.main()
+            project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+            verify.assert_called_once_with(dist, release.__version__, project["requires-python"])
+            self.assertEqual((dist / "SHA256SUMS").read_text(encoding="ascii"), checksums)
+            self.assertTrue(output.getvalue().startswith(checksums))
+            self.assertEqual(
+                actions.read_text(encoding="utf-8"),
+                f"earlier=value\nversion={release.__version__}\ntag_object=\n",
+            )

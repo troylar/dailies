@@ -49,6 +49,7 @@ ruff format --check .
 python -m coverage erase
 python -B -m coverage run -m unittest discover -s tests -t . -v
 python -m coverage report --fail-under=100
+python -m coverage report --fail-under=100 tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
 python -m tools.reference --check
 python -m tools.screens
 python -m tools.walkthroughs

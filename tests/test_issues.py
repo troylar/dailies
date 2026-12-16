@@ -1,6 +1,11 @@
+import io
 import json
+import runpy
 import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from tools import issues
@@ -67,3 +72,53 @@ class CommitReferences(unittest.TestCase):
                 list(issues.commits("0" * 40, "a" * 40)), [("a", "First #4"), ("b", "Second #5")]
             )
             self.assertIn("refs/remotes/origin/main..", git.call_args_list[0].args[0][2])
+
+    def test_command_checks_each_commit_and_reports_failed_lookup(self):
+        self.addCleanup(issues.is_issue.cache_clear)
+        head = "b" * 40
+        with (
+            patch("sys.argv", ["issues", "--head", head]),
+            patch(
+                "subprocess.check_output",
+                side_effect=[
+                    "first\nsecond\n",
+                    "Refs #7",
+                    json.dumps(dict(html_url="https://github.com/troylar/dailies/issues/7")),
+                    "Refs #8",
+                    subprocess.TimeoutExpired(["gh"], 30),
+                ],
+            ) as commands,
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaisesRegex(SystemExit, "second: could not confirm"),
+        ):
+            issues.main()
+        self.assertEqual(commands.call_args_list[0].args[0], ["git", "rev-list", head])
+        self.assertEqual(output.getvalue(), "first linked\n")
+
+    def test_message_file_and_missing_arguments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "message"
+            path.write_text("Refs #7", encoding="utf-8")
+            with (
+                patch("sys.argv", ["issues", "--message", str(path)]),
+                patch(
+                    "subprocess.check_output",
+                    return_value=json.dumps(dict(html_url="https://github.com/troylar/dailies/issues/7")),
+                ),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                runpy.run_path(issues.__file__, run_name="__main__")
+            self.assertEqual(output.getvalue(), "commit linked\n")
+            path.write_text("No issue", encoding="utf-8")
+            with (
+                patch("sys.argv", ["issues", "--message", str(path)]),
+                self.assertRaisesRegex(SystemExit, "real Dailies issue"),
+            ):
+                runpy.run_path(issues.__file__, run_name="__main__")
+        with (
+            patch("sys.argv", ["issues"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as error,
+        ):
+            issues.main()
+        self.assertEqual(error.exception.code, 2)

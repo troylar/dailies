@@ -1,9 +1,14 @@
 import io
 import json
+import runpy
+import tempfile
 import unittest
-from unittest.mock import Mock
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
+from tools import verify_publication as publication
 from tools.verify_publication import RETRY_DELAYS, expected_hashes, verify
 
 VERSION = "0.4.0"
@@ -39,8 +44,12 @@ class PublicationTests(unittest.TestCase):
 
     def test_wait_is_bounded(self):
         fetch = Mock(side_effect=lambda *a, **k: index(WHEEL))
-        with self.assertRaisesRegex(TimeoutError, "did not converge"):
-            verify(VERSION, HASHES, fetch=fetch, sleep=Mock())
+        sleep = Mock()
+        with self.assertRaisesRegex(
+            TimeoutError, "did not converge after 9 attempts. Index lists only some"
+        ):
+            verify(VERSION, HASHES, fetch=fetch, sleep=sleep)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [5, 10, 15, 20, 30, 30, 30, 30])
         self.assertEqual(fetch.call_count, len(RETRY_DELAYS) + 1)
 
     def test_manifest_must_contain_two_unique_release_files(self):
@@ -52,3 +61,44 @@ class PublicationTests(unittest.TestCase):
         ):
             with self.subTest(version=version, manifest=manifest), self.assertRaises(ValueError):
                 expected_hashes(version, manifest)
+
+    def test_duplicate_artifact_and_permanent_error_stop_immediately(self):
+        for result, error in [
+            (index(WHEEL, WHEEL), ValueError),
+            (HTTPError(None, 403, None, {}, None), HTTPError),
+        ]:
+            with self.subTest(error=error):
+                fetch = Mock(side_effect=[result])
+                sleep = Mock()
+                with self.assertRaises(error):
+                    verify(VERSION, HASHES, fetch=fetch, sleep=sleep)
+                sleep.assert_not_called()
+
+    def test_transport_retry_and_cli_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "SHA256SUMS"
+            manifest.write_text(MANIFEST, encoding="ascii")
+            with (
+                patch("sys.argv", ["verify_publication", VERSION, str(manifest)]),
+                patch(
+                    "urllib.request.urlopen", side_effect=[TimeoutError(), index(WHEEL, SOURCE)]
+                ) as fetch,
+                patch("time.sleep") as sleep,
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                runpy.run_path(publication.__file__, run_name="__main__")
+            self.assertEqual(fetch.call_count, 2)
+            sleep.assert_called_once_with(5)
+            self.assertIn("Temporary transport error", output.getvalue())
+            self.assertIn("match both approved", output.getvalue())
+            manifest.write_text("incomplete", encoding="ascii")
+            with (
+                patch("sys.argv", ["verify_publication", VERSION, str(manifest)]),
+                patch.object(publication, "verify") as verifier,
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                publication.main()
+            verifier.assert_not_called()
+            self.assertEqual(failure.exception.code, 1)
+            self.assertIn("verification failed", errors.getvalue())
