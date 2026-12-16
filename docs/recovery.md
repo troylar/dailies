@@ -435,3 +435,39 @@ vault key access, receipt custody, policy and folder revision checks still
 need their own recovery procedures. Keep using the separate withdrawal
 checkpoint when applicable. A stale file paired with a stale trusted digest
 cannot reveal a newer decision that is missing from both and the backup.
+
+### Restore active work with both checkpoints
+
+If a note was withdrawn and a publisher retired after the backup, verify both
+decisions during the **same restore**. Keep the original backup untouched.
+Recover the private receipt folder for the same workspace first. Obtain both
+current digests from independent trusted records. A digest alone cannot replace
+a missing withdrawal receipt.
+
+```sh
+export DAILIES_DB="$HOME/Replacement.db"
+dailies restore "$HOME/Monday.db" \
+  --withdrawal-checkpoint "${SAVED_DIGEST:?Supply the withdrawal digest}" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the retirement digest}" \
+  --retirement-records "$HOME/Tuesday.records"
+dailies withdrawal-checkpoint --json
+dailies retirement-checkpoint --json
+dailies sharing status
+dailies milestones show Portal --milestone pilot
+```
+
+Replace the example project and milestone with your own. Check both digests,
+the approved plan, active tasks and the affected note’s withdrawal status.
+Keep receiving stopped until you have checked publisher trust separately.
+[Confirm restored policies](#confirm-restored-policies) before reviewing a
+publication pause. Protected workspaces continue to block HTML export.
+
+The installed recovery drill on Linux and macOS checks an older backup with
+one active task and one completed task. A missing receipt folder, a mismatched
+withdrawal digest or missing retirement records must each stop recovery.
+The native key service drill checks the protected restore and signed policy
+rollback on those systems. The Windows receiver uses an empty withdrawal
+inventory because this fixture relies on POSIX receipt permissions. Its
+retirement and milestone checks do not establish Windows note recovery.
+All fixtures use synthetic data. They do not demonstrate physical device
+replacement or independent custody of your recovery material.
