@@ -48,6 +48,8 @@ def reference():
                         "",
                     ]
                 )
+            if name == "team-outbox":
+                lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-progress":
                 lines.extend(["[Inspect received issues](team-dashboard.md#inspect-received-issues)", ""])
             if name == "writer":

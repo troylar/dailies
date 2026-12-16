@@ -425,6 +425,45 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
+### Check queued files
+
+If a teammate reports a gap, first check the **publisher's** workspace and
+the folder for the agreed stream. No signing key or recipient list is needed.
+The check reads encrypted bytes. Your sync client may download online-only
+copies when those files are opened.
+
+```sh
+dailies team-outbox --grant grant.yaml --folder ./exchange
+dailies team-outbox --grant grant.yaml --folder ./exchange --json
+```
+
+| Result | Next action |
+| --- | --- |
+| Present locally | The expected file matched the queued bytes when checked. Confirm the other side received it with the recipient. |
+| Missing locally | Confirm the folder, sync status, membership and batch number before authorizing a replay. |
+| Review file | The expected name exists but the contents differ or could not be read safely. Investigate before retrying. Leave the original untouched. |
+| Suspended | The selected grant is disabled or expired. Check current membership with the team. |
+
+For example, if batch 2 is missing after a failed write, a separately
+authorized publisher can use the original `team-send` command with
+`--replay 2` in place of the issue selection. That writes the queued
+ciphertext again. Adding the issue again creates a new batch and leaves
+the gap open. A local match alone cannot confirm remote delivery.
+
+The JSON schema is `dailies.team-outbox.v1`. The queued count includes
+previously written batches. Each page checks up to 50 expected filenames
+in ascending order and ignores unrelated or renamed files. Continue with
+`--start` set to `next_start` until it is null. To start at the position
+a receiver requested, use that number directly. Each invocation is a new
+observation. Keep the workspace, grant, epoch and folder the same and
+restart if they change. Local sync can continue between file checks.
+
+A new stream has zero queued batches. Inspection never adopts a higher
+epoch, changes local state or repairs a file. A paused publisher, changed
+grant, unavailable folder or concurrent append can interrupt a check.
+Review the cause and run it again. Keep the outbox and grant private.
+There is no browser view of these files.
+
 ### Inspect received issues
 
 With DAILIES_DB still set to the receiving vault, read the latest stored

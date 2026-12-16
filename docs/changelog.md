@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Outbox check
+
+Find missing or changed progress files before replaying an update. Check the local folder without sending anything.
+
+`dailies team-outbox --help`
+
+[Check queued files](team-dashboard.md#check-queued-files) · [#302](https://github.com/troylar/dailies/issues/302)
+
 ### Stream progress
 
 See the latest task counts for each issue in a receiving vault. Spot missing batches and conflicts before relying on the totals.

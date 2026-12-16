@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-progress events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-outbox team-progress events hook receipt subscription writer record observe",
 }
 
 
@@ -177,6 +177,13 @@ Start here
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
     send.add_argument("--json", action="store_true")
+    outbox = sub.add_parser(
+        "team-outbox", help="Check queued progress files in a local folder without sending"
+    )
+    outbox.add_argument("--grant", required=True, type=clean)
+    outbox.add_argument("--folder", required=True, type=clean)
+    outbox.add_argument("--start", type=int, default=1, help="first queued batch position to inspect")
+    outbox.add_argument("--json", action="store_true")
     progress = sub.add_parser(
         "team-progress", help="Inspect latest issue counts in a received progress stream"
     )
@@ -900,6 +907,10 @@ def main(args):
         )
         policy_cli.show(result, as_json)
         return 0
+    if action == "team-outbox":
+        from . import team_outbox
+
+        return team_outbox.display(team_outbox.command(path, **opts), as_json)
     if action == "team-progress":
         from . import team_progress
 

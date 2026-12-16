@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Outbox check": ("Check queued files", "team-dashboard.md#check-queued-files"),
         "Stream progress": ("Inspect received issues", "team-dashboard.md#inspect-received-issues"),
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
         "Folder receipt": ("Scan a folder", "team-dashboard.md#receive-a-folder-in-one-pass"),
