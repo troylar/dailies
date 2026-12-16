@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](docs/team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### Retire a publisher
+
+Keep a lost publisher’s signing key blocked on this receiver even if an older trust file returns.
+
+`dailies team-retire --help`
+
+[Replace a publisher](docs/team-dashboard.md#retire-a-lost-publisher-on-this-receiver) · [#271](https://github.com/troylar/dailies/issues/271)
+
 ### Team checkpoints
 
 Record verified shared-folder revisions and recipient exclusions so a restart cannot display a superseded report.

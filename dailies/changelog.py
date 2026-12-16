@@ -61,6 +61,7 @@ RELEASES = [
             "Folder watcher": 230,
             "Folder receipt": 228,
             "Progress batches": 224,
+            "Retire a publisher": 271,
             "Team checkpoints": 222,
             "Encrypted team summaries": 220,
             "Signed team snapshots": 218,
@@ -309,6 +310,11 @@ RELEASES = [
                 "Progress batches",
                 "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
                 "dailies team-receive --help",
+            ),
+            (
+                "Retire a publisher",
+                "Keep a lost publisher’s signing key blocked on this receiver even if an older trust file returns.",
+                "dailies team-retire --help",
             ),
             (
                 "Team checkpoints",

@@ -177,6 +177,17 @@ class Vault(unittest.TestCase):
                 self.assertNotIn("Synthetic private note", output)
                 self.assertIn("[Note withdrawn]", output)
 
+    def test_retirement_survives_encrypted_restore(self):
+        backup = self.root.with_name("daily.backup.vault")
+        target = self.root.with_name("restored.vault")
+        args = ("team-retire", "--exchange", "portal", "--public-key", "ab" * 32, "--json")
+        confirm = json.loads(self.command(*args))["confirmation"]
+        self.command(*args, "--confirm", confirm)
+        self.command("backup", str(backup))
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            self.command("restore", str(backup))
+            self.assertTrue(json.loads(self.command(*args))["retired"])
+
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")

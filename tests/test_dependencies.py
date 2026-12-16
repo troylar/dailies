@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, dependencies, hierarchy, rollouts, team, web
+from dailies import cli, dependencies, hierarchy, rollouts, team, team_checkpoints, web
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
 
@@ -119,6 +119,40 @@ class Dependencies(unittest.TestCase):
         withheld = self.read("A", *options)["needs"][0]
         self.assertEqual(withheld["state"], "Team evidence unavailable")
         self.assertNotIn("reporters", withheld)
+
+    def test_retired_signer_cannot_supply_dependency_evidence_under_an_alias(self):
+        self.add("A", REF)
+        trust = self.root / "trust.yaml"
+        publishers = {}
+        for label in ("Sam", "Second", "Riley"):
+            peer = self.make(self.root / f"{label}.db", label, [REF])
+            key = self.root / ("new.key" if label == "Riley" else "old.key")
+            if label != "Second":
+                public = rollouts.generate(key)["public_key"]
+            if label == "Sam":
+                old = public
+            receipt = team.publish(peer, self.folder, ["One"], label, exchange="pilot", signing_key=key)
+            publishers[receipt["source"]] = dict(
+                owner=label, projects=["One"], public_key=public, minimum_revision=1
+            )
+        trust.write_text(json.dumps(dict(version=1, exchange="pilot", publishers=publishers)))
+        reader = team.Folder(self.folder, trust, workspace=self.path)
+        self.assertEqual(len(reader.read(self.now)[0]), 3)
+        token = team_checkpoints.retire(self.path, "pilot", old, None)["confirmation"]
+        team_checkpoints.retire(self.path, "pilot", old, token)
+        self.assertEqual([d["owner"] for d in reader.read(self.now)[0]], ["Riley"])
+        self.assertEqual(reader.checkpoint(self.now)["observed"], 1)
+        result = self.read("A", "--team-folder", str(self.folder), "--team-trust", str(trust))
+        self.assertEqual(result["needs"][0]["state"], "Team evidence unavailable")
+        self.assertNotIn("reporters", result["needs"][0])
+        for source, entry in list(publishers.items()):
+            if entry["public_key"] == old:
+                del publishers[source]
+                for snapshot in self.folder.glob(f"dailies-{source}-*.json"):
+                    snapshot.unlink()
+        trust.write_text(json.dumps(dict(version=1, exchange="pilot", publishers=publishers)))
+        result = self.read("A", "--team-folder", str(self.folder), "--team-trust", str(trust))
+        self.assertEqual(result["needs"][0]["reporters"], ["Riley"])
 
     def test_signed_checkpoint_applies_to_normal_dependency_reads(self):
         self.add("A", REF)

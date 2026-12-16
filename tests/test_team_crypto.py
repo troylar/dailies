@@ -5,6 +5,7 @@ import copy
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -148,6 +149,88 @@ class EncryptedTeam(unittest.TestCase):
                 0,
             )
         return json.loads(output.getvalue()) if as_json else output.getvalue()
+
+    def test_retirement_survives_cached_reports_restart_and_trust_rollback(self):
+        workspace = self.receiver_workspace()
+        first = self.publish()
+        self.authorize(first)
+        old = self.trust.read_bytes()
+        reader = team.Folder(self.folder, self.trust, self.sam, workspace)
+        _, tag, _ = web.view(workspace, "view=team", None, False, shared=reader)
+        self.assertTrue(reader.read(1780000000)[0])
+        flags = ["team-retire", "--exchange", "portal", "--public-key", self.public]
+
+        def run(*extra):
+            with patch.dict(os.environ, DAILIES_DB=str(workspace)), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main([*flags, *extra, "--json"]), 0)
+            return json.loads(out.getvalue())
+
+        preview = run()
+        self.assertFalse(preview["retired"])
+        self.assertTrue(reader.read(1780000000)[0])
+        confirm = ("--confirm", preview["confirmation"])
+        self.assertTrue(run(*confirm)["changed"])
+        self.assertFalse(run(*confirm)["changed"])
+        status, _, body = web.view(workspace, "view=team", tag, False, shared=reader)
+        self.assertEqual(status, 200)
+        self.assertNotIn("Password reset check", json.dumps(body))
+        self.assertIn("retired", json.dumps(body))
+        self.assertEqual(len(body["team"]["warnings"]), 1)
+        self.assertEqual(self.checkpoint(workspace, self.sam)["observed"], 0)
+        self.assertTrue(self.view(self.sam).read(1780000000)[0])
+        self.assertFalse(team.Folder(self.folder, self.trust, self.maya, workspace).read(1780000000)[0])
+        self.recipients.write_text(json.dumps([self.sam_public]))
+        self.publish()
+        self.assertEqual(self.checkpoint(workspace, self.maya)["observed"], 0)
+        self.signing = self.root / "new.key"
+        self.public = rollouts.generate(self.signing)["public_key"]
+        self.folder = self.root / "replacement"
+        self.folder.mkdir()
+        replacement = self.publish()
+        self.authorize(replacement)
+        self.assertTrue(team.Folder(self.folder, self.trust, self.sam, workspace).read(1780000000)[0])
+        reader.read(1780000000)
+        self.trust.write_bytes(old)
+        self.assertFalse(reader.read(1780000000)[0])
+        self.assertFalse(team.Folder(reader.path, self.trust, self.sam, workspace).read(1780000000)[0])
+
+    def test_retirement_is_scoped_and_atomic(self):
+        path = self.receiver_workspace()
+        first = self.publish()
+        self.authorize(first)
+        reader = team.Folder(self.folder, self.trust, self.sam, path)
+        self.assertTrue(reader.read(1780000000)[0])
+        retire = team_checkpoints.retire
+        token = retire(path, "portal", self.public, None)["confirmation"]
+        with self.assertRaisesRegex(Error, "Preview"):
+            retire(path, "other", self.public, token)
+        with self.assertRaisesRegex(Error, "Preview"):
+            retire(self.db, "portal", self.public, token)
+        with closing(Store(path, existing=True).db) as db, db:
+            db.execute(
+                "CREATE TRIGGER interrupt BEFORE INSERT ON metadata BEGIN SELECT RAISE(ABORT,'interrupted'); END"
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "interrupted"):
+                retire(path, "portal", self.public, token)
+            db.execute("DROP TRIGGER interrupt")
+            self.assertFalse(retire(path, "portal", self.public, None)["retired"])
+            other = retire(path, "other", self.public, None)
+            retire(path, "other", self.public, other["confirmation"])
+            self.assertTrue(reader.read(1780000000)[0])
+            retire(path, "portal", self.public, token)
+            with self.assertRaisesRegex(Error, "Retry"):
+                team_checkpoints.record(
+                    path, reader.checkpoint_namespace(), {first["source"]: (10, None)}, trust=reader.trust
+                )
+            self.assertEqual(
+                team_checkpoints.load(path, reader.checkpoint_namespace(), [first["source"]]), {}
+            )
+            db.execute("UPDATE metadata SET value='invalid' WHERE key LIKE 'team-retired-%'")
+            db.commit()
+            self.assertIn("retirement", reader.read(1780000000)[1][0])
+            with self.assertRaisesRegex(Error, "retirement"):
+                retire(path, "portal", self.public, token)
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
 
     def test_checkpoint_survives_restart_and_quarantines_same_revision_forks(self):
         workspace = self.receiver_workspace()

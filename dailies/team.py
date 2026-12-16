@@ -8,7 +8,7 @@ import sqlite3
 import stat
 import tempfile
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -23,6 +23,7 @@ EXCHANGE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SIGNING_DOMAIN = b"dailies.team.snapshot.v1\0"
 STALE = 24 * 3600
 SOURCE = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+SNAPSHOT_SOURCE = re.compile(rf"dailies-({SOURCE.pattern})-")
 GITHUB = re.compile(
     r"(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/issues/|#)([1-9]\d*)/?", re.I | re.ASCII
 )
@@ -394,16 +395,17 @@ class Folder:
         self.publisher_keys = {}
         self.excluded = {}
         self.trust = None
+        self.configured = None
         self.trust_bytes = None
-        self.lock = Lock()
+        self.lock = RLock()
         self.signature = None
         self.files = {}
         self.latest = {}
         self.warnings = []
+        self.blocked = set()
+        self.retirement_warnings = []
 
-    def _update_trust(self):
-        raw, trust = trust_file(self.trust_path, self.path, (self.trust_bytes, self.trust))
-        self.trust_bytes = raw
+    def _apply_trust(self, trust):
         if trust == self.trust:
             return
         publisher_keys = {
@@ -428,12 +430,13 @@ class Folder:
             self.excluded.clear()
         self.publisher_keys = publisher_keys
         self.signature = None
+        self.conflicts.clear()
         self.files.clear()
         self.trust = trust
 
     def checkpoint_namespace(self):
         return team_checkpoints.namespace(
-            self.trust["exchange"], self.recipient[2] if self.recipient else None
+            self.configured["exchange"], self.recipient[2] if self.recipient else None
         )
 
     def _checkpoint_decision(self, doc):
@@ -445,12 +448,22 @@ class Folder:
         return "accept" if digest(doc) == point[1] else "conflict"
 
     def _update_checkpoints(self):
-        if self.workspace is None:
-            return
-        if not self.workspace_seen and not self.workspace.exists():
-            return
-        self.workspace_seen = True
-        points = team_checkpoints.load(self.workspace, self.checkpoint_namespace(), self.publisher_keys)
+        points, blocked = {}, set()
+        if self.workspace is not None and (self.workspace_seen or self.workspace.exists()):
+            self.workspace_seen = True
+            points, blocked = team_checkpoints.receiver_policy(
+                self.workspace, self.checkpoint_namespace(), self.configured
+            )
+        allowed = {
+            source: entry
+            for source, entry in self.configured["publishers"].items()
+            if source not in blocked
+        }
+        self._apply_trust(dict(self.configured, publishers=allowed))
+        self.blocked = blocked
+        self.retirement_warnings = (
+            ["A retired publisher is listed. Update the local trust file."] if blocked else []
+        )
         if points == self.checkpoints:
             return
         self.checkpoints = points
@@ -460,6 +473,10 @@ class Folder:
         self.signature = None
 
     def checkpoint(self, now):
+        with self.lock:
+            return self._checkpoint(now)
+
+    def _checkpoint(self, now):
         require(
             self.workspace is not None and self.workspace.exists(),
             "Select an existing receiving workspace. Check dailies info.",
@@ -471,7 +488,9 @@ class Folder:
             for source, revision in observations.items():
                 point = (revision, None)
                 candidates[source] = team_checkpoints.advance(candidates.get(source), point)
-        recorded = team_checkpoints.record(self.workspace, self.checkpoint_namespace(), candidates)
+        recorded = team_checkpoints.record(
+            self.workspace, self.checkpoint_namespace(), candidates, trust=self.trust
+        )
         return {"observed": len(candidates), "recorded": recorded, "warnings": warnings}
 
     def read(self, now):
@@ -479,7 +498,9 @@ class Folder:
             self.checkpoint_error = False
             if self.trust_path:
                 try:
-                    self._update_trust()
+                    self.trust_bytes, self.configured = trust_file(
+                        self.trust_path, self.path, (self.trust_bytes, self.configured)
+                    )
                 except (OSError, ValueError, RecursionError):
                     self.checkpoint_error = True
                     return [], ["Team trust file unavailable or invalid. Reports withheld."]
@@ -487,11 +508,21 @@ class Folder:
                     self._update_checkpoints()
                 except (OSError, sqlite3.Error, vault.driver().Error, ValueError):
                     self.checkpoint_error = True
-                    return [], ["Team checkpoints unavailable or invalid. Reports withheld."]
+                    return [], [
+                        "Team checkpoints unavailable or invalid. Check local retirement records too. Reports withheld."
+                    ]
             try:
                 require(self.path.is_dir(), "Folder unavailable.")
                 paths = sorted(self.path.glob("dailies-*.json"))
                 require(len(paths) <= 3 * MAX_SOURCES, "Too many snapshot files.")
+                # Skip known retired filenames before opening files. The effective
+                # trust map independently enforces this for every verified report.
+                if self.blocked:
+                    paths = [
+                        path
+                        for path in paths
+                        if not (match := SNAPSHOT_SOURCE.match(path.name)) or match[1] not in self.blocked
+                    ]
                 signature = tuple(
                     (p.name, s.st_dev, s.st_ino, s.st_mode, s.st_ctime_ns, s.st_mtime_ns, s.st_size)
                     for p in paths
@@ -502,7 +533,7 @@ class Folder:
             if signature != self.signature:
                 self._refresh(paths, signature, now)
                 self.signature = signature if len(self.files) == len(paths) else None
-            return list(self.latest.values()), self.warnings.copy()
+            return list(self.latest.values()), self.retirement_warnings + self.warnings
 
     def _verify(self, bundle):
         check_publisher(bundle, self.trust)

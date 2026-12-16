@@ -58,7 +58,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-send team-receive events hook receipt record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-retire team-send team-receive events hook receipt record observe",
 }
 
 
@@ -193,6 +193,17 @@ Start here
     checkpoint.add_argument("--team-trust", required=True, type=clean, metavar="FILE")
     checkpoint.add_argument("--recipient-key", type=clean, metavar="FILE")
     checkpoint.add_argument("--json", action="store_true")
+    retire = sub.add_parser(
+        "team-retire", help="Preview or permanently retire a publisher on this receiver"
+    )
+    retire.add_argument("--exchange", required=True, type=clean)
+    retire.add_argument(
+        "--public-key", required=True, type=clean, help="Publisher signing public key in lowercase hex"
+    )
+    retire.add_argument(
+        "--confirm", type=clean, help="Repeat the preview confirmation to retire this key for this exchange"
+    )
+    retire.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
     environment.register(sub, clean)
@@ -848,6 +859,11 @@ def main(args):
                 for item in result.get("recent", []):
                     print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
             sys.stdout.flush()
+        return 0
+    if action == "team-retire":
+        from . import team_checkpoints
+
+        policy_cli.show(team_checkpoints.retire(path, **opts), as_json)
         return 0
     if action == "team-checkpoint":
         from .team import Folder
