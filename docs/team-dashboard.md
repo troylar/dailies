@@ -373,19 +373,71 @@ batch order. The web team view still uses the summary snapshots above.
 
 ### Set up one stream
 
-Use a regular publishing workspace with sharing enabled and an existing
-[protected receiving workspace](recovery.md). Choose an existing exchange
-directory that supports hard links. Keep both workspaces, private keys, and
-the trusted YAML files outside it. Use the key setup above. Put just the
-recipient's public key in the publisher's recipients list. The source UUID
-comes from the publisher's share receipt. Generate a fresh stream UUID with
-`python -c "import uuid; print(uuid.uuid4())"`.
+**Start with a publisher and a receiver.** Use two disposable workspaces
+and a fictional project for your first rehearsal. The publisher needs a
+regular workspace with sharing allowed and at least one issue in that project.
+The receiver needs an existing [protected workspace](recovery.md). Install
+the encrypted-team extra and use a supported provider and POSIX key files.
+Keep both databases, all keys, recipient lists and grant files outside
+the exchange directory. Use a dedicated local sync directory that supports
+hard links for encrypted batch files only.
 
-Agree on the following local grant over an independently trusted channel.
-Use the same values on both machines. Replace all placeholders, including
-the expiration with a future Unix timestamp. Only grant one project and one
-recipient per stream. Protect these files from incoming changes. Possession
-of a writable grant file gives control over that device's trust settings.
+**1. Agree on keys.** Use the key setup above. The publisher keeps its own
+signing key (`publisher.key`). The receiver keeps its own private key
+(`reader.key`). Verify the public keys through a trusted channel. Put
+exactly one receiver public key in the publisher's local `recipients.yaml`.
+
+```yaml
+- "PASTE_THE_RECEIVER_PUBLIC_KEY_HERE"
+```
+
+**2. Prepare on the publisher.** Select its database with DAILIES_DB.
+Replace the project and exchange names and use the date approved by your team.
+The example expires at the **start** of January 15 in UTC.
+
+```sh
+dailies team-grant prepare --project Portal --exchange portal \
+  --signing-key publisher.key --recipients recipients.yaml \
+  --expires 2028-01-15 --output grant.yaml --json
+```
+
+The command creates a new private YAML file. It reads the workspace identity,
+derives the public identifiers, generates a fresh stream UUID and sets epoch 1.
+Existing files are never replaced. Keep this file for later sends, retries
+and suspension. Preparing again creates a **different stream**.
+
+**3. Compare on the receiver.** Transfer the grant through your team's
+approved channel. Verify the publisher, recipient, project, expiry and the
+full 64-character digest independently. A digest copied from beside an
+untrusted file cannot establish who approved it. Select the receiving
+vault with DAILIES_DB and replace DIGEST with the verified value.
+
+```sh
+dailies team-grant check --grant grant.yaml --recipient-key reader.key \
+  --expect DIGEST --json
+```
+
+Both commands return `dailies.team-grant.v1`. Check the role and status.
+The publisher returns `prepared` and the receiver returns `matched`.
+The digest covers the parsed
+settings, so rearranging YAML fields keeps it unchanged. Changing a setting
+changes the digest. If a check fails, verify the selected vault, recipient
+key, expiry and current membership. A retired publisher or a different
+stored revision needs a separate operator decision. Do not overwrite a
+known grant to clear the error.
+
+**4. Decide whether to proceed.** These commands leave both databases
+unchanged. Preparation briefly takes the publisher write lock to recheck
+sharing before creating the final file. A match describes the local copy at check time. It cannot enroll
+a device, authorize a transfer or detect later file edits. Protect the
+verified copies and check again after changes. Only proceed with publish
+and receive after both operators approve the scope.
+
+#### Grant fields for manual review
+
+The generated file uses the existing format below. The placeholders and
+zero expiration illustrate the fields only. A writable grant file gives
+control over that device's trust settings.
 
 ```yaml
 format: dailies.team.progress.v1

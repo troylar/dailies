@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Folder setup
+
+Prepare a new stream without typing identifiers or timestamps. Check the recipient’s local copy before sending the first update.
+
+`dailies team-grant --help`
+
+[Set up one stream](team-dashboard.md#set-up-one-stream) · [#306](https://github.com/troylar/dailies/issues/306)
+
 ### Offline suspension
 
 Stop a configured publisher stream while its folder is offline. Preview the change and keep queued updates for review.

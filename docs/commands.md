@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 104 commands with `dailies` or `python -m dailies`.
+Use these 105 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -874,6 +874,32 @@ Preview or permanently retire a publisher on this receiver.
 
 ```text
 dailies team-retire [-h] --exchange EXCHANGE [--notice FILE] [--authority AUTHORITY] [--public-key PUBLIC_KEY] [--confirm CONFIRM] [--json]
+```
+
+### team-grant
+
+Prepare a new folder grant or check a receiver copy offline.
+
+```text
+dailies team-grant [-h] {prepare,check} ...
+```
+
+[Set up one stream](team-dashboard.md#set-up-one-stream)
+
+#### dailies team-grant prepare
+
+Write a new local YAML file for one project and one recipient. Expiry is at the start of the selected UTC date.
+
+```text
+dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT --expires YYYY-MM-DD [--json]
+```
+
+#### dailies team-grant check
+
+Compare the local recipient, grant digest and stored membership without enrolling.
+
+```text
+dailies team-grant check [-h] --grant GRANT --recipient-key RECIPIENT_KEY --expect EXPECT [--json]
 ```
 
 ### team-send

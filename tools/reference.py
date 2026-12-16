@@ -48,6 +48,8 @@ def reference():
                         "",
                     ]
                 )
+            if name == "team-grant":
+                lines.extend(["[Set up one stream](team-dashboard.md#set-up-one-stream)", ""])
             if name == "team-suspend":
                 lines.extend(
                     ["[Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)", ""]
@@ -88,7 +90,7 @@ def reference():
                 )
             if name == "milestones":
                 lines.extend(["See [project milestones](milestones.md) for a working YAML example.", ""])
-            if name in ("milestones", "policy"):
+            if name in ("milestones", "policy", "team-grant"):
                 actions = next(a for a in cmd._actions if isinstance(a, argparse._SubParsersAction))
                 for child in actions.choices.values():
                     lines.extend(

@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive team-outbox team-suspend team-progress events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-suspend team-progress events hook receipt subscription writer record observe",
 }
 
 
@@ -170,6 +170,34 @@ Start here
     keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
+    setup = sub.add_parser("team-grant", help="Prepare a new folder grant or check a receiver copy offline")
+    grant_ops = setup.add_subparsers(dest="operation", required=True)
+    prepare = grant_ops.add_parser(
+        "prepare",
+        help="Write new local grant YAML for one project and recipient",
+        description="Write a new local YAML file for one project and one recipient. Expiry is at the start of the selected UTC date",
+    )
+    for option in ("project", "exchange", "signing-key", "recipients", "output"):
+        prepare.add_argument("--" + option, type=clean, required=True)
+    prepare.add_argument(
+        "--expires",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        required=True,
+        help="expires at midnight UTC at the start of this date",
+    )
+    prepare.add_argument("--json", action="store_true")
+    verify = grant_ops.add_parser(
+        "check",
+        help="Compare a local grant with an independently verified digest",
+        description="Compare the local recipient, grant digest and stored membership without enrolling",
+    )
+    verify.add_argument("--grant", type=clean, required=True)
+    verify.add_argument("--recipient-key", type=clean, required=True)
+    verify.add_argument(
+        "--expect", type=clean, required=True, help="full grant digest obtained independently"
+    )
+    verify.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
     for option in ("grant", "signing-key", "recipients", "folder"):
         send.add_argument("--" + option, type=clean, required=True)
@@ -900,6 +928,11 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "team-grant":
+        from . import team_grants
+
+        operation = team_grants.prepare if opts.pop("operation") == "prepare" else team_grants.check
+        return team_grants.display(operation(path, **opts), as_json)
     if action == "team-send":
         from . import team_batches
 
