@@ -4,7 +4,6 @@ import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from heapq import nsmallest
 from itertools import islice
 from threading import Lock
 
@@ -280,11 +279,8 @@ class DailyCache:
                 delta, initial = recorded
                 totals.update(delta)
                 initial_plans += initial
-        recent = nsmallest(
-            MAX_ITEMS,
-            (row for row in rows if row.get("change_at", row["updated"]) >= midnight),
-            key=lambda row: (-row.get("change_at", row["updated"]), row["key"]),
-        )
+        # Both briefing callers pass newest substantive change first, including ties.
+        recent = islice((row for row in rows if reports.last_change(row) >= midnight), MAX_ITEMS)
         return {
             "day": str(day),
             "start": str(start),

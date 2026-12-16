@@ -313,14 +313,17 @@ class WebTests(unittest.TestCase):
                         self.assertEqual([row["key"] for row in data["rows"]], [key])
                         focus = data["overview" if mode == "portfolio" else mode]["focus"]
                         self.assertEqual([item["key"] for item in focus], expected)
+                        if mode == "briefing":
+                            changes = data["briefing"]["changes"]
+                            self.assertEqual([item["key"] for item in changes], expected)
             with (
                 redirect_stdout(io.StringIO()) as output,
                 patch("dailies.storage.time.time", return_value=400),
             ):
                 cli.main(["briefing", "--json"])
-            self.assertEqual(
-                [item["key"] for item in json.loads(output.getvalue())["focus"]], ["C", "B", "A"]
-            )
+            report = json.loads(output.getvalue())
+            for field in ("focus", "changes"):
+                self.assertEqual([item["key"] for item in report[field]], ["C", "B", "A"])
 
     def test_portfolio_counts_status_once_and_preserves_focus_order(self):
         class CountedRow(dict):
