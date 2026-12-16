@@ -391,3 +391,45 @@ Without a supplied digest the restore has no independent retirement check.
 If the latest record is unavailable, keep receiving disabled until you can
 verify and reapply each retirement. The digest cannot restore missing decisions,
 prove its own freshness or revoke a key on other devices.
+
+### Recover missing retirements on a replacement device
+
+Suppose your last good backup is from Monday. On Tuesday you retired a
+publisher. Before the old receiver goes offline, save the decisions on
+approved private storage and retain the printed checkpoint independently.
+Repeat this after each change, choosing a new filename every time.
+
+```sh
+dailies retirement-checkpoint --save "$HOME/Tuesday.records" --json
+```
+
+The file contains a format marker and up to 100,000 sorted hashes of exchange
+and public key pairs. It omits issue data, raw keys and workspace names.
+**The file is unencrypted even for a vault.** Someone with candidate exchange
+names and public keys could match them. Keep it outside shared folders and
+vault directories, on protected storage. Never send the file and digest
+together as proof of authority.
+
+On the replacement device, keep receiving stopped. Recover the **same
+workspace** from Monday’s backup using Tuesday’s file and the latest trusted
+digest. Use a new destination and keep the original backup.
+
+```sh
+DAILIES_DB="$HOME/Replacement.db" dailies restore "$HOME/Monday.db" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the latest trusted digest}" \
+  --retirement-records "$HOME/Tuesday.records"
+DAILIES_DB="$HOME/Replacement.db" dailies retirement-checkpoint --json
+```
+
+Check the resulting digest against your independent record before reconnecting.
+Dailies verifies the complete file against the backup’s workspace identity,
+adds missing decisions and checks the combined set again. An extra retirement
+in the backup stops recovery. Nothing is unretired. If a check fails, preserve
+the files and reconcile the discrepancy with your operator. Never omit a
+required checkpoint to get past a failure.
+
+Only retirement decisions are recovered this way. Other changes since Monday,
+vault key access, receipt custody, policy and folder revision checks still
+need their own recovery procedures. Keep using the separate withdrawal
+checkpoint when applicable. A stale file paired with a stale trusted digest
+cannot reveal a newer decision that is missing from both and the backup.

@@ -63,6 +63,12 @@ def register(sub, clean):
         cmd = sub.add_parser(name, help=description, description=description)
         if name == "restore":
             cmd.add_argument(
+                "--retirement-records",
+                type=clean,
+                metavar="FILE",
+                help="Recover missing local retirements using --retirement-checkpoint",
+            )
+            cmd.add_argument(
                 "--retirement-checkpoint",
                 type=clean,
                 metavar="DIGEST",
@@ -87,6 +93,7 @@ def admin(action, path, opts):
             path,
             restore=True,
             withdrawal_checkpoint=opts["withdrawal_checkpoint"],
+            retirement_records=opts["retirement_records"],
             retirement_checkpoint=opts["retirement_checkpoint"],
         )
     operation = opts.pop("operation")

@@ -9,9 +9,21 @@ from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
 
-def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None, retirement_checkpoint=None):
+def snapshot(
+    source,
+    destination,
+    *,
+    restore=False,
+    withdrawal_checkpoint=None,
+    retirement_checkpoint=None,
+    retirement_records=None,
+):
     require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
     require(retirement_checkpoint is None or restore, "Retirement checkpoints apply only to restores.")
+    require(
+        retirement_records is None or retirement_checkpoint is not None,
+        "Supply a trusted retirement checkpoint with retirement records.",
+    )
     if vault.selected(source) or vault.selected(destination):
         from .protected_copy import transfer
 
@@ -21,6 +33,7 @@ def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None, 
             restore,
             withdrawal_checkpoint,
             retirement_checkpoint,
+            retirement_records,
         )
     source = Path(source).expanduser().resolve()
     require(source.is_file(), "Choose an existing Dailies database.")
@@ -51,7 +64,7 @@ def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None, 
             )
         if restore:
             store = Store(tmp)
-            reconcile(store, withdrawal_checkpoint, retirement_checkpoint)
+            reconcile(store, withdrawal_checkpoint, retirement_checkpoint, retirement_records)
 
     rollouts.private_file(destination, copy)
     result = {"file": str(destination), "result": "restored" if restore else "backed up"}
@@ -60,9 +73,13 @@ def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None, 
     return result
 
 
-def reconcile(store, withdrawal_checkpoint=None, retirement_checkpoint=None):
+def reconcile(store, withdrawal_checkpoint=None, retirement_checkpoint=None, retirement_records=None):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
+        if retirement_records is not None:
+            from .team_checkpoints import recover_retirements
+
+            recover_retirements(store.db, retirement_records, retirement_checkpoint)
         if retirement_checkpoint is not None:
             from .team_checkpoints import retirement_checkpoint as current_retirements
 

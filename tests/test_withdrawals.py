@@ -97,6 +97,91 @@ class NoteWithdrawal(unittest.TestCase):
                 self.assertNotIn("synthetic-private-note", str(replica))
                 self.assertIn("Keep this one", str(replica))
 
+    def test_recover_retirements_from_independent_records(self):
+        def save(name):
+            path = self.root / name
+            result = json.loads(self.run_cli("retirement-checkpoint", "--save", str(path), "--json"))
+            return path, result["checkpoint"]
+
+        def flags(exchange):
+            return ("team-retire", "--exchange", exchange, "--public-key", "ab" * 32, "--json")
+
+        def retire(exchange):
+            token = json.loads(self.run_cli(*flags(exchange)))["confirmation"]
+            self.run_cli(*flags(exchange), "--confirm", token)
+
+        empty, zero = save("empty")
+        recovery.snapshot(
+            self.archive,
+            self.root / "clean.db",
+            restore=True,
+            retirement_checkpoint=zero,
+            retirement_records=empty,
+        )
+        retire("alpha")
+        first, one = save("first")
+        partial = self.root / "partial.db"
+        recovery.snapshot(self.path, partial)
+        retire("beta")
+        with patch("dailies.team_checkpoints.MAX_RECORDS", 1):
+            with self.assertRaisesRegex(Error, "Too many"):
+                save("over-limit")
+            self.assertFalse((self.root / "over-limit").exists())
+            with self.assertRaisesRegex(Error, "too large"):
+                recovery.snapshot(
+                    self.archive,
+                    self.root / "too-big.db",
+                    restore=True,
+                    retirement_checkpoint=zero,
+                    retirement_records=self.archive,
+                )
+        latest, pin = save("both")
+        raw = latest.read_bytes()
+        self.assertNotIn(b"alpha", raw)
+        self.assertNotIn(b"ab" * 32, raw)
+        with self.assertRaises(FileExistsError):
+            save("first")
+        full = self.root / "full.db"
+        recovery.snapshot(self.path, full)
+        other = self.root / "other.db"
+        with patch.dict(os.environ, DAILIES_DB=str(other)):
+            self.run_cli("plan", "A", "Other")
+        target = self.root / "new.db"
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+
+            def restore(archive, path, digest):
+                self.run_cli(
+                    "restore",
+                    str(archive),
+                    "--retirement-records",
+                    str(path),
+                    "--retirement-checkpoint",
+                    digest,
+                )
+
+            with self.assertRaisesRegex(Error, "checkpoint"):
+                self.run_cli("restore", str(partial), "--retirement-records", str(latest))
+            for source, path, digest in [
+                (partial, first, pin),
+                (full, first, one),
+                (other, latest, pin),
+                (partial, latest, zero),
+            ]:
+                with self.assertRaisesRegex(Error, "mismatch"):
+                    restore(source, path, digest)
+                self.assertFalse(target.exists())
+            for invalid in (b"", raw[:-1], raw + raw.splitlines(keepends=True)[-1], raw + b"bad\n"):
+                latest.write_bytes(invalid)
+                with self.assertRaisesRegex(Error, "Invalid"):
+                    restore(partial, latest, pin)
+                self.assertFalse(target.exists())
+            latest.write_bytes(raw)
+            restore(partial, latest, pin)
+            for name in ("alpha", "beta"):
+                self.assertTrue(json.loads(self.run_cli(*flags(name)))["retired"])
+            self.assertFalse(json.loads(self.run_cli(*flags("gamma")))["retired"])
+            self.assertEqual(json.loads(self.run_cli("retirement-checkpoint", "--json"))["checkpoint"], pin)
+
     def test_retirement_checkpoint(self):
         def current():
             return json.loads(self.run_cli("retirement-checkpoint", "--json"))

@@ -265,6 +265,9 @@ Start here
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
     )
+    retirements.add_argument(
+        "--save", type=clean, metavar="FILE", help="Save opaque retirement records to a new private file"
+    )
     retirements.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
@@ -932,7 +935,7 @@ def main(args):
 
         with closing(Store(path, read_only=True, existing=True).db) as db:
             db.execute("BEGIN")
-            return policy_cli.show(team_checkpoints.retirement_checkpoint(db), as_json)
+            return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals
 

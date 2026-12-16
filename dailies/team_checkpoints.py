@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from contextlib import closing
+from pathlib import Path
 
 from .tracker import require
 
@@ -144,11 +145,20 @@ def receiver_policy(path, prefix, trust):
         return read(db, prefix, publishers.keys() - blocked), blocked
 
 
-def retirement_checkpoint(db) -> dict:
-    """Commit to one receiver's sorted retirement set inside a read transaction."""
+RECORD_HEADER = b"dailies.retirements.v1\n"
+MAX_RECORDS = 100_000
+
+
+def _receiver_digest(db):
     row = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
     require(row and isinstance(row[0], str) and row[0], "Missing workspace identity.")
-    digest = hashlib.sha256(json.dumps(["retirements-v1", row[0]]).encode())
+    return hashlib.sha256(json.dumps(["retirements-v1", row[0]]).encode())
+
+
+def retirement_checkpoint(db, *, save=None) -> dict:
+    """Read one consistent retirement set. Only explicit exports buffer records."""
+    digest = _receiver_digest(db)
+    records = bytearray(RECORD_HEADER)
     count = 0
     for key, value in db.execute(
         "SELECT key,value FROM metadata WHERE key GLOB 'team-retired-v1:*' ORDER BY key"
@@ -159,4 +169,36 @@ def retirement_checkpoint(db) -> dict:
         )
         digest.update(key.encode("ascii"))
         count += 1
+        if save is not None:
+            require(count <= MAX_RECORDS, "Too many retirement records to export.")
+            records.extend(key[-64:].encode("ascii") + b"\n")
+    if save is not None:
+        from .rollouts import private_file
+
+        private_file(save, lambda path: path.write_bytes(records))
     return {"checkpoint": digest.hexdigest(), "retirements": count}
+
+
+def recover_retirements(db, path, checkpoint: str) -> None:
+    """Validate the full independent record set before adding missing decisions."""
+    from .team import read_regular
+
+    raw = read_regular(Path(path).expanduser(), len(RECORD_HEADER) + MAX_RECORDS * 65)
+    invalid = "Invalid publisher retirement records."
+    require(raw.startswith(RECORD_HEADER) and raw.endswith(b"\n"), invalid)
+    digest = _receiver_digest(db)
+    previous = b""
+    keys = []
+    for offset in range(len(RECORD_HEADER), len(raw), 65):
+        line = raw[offset : offset + 65]
+        require(re.fullmatch(rb"[a-f0-9]{64}\n", line) and line > previous, invalid)
+        previous = line
+        key = b"team-retired-v1:" + line[:-1]
+        digest.update(key)
+        keys.append((key.decode("ascii"),))
+    require(
+        digest.hexdigest() == checkpoint,
+        "Publisher retirement checkpoint mismatch. Check the saved records.",
+    )
+    # The caller checks the resulting union before committing the staged restore.
+    db.executemany("INSERT OR IGNORE INTO metadata VALUES (?, '1')", keys)

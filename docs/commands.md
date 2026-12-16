@@ -731,7 +731,7 @@ dailies withdrawal-checkpoint [-h] [--json]
 Print a recovery digest for local publisher retirements.
 
 ```text
-dailies retirement-checkpoint [-h] [--json]
+dailies retirement-checkpoint [-h] [--save FILE] [--json]
 ```
 
 ### backup
@@ -749,7 +749,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).

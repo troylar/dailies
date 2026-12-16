@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### Recover retirements
+
+Recover missing publisher retirements from a private record file and a separately trusted checkpoint when restoring an older backup.
+
+`dailies retirement-checkpoint --help`
+
+[Recover missing decisions](recovery.md#recover-missing-retirements-on-a-replacement-device) · [#279](https://github.com/troylar/dailies/issues/279)
+
 ### Check retired publishers
 
 Compare a backup with your saved retirement checkpoint before trusting a restored receiver.
