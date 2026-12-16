@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import hook_scope, privacy, sharing
+from . import hook_scope, privacy, sharing, withdrawals
 from .storage import Store
 from .tracker import require
 
@@ -90,7 +90,14 @@ def dispatch(
         if page:
             cursor = page[-1]["seq"]
             if name:
-                store.acknowledge(name, after, cursor)
+                # Only callback entries from a successful invocation count. The
+                # page can also contain filtered events that advanced the cursor.
+                accepted = tuple(
+                    e["seq"]
+                    for e in entries
+                    if e["kind"] == "record" and e["data"].get("topic") == withdrawals.TOPIC
+                )
+                store.acknowledge(name, after, cursor, accepted=accepted)
             after = cursor
         elif not follow:
             return

@@ -9,10 +9,15 @@
       "Workflow preview": 193,
       "Background dashboard": 197,
       "Issue filters": 192,
+      "Issue navigation": 244,
+      "Milestone details": 248,
+      "Work sidebar": 245,
+      "Priority menu": 243,
       "Project budgets": 190,
       "Storage breakdown": 188,
       "Profile photos": 186,
       "Hook receipts": 182,
+      "Assistant startup": 242,
       "Local kits": 180,
       "Dashboard reports": 173,
       "Saved dashboards": 172,
@@ -32,12 +37,19 @@
       "Milestone estimates": 144,
       "Environment check": 140,
       "Storage usage": 138,
+      "Saved estimates": 260,
+      "Task order": 258,
       "Watchlists": 135,
+      "Missed heartbeats": 238,
+      "Branch attribution": 240,
       "Interrupted timers": 226,
+      "Withdrawal checkpoint": 234,
       "Publisher migration": 232,
       "Folder watcher": 230,
       "Folder receipt": 228,
       "Progress batches": 224,
+      "Stop retired streams": 273,
+      "Retire a publisher": 271,
       "Team checkpoints": 222,
       "Encrypted team summaries": 220,
       "Signed team snapshots": 218,
@@ -59,7 +71,7 @@
       "Decision log": 102,
       "Revision evidence": 100,
       "Pinned drafts": 98,
-      "Resume summary": 96,
+      "Resume summary": 254,
       "Roadmap order": 93,
       "Assistant continuity": 92,
       "Private defaults": 90,
@@ -74,12 +86,12 @@
     "changes": [
       [
         "Offline client board",
-        "Export a curated board, review and link returned notes and screenshots, and save an accepted priority order as a new revision.",
+        "Reply to a shared story message and check the original question during review. Priority receipts show which stories moved. Use --rehearse for practice.",
         "dailies client-board examples/client-board.yaml -o client.html"
       ],
       [
         "Workflow preview",
-        "Check which status scheme applies to a project, rehearse a move and compare revisions offline. No changes are applied.",
+        "Preview schemes offline. On unmanaged issues, use workflow to sign local moves, check evidence and migrate states. Native delivery stays separate.",
         "dailies scheme examples/schemes.yaml Checkout"
       ],
       [
@@ -88,13 +100,33 @@
         "dailies web start"
       ],
       [
+        "Issue navigation",
+        "Follow an issue into each milestone, see its tasks and return to the project.",
+        "dailies milestones show Portal"
+      ],
+      [
+        "Milestone details",
+        "Follow an issue to a milestone in the terminal and see which other issues contribute.",
+        "dailies milestones show --demo --milestone profile"
+      ],
+      [
+        "Work sidebar",
+        "Workspace search, personal requests and issue filters now have separate sections.",
+        "dailies web"
+      ],
+      [
+        "Priority menu",
+        "Read each priority option on one line, including the selected checkmark.",
+        "dailies web"
+      ],
+      [
         "Issue filters",
         "Narrow the Issues sidebar by status or combine several states across the backlog.",
         "dailies list --status in-progress --status blocked"
       ],
       [
         "Project budgets",
-        "Set a local attachment budget across issues. Check remaining space in Local files before saving.",
+        "Set a local attachment budget across issues. Capped saves stop if a file’s project is missing or differs from its plan.",
         "dailies attach APP-7 --limits"
       ],
       [
@@ -111,6 +143,11 @@
         "Hook receipts",
         "Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.",
         "dailies receipt --help"
+      ],
+      [
+        "Assistant startup",
+        "Native hooks skip the full command parser. Existing assistant settings keep working.",
+        "dailies observe --help"
       ],
       [
         "Local kits",
@@ -184,7 +221,7 @@
       ],
       [
         "Storage trends",
-        "Save a daily sample to compare database growth over 7 and 30 days. Open Help → Local storage to see which files changed.",
+        "Save a daily sample to compare database growth over 7 and 30 days. Select the full vault directory for protected workspaces, where history stays off.",
         "dailies storage --record-day"
       ],
       [
@@ -199,7 +236,7 @@
       ],
       [
         "Environment check",
-        "Compare assistant skills and native hooks in your home and project folders. Spot duplicate registrations and keep local edits intact.",
+        "Compare assistant skills and native hooks in your home and project folders. Unrelated Claude and Codex settings no longer count as duplicate hooks.",
         "dailies environment"
       ],
       [
@@ -208,14 +245,39 @@
         "dailies storage --reserve-mib 1024"
       ],
       [
+        "Saved estimates",
+        "Open Remaining work on a saved dashboard to see time and dependency order for up to 25 issues. Use the displayed layout or a pinned revision.",
+        "dailies rollup --dashboard handoff"
+      ],
+      [
+        "Task order",
+        "See which watched issues can run together and how dependencies change remaining task time. Check unclear links before trusting an estimate.",
+        "dailies rollup API-24 WEB-14 QA-12"
+      ],
+      [
         "Watchlists",
-        "See project and milestone progress in Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
+        "Compare task progress, issue delivery and milestone forecasts in CLI and web Briefing. Catch up on the last three or seven calendar days without routine check-ins crowding out recent work.",
         "dailies rollup --help"
+      ],
+      [
+        "Missed heartbeats",
+        "New timed commands show as stale after 15 minutes without a heartbeat. Manual timers and older runs keep their 90-minute window.",
+        "dailies activity APP-42"
+      ],
+      [
+        "Branch attribution",
+        "Connect a dedicated checkout to its issue once. Repeating the link keeps the issue in place and recent matching calls become visible.",
+        "dailies link APP-42 --current-branch"
       ],
       [
         "Interrupted timers",
         "A normal termination request stops the timed child and releases its lane for a retry on macOS and Linux.",
         "dailies time --help"
+      ],
+      [
+        "Withdrawal checkpoint",
+        "Save a fingerprint of local withdrawal receipts. Require it when restoring an older backup to catch missing receipts before opening the recovered workspace.",
+        "dailies withdrawal-checkpoint --json"
       ],
       [
         "Publisher migration",
@@ -236,6 +298,16 @@
         "Progress batches",
         "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
         "dailies team-receive --help"
+      ],
+      [
+        "Stop retired streams",
+        "Retiring a publisher now stops encrypted progress imports on this receiver, even when the watched folder is offline.",
+        "dailies team-receive --help"
+      ],
+      [
+        "Retire a publisher",
+        "Keep a lost publisher’s signing key blocked on this receiver even if an older trust file returns.",
+        "dailies team-retire --help"
       ],
       [
         "Team checkpoints",
@@ -274,7 +346,7 @@
       ],
       [
         "Withdrawal delivery",
-        "Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.",
+        "Withdrawal delivery follows the original project. A checkpoint without a receipt now shows as unconfirmed.",
         "dailies withdraw --help"
       ],
       [
@@ -304,7 +376,7 @@
       ],
       [
         "Offline conversion",
-        "Convert a trusted offline schema 6 backup into a new encrypted archive. Restore and verify it before choosing a different workspace.",
+        "Offline conversion stops on unknown or changed indexes. Restore and verify the new encrypted archive before switching workspaces.",
         "dailies vault-import --help"
       ],
       [
@@ -324,7 +396,7 @@
       ],
       [
         "Formatted notes",
-        "Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.",
+        "Start a local issue from the empty Work view guide. Use Markdown with theme-aware inline code. Earlier notes stay literal.",
         "dailies note APP-42 \"**Next** Review the invite\" --markdown"
       ],
       [
@@ -334,7 +406,7 @@
       ],
       [
         "Revision evidence",
-        "Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.",
+        "Bind Preflight receipts to a recorded PR. A changed PR head marks evidence stale. Reported results remain distinct from checkout verification.",
         "dailies preflight KEY"
       ],
       [
@@ -344,8 +416,8 @@
       ],
       [
         "Resume summary",
-        "Opt into a local next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
-        "DAILIES_CONTINUITY=1 dailies show KEY"
+        "Open a local issue to see the next action, last recorded result and direct requests. Routine check-ins leave the last meaningful change intact.",
+        "dailies show KEY"
       ],
       [
         "Roadmap order",
@@ -369,7 +441,7 @@
       ],
       [
         "Dashboard refresh",
-        "Portfolio and briefing views reuse unchanged issue summaries while updating live timers.",
+        "Portfolio counts tasks and statuses in one pass per project. Portfolio and Briefing reuse unchanged summaries and keep timers current.",
         "dailies web"
       ],
       [

@@ -8,10 +8,10 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dailies import dashboard, display, milestone_view, policy, reports
+from dailies import dashboard, display, milestone_view, policy, reports, web_activity
 from dailies.milestones import Project
 from dailies.storage import Store
-from dailies.tracker import IDLE, Error, flow_eta, pr_key, task_eta
+from dailies.tracker import IDLE, Error, Feature, flow_eta, pr_key, task_eta
 
 
 class ProjectionTests(unittest.TestCase):
@@ -70,6 +70,54 @@ class ProjectionTests(unittest.TestCase):
         self.assertIn("Missing runner", self.attention()[0]["text"])
         self.write("stage", name="build", resume=True)
         self.assertIsNone(self.snapshot("delivery")["delivery"]["waiting"])
+
+    def test_command_heartbeat_expiry_and_retry(self):
+        step = dict(name="tests", lane="ci")
+        self.write("begin", wrapped=True, **step)
+        started = self.now
+        self.now += 299
+        self.write("pulse", token=started, **step)
+        last = self.now
+        cache = {}
+        self.store.refresh(cache)
+        self.now += 900
+        self.assertFalse(self.snapshot()["steps"][0]["stale"])
+        with self.assertRaisesRegex(Error, "Wait for"):
+            self.store.write("W", "end", "Riley", user="Riley", outcome="stopped", **step)
+        self.now += 1
+        flow = self.store.read("W").flows["ci"]
+        self.assertTrue(flow.stale(self.now))
+        self.assertEqual(flow.intervals(self.now), [(started, last + 900)])
+        self.assertEqual(self.attention()[0]["kind"], "stale")
+        notice = self.attention()[0]
+        self.assertEqual((notice["since"], notice["seconds"]), (last, 901))
+        self.assertEqual(reports.choose(cache, True, self.now), [])
+        cached = reports.choose(cache, False, self.now)[0]["steps"][0]
+        self.assertEqual(cached, self.snapshot()["steps"][0])
+        row = web_activity.attempt_rows(flow, False, started, self.now)[0]
+        self.assertEqual((row["outcome"], row["seconds"]), ("stale", 1200))
+        self.write("end", outcome="stopped", **step)
+        self.assertEqual(self.store.read("W").flows["ci"].attempts[0]["seconds"], 1200)
+        self.write("begin", wrapped=True, **step)
+        with self.assertRaisesRegex(Error, "replaced"):
+            self.write("end", token=started, outcome="ok", **step)
+        self.assertFalse(self.snapshot()["steps"][0]["stale"])
+
+    def test_manual_and_historical_step_deadlines(self):
+        self.write("begin", name="review", lane="manual")
+        self.now += 901
+        self.assertFalse(self.snapshot()["steps"][0]["stale"])
+        cache = {}
+        self.store.refresh(cache)
+        cache["W"]["steps"][0].pop("last", None)
+        notice = reports.attention_items(cache.values(), self.now + IDLE)[0]
+        self.assertEqual(notice["since"], self.now - 901)
+        historical = self.store.read("W").events
+        historical[-1].pop("idle_seconds", None)
+        historical[-1]["wrapped"] = True
+        flow = Feature(historical).flows["manual"]
+        self.assertFalse(flow.stale(self.now))
+        self.assertTrue(flow.stale(self.now + IDLE))
 
     def test_expired_wrapped_command_and_retries(self):
         step = dict(name="test", lane="factory")

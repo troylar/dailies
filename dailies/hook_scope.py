@@ -14,6 +14,12 @@ def ensure_table(db):
         marker INTEGER NOT NULL, PRIMARY KEY(seq,name))""")
 
 
+def ensure_acceptances(db):
+    """Body-free receipts keyed by withdrawal event and named subscription."""
+    db.execute("""CREATE TABLE IF NOT EXISTS hook_acceptances(
+        seq INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(seq,name))""")
+
+
 def prepare(store, name, entries):
     """Commit possible exposures before invoking a consumer, even if it times out."""
     notes = [e for e in entries if e["kind"] == "note"]
@@ -44,7 +50,11 @@ def report(store, key, uid):
         match = next((item for item in withdrawals.notes(db, key) if item[1] == uid), None)
         require(match and match[2].get("withdrawn"), "Choose a withdrawn note on this issue.")
         seq = match[0]
-        project = db.execute("SELECT project FROM summaries WHERE feature=?", (key,)).fetchone()[0]
+        project = db.execute(
+            "SELECT json_extract(event,'$.project') FROM events WHERE feature=? ORDER BY seq LIMIT 1",
+            (key,),
+        ).fetchone()[0]
+        require(project, "Issue plan unavailable. Review the workspace history before delivery.")
         change = db.execute(
             """SELECT seq FROM events WHERE feature=? AND seq>?
           AND json_extract(event,'$.kind')='record' AND json_extract(event,'$.topic')=?
@@ -60,23 +70,31 @@ def report(store, key, uid):
                     "SELECT name,attempted,marker FROM hook_notes WHERE seq=?", (seq,)
                 )
             }
+        accepted = set()
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hook_acceptances'"
+        ).fetchone():
+            accepted = {
+                name for (name,) in db.execute("SELECT name FROM hook_acceptances WHERE seq=?", change)
+            }
         items = []
         for name, selection, cursor in db.execute(
             "SELECT name,selection,seq FROM hook_cursors ORDER BY name"
         ):
             scope, issue, kinds = json.loads(selection)
-            if (scope and scope != project) or (issue and issue != key) or (kinds and "note" not in kinds):
+            outside = (scope and scope != project) or (issue and issue != key)
+            if name not in known and (outside or (kinds and "note" not in kinds)):
                 continue
             attempt, marker = known.get(name, (None, False))
             if marker or (attempt is None and cursor < seq):
                 continue
             privacy.screen(name, "hook name")
-            if kinds and "record" not in kinds:
+            if outside or (kinds and "record" not in kinds):
                 status = "filtered"
             elif cursor < change[0]:
                 status = "pending"
             else:
-                status = "hook accepted"
+                status = "hook accepted" if name in accepted else "unconfirmed"
             items.append(dict(hook=name, attempted=attempt, status=status, removal_verified=False))
         return dict(note=uid, recipients=items, limits=LIMITS)
 

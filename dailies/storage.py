@@ -13,11 +13,13 @@ from . import (
     dependencies,
     file_limits,
     hierarchy,
+    hook_scope,
     privacy,
     roadmap,
     rollouts,
     vault,
     withdrawals,
+    workflow,
 )
 from .observations import Observations
 from .reports import overview
@@ -265,6 +267,7 @@ class Store:
 
     def write(self, key, action, actor, now=None, **data):
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
+        require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
         privacy.screen((key, actor, self.origin), "issue identity")
         privacy.screen(
             data,
@@ -290,6 +293,16 @@ class Store:
                 )
             if (expected := data.pop("expected_events", None)) is not None:
                 require(expected == len(feature.events), "Issue changed. Refresh and try again.")
+            if action == "link" and (candidates := data.pop("branch_candidates", None)):
+                from .live_tools import MATCH
+
+                # Match and append under the same writer lock, including alternate URL spellings.
+                owners = self.db.execute(MATCH + " LIMIT 2", (json.dumps(candidates),)).fetchall()
+                if owners:
+                    require(
+                        owners == [(key,)], "Branch already linked to another issue. Check the assignment."
+                    )
+                    return []
             if action == "correct":
                 require(type(expected) is int, "Supply the current issue revision.")
             t = self.clock() if now is None else now
@@ -412,6 +425,13 @@ class Store:
                     "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
                 )
                 changes[0].update(dependency=True, detail="Dependencies updated")
+            elif action == "workflow":
+                require(type(expected) is int, "Supply the current issue revision.")
+                require(
+                    not rollouts.current(self.db, feature.project),
+                    "Managed project. Local workflow changes are disabled.",
+                )
+                changes = workflow.change(self.db, feature, t, actor, **data)
             elif action == "roadmap":
                 plan = roadmap.revise(feature.events, data)
                 changes = feature.change(
@@ -487,14 +507,19 @@ class Store:
         source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         rows = self.db.execute(
             """
-            SELECT e.seq,e.feature,s.project,e.event
-            FROM events e JOIN summaries s ON s.feature=e.feature
+            SELECT e.seq,e.feature,(
+                SELECT CASE WHEN json_extract(event,'$.kind')='plan'
+                            THEN json_extract(event,'$.project') END
+                FROM events WHERE feature=e.feature ORDER BY seq LIMIT 1
+            ),e.event
+            FROM events e
             WHERE e.seq>? ORDER BY e.seq LIMIT ?
             """,
             (after, limit),
         )
         batch = []
         for seq, key, project, raw in rows:
+            require(project, "Issue plan unavailable. Review the workspace history before delivery.")
             event = json.loads(raw)
             if event.get("shift"):
                 event["payload"] = {"operation": event["payload"]["operation"]}
@@ -528,9 +553,15 @@ class Store:
             )
             return seq
 
-    def acknowledge(self, name: str, after: int, seq: int) -> None:
+    def acknowledge(self, name: str, after: int, seq: int, *, accepted: tuple[int, ...] = ()) -> None:
         with self.db:
             update = self.db.execute(
                 "UPDATE hook_cursors SET seq=? WHERE name=? AND seq=?", (seq, name, after)
             )
             require(update.rowcount == 1, "Hook checkpoint changed. Run only one worker per name.")
+            if accepted:
+                hook_scope.ensure_acceptances(self.db)
+                self.db.executemany(
+                    "INSERT INTO hook_acceptances(seq,name) VALUES(?,?)",
+                    [(position, name) for position in accepted],
+                )

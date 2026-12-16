@@ -5,11 +5,10 @@ import os
 import select
 import shutil
 import sys
-import termios
-import tty
 
 from .dashboard import bar, cell, ink, row, surface
 from .display import clock, duration, span
+from .tracker import require
 
 
 def rate(group):
@@ -70,6 +69,40 @@ def task_label(t, now):
     return who
 
 
+def selected(report, uid, as_json):
+    """Report one outcome without mixing in the broader project totals."""
+    group = next((g for g in report["milestones"] if g["id"] == uid), None)
+    if uid == "unassigned":
+        group = report["unassigned"]
+    require(group is not None, "Unknown milestone. Run dailies milestones show PROJECT to see the IDs.")
+    context = {k: report[k] for k in ("project", "approved", "base", "at")}
+    if as_json:
+        print(json.dumps(dict(context, milestone=group), ensure_ascii=False))
+        return
+    print(report["project"], "· Approved plan", report["approved"] or "none")
+    print_group(group, report["at"])
+    print("\nOpen an issue with dailies show KEY.")
+
+
+def print_group(group, now):
+    print(
+        f"\n{group['name']}  [{group['id'] or 'unassigned'}]   {group['done']}/{group['total']}   "
+        f"{rate(group)}   ·   {group['blocked']} blocked"
+    )
+    print(" ", group["goal"])
+    print(" ", effort(group["forecast"]))
+    if group["scope_changes"]:
+        print(" ", scope_notice(group))
+        for ref in group["scope_changes"]:
+            children = ", ".join(f"#{i}" for i in ref["successors"])
+            detail = " → " + children if children else ""
+            print(f"  {ref['feature']} #{ref['task']} {ref['reason']}{detail}")
+    for t in group["tasks"]:
+        print(
+            f"  {t['feature']} #{t['task']}   {t['status']:<10} {t['name']}   {task_label(t, now)}".rstrip()
+        )
+
+
 def snapshot(report, as_json=False):
     if as_json:
         print(json.dumps(report, ensure_ascii=False))
@@ -111,22 +144,7 @@ def snapshot(report, as_json=False):
                 f"  {move['feature']} #{move['task']}   {move['from'] or 'unassigned'} → {move['to'] or 'unassigned'}"
             )
     for group in groups(report):
-        print(
-            f"\n{group['name']}  [{group['id'] or 'unassigned'}]   {group['done']}/{group['total']}   "
-            f"{rate(group)}   ·   {group['blocked']} blocked"
-        )
-        print(" ", group["goal"])
-        print(" ", effort(group["forecast"]))
-        if group["scope_changes"]:
-            print(" ", scope_notice(group))
-            for ref in group["scope_changes"]:
-                children = ", ".join(f"#{i}" for i in ref["successors"])
-                detail = " → " + children if children else ""
-                print(f"  {ref['feature']} #{ref['task']} {ref['reason']}{detail}")
-        for t in group["tasks"]:
-            print(
-                f"  {t['feature']} #{t['task']}   {t['status']:<10} {t['name']}   {task_label(t, report['at'])}".rstrip()
-            )
+        print_group(group, report["at"])
     if not report["milestones"]:
         print("No milestones. Export a plan and add your first milestone.")
 
@@ -236,8 +254,11 @@ def navigate(key, index, offset):
 
 
 def watch(project):
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if sys.platform == "win32" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return snapshot(project.run())
+    import termios
+    import tty
+
     fd = sys.stdin.fileno()
     previous = termios.tcgetattr(fd)
     index = None

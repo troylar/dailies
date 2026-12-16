@@ -111,6 +111,11 @@ def inspect(path, reserve, *, record=False, imported=False, details=False):
     report = measure(path, reserve)
     if "error" in report:
         return report
+    parent = Path(path).expanduser().parent
+    require(
+        not vault.selected(parent) and not vault.selected(parent.resolve()),
+        "Select the .vault directory itself.",
+    )
     if details:
         try:
             report["breakdown"] = breakdown(path)

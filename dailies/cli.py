@@ -42,12 +42,13 @@ from . import (
     shifts,
     vault,
     web_overview,
+    workflow,
 )
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
 from .storage import description as issue_description
-from .tracker import LINK_TYPES, PR_STATES, Error, require
+from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
@@ -56,8 +57,8 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
-    "Manage local data": "policy permissions scheme sharing withdraw backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-send team-receive events hook receipt record observe",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint backup restore storage storage-check vault-create vault-import",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-retire team-send team-receive events hook receipt record observe",
 }
 
 
@@ -192,6 +193,17 @@ Start here
     checkpoint.add_argument("--team-trust", required=True, type=clean, metavar="FILE")
     checkpoint.add_argument("--recipient-key", type=clean, metavar="FILE")
     checkpoint.add_argument("--json", action="store_true")
+    retire = sub.add_parser(
+        "team-retire", help="Preview or permanently retire a publisher on this receiver"
+    )
+    retire.add_argument("--exchange", required=True, type=clean)
+    retire.add_argument(
+        "--public-key", required=True, type=clean, help="Publisher signing public key in lowercase hex"
+    )
+    retire.add_argument(
+        "--confirm", type=clean, help="Repeat the preview confirmation to retire this key for this exchange"
+    )
+    retire.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
     environment.register(sub, clean)
@@ -246,6 +258,10 @@ Start here
         help="open the current workspace read-only to inspect database pages",
     )
     usage.add_argument("--json", action="store_true")
+    checkpoint = sub.add_parser(
+        "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
+    )
+    checkpoint.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -267,6 +283,10 @@ Start here
         op.add_argument("project", metavar="PROJECT", type=clean, nargs="?" if demoable else None)
         if demoable:
             op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
+        if operation == "show":
+            op.add_argument(
+                "--milestone", type=clean, metavar="ID", help="show one milestone or unassigned"
+            )
         if operation in ("apply", "diff", "export"):
             op.add_argument("--draft", type=clean, required=operation == "apply", metavar="vN")
         if operation == "draft":
@@ -398,7 +418,10 @@ Start here
     a.add_argument("--reserve-mib", type=int, help="leave this much free space when saving a revision")
     a.add_argument("--output", metavar="FILE", type=clean, help="new file for --get")
     a = cmd("link", "Link issue keys, URLs or other references")
-    a.add_argument("refs", nargs="+", type=clean)
+    a.add_argument("refs", nargs="*", type=clean)
+    a.add_argument(
+        "--current-branch", action="store_true", help="link the current dedicated Git branch to this issue"
+    )
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
     a.add_argument("--kind", dest="category", choices=LINK_TYPES)
     a.add_argument("--label", type=clean)
@@ -539,6 +562,7 @@ Start here
         "--status", choices=STATUS_FILTERS, action="append", help="repeat to include any selected status"
     )
     a.add_argument("--sort", choices=roadmap.SORTS)
+    workflow.register(cmd("workflow", "Inspect or sign an issue workflow transition"))
     roadmap.register(cmd("roadmap", "Set planning dates, shared priority, rank and local custom fields"))
     a = cmd("repo", "Read or import revision-specific repository evidence")
     source = a.add_mutually_exclusive_group()
@@ -620,7 +644,12 @@ Start here
     a = cmd("users", "List contributors to locally tracked features", False)
     a.add_argument("--project", action="append", type=clean)
     a = cmd("rollup", "Combine task progress and remaining effort for watched issues", False)
-    a.add_argument("keys", nargs="+", type=clean, metavar="ISSUE")
+    a.add_argument("keys", nargs="*", type=clean, metavar="ISSUE")
+    a.add_argument(
+        "--dashboard", type=clean, help="estimate a saved dashboard instead of listing issue keys"
+    )
+    a.add_argument("--revision", type=int, help="use this layout revision instead of the pin or latest")
+    a.add_argument("--user", type=clean, help="local dashboard owner")
     a = cmd("briefing", "Summarize completed work, scope changes and what needs attention", False)
     a.add_argument("--project", type=clean)
     a.add_argument("--days", type=int, choices=web_overview.BRIEFING_DAYS, default=1)
@@ -665,7 +694,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
         if stopping():
             raise KeyboardInterrupt
         child = spawn(argv)
-        heartbeat = time.monotonic() + 300
+        heartbeat = time.monotonic() + COMMAND_HEARTBEAT
         while not stopping():
             try:
                 code = child.wait(timeout=1)
@@ -673,7 +702,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
             except subprocess.TimeoutExpired:
                 if time.monotonic() >= heartbeat:
                     store.write(key, "pulse", actor, **ident)
-                    heartbeat = time.monotonic() + 300
+                    heartbeat = time.monotonic() + COMMAND_HEARTBEAT
         if stopping():
             raise KeyboardInterrupt
         if code < 0:
@@ -831,6 +860,11 @@ def main(args):
                     print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
             sys.stdout.flush()
         return 0
+    if action == "team-retire":
+        from . import team_checkpoints
+
+        policy_cli.show(team_checkpoints.retire(path, **opts), as_json)
+        return 0
     if action == "team-checkpoint":
         from .team import Folder
 
@@ -870,6 +904,7 @@ def main(args):
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
     if action == "web":
         if operation := opts.pop("operation"):
+            require(sys.platform != "win32", "Background web commands require macOS or Linux.")
             from . import web_service
 
             return web_service.command(path, operation, as_json, **opts)
@@ -888,6 +923,12 @@ def main(args):
             imported=opts["import_day"],
             details=opts["breakdown"],
         )
+    if action == "withdrawal-checkpoint":
+        from . import withdrawals
+
+        with closing(Store(path, read_only=True).db) as db:
+            db.execute("BEGIN")
+            return policy_cli.show(withdrawals.checkpoint(db, list(withdrawals.receipts(db))), as_json)
     if action == "storage-check":
         from . import readiness
 
@@ -920,6 +961,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "workflow" and not workflow.writing(opts))
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
@@ -950,10 +992,24 @@ def main(args):
         "Create a plan in a persistent database before using dailies events --follow.",
     )
     require(action != "sharing" or not memory, "Choose an existing workspace. Check dailies info.")
+    current_branch = action == "link" and opts.pop("current_branch")
+    if current_branch:
+        require(
+            not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category")),
+            "Use --current-branch alone with the issue key.",
+        )
+        refs = live_tools.branch_refs(os.getcwd(), for_link=True)
+        require(
+            refs,
+            "Use a dedicated branch with a known origin and origin/HEAD, or link a verified URL explicitly.",
+        )
+        opts.update(refs=[refs[0]], category="branch", branch_candidates=refs)
+    elif action == "link":
+        require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
         ":memory:" if memory else path,
         read_only=query and not memory,
-        existing=action in ("sharing", "report"),
+        existing=current_branch or action in ("sharing", "report", "workflow"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -969,6 +1025,8 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "workflow":
+        return workflow.command(store, key, actor, opts, as_json)
     if action == "receipt":
         from .hooks import receipt
 
@@ -996,7 +1054,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "rollup":
         from . import rollup
 
-        return rollup.display(store, opts["keys"], as_json)
+        store.db.execute("BEGIN")
+        if opts["dashboard"]:
+            require(not opts["keys"], "Use --dashboard or issue keys separately.")
+            viewer = opts["user"] or os.environ.get("DAILIES_USER") or getpass.getuser()
+            group = dashboards.remaining(store, viewer, opts["dashboard"], opts["revision"], store.clock())
+        else:
+            require(
+                opts["keys"] and opts["revision"] is None and not opts["user"],
+                "Supply issue keys or use --dashboard with optional --user and --revision.",
+            )
+            group = rollup.watch(store, opts["keys"], store.clock())
+        return rollup.display(group, as_json)
     if action == "sharing":
         return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
     if action == "withdraw":
@@ -1102,7 +1171,11 @@ def execute(store, action, key, actor, opts, as_json, argv):
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""
         generation = sharing.permit(store) if operation == "export" else None
+        milestone = opts.pop("milestone", None)
         result = view.run(operation, **opts)
+        if milestone:
+            milestone_view.selected(result, milestone, as_json)
+            return 0
         if operation == "export":
             import yaml
 
@@ -1247,6 +1320,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
         display.watch(store, **opts)
         return
     if action in ("show", "timeline", "today", "activity", "delivery", "sessions"):
+        if action == "show":
+            # A concurrent approval must not mix new assignments with old task states.
+            store.db.execute("BEGIN")
         f = store.read(key)
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
         hist = store.history(f) if action in ("activity", "show") else {}
@@ -1255,10 +1331,15 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
         if action == "show":
+            from .milestones import Project
+
+            memberships = Project(store, f.project).issue_summary(f)
+            if memberships is not None:
+                data["milestones"] = memberships
             data["event_count"] = len(f.events)
             data["description"] = issue_description(f)
             data["attachments"] = artifacts.listing(store.db, key)
-        if action == "show" and continuity.enabled():
+        if action == "show" and continuity.visible():
             viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
             data["resume"] = continuity.summary(f, data, viewer, now)
         if action == "show" and as_json:
@@ -1275,6 +1356,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    if action == "link" and not changes:
+        return policy_cli.show({"result": "already linked", "key": key}, as_json)
     if action == "attach" and not as_json:
         change = changes[0]["payload"]
         print("Local attachment", change["action"], change["attachment"])

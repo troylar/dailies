@@ -1,10 +1,15 @@
 """The same unfinished leaf must cost the same in each projection."""
 
+import io
+import json
+import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from dailies import web
+from dailies import cli, web
 from dailies.milestone_view import effort
 from dailies.milestones import Project
 from dailies.storage import Store
@@ -70,6 +75,30 @@ class MilestoneEffort(unittest.TestCase):
                 data["groups" if mode == "portfolio" else "goals"][0]["forecast"],
                 report["milestones"][0]["forecast"],
             )
+
+    def test_briefing_matches_browser(self):
+        self.enterContext(patch.dict(os.environ, DAILIES_DB=str(self.path)))
+        self.enterContext(patch("dailies.storage.time.time", return_value=self.now))
+        args = ["briefing", "--project", "Atlas", "--days", "7"]
+        for held in (False, True):
+            if held:
+                self.write("A", "wait", id=4, detail="Review")
+            brief = web.view(
+                self.path, "view=briefing&project=Atlas&days=7", None, True, sample_time=self.now
+            )[2]["briefing"]
+            with redirect_stdout(io.StringIO()) as out:
+                cli.main([*args, "--json"])
+            report = json.loads(out.getvalue())
+            for field in ("overall", "goals", "forecast", "counts"):
+                self.assertEqual(report[field], brief[field])
+            self.assertEqual(len(report["goals"]), 3)
+            with redirect_stdout(io.StringIO()) as out:
+                cli.main(args)
+            text = out.getvalue()
+            self.assertIn("Tasks · 3/5 done · 60%", text)
+            self.assertIn("0/1 delivered", text)
+            self.assertIn("first · 0/1 done", text)
+            self.assertIn("On hold" if held else "4m 00s–8m 00s", text)
 
     def test_clock_pause_wait_and_retired_scope(self):
         self.write("A", "start", id=4)

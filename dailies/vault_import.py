@@ -35,6 +35,8 @@ def tables(db):
         team_batches.publisher_tables(db)
     if "sharing_pauses" in names:
         sharing.ensure_table(db)
+    if "hook_acceptances" in names:
+        hook_scope.ensure_acceptances(db)
     if "hook_notes" in names:
         hook_scope.ensure_table(db)
     if "file_blobs" in names:
@@ -57,6 +59,15 @@ def tables(db):
         live_tools.ensure_receipts(db)
     local = {row[0] for row in db.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
     require(local == names, INVALID)
+    # Match stored definitions as data only. Earlier snapshots may omit an
+    # application index, but must never supply an extra or redefined one.
+    unexpected = db.execute(
+        """SELECT name, tbl_name, sql FROM original.sqlite_master WHERE type='index'
+           EXCEPT
+           SELECT name, tbl_name, sql FROM main.sqlite_master WHERE type='index'
+           LIMIT 1"""
+    ).fetchone()
+    require(unexpected is None, INVALID)
     return sorted(local)
 
 

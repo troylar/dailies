@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 93 commands with `dailies` or `python -m dailies`.
+Use these 96 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -105,7 +105,7 @@ dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--statu
 Combine task progress and remaining effort for watched issues.
 
 ```text
-dailies rollup [-h] [--json] ISSUE [ISSUE ...]
+dailies rollup [-h] [--json] [--dashboard DASHBOARD] [--revision REVISION] [--user USER] [ISSUE ...]
 ```
 
 ### search
@@ -219,7 +219,7 @@ See [project milestones](milestones.md) for a working YAML example.
 Show approved milestones, task IDs and unassigned work.
 
 ```text
-dailies milestones show [-h] [--demo] [--json] [PROJECT]
+dailies milestones show [-h] [--demo] [--milestone ID] [--json] [PROJECT]
 ```
 
 #### dailies milestones watch
@@ -325,7 +325,7 @@ dailies roadmap [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [-
 Link issue keys, URLs or other references.
 
 ```text
-dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE refs [refs ...]
+dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--current-branch] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE [refs ...]
 ```
 
 ### depends
@@ -694,6 +694,14 @@ Preview workflow bindings, gates and state migrations offline.
 dailies scheme [-h] [--repo REPO] [--move FROM TO] [--role ROLE] [--evidence EVIDENCE] [--previous PREVIOUS] [--map OLD NEW] [--json] file project
 ```
 
+### workflow
+
+Inspect or sign an issue workflow transition.
+
+```text
+dailies workflow [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--bind CATALOG | --migrate CATALOG | --approve TO CHECK | --move TO] [--initial INITIAL] [--grants GRANTS] [--repo REPO] [--map OLD NEW] [--reference REFERENCE] [--signing-key SIGNING_KEY] [--expected EXPECTED] FEATURE
+```
+
 ### sharing
 
 Pause or review outbound publication for the local workspace.
@@ -708,6 +716,14 @@ List note IDs or withdraw a note from local history.
 
 ```text
 dailies withdraw [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--status ID | --note ID] FEATURE
+```
+
+### withdrawal-checkpoint
+
+Check local withdrawal receipts and print their recovery digest.
+
+```text
+dailies withdrawal-checkpoint [-h] [--json]
 ```
 
 ### backup
@@ -725,7 +741,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--json] file
+dailies restore [-h] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
@@ -777,7 +793,7 @@ dailies report [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] --r
 Build an offline board from a curated YAML file.
 
 ```text
-dailies client-board [-h] -o OUTPUT [--json] file
+dailies client-board [-h] -o OUTPUT [--receipt PREVIOUS REQUEST | --rehearse] [--json] file
 ```
 
 ### client-feedback
@@ -826,6 +842,14 @@ Record verified folder revisions in this workspace.
 
 ```text
 dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
+```
+
+### team-retire
+
+Preview or permanently retire a publisher on this receiver.
+
+```text
+dailies team-retire [-h] --exchange EXCHANGE --public-key PUBLIC_KEY [--confirm CONFIRM] [--json]
 ```
 
 ### team-send

@@ -11,14 +11,15 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, kits, rollouts, team, team_batches, team_crypto, vault
+from dailies import cli, kits, recovery, rollouts, team, team_batches, team_checkpoints, team_crypto, vault
+from dailies.storage import Store
 from dailies.tracker import Error
 
 
 class Batches(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.db = self.enterContext(closing(sqlite3.connect(self.root / "testing.db")))
+        self.db = self.enterContext(closing(Store(self.root / "testing.db").db))
         self.private = self.root / "reader.key"
         identity = team_crypto.keygen(self.private)
         self.receiver = team_crypto.recipient_key(self.private)
@@ -61,6 +62,91 @@ class Batches(unittest.TestCase):
     def accept(self, doc):
         return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
 
+    def test_retired_during_scan_preserves_projection_and_blocks_new_epoch(self):
+        self.assertEqual(self.accept(self.one)["cursor"], 1)
+        with self.assertRaises(FileNotFoundError):
+            team_batches.receive(
+                self.db, dict(self.grant, epoch=2), self.receiver, file=self.root / "missing"
+            )
+        folder = self.root / "incoming"
+        folder.mkdir()
+        grant = self.grant
+        db_path = self.root / "testing.db"
+        key = grant["public_key"]
+        token = team_checkpoints.retire(db_path, "pilot", key, None)["confirmation"]
+
+        def retire(*args):
+            team_checkpoints.retire(db_path, "pilot", key, token)
+            return [self.two], 0
+
+        with patch.object(team_batches, "scan", side_effect=retire):
+            result = team_batches.receive(self.db, grant, self.receiver, folder=folder)
+        self.assertEqual(result, {"status": "retired"})
+        for attempt in (
+            grant,
+            dict(grant, epoch=12),
+            dict(grant, source=grant["stream"], stream=grant["source"]),
+        ):
+            self.assertEqual(team_batches.receive(self.db, attempt, self.receiver, b"unread"), result)
+        self.assertEqual(self.db.execute("SELECT epoch,cursor FROM progress_streams").fetchall(), [(1, 1)])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM progress_events").fetchone(), (1,))
+        other = dict(grant, exchange="other")
+        self.assertEqual(team_batches.receive(self.db, other, self.receiver)["status"], "current")
+        replacement = self.root / "replacement.key"
+        self.grant = dict(grant, epoch=2, public_key=rollouts.generate(replacement)["public_key"])
+        self.publisher = kits.sealing_key(replacement)
+        self.assertEqual(self.accept(self.batch(1, None, done=5))["recent"][0]["done"], 5)
+        self.db.execute("UPDATE metadata SET value='?' WHERE key LIKE 'team-retired-%'")
+        self.db.commit()
+        with self.assertRaisesRegex(Error, "retirement"):
+            team_batches.receive(self.db, grant, self.receiver)
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
+    def test_retirement_stops_unchanged_and_offline_watch_and_survives_restore(self):
+        workspace = self.root / "receiver.vault"
+        grant = self.root / "grant.yaml"
+        grant.write_text(json.dumps(self.grant))
+        folder = self.root / "incoming"
+        folder.mkdir()
+        file = folder / "progress-1.json"
+        file.write_bytes(self.seal(self.one))
+        ring = self.enterContext(patch.object(vault, "backend")).return_value
+        keys = {}
+        ring.get_password.side_effect = lambda service, name: keys.get(name)
+        ring.set_password.side_effect = lambda service, name, value: keys.update({name: value})
+        with patch.dict(os.environ, DAILIES_DB=str(workspace)), redirect_stdout(io.StringIO()):
+            vault.create(workspace)
+            args = ["team-receive", "--grant", str(grant), "--recipient-key", str(self.private)]
+
+            def run(*extra):
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(cli.main([*args, *extra, "--json"]), 0)
+                return json.loads(out.getvalue())
+
+            self.assertEqual(run("--folder", str(folder))["observations"], 1)
+            watch = team_batches.follow(workspace, grant, self.private, folder, 1)
+            offline = team_batches.follow(workspace, grant, self.private, self.root / "missing", 1)
+            self.assertEqual(next(watch)["status"], "current")
+            self.assertEqual(next(offline)["status"], "offline")
+            key = self.grant["public_key"]
+            token = team_checkpoints.retire(workspace, "pilot", key, None)["confirmation"]
+            team_checkpoints.retire(workspace, "pilot", key, token)
+            with patch("time.sleep", side_effect=[None, None]):
+                for stream in (watch, offline):
+                    self.assertEqual(list(stream), [{"status": "retired"}])
+            for extra in ((), ("--file", str(file)), ("--folder", str(folder))):
+                self.assertEqual(run(*extra), {"status": "retired"})
+            with redirect_stdout(io.StringIO()) as out:
+                cli.main(args)
+            self.assertIn("retired", out.getvalue())
+            self.assertNotIn("P-9", out.getvalue())
+            archive = self.root / "old.backup.vault"
+            restored = self.root / "restored.vault"
+            recovery.snapshot(workspace, archive)
+            recovery.snapshot(archive, restored, restore=True)
+            with patch.dict(os.environ, DAILIES_DB=str(restored)):
+                self.assertEqual(run(), {"status": "retired"})
+
     def test_restarts_gap_replay_and_conflict(self):
         for doc, cursor, status in [
             (self.three, 0, "gap"),
@@ -69,7 +155,7 @@ class Batches(unittest.TestCase):
             (self.two, 3, "current"),
         ]:
             self.db.close()
-            self.db = self.enterContext(closing(sqlite3.connect(self.root / "testing.db")))
+            self.db = self.enterContext(closing(Store(self.root / "testing.db").db))
             result = self.accept(doc)
             self.assertEqual(
                 (result["cursor"], result["observations"], result["status"]), (cursor, cursor, status)
@@ -220,7 +306,7 @@ class Batches(unittest.TestCase):
         folder.mkdir()
         grant = self.root / "grant.yaml"
         grant.write_text(json.dumps(self.grant))
-        watcher = team_batches.follow("test", grant, self.private, folder, 1)
+        watcher = team_batches.follow(self.root / "testing.db", grant, self.private, folder, 1)
         (folder / "progress-3.json").write_bytes(self.seal(self.three))
         (folder / "progress-1.json").write_bytes(self.seal(self.one))
 
@@ -238,6 +324,7 @@ class Batches(unittest.TestCase):
 
         with (
             patch.object(vault, "selected", return_value=True),
+            patch.object(team_batches, "_retired_on_disk", return_value=False),
             patch.object(team_batches, "command", side_effect=deliver) as scans,
             patch("time.sleep", side_effect=tick) as sleep,
             patch("time.monotonic", return_value=100) as clock,
@@ -253,8 +340,6 @@ class Batches(unittest.TestCase):
             self.assertEqual(team_batches.signature(folder), {})
 
     def test_cli_outbox_replay_and_revocation(self):
-        from dailies.storage import Store
-
         publisher = self.root / "publisher.db"
         with closing((store := Store(publisher)).db):
             self.grant["source"] = store.db.execute(

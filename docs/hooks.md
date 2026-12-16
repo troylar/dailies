@@ -112,8 +112,9 @@ After [withdrawing a note](recovery.md#withdraw-a-note), run `dailies withdraw A
 | Status | Meaning | Follow-up |
 | --- | --- | --- |
 | Pending | The hook could have received the body. Its checkpoint has not reached the withdrawal. | Check whether the receiver is offline or failed. Resume the existing subscription when authorized. |
-| Filtered | The subscription includes notes and excludes records. Even a current checkpoint can skip the withdrawal. | Contact the recipient through an authorized channel. Resolve the existing copy before starting a corrected subscription. |
-| Hook accepted | A matching hook exited successfully and advanced through the withdrawal. | Confirm the recipient handled the specific withdrawal and any downstream copies. |
+| Filtered | The subscription excludes withdrawal records or a prior attempt falls outside the original issue scope. Even a current checkpoint can skip the withdrawal. | Contact the recipient through an authorized channel. Resolve the existing copy before starting a corrected subscription. |
+| Unconfirmed | The checkpoint moved past this withdrawal without a recorded acceptance. Older versions tracked only the checkpoint. | Confirm directly with the recipient. Do not assume the withdrawal was sent. |
+| Hook accepted | A matching hook exited successfully with this withdrawal in its input. The receipt and checkpoint were saved together. | Confirm the recipient handled the specific withdrawal and any downstream copies. |
 
 The local tracker records an attempted note delivery before running a named hook, even if the process later times out. It retains the first attempt time, event position, hook name and whether the note was already a marker. No additional note body is stored. Hooks first sent only a withdrawal marker are omitted. An older checkpoint with no attempt record can indicate possible prior delivery. Older failures may be missing.
 

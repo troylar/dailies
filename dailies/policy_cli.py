@@ -61,6 +61,13 @@ def register(sub, clean):
         ("restore", "Restore a backup to an unused DAILIES_DB path"),
     ):
         cmd = sub.add_parser(name, help=description, description=description)
+        if name == "restore":
+            cmd.add_argument(
+                "--withdrawal-checkpoint",
+                type=clean,
+                metavar="DIGEST",
+                help="Require the independently saved withdrawal receipt checkpoint",
+            )
         cmd.add_argument("file", type=clean)
         cmd.add_argument("--json", action="store_true")
 
@@ -69,7 +76,9 @@ def admin(action, path, opts):
     if action == "backup":
         return recovery.snapshot(path, opts["file"])
     if action == "restore":
-        return recovery.snapshot(opts["file"], path, restore=True)
+        return recovery.snapshot(
+            opts["file"], path, restore=True, withdrawal_checkpoint=opts["withdrawal_checkpoint"]
+        )
     operation = opts.pop("operation")
     if operation == "keygen":
         return rollouts.generate(**opts)

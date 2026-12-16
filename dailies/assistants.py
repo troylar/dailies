@@ -11,39 +11,13 @@ import subprocess
 import sys
 import threading
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 
 from . import vault, welcome
+from .providers import PROVIDERS, provider_id
 from .publishing import write_snapshot
 from .rollouts import private_file
 from .tracker import Error, require
-
-
-@dataclass(frozen=True)
-class Assistant:
-    name: str
-    command: tuple
-    directory: str
-
-    @property
-    def skill(self):
-        return Path(self.directory, "skills", "dailies", "SKILL.md")
-
-
-# A single skill serves assistants that share the .agents discovery path.
-PROVIDERS = {
-    "claude": Assistant("Claude Code", ("claude",), ".claude"),
-    "opencode": Assistant("OpenCode", ("opencode",), ".agents"),
-    "codex": Assistant("Codex", ("codex",), ".agents"),
-    "kiro": Assistant("Kiro", ("kiro-cli", "chat"), ".kiro"),
-    "copilot": Assistant("GitHub Copilot", ("copilot",), ".agents"),
-}
-
-
-def provider_id(value):
-    value = value.lower()
-    return "copilot" if value == "ghcp" else value
 
 
 def register(sub, clean):
@@ -75,12 +49,22 @@ def register(sub, clean):
 # First package release containing each byte-identical skill. Keep historical
 # digests so upgrades can skip releases without trusting editable front matter.
 SKILL_VERSIONS = {
+    "926cbf21ab18ece984fb41a74706a9c7bc1f14c5e1a779fa5a91ff00f2437cc6": "0.5.1.dev1",
+    "1fb2699a84fc74faf05cf09a13df5c9ae06e027a4a6967a059135a2469b23b06": "0.5.1.dev1",
+    "70cb6d84410bd2c59340581893f84cddf50f6042be807439e7913c6e201da249": "0.5.1.dev1",
+    "038a4ab1f3500c3e38ea2d18882e2a74ef3dcbcbe039f5426aa318f9e2a93006": "0.5.1.dev1",
+    "249b5017cb8e8b27d5f8deff64f86ab3f56bf17308d91f6ec0bfa72d03d2ef3b": "0.5.1.dev1",
+    "d6aed18df026eddcdb1fd2bbd48101d94f55e6b258310ab4747e5ec0c3a0437e": "0.5.1.dev1",
+    "261e91b257dd9427a47ae188a5cbe72659192604905a2a6bc0cb93e28082eba5": "0.5.1.dev1",
+    "96548b21e4cc085a12bd4cd0d2b7c78cdecabb20b607da73fff6e4d245140ce5": "0.5.1.dev1",
+    "05a308773dba8b58af282d8b0ac2e2ca522932564bf3894b95ba4614be803629": "0.5.1.dev1",
     "92693fa72c9213c13410c5f6aa259bc1e65aa2742133ff582949eccb28958739": "0.3.0",
     "c029367524cc53e81e1fd6cfea911db5361909ac355d5073fc331d3a1cd70d60": "0.4.0",
     "b74e0a368e951aa7c6db9536a20d22d979268416363219efaea5c59f1c6fd096": "0.5.0",
     "cebb536a5299fb81593962f32fa6313142526d8c81ba043a22a7f732bf5118cb": "0.5.1.dev0",
     "944693c1fb301c13b1b811df3a963cab4d796e43ca2d75f7af6227fe43493e62": "0.5.1.dev1",
     "779821cf38e81f2e943d5f44f08edb3aedafe5e754ec445479584bd31a7bca03": "0.5.1.dev1",
+    "656dac8bc710ec1013e517f6d12ea6a8f1c7ef747a7f1bbcadabee2cf90e3055": "0.5.1.dev1",
 }
 
 

@@ -1,4 +1,4 @@
-"""Opt-in local decisions derived from recorded work, without changing the tracker."""
+"""Local decisions derived from recorded work, without changing the tracker."""
 
 import os
 
@@ -6,16 +6,30 @@ from .reports import attention_items, identity
 from .tracker import is_routine
 
 
-def enabled():
+def visible(sample=False):
+    """Keep demos stable and allow the earlier compact issue view."""
+    return os.environ.get("DAILIES_CONTINUITY", "0" if sample else "1") == "1"
+
+
+def handoff_enabled():
     return os.environ.get("DAILIES_CONTINUITY") == "1"
 
 
-def inbox(summary, viewer, now):
-    requests = attention_items([summary], now, mine=viewer)
+def inbox(summary, viewer):
+    requests = [r for r in summary.get("requests", []) if r["on"].casefold() == viewer.casefold()]
     if not requests:
         return {}
-    first = requests[0]
-    return {"count": len(requests), "oldest": first["since"], "text": first["text"]}
+    first = min(requests, key=lambda r: r["start"])
+    task = f"#{first['task']} {first['name']}"
+    sender = identity(first)
+    return dict(
+        count=len(requests),
+        oldest=first["start"],
+        task=task,
+        sender=sender,
+        reason=first["reason"],
+        text=f"{task} · {sender} · {first['reason']}",
+    )
 
 
 def evidence(feature):
@@ -77,7 +91,7 @@ def next_action(feature, data, direct, now):
 
 
 def summary(feature, data, viewer, now):
-    direct = inbox(data, viewer, now)
+    direct = inbox(data, viewer)
     label, action = next_action(feature, data, direct, now)
     changed = next(e for e in reversed(feature.events) if not is_routine(e))
     original = data["original"]

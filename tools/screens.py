@@ -3,11 +3,12 @@
 import argparse
 import hashlib
 import html
+import io
 import json
 import os
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from unittest.mock import patch
 from dailies import (
     assistants,
     changelog,
+    client_board,
     dashboard,
     milestone_view,
     publishing,
@@ -176,6 +178,38 @@ def sources():
             yield "report", file.read_text(encoding="utf-8")
 
 
+WATCH_QUERY = "view=briefing&watch=API-24&watch=UI-92&watch=WEB-14&watch=QA-12&watch=DOC-4"
+
+
+def watch_sample(path):
+    """A fork and a join with three measured tasks per issue."""
+    store = Store(path, clock=lambda: NOW)
+    with closing(store.db):
+        for key, title, minutes in (
+            ("API-24", "Publish the customer schema", 12),
+            ("UI-92", "Confirm the sign-in layout", 8),
+            ("WEB-14", "Connect the profile form", 15),
+            ("QA-12", "Verify profile changes", 7),
+            ("DOC-4", "Write the support checklist", 6),
+        ):
+            now = NOW - 9000
+            store.write(key, "plan", "Sam", title=title, project="Portal", now=now)
+            for n in range(1, 5):
+                store.write(key, "add", "Sam", name=f"Task {n}", now=now)
+                if n < 4:
+                    store.write(key, "start", "Sam", id=n, now=now)
+                    now += 60 * (minutes + n - 2)
+                    store.write(key, "done", "Sam", id=n, now=now)
+        for child, parent in (
+            ("WEB-14", "API-24"),
+            ("WEB-14", "UI-92"),
+            ("QA-12", "WEB-14"),
+            ("DOC-4", "API-24"),
+        ):
+            store.write(child, "depends", "Sam", add="local:" + parent, condition="Confirm the plan")
+    return web.view(path, WATCH_QUERY, None, True)[2]
+
+
 def browser_sample():
     """Use the normal response and packaged assets without a running server."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -198,6 +232,7 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
     assets = {
         route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
@@ -258,7 +293,140 @@ WITHDRAWAL = [
     dict(hook="Project journal", status="pending", attempted=1733213100),
     dict(hook="Review queue", status="filtered", attempted=1733213100),
     dict(hook="Team archive", status="hook accepted", attempted=1733213100),
+    dict(hook="Earlier integration", status="unconfirmed", attempted=None),
 ]
+
+
+def discussion_sample():
+    with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        source = ROOT / "examples" / "client-discussion.yaml"
+        output = Path(tmp) / "discussion.html"
+        client_board.export(str(source), str(output), True)
+        return output.read_text(encoding="utf-8")
+
+
+def capture_discussion(browser, source):
+    page = browser.new_page(viewport={"width": 1160, "height": 820}, color_scheme="dark", offline=True)
+    page.set_content(source)
+    page.locator(".parent").press("Enter")
+    assert page.locator("#published-access").evaluate("node=>node===document.activeElement")
+    page.get_by_role("button", name="Reply to team · units").press("Enter")
+    assert page.locator("#note").evaluate("node=>node===document.activeElement")
+    page.locator("#note").fill("Yes, please show both.")
+    page.locator("#panel").screenshot(path=IMAGES / "client-discussion.png")
+    page.set_viewport_size({"width": 375, "height": 820})
+    page.locator(".open").last.press("Enter")
+    assert page.locator("#reply-context").is_hidden()
+    page.locator(".open").first.press("Enter")
+    assert page.locator("#note").input_value() == "Yes, please show both."
+    assert page.locator("#reply-label").inner_text() == "Replying to team · units"
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.locator("#add").press("Enter")
+    assert page.evaluate("feedbackNotes()") == [
+        {"story": "HB-38", "text": "Yes, please show both.", "replyTo": "units"}
+    ]
+    image = {"name": "sample.png", "mimeType": "image/png", "buffer": page.locator("#cards").screenshot()}
+    status = page.locator("#attachment-status")
+    for _ in range(3):
+        page.locator("#attachment").set_input_files(image)
+        page.locator("#example img").wait_for()
+        assert "HB-38" in status.inner_text()
+        page.locator(".open").last.press("Enter")
+        assert "HB-38" not in status.inner_text()
+        page.locator(".open").first.press("Enter")
+        page.locator("#add").press("Enter")
+    assert "3 screenshots" in status.inner_text() and page.locator("#attach").is_disabled()
+    for n in range(16):
+        page.locator("#note").fill(f"Note {n}")
+        page.locator("#add").press("Enter")
+    page.locator("#note").fill("One more")
+    assert page.locator("#add").is_disabled() and "20 notes" in status.inner_text()
+    assert page.locator("#feedback").is_enabled()
+    page.close()
+
+
+def receipt_sample():
+    """Build the real handoff from the public example. No workspace access."""
+    with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        source = ROOT / "examples" / "client-board.yaml"
+        board = client_board.read(source)
+        request = Path(tmp) / "request.json"
+        next_board = Path(tmp) / "next.yaml"
+        output = Path(tmp) / "return.html"
+        proposal = dict(
+            version=2,
+            board=board["name"],
+            baseRevision=board["revision"],
+            boardDigest=client_board.digest(board),
+            orderedStories=[story["id"] for story in reversed(board["stories"])],
+        )
+        request.write_text(json.dumps(proposal), encoding="utf-8")
+        client_board.review(str(source), str(request), client_board.digest(proposal), str(next_board), True)
+        client_board.export(str(next_board), str(output), True, receipt=[str(source), str(request)])
+        return output.read_text(encoding="utf-8")
+
+
+def capture_receipt(page, source):
+    page.set_content(source)
+    page.locator("#history-title").press("Enter")
+    assert page.locator("#moves b").all_text_contents() == ["3 → 1", "1 → 3"]
+    page.locator("#history-title").blur()
+    page.screenshot(path=IMAGES / "client-receipt.png", full_page=True)
+    for width, scheme in [(375, "dark"), (1160, "light")]:
+        page.set_viewport_size({"width": width, "height": 820})
+        page.emulate_media(color_scheme=scheme)
+        page.locator("#note").fill("Keep this note")
+        page.get_by_role("button", name="Move HB-38 down").press("Enter")
+        page.locator("#request").press("Enter")
+        assert page.locator("#accept").is_hidden() and page.locator("#competing").is_hidden()
+        assert "Nothing has been sent" in page.locator("#receipt").inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.locator("#edit-order").press("Enter")
+        page.locator("#reset").press("Enter")
+        assert page.locator("#note").input_value() == "Keep this note"
+        assert page.locator(".open small").first.inner_text().startswith("HB-38")
+
+
+def check_receipt_and_note(page, sample):
+    """Exercise the same receipt renderer and note colors used in the issue view."""
+    data = json.loads(sample["web-preflight"])["issue"]["preflight"]
+    item = data["observations"][0]
+    item.update(ready=False, checks=[dict(item["checks"][0], state="stale")])
+    data["observations"] = [item]
+    for hold, expected in [(None, "Policy changed"), ("Recorded PR head changed.", "Stale evidence")]:
+        item["hold"] = hold
+        label = page.evaluate(
+            """data => {
+                const container = document.createElement("div");
+                container.innerHTML = preflightView(data);
+                return container.querySelector(".preflight-row .status").textContent;
+            }""",
+            data,
+        )
+        assert label == expected, (hold, label)
+
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        # Measure the rendered note text against the issue page in linear sRGB.
+        ratio = page.evaluate(
+            """() => {
+                const note = document.createElement("div");
+                note.innerHTML = formattedNote("Run `tests`");
+                document.querySelector("main").append(note);
+                const luminance = color => {
+                    const [r, g, b] = color.match(/[0-9]+/g).slice(0, 3).map(n => {
+                        const c = n / 255;
+                        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                    });
+                    return 0.2126*r + 0.7152*g + 0.0722*b;
+                };
+                const ink = luminance(getComputedStyle(note.querySelector("code")).color);
+                const paper = luminance(getComputedStyle(document.documentElement).backgroundColor);
+                note.remove();
+                return (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05);
+            }"""
+        )
+        assert ratio >= 4.5, (scheme, ratio)
 
 
 def capture(pages, sample):
@@ -274,6 +442,8 @@ def capture(pages, sample):
                 page.screenshot(path=path, full_page=True)
             else:
                 page.locator("pre").screenshot(path=path)
+        capture_receipt(page, sample["client-receipt"])
+        capture_discussion(browser, sample["client-discussion"])
         browser_page = browser.new_page(
             viewport={"width": 1440, "height": 1080},
             locale="en-US",
@@ -307,6 +477,8 @@ def capture(pages, sample):
                 "activity": "web-activity",
                 "forecast": "web-forecast" if query.get("hypothetical") == ["1"] else "forecast-blocked",
             }[mode]
+            if mode == "briefing" and query.get("watch"):
+                key = "web-order"
             body = sample[key]
             if mode == "portfolio" and portfolio_wait_fixture:
                 payload = json.loads(body)
@@ -401,6 +573,15 @@ def capture(pages, sample):
                 graph = browser_page.locator(".dependency-list")
                 assert "Unresolved" in graph.inner_text()
                 assert graph.locator('[data-key="SEC-18"]').count() == 1
+            if name == "web":
+                picker = browser_page.locator("#issue-priority")
+                picker.press("Space")
+                browser_page.locator("#issue-priority:open").wait_for()
+                assert picker.locator("option").evaluate_all(
+                    "options => options.length === 3 && options.every(o => "
+                    "o.offsetHeight <= 44 && o.scrollWidth <= o.clientWidth)"
+                )
+                browser_page.keyboard.press("Escape")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()
@@ -433,6 +614,30 @@ def capture(pages, sample):
             if name == "web-catchup":
                 browser_page.locator("#mark-seen").click()
                 assert not browser_page.locator("#catchup, .unread").count()
+        browser_page.emulate_media(color_scheme="dark")
+        browser_page.goto(f"http://127.0.0.1/?capture=web-order#{WATCH_QUERY}")
+        toggle = browser_page.locator("#order-toggle")
+        toggle.press("Enter")
+        panel = browser_page.locator(".journey-time")
+        lines = panel.inner_text().splitlines()
+        assert lines.index("WEB-14 after API-24, UI-92") < lines.index("QA-12 after WEB-14")
+        assert "31m–37m" in panel.inner_text()
+        assert browser_page.evaluate("watchRange([205, 205, 205])") == "3m 25s"
+        assert browser_page.evaluate("watchRange([1.5, 10, 42])") == "1.50s–42s"
+        panel.evaluate("node => node.scrollIntoView({block:'center'})")
+        panel.screenshot(path=IMAGES / "web-order.png")
+        toggle.press("Space")
+        assert not panel.locator("details[open]").count()
+        snapshot = browser_page.evaluate(
+            """() => {
+                const node = document.createElement('section');
+                node.innerHTML = remainingSnapshot({...data.briefing.watch,
+                    dashboard: {revision: 2, captured: 1700000000}});
+                return [node.textContent, node.querySelector('#dashboard-order').textContent];
+            }"""
+        )
+        assert "layout v2" in snapshot[0] and "31m–37m" in snapshot[0]
+        assert "Time by issue (5)" in snapshot[0] and "See task order" in snapshot[1]
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto("http://127.0.0.1/?capture=web-mobile#issue=GH-52")
@@ -537,6 +742,7 @@ def capture(pages, sample):
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
         readme.route("**/*", respond)
+        check_receipt_and_note(browser_page, sample)
         capture_readme(readme)
         browser.close()
 
@@ -547,14 +753,19 @@ def main():
     args = parser.parse_args()
     pages = dict(sources())
     sample = browser_sample()
+    sample["client-receipt"] = receipt_sample()
+    sample["client-discussion"] = discussion_sample()
     if args.refresh:
         IMAGES.mkdir(exist_ok=True)
         capture(pages, sample)
+    pages["client-receipt"] = sample["client-receipt"]
+    pages["client-discussion"] = sample["client-discussion"]
     assets = {route: sample[route] for route in web.ASSETS}
     for name in (
         "web",
         "web-milestones",
         "web-briefing",
+        "web-order",
         "web-activity",
         "web-preflight",
         "web-hierarchy",

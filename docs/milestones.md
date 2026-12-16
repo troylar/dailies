@@ -14,6 +14,20 @@ dailies milestones watch --demo
 
 Use **Tab** or the **arrow keys** to change milestones, **j/k** to scroll and **q** to exit. In a pipe the command prints one snapshot. The demo uses a separate in-memory project. Use `dailies milestones show --demo --json` for the same data in a script.
 
+## Follow an issue to a milestone
+
+Run `dailies show KEY` to see how many tasks **this issue** contributes to each approved milestone. Copy the command beneath a milestone to see **all contributing issues**. Use any listed issue key with `dailies show KEY` to return to its tasks. These counts describe task completion. Check delivery separately.
+
+Try the middle step without opening your database.
+
+```sh
+dailies milestones show --demo --milestone profile
+```
+
+Profile ready has three of five tasks complete across API-24, QA-12 and WEB-14. Omit `--milestone` for the full project. Use `--milestone unassigned` to find work outside the plan.
+
+For scripts, `dailies show KEY --json` includes a `milestones` array when a plan is approved. Each entry has `id`, `name`, `done` and `total`. A null ID means unassigned. With `--milestone ID --json`, the project command returns `project`, `approved`, `base`, `at` and a single `milestone` object. An unknown ID returns an error. Draft changes stay private to draft review until approved.
+
 ## Ask an agent to organize your work
 
 Give any coding agent with local CLI access this instruction. Replace Portal with your project name.

@@ -9,7 +9,7 @@ from itertools import islice
 from threading import Lock
 
 from . import reports
-from .milestones import Project, ProjectScope, day_scope
+from .milestones import Project, ProjectScope, day_scope, issue_memberships
 from .tracker import require
 
 MAX_ITEMS = 12
@@ -23,13 +23,12 @@ DELTA_FIELDS = ("opening", "added", "removed", "reopened", "finished", "remainin
 def next_items(rows, now):
     """Use the same attention rules as the CLI, showing one reason per issue."""
     seen = set()
-    by_key = {row["key"]: row for row in rows}
-    for item in reports.attention_items(rows, now):
+    for item in reports.attention_items(rows, now, include_title=True):
         key = item["key"]
         if key in seen:
             continue
         seen.add(key)
-        yield {**item, "title": by_key[key]["title"]}
+        yield item
     for row in rows:
         if row["key"] not in seen and row["status"] == "paused":
             yield {
@@ -51,6 +50,23 @@ class MilestoneCache:
         self.sequence = 0
         self.scope = ProjectScope()
 
+        self.plan_key = None
+        self.goals = []
+
+    def memberships(self, store, feature, source, revision):
+        """Read one approved plan and count only current leaves of this issue."""
+        identity = (source, feature.project, revision)
+        with self.lock:
+            if identity != self.plan_key:
+                row = store.db.execute(
+                    "SELECT plan FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
+                    (feature.project, revision),
+                ).fetchone()
+                self.goals = json.loads(row[0])
+                self.plan_key = identity
+            goals = self.goals
+        return issue_memberships(feature, goals)
+
     def read(self, store, project, now, source, sequence):
         with self.lock:
             identity = (source, project)
@@ -70,16 +86,24 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
         "focus": list(islice(next_items(grouped.get(project, rows), now), MAX_ITEMS)),
     }
     for name, members in sorted(grouped.items(), key=lambda pair: pair[0].casefold()):
+        done = total = active = blocked = delivered = 0
+        for row in members:
+            done += row["done"]
+            total += row["total"]
+            status = row["status"]
+            blocked += status in ("blocked", "waiting")
+            active += status == "active"
+            delivered += status == "delivered"
         result["projects"].append(
-            {
-                "name": name,
-                "issues": len(members),
-                "done": sum(row["done"] for row in members),
-                "total": sum(row["total"] for row in members),
-                "blocked": sum(row["status"] in ("blocked", "waiting") for row in members),
-                "active": sum(row["status"] == "active" for row in members),
-                "delivered": sum(row["status"] == "delivered" for row in members),
-            }
+            dict(
+                name=name,
+                issues=len(members),
+                done=done,
+                total=total,
+                blocked=blocked,
+                active=active,
+                delivered=delivered,
+            )
         )
     if project and project in grouped:
         model = milestone_report()
@@ -109,7 +133,20 @@ def portfolio_data(rows, project, now, milestone_report, task_scope):
                         "owner": task["user"],
                     }
             group["issueCount"] = len(members)
-            group["issues"] = list(islice(members.values(), MAX_ITEMS))
+            # Page around the requested issue even when it is outside the first window.
+            keys = list(members)
+            current = (
+                task_scope[1] if task_scope and (group["id"] or "unassigned") == task_scope[0] else None
+            )
+            start = keys.index(current) // MAX_ITEMS * MAX_ITEMS if current in members else 0
+            end = start + MAX_ITEMS
+            group["issues"] = [members[k] for k in keys[start:end]]
+            if len(keys) > MAX_ITEMS:
+                group["window"] = dict(
+                    start=start,
+                    previous=keys[start - MAX_ITEMS] if start else None,
+                    next=keys[end] if end < len(keys) else None,
+                )
             group["scopeChanged"] = bool(group.pop("scope_changes"))
         result["plan"] = {"approved": model["approved"], "groups": groups, "forecast": model["forecast"]}
     return result
@@ -182,7 +219,7 @@ class DailyCache:
             nonlocal remaining
             if len(current) >= SUMMARY_CAPACITY or len(body) > 4096:
                 return json.loads(body)
-            size = len(body.encode("utf-8"))
+            size = len(body) if body.isascii() else len(body.encode("utf-8"))
             if size > remaining:
                 return json.loads(body)
             remaining -= size
@@ -268,6 +305,21 @@ class DailyCache:
         }
 
 
+def add_progress(brief, rows, project, milestone_report):
+    """Use the same scope and snapshot for terminal and browser progress."""
+    from . import rollup
+
+    brief["overall"] = rollup.progress(rows)
+    if project and rows:
+        report = milestone_report()
+        brief["forecast"] = report["forecast"]
+        groups = list(report["milestones"])
+        if report["approved"] and report["unassigned"]["total"]:
+            groups.append(report["unassigned"])
+        fields = ("id", "name", "done", "total", "percent", "blocked", "finished_today", "forecast")
+        brief["goals"] = [{k: g[k] for k in fields} for g in groups]
+
+
 def show_briefing(store, project, days, as_json):
     cache = DailyCache()
     store.db.execute("BEGIN")
@@ -275,14 +327,31 @@ def show_briefing(store, project, days, as_json):
     now = store.clock()
     chosen = reports.choose(rows, False, now)
     result = cache.read(store, chosen, now, None, store.latest_sequence(), days=days)
+    add_progress(result, chosen, project, lambda: Project(store, project).current(now))
     if as_json:
         print(json.dumps(result))
         return
+    from .display import percent
+    from .milestone_view import effort, rate
+
     counts = result["counts"]
     date_span = result["day"] if days == 1 else f"{result['start']} to {result['day']}"
     print(f"{project or 'All projects'} · {date_span}")
     print(f"{counts['opening']} open at start · {counts['finished']} finished · {counts['remaining']} left")
     print(f"{counts['added']} added · {counts['removed']} removed · {counts['reopened']} reopened")
+    overall = result["overall"]
+    print(
+        f"Tasks · {overall['done']}/{overall['total']} done · {percent(overall['done'], overall['total'])}"
+    )
+    print(
+        f"Issues · {overall['delivered']}/{overall['issues']} delivered · {overall['unplanned']} without tasks"
+    )
+    if "forecast" in result:
+        print(effort(result["forecast"]))
+        for goal in result["goals"]:
+            print(f"  {goal['name']} · {goal['done']}/{goal['total']} done · {rate(goal)}")
+            print(f"    {goal['blocked']} blocked · {goal['finished_today']} finished today")
+            print(f"    {effort(goal['forecast'])}")
     for title, rows in (("Needs attention", result["focus"]), ("Recent work", result["changes"])):
         if rows:
             print(title)

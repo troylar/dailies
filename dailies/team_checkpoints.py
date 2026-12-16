@@ -57,11 +57,16 @@ def advance(current, candidate):
     return current[0], None
 
 
-def record(path, prefix, candidates):
+def record(path, prefix, candidates, *, trust=None):
     from .storage import Store
 
     with closing(Store(path, existing=True).db) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        if trust is not None:
+            require(
+                not retired(db, trust["exchange"], trust["publishers"]),
+                "Publisher retirement changed. Retry the checkpoint.",
+            )
         previous = read(db, prefix, candidates)
         changed = {}
         for source, candidate in candidates.items():
@@ -73,3 +78,67 @@ def record(path, prefix, candidates):
                 )
                 changed[source] = point
         return changed
+
+
+def retirement_key(exchange, public):
+    scope = json.dumps([exchange, public], separators=(",", ":")).encode()
+    return "team-retired-v1:" + hashlib.sha256(scope).hexdigest()
+
+
+def retired(db, exchange, publishers):
+    # Bound the lookup by the configured publishers, independent of workspace history.
+    keys = {source: retirement_key(exchange, entry["public_key"]) for source, entry in publishers.items()}
+    if not keys:
+        return set()
+    marks = ",".join("?" for _ in keys)
+    rows = dict(db.execute(f"SELECT key,value FROM metadata WHERE key IN ({marks})", tuple(keys.values())))
+    require(all(value == "1" for value in rows.values()), "Invalid local publisher retirement record.")
+    return {source for source, key in keys.items() if key in rows}
+
+
+def is_retired(db, exchange: str, public_key: str) -> bool:
+    """Check a previously validated publisher in the caller's transaction."""
+    key = retirement_key(exchange, public_key)
+    current = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    require(current in (None, ("1",)), "Invalid local publisher retirement record.")
+    return current is not None
+
+
+def retire(path, exchange, public_key, confirm):
+    from .storage import Store
+    from .team import EXCHANGE
+
+    require(EXCHANGE.fullmatch(exchange), "Choose a lowercase exchange name.")
+    require(re.fullmatch("[0-9a-f]{64}", public_key), "Expected a lowercase publisher public key.")
+    key = retirement_key(exchange, public_key)
+    with closing(Store(path, read_only=confirm is None, existing=True).db) as db, db:
+        if confirm:
+            db.execute("BEGIN IMMEDIATE")
+        (source,) = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone() or (None,)
+        require(isinstance(source, str) and source, "Missing workspace identity.")
+        token = hashlib.sha256(f"{source}:{key}".encode()).hexdigest()[:16]
+        require(
+            confirm is None or confirm == token,
+            "Preview this workspace, exchange and key again before confirming.",
+        )
+        already = is_retired(db, exchange, public_key)
+        changed = bool(confirm and not already)
+        if changed:
+            db.execute("INSERT INTO metadata VALUES (?, '1')", (key,))
+    return dict(
+        exchange=exchange,
+        public_key=public_key,
+        retired=already or changed,
+        changed=changed,
+        confirmation=None if already or changed else token,
+    )
+
+
+def receiver_policy(path, prefix, trust):
+    from .storage import Store
+
+    with closing(Store(path, read_only=True).db) as db:
+        db.execute("BEGIN")
+        publishers = trust["publishers"]
+        blocked = retired(db, trust["exchange"], publishers)
+        return read(db, prefix, publishers.keys() - blocked), blocked

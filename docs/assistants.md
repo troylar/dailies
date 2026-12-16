@@ -130,6 +130,8 @@ The refresh skips missing files. Use `dailies init` to add an assistant. A confl
 
 ## Native hooks
 
+Each hook starts a local process. Standard `dailies observe` calls skip loading the full command parser. Ignored calls still incur Python startup time. Existing hooks use this path automatically after a CLI upgrade. No change to your assistant settings is required.
+
 Imagine you switch from a test run in Kiro to a review in Copilot. When you come back, you can see when the first command failed, when the retry ran and how long it took. The issue stays open until someone checks the evidence.
 
 Run `dailies --version` first. Use 0.5.0 or later for native hooks. Run these commands in a trusted checkout using a POSIX shell. Inspect the files before enabling them.
@@ -166,6 +168,30 @@ Before replacing a shared file, Dailies saves a private, byte-for-byte backup al
 | [OpenCode](https://opencode.ai/docs/build/plugins/server/) | `.opencode/plugins/dailies/index.ts` | `.config/opencode/plugins/dailies/index.ts` | Server plugin with V2 tool hooks and a V1 object entry point |
 
 Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
+
+### Connect a feature branch
+
+If **Agent activity** shows calls but the issue is empty, check whether the
+issue has a branch link. From the checkout dedicated to that issue, confirm
+the repository and issue, then run
+
+```sh
+dailies link APP-42 --current-branch
+dailies activity APP-42 --json
+```
+
+An assistant can do this once when picking up confirmed work. Repeating the
+same binding returns **already linked** without a new event or progress update.
+Recently observed unlinked calls on that branch can now appear on the issue.
+Calls that had a known issue at the start keep it.
+
+The command reads local Git metadata only. It needs a named branch, an origin
+URL and a local symbolic `origin/HEAD` identifying the default branch.
+It refuses the default branch, common shared names and a branch linked to
+another issue. Never bind a shared checkout to whichever issue happens to be
+active. For an unknown default or a hosting service with different URL rules,
+verify the actual branch URL before using `dailies link APP-42 URL --kind branch`.
+Use explicit sessions when a single branch serves multiple issues.
 
 ### Track regular assistant sessions
 
@@ -256,7 +282,7 @@ If Dailies reports **Blocked note** or another [sensitive content warning](recov
 
 ### Report combined progress
 
-When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
+When asked about several issues, check for `dailies rollup --help` and read `dailies rollup KEY1 KEY2 --json`. For a saved layout, check support for `dailies rollup --dashboard ID --json` first. Use `--revision N` for an explicit layout. Report the selected revision and never silently narrow a large scope. When `order` is present, lead with `order.problems` or explain `first`, `after` and the estimated `seconds` if available. Sequential and fully parallel comparisons ignore dependencies. Report missing keys, unplanned work, done and total tasks, delivered issues and estimate coverage. Only compare serial and parallel task time when both ranges exist. Label waits, verification and shipping separately. To tie an entire issue to a milestone, use `all` in the draft task map, review the expanded IDs and obtain approval before applying. Watchlists do not change approved plans.
 
 ## Compare user and project setup
 
@@ -275,9 +301,15 @@ The first command checks all five clients. The second expects the selected skill
 | match | A recognized current file is present in the requested scope. Confirm the client actually loads it. |
 | both scopes | Check for duplicate callbacks or competing instructions. Resolve ownership before installing anything. |
 | wrong scope | The current file is in the other scope. Compare your project requirements. |
-| missing | No file was found in either location. Review setup instructions for that client. |
+| missing | Neither location contains the requested skill or hook registration. Review setup instructions for that client. |
 | review | Compare a known earlier version, legacy registration, customized file or unverified location manually. |
 
-The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. A Claude or Codex settings file may include unrelated settings alongside current Dailies registrations. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
+The comparison uses Dailies' standard installation paths. Codex, OpenCode and Copilot can share a skill. Claude and Codex settings can contain other tools. A valid file with only a model choice or unrelated hooks counts as missing for Dailies hooks. Partial Dailies registrations, disabled hooks and malformed files still need review. Custom paths, symlinks, files over 512 KiB, unreadable files and client-specific precedence need manual review. The command reports Git's resolved hooks directory category without listing the directory or printing paths. Unknown includes unavailable Git and non-repositories.
 
 These are local expectations supplied for one invocation. They do not establish signed team policy, executable trust, runtime loading or successful tool activity. Use `dailies activity KEY` to inspect recorded work. Keep local comparisons private.
+
+## Help return a client priority decision
+
+Use [the offline handoff](reports.md#show-clients-what-changed) with explicitly selected files. Show the proposed moves before accepting. An authorized person must decide which order to accept. Include a receipt only for that exact next revision and the same audience. Keep rehearsal files separate. A local download cannot prove that the team received a request or promised a date.
+
+For [story replies](reports.md#reply-to-a-client-or-team-message), confirm the same audience, board revision, story and parent message before linking. Treat author labels as supplied text. Never copy an internal thread into a client board automatically.

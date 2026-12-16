@@ -259,6 +259,45 @@ class WebTests(unittest.TestCase):
             self.assertEqual((page["count"], len(page["rows"])), (3, 1))
         self.assertEqual(web.view(self.path, "q=no-match", None, False)[2]["rows"], [])
 
+    def test_portfolio_counts_status_once_and_preserves_focus_order(self):
+        class CountedRow(dict):
+            reads = 0
+
+            def __getitem__(self, key):
+                if key == "status":
+                    self.reads += 1
+                return super().__getitem__(key)
+
+        rows = [
+            CountedRow(project="Portal", key=str(n), status=status, done=n, total=5)
+            for n, status in enumerate(("delivered", "blocked", "waiting", "active", "ready"))
+        ]
+        with patch.object(web.web_overview, "next_items", return_value=iter(())):
+            overview = web.web_overview.portfolio_data(rows, "", 100, None, None)
+        self.assertEqual(
+            overview["projects"],
+            [dict(name="Portal", issues=5, done=10, total=25, blocked=2, active=1, delivered=1)],
+        )
+        self.assertEqual([row.reads for row in rows], [1] * 5)
+
+        store = Store(self.path)
+        with closing(store.db):
+            for key in ("Z", "A"):
+                store.write(key, "plan", "Sam", title="Issue " + key, project="Portal", now=100)
+            store.write("B", "plan", "Sam", title="Issue B", project="Other", now=101)
+        cache = web.web_overview.DailyCache()
+
+        def focus(at, project=""):
+            result = web.view(
+                self.path, "view=portfolio&project=" + project, None, True, daily=cache, sample_time=at
+            )
+            return [item["title"] for item in result[2]["overview"]["focus"]]
+
+        self.assertEqual(focus(86499), [])
+        self.assertEqual(focus(86500), ["Issue A", "Issue Z"])
+        self.assertEqual(focus(86501), ["Issue A", "Issue Z", "Issue B"])
+        self.assertEqual(focus(86501, "Other"), ["Issue B"])
+
     def test_portfolio_larger_than_summary_cache_still_reuses_rows(self):
         cache = web.web_overview.DailyCache()
         store = Store(self.path)
@@ -292,6 +331,21 @@ class WebTests(unittest.TestCase):
             )
             self.assertEqual(current["projects"][0]["total"], 7)
             self.assertEqual(len(cache._summaries), limit + 1)
+
+    def test_summary_budget_counts_encoded_bytes_for_non_ascii_titles(self):
+        cache = web.web_overview.DailyCache()
+        store = Store(self.path)
+        with closing(store.db) as db:
+            store.write("P", "plan", "Sam", title="Café")
+            with db:
+                db.execute("UPDATE summaries SET body=json_set(body,'$.title','Café')")
+            body = db.execute("SELECT body FROM summaries").fetchone()[0]
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", len(body)):
+                self.assertEqual(cache.summaries(store, ())[0]["P"]["title"], "Café")
+                self.assertFalse(cache._summaries)
+            with patch.object(web.web_overview, "SUMMARY_BUDGET", len(body.encode())):
+                cache.summaries(store, ())
+                self.assertIn(body, cache._summaries)
 
     def test_summary_budget_and_oversized_entries(self):
         cache = web.web_overview.DailyCache()
@@ -369,6 +423,52 @@ class WebTests(unittest.TestCase):
             self.assertEqual(check(now)["active"], 1)
             writer.write("A", "done", "Sam", id=1)
             self.assertEqual(check(now)["done"], 1)
+
+    def test_issue_links_only_current_tasks_in_approved_milestones(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        web.milestone_demo(writer)
+        cache = web.web_overview.MilestoneCache()
+
+        def work(tag=None):
+            return web.view(
+                self.path, "view=work&key=API-24", tag, True, milestones=cache, sample_time=123456
+            )
+
+        _, tag, body = work()
+        self.assertEqual(
+            [(m["id"], m["total"]) for m in body["issue"]["milestones"]], [("access", 1), ("profile", 2)]
+        )
+        plan = Project(writer, "Portal")
+        draft = plan.run("export")
+        draft["milestones"][1]["name"] = "New name"
+        plan.run("draft", document=draft)
+        self.assertEqual(work(tag)[0], 304)
+        plan.run("apply", draft="v2")
+        self.assertEqual(work(tag)[2]["issue"]["milestones"][1]["name"], "New name")
+        writer.write("API-24", "add", "test", name="Later")
+        groups = work()[2]["issue"]["milestones"]
+        self.assertEqual(groups[-1], dict(id=None, name="Unassigned", done=0, total=1))
+
+    def test_open_later_issue_in_large_milestone(self):
+        writer = Store(self.path)
+        self.addCleanup(writer.db.close)
+        for n in range(26):
+            key = f"X-{n:02}"
+            writer.write(key, "plan", "test", title=key, project="Big")
+            writer.write(key, "add", "test", name="One")
+        query = "view=portfolio&project=Big&milestone=unassigned&taskIssue="
+        for key, first, prev, nxt in [
+            ("X-01", 0, None, "X-12"),
+            ("X-19", 12, "X-00", "X-24"),
+            ("X-25", 24, "X-12", None),
+        ]:
+            overview = web.view(self.path, query + key, None, True)[2]["overview"]
+            group = overview["plan"]["groups"][0]
+            self.assertEqual(group["window"], dict(start=first, previous=prev, next=nxt))
+            self.assertIn(key, [i["key"] for i in group["issues"]])
+            self.assertEqual(overview["taskScope"]["total"], 1)
+            self.assertLessEqual(len(group["issues"]), 12)
 
     def test_portfolio_uses_approved_milestones_and_current_scope(self):
         now = datetime(2026, 12, 11, 15).timestamp()

@@ -22,6 +22,8 @@ appearance.addEventListener("change", () => {
   }
 });
 const paths = {
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  sort: "M3 6h11M3 11h8M3 16h5M18 5v14m-4-4 4 4 4-4",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
   folder: "M2 6a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM3 10h18",
   down: "m6 9 6 6 6-6",
@@ -137,7 +139,8 @@ let projectName = route.get("project") || "";
 let selected = route.get("issue") || "";
 let expanded = route.get("milestone") || "";
 let taskIssue = route.get("taskIssue") || "";
-let taskPage = 0;
+let issueAnchor = route.get("issueAnchor") || "";
+let taskPage = /^\d{1,7}$/.test(route.get("taskPage")) ? Number(route.get("taskPage")) : 0;
 let activityHours = 1;
 let activityLane = "";
 let forecastHypothetical = false;
@@ -362,6 +365,19 @@ function dashboardWidgets(report) {
   });
   return `${report.unmatched?`<p class="partial">Partial scope · ${report.unmatched} selections have no matching work.</p>`:""}${sections.join("")}`;
 }
+function remainingSnapshot(group) {
+  const source = group.dashboard, left = group.total-group.done;
+  return `<small>Snapshot · layout v${source.revision} · ${instant(source.captured)}</small>
+    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${group.delivered} of ${group.issues} ${group.issues===1?"issue":"issues"} delivered</p>
+    <div class="journey-time">${watchOrder(group.order, "dashboard-order")}${watchTiming(group)}</div>
+    ${group.missing.length ? `<p class="partial">Missing · ${esc(group.missing.join(", "))}</p>` : ""}
+    <details class="estimate-items" ${document.querySelector("#dashboards .estimate-items")?.open ? "open" : ""}>
+      <summary>Time by issue (${group.issues})</summary>
+      ${group.members.map(row=>`<p><b>${esc(row.key)}</b> ${esc(row.title)}
+        <small>${esc(row.status)} · ${row.eta ? watchRange(row.eta) : esc(row.reason)}</small></p>`).join("")}
+    </details>`;
+}
+
 function openDashboards(initial="") {
   if (!data || data.demo || window.dailiesSnapshot || $("dialog[open]")) return;
   const modal=document.createElement("dialog");
@@ -425,6 +441,11 @@ function openDashboards(initial="") {
         <button data-change="${report.pin===report.revision?"unpin":"pin"}">${report.pin===report.revision?"Unpin":"Pin v"+report.revision}</button>
         <button data-clone>Make a copy</button>`:""}
         </div>
+        <button class="text-action" data-remaining aria-controls="dashboard-remaining" aria-expanded="false">Remaining work</button>
+        <div id="dashboard-remaining" hidden>
+          <button class="text-action" data-recalculate>Update estimate</button>
+          <div data-estimate></div>
+        </div>
         ${!protectedWorkspace?`<button class="text-action" data-insights>Timing &amp; reports</button><div data-analysis></div>`:""}
         ${!protectedWorkspace?`<details><summary>Share layout</summary><p>Copy this template to reuse the layout. It leaves out titles, project names, issues and results.</p><textarea readonly aria-label="Portable YAML" rows="5">${esc(report.template)}</textarea></details>`:""}
         <div data-live-dashboard>${dashboardWidgets(report)}</div>`;
@@ -457,6 +478,28 @@ function openDashboards(initial="") {
     if(!btn||busy) return;
     const d=btn.dataset;
     if(d.board!==undefined){page=1;run(()=>show(d.board));}
+    if(d.remaining!==undefined || d.recalculate!==undefined) {
+      const panel=body.querySelector("#dashboard-remaining");
+      if (d.remaining!==undefined) {
+        panel.hidden=!panel.hidden;
+        btn.setAttribute("aria-expanded", String(!panel.hidden));
+        if(panel.hidden) return;
+      }
+      const target=panel.querySelector("[data-estimate]");
+      run(async()=>{
+        target.setAttribute("aria-busy","true");
+        try {
+          const result=await call({id:current.id,revision:current.revision,remaining:1});
+          target.innerHTML=remainingSnapshot(result);
+        } catch(error) {
+          target.replaceChildren();
+          throw error;
+        } finally {
+          target.removeAttribute("aria-busy");
+        }
+      });
+      return;
+    }
     if(d.insights!==undefined) run(async()=>{
       const {id,revision}=current;
       const result=await call({view:"insights",id,revision});
@@ -718,11 +761,12 @@ function openInbox() {
 inboxButton.onclick=openInbox;
 
 function resetMilestoneTasks() {
+  issueAnchor = "";
   taskIssue = "";
   taskPage = 0;
   milestoneFolded.clear();
 }
-function saveRoute() {
+function saveRoute(push = false) {
   const state = new URLSearchParams();
   state.set("view", view);
   if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
@@ -742,8 +786,12 @@ function saveRoute() {
   if (expanded && view === "portfolio") {
     state.set("milestone", expanded);
     if (taskIssue) state.set("taskIssue", taskIssue);
+    else if (issueAnchor) state.set("issueAnchor", issueAnchor);
+    if (taskIssue && taskPage) state.set("taskPage", taskPage);
   }
-  history.replaceState(null, "", state.size ? "#" + state : location.pathname);
+  const url = "#" + state;
+  if (push && !protectedWorkspace && location.hash !== url) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
 }
 let page = 0,
   tab = ["Delivery", "Pull requests", "Repositories", "Preflight", "Hierarchy"].includes(route.get("tab")) ? route.get("tab") : "Tasks",
@@ -793,7 +841,7 @@ function lastUpdate(timestamp) {
   const date = stamp(timestamp);
   return `<time datetime="${date.toISOString()}" title="Updated ${esc(date.toLocaleString())}">${age}</time>`;
 }
-function setSelection(key) {
+function setSelection(key, push = false) {
   if (selected !== key) {
     firstVisit = null;
     if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
@@ -802,7 +850,7 @@ function setSelection(key) {
     folded.clear();
     selected = key;
   }
-  saveRoute();
+  saveRoute(push);
 }
 function issueState(row) {
   const status = row.mine ? "Waiting on you"
@@ -831,7 +879,7 @@ function showList() {
   $("#count").textContent = count;
   $("#my-waits").hidden = view !== "work" || !data.viewer;
   $("#my-waits").setAttribute("aria-pressed", String(mine));
-  $("#my-waits").innerHTML = icon("clock")+" Waiting on you <b>"+(data.waitingCount||0)+"</b>";
+  $("#my-waits").innerHTML = icon("clock")+" Waiting on you <b>"+(data.waitingCount||"")+"</b>";
   const project = $("#project");
   const current = projectName;
   const options =
@@ -1149,14 +1197,20 @@ function previewPlan(key) {
 function resumeBrief(r) {
   if (!r) return "";
   const result = r.evidence;
+  const outcome = result && Object.hasOwn(updateOutcomes, result.outcome) && updateOutcomes[result.outcome];
+  const request = r.inbox;
+  const more = request.count > 1 ? " · " + (request.count - 1) + " more" : "";
   return `<section class="resume-brief" aria-label="Resume summary">
-    <div><b>${esc(r.label)}</b><strong>${esc(r.action)}</strong>
-    ${r.inbox.count ? `<small>${r.inbox.count} for you · oldest since ${esc(when(r.inbox.oldest))}</small>` : ""}
+    <div><b>${esc(r.label)}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
+    ${request.count ? `<small>${esc(request.task)} · ${esc(request.sender)} · since ${esc(when(request.oldest))}</small>` : ""}
     <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
-    <div><b>Last recorded result</b>
-      ${result ? `<strong>${esc(result.subject)} · ${esc(result.outcome)}</strong><small>${esc(when(result.at))} · ${esc(result.by)}</small>`
+    <div><b>Last recorded result ${outcome ? `<span class="update-outcome ${outcome[1]}">${outcome[0]}</span>` : ""}</b>
+      ${result ? `${updateEvidence(outcome ? result.subject : result.outcome + " · " + result.subject, "resume-outcome")}<small>${esc(when(result.at))} · ${esc(result.by)}</small>`
         : "<span>No recorded test, workflow or review result</span>"}
-      ${r.heads.map(p => `<small>Recorded head · ${esc(p.ref)} @ ${esc(p.head.slice(0,12))}</small>`).join("")}
+      ${r.heads.length ? `<details data-evidence="resume-heads">
+        <summary data-evidence-toggle="resume-heads">Recorded PR revisions (${r.heads.length})</summary>
+        ${r.heads.map(p => `<small>${esc(p.ref)} @ <code>${esc(p.head.slice(0,12))}</code></small>`).join("")}
+      </details>` : ""}
     </div></section>`;
 }
 function pickup(issue) {
@@ -1198,7 +1252,7 @@ function pickup(issue) {
     <summary>Pick up here <span>Updated ${instant(issue.resume?.changed ?? issue.updated)}</span>
     ${flags.length ? '<strong>' + flags.join(" · ") + '</strong>' : ""}</summary>
     <ul class="pickup-updates">${rows.map(row => "<li>" + row + "</li>").join("")}</ul>
-    ${issue.resume ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
+    ${issue.handoffPreview ? "" : `<button class="text-action" id="copy-pickup">Copy handoff</button>
     <span id="pickup-message" role="status"></span>
     <textarea readonly hidden aria-label="Handoff text">${esc(text)}</textarea>`}
   </details>`;
@@ -1533,12 +1587,14 @@ function withdrawalStatus(key, note, trigger) {
       const rows = recipients.map(r => {
         const filtered = r.status === "filtered";
         const sent = r.status === "hook accepted";
-        const hint = filtered ? "Record events excluded. Contact the recipient." :
+        const uncertain = r.status === "unconfirmed";
+        const hint = uncertain ? "No receipt for this withdrawal. Confirm with the recipient." :
+          filtered ? "Subscription excludes this withdrawal. Contact the recipient." :
           sent ? "Check removal with the recipient." : "Check the receiver and retry when authorized.";
         const when = r.attempted == null ? "Earlier delivery possible" :
           "First send attempt · " + date(r.attempted) + " · " + time(r.attempted);
         return `<li><div><strong>${esc(r.hook)}</strong>
-          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : "Pending"}</b></div>
+          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : uncertain ? "Unconfirmed" : "Pending"}</b></div>
           <small>${esc(when)}</small><span>${hint}</span></li>`;
       }).join("");
       if (summary.textContent !== message) summary.textContent = message;
@@ -1642,7 +1698,7 @@ const preflightStates = {
 };
 const coveragePercent = ([covered, total]) => total ? `${(100 * covered / total).toFixed(1)}%` : "Unavailable";
 
-function preflightRow(rule, report) {
+function preflightRow(rule, report, hold) {
   const {name, minimum, no_regression: noRegression, mode, state} = rule;
   const ruleParts = [
     mode === "advisory" ? "Advisory" : "Required",
@@ -1655,6 +1711,8 @@ function preflightRow(rule, report) {
     ? `${coveragePercent(coverage.head)} (${coverage.head[0]} of ${coverage.head[1]})${coverage.target ? ` · target ${coveragePercent(coverage.target)}` : ""}`
     : tests ? `${tests.passed} passed · ${tests.failed} failed · ${tests.skipped} skipped · ${duration(tests.duration_ms / 1000)}` : "";
   const testNote = name === "unit_tests" ? "No test failures" : "";
+  // A held receipt can be stale because of a PR update or conflicting observations.
+  const verdict = state === "stale" && hold ? "Stale evidence" : preflightStates[state];
   const label = preflightNames[name] || name.replaceAll("_", " ");
   const uncovered = name === "changed_lines" ? report?.uncovered : [];
   const stripeCount = coverage?.head[1] ? Math.round(50 * coverage.head[0] / coverage.head[1]) : 0;
@@ -1662,7 +1720,7 @@ function preflightRow(rule, report) {
     ? `<div class="preflight-stripe" aria-hidden="true">${Array.from({length: 50}, (_, i) => `<i class="${i < stripeCount ? "covered" : "uncovered"}"></i>`).join("")}</div>` : "";
   return `<div class="preflight-row">
     <div><strong>${esc(label)}</strong><small>${ruleParts.filter(Boolean).join(" · ")}${testNote ? ` · ${testNote}` : ""}</small></div>
-    <span class="status ${state === "pass" ? "neutral" : state === "fail" ? "warning" : "neutral"}">${tests?.failed && state === "fail" ? `${tests.failed} failed` : preflightStates[state]}</span>
+    <span class="status ${state === "pass" ? "neutral" : state === "fail" ? "warning" : "neutral"}">${tests?.failed && state === "fail" ? `${tests.failed} failed` : verdict}</span>
     ${metric ? `<small class="preflight-detail">${metric}${coverage ? ` · ${esc(coverage.scope)}` : ""}</small>` : ""}
     ${stripe}
     ${uncovered?.length ? `<details class="preflight-detail"><summary>Inspect reported uncovered lines</summary>
@@ -1681,7 +1739,7 @@ function preflightView(data) {
       <small>Target <code>${esc(report.target_ref)} @ ${esc(report.target.slice(0, 12))}</code> · Reported ${esc(new Date(report.observed_at).toLocaleString())}</small>` : ""}
       <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Readiness on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
       <small>${hold ? esc(hold) : report ? "Check your current worktree with the Preflight CLI before pushing." : "Import a receipt with dailies preflight FEATURE --from FILE."}</small></div>
-      ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report)).join("")}
+      ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report, hold)).join("")}
     </section>`).join("")}
     ${data.count > data.observations.length ? `<p>Showing ${data.observations.length} of ${data.count} receipts. Use the CLI to see every branch.</p>` : ""}
     <h3>After pushing</h3><p class="quiet">Open Repositories for hosted checks, and Pull requests for recorded review decisions.</p>
@@ -1763,6 +1821,17 @@ function workspaceItems(items) {
     </button>`).join("")}</div>`;
 }
 
+function issueMilestones(issue) {
+  if (!issue.milestones?.length) return "";
+  return `<nav class="issue-milestones" aria-label="Milestones for this issue">
+    <span>Milestones · tasks in this issue</span>
+    ${issue.milestones.map(group => `<button class="text-action" data-journey="${esc(milestoneId(group))}"
+      data-member="${esc(issue.key)}" data-issue-project="${esc(issue.project)}">
+      <strong>${esc(group.name)}</strong><span>${group.done} of ${group.total} done</span>${icon("right")}
+    </button>`).join("")}
+  </nav>`;
+}
+
 function milestoneId(group) {
   return group.id ?? "unassigned";
 }
@@ -1804,7 +1873,8 @@ function projectEffort(f) {
 function milestoneDetail(groups, scope) {
   const group = groups.find((item) => milestoneId(item) === expanded);
   if (!group) return "";
-  return `<h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+  return `<button class="text-action all-milestones" data-up-milestone>↑ All milestones</button>
+    <h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
@@ -1825,7 +1895,11 @@ function milestoneDetail(groups, scope) {
         ${open ? `<div id="scoped-tasks" data-task-scope="${esc(scopeKey)}">${milestoneTaskTree(scope)}</div>` : ""}
       </div>`;
     }).join("")}</div>
-    ${group.issueCount > group.issues.length ? `<p class="quiet">Showing the first ${group.issues.length} of ${group.issueCount} issues. Browse the project for more.</p>` : ""}
+    ${group.window ? `<nav class="issue-milestones" aria-label="Milestone issues">
+      ${group.window.previous ? `<button class="text-action" data-window-issue="${esc(group.window.previous)}">Previous issues</button>` : ""}
+      <span>${group.window.start + 1}–${group.window.start + group.issues.length} of ${group.issueCount} issues</span>
+      ${group.window.next ? `<button class="text-action" data-window-issue="${esc(group.window.next)}">Next issues</button>` : ""}
+    </nav>` : ""}
     ${group.issueCount ? "" : '<p class="quiet">No current tasks in this group.</p>'}`;
 }
 
@@ -1885,6 +1959,44 @@ function dayChange(counts) {
 
 const rateText = row => row.total ? pct(row)+"%" : "—";
 const rangeText = values => esc([values[0],values[2]].map(duration).join("–"));
+function watchRange(values) {
+  const format = seconds => {
+    if (seconds > 0 && seconds < 10) return seconds.toFixed(2) + "s";
+    if (seconds < 3600 && (seconds < 60 || Math.floor(seconds) % 60)) return timerText(seconds);
+    return duration(seconds);
+  };
+  const low = format(values[0]), high = format(values[2]);
+  return esc(low === high ? low : low + "–" + high);
+}
+
+function watchOrder(order, toggleId = "order-toggle") {
+  if (!order) return "";
+  const problems = Object.entries(order.problems);
+  const heading = problems.length ? "Check dependencies" :
+    order.seconds ? "With dependencies · <span>" + watchRange(order.seconds) + "</span>" : "Task order · time unknown";
+  const lines = problems.length
+    ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
+    : [`First · <b>${esc(order.first.join(", "))}</b>`,
+       ...order.after.map(({key, needs}) =>
+         `<b>${esc(key)}</b> after ${esc(needs.join(", "))}`)];
+  return `<div class="watch-order"><strong>${heading}</strong>
+    <details ${document.getElementById(toggleId)?.parentElement.open ? "open" : ""}>
+      <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>
+      <ul>${lines.map(line => `<li>${line}</li>`).join("")}</ul>
+      <small>Task order only. Confirm conditions and delivery separately.</small>
+    </details></div>`;
+}
+
+function watchTiming(watch) {
+  return watch.serial
+    ? `${watch.order ? "<small>Ignoring dependencies</small>" : ""}<b class="watch-comparison"><span>${watchRange(watch.serial)} sequential</span> · <span>${watchRange(watch.parallel)} fully parallel</span></b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
+    : watch.missing.length || watch.unplanned
+      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
+    : watch.unfinished
+      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
+      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`;
+}
+
 function progressView(brief) {
   if (!brief.overall) return "";
   const all=brief.overall, watch=brief.watch, group=watch || all;
@@ -1895,23 +2007,16 @@ function progressView(brief) {
       <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
       <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
-  const timing = watch && (watch.serial
-    ? `<b>${rangeText(watch.serial)} sequential · ${rangeText(watch.parallel)} fully parallel</b><small>Remaining task time assuming uninterrupted work. Future waits and delivery are excluded.</small>`
-    : watch.missing.length || watch.unplanned
-      ? `<b>Partial task counts</b><small>${watch.missing.length} missing · ${watch.unplanned} without tasks. Resolve these before estimating the group.</small>`
-    : watch.unfinished
-      ? `<b>No reliable finish estimate yet</b><small>${watch.estimated} of ${watch.unfinished} unfinished issues estimated. Check the reasons below.</small>`
-      : `<b>All planned tasks complete</b><small>Check delivery separately.</small>`);
   return `<section class="journey" aria-label="Combined progress">
     <div class="ledger-title"><h2>${esc(label)}</h2>
       ${!window.dailiesSnapshot&&!data.demo?'<button class="text-action" id="save-watch">Dashboards</button>':""}
       ${watch?'<button id="clear-watch" class="text-action">Clear watchlist</button>':""}</div>
     ${summary}
     ${watch?"":projectEffort(brief.forecast)}
-    ${watch?`<div class="journey-time">${timing}</div>
+    ${watch?`<div class="journey-time">${watchOrder(watch.order)}${watchTiming(watch)}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
-        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?rangeText(row.eta):esc(row.reason)}</small></span>
+        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?watchRange(row.eta):esc(row.reason)}</small></span>
         <b>${row.done}/${row.total}</b></button>
         <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
       ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}
@@ -2379,6 +2484,7 @@ function render() {
     else button.removeAttribute("aria-current");
   });
   showStatuses();
+  $("#search").placeholder = view === "team" ? "Filter contributors…" : view === "activity" ? "Filter activity…" : "Filter issues…";
   $("#issue-order").hidden = view === "team";
   $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
   if (view === "team") {
@@ -2440,7 +2546,7 @@ function render() {
     ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     <div class="meta">
       <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
-      <span>${icon("folder")}${esc(issue.project || "Unassigned")}</span>
+      ${issue.project ? `<button class="text-action" data-project="${esc(issue.project)}" aria-label="View milestones for ${esc(issue.project)}">${icon("folder")}${esc(issue.project)}</button>` : `<span>${icon("folder")}Unassigned</span>`}
       ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
       <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
@@ -2448,11 +2554,13 @@ function render() {
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${issueMilestones(issue)}
     ${fileHistory(issue)}
+    ${issue.workflow ? `<p class="meta">Workflow · <strong>${esc(issue.workflow.label)}</strong> · ${esc(issue.workflow.scheme)} · ${esc(issue.workflow.revision)}</p>` : ""}
     ${planLine(issue.roadmap)}
     <div id="priority-message" role="status"></div>
     ${resumeBrief(issue.resume)}
-    ${issue.resume && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
+    ${issue.handoffPreview && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
     ${catchup(issue)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}
@@ -2512,9 +2620,9 @@ async function load(force = false) {
   if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
-  if (view === "portfolio" && expanded && taskIssue) {
+  if (view === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
-    params.set("taskIssue", taskIssue);
+    params.set("taskIssue", taskIssue || issueAnchor);
     params.set("taskPage", taskPage);
   }
   if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
@@ -2837,11 +2945,33 @@ document.addEventListener("click", async (e) => {
     load();
     return;
   }
+  if (button.hasAttribute("data-up-milestone")) {
+    const parent = [...document.querySelectorAll("[data-milestone]")].find(row => row.dataset.milestone === expanded);
+    parent?.click();
+    parent?.focus();
+    parent?.scrollIntoView({block: "center"});
+    return;
+  }
+  if (d.windowIssue) {
+    resetMilestoneTasks();
+    taskIssue = d.windowIssue;
+    saveRoute(true);
+    await load();
+    if (view === "portfolio" && taskIssue === d.windowIssue) $("#milestone-title")?.focus();
+    return;
+  }
   if(d.journey) {
     view="portfolio";
     expanded=d.journey;
     resetMilestoneTasks();
-    saveRoute();
+    if (d.member) {
+      projectName = d.issueProject;
+      $("#project").value = projectName;
+      $("#search").value = "";
+      page = 0;
+      taskIssue = d.member;
+    }
+    saveRoute(true);
     await load();
     const heading = $("#milestone-title");
     if (heading && view === "portfolio" && expanded === d.journey && document.activeElement === document.body) {
@@ -2889,19 +3019,27 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.hasAttribute("data-project")) {
+    view = "portfolio";
     projectName = d.project;
     expanded = "";
     resetMilestoneTasks();
     $("#project").value = projectName;
     $("#search").value = "";
-    saveRoute();
-    filter();
-    window.scrollTo(0, 0);
+    selected = "";
+    page = 0;
+    saveRoute(true);
+    await load();
+    if (view === "portfolio" && projectName === d.project) {
+      const title = $("#detail h1");
+      if (title) { title.tabIndex = -1; title.focus(); }
+      window.scrollTo(0, 0);
+    }
+    return;
   }
   if (button.hasAttribute("data-milestone")) {
     expanded = expanded === d.milestone ? "" : d.milestone;
     resetMilestoneTasks();
-    saveRoute();
+    saveRoute(true);
     button.setAttribute("aria-expanded", String(expanded === d.milestone));
     const panel = document.getElementById("milestone-detail");
     panel.innerHTML = expanded ? milestoneDetail(data.overview.plan.groups) : "";
@@ -2922,11 +3060,13 @@ document.addEventListener("click", async (e) => {
     const open = taskIssue === d.scopeIssue;
     resetMilestoneTasks();
     if (!open) taskIssue = d.scopeIssue;
+    else if (button.closest("#milestone-detail")?.querySelector("[data-window-issue]")) issueAnchor = d.scopeIssue;
     saveRoute();
     load();
   }
   if (d.scopePage !== undefined) {
     taskPage = Number(d.scopePage);
+    saveRoute();
     milestoneFolded.clear();
     load();
   }
@@ -2950,6 +3090,8 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (d.key) {
+    const fromMilestone = button.classList.contains("open-milestone-issue");
+    if (fromMilestone) tab = "Tasks";
     if (button.hasAttribute("data-cross-project")) {
       issueStatuses=[];
       mine=false;
@@ -2963,10 +3105,14 @@ document.addEventListener("click", async (e) => {
     } else {
       view = "work";
     }
-    setSelection(d.key);
+    setSelection(d.key, fromMilestone);
     drawer(false);
     window.scrollTo(0, 0);
-    load();
+    await load();
+    if (fromMilestone && view === "work" && selected === d.key) {
+      const title = $("#detail h1");
+      if (title) { title.tabIndex = -1; title.focus({preventScroll:true}); }
+    }
   }
   if (d.page) {
     page += Number(d.page);

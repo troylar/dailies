@@ -97,6 +97,67 @@ class NoteWithdrawal(unittest.TestCase):
                 self.assertNotIn("synthetic-private-note", str(replica))
                 self.assertIn("Keep this one", str(replica))
 
+    def test_withdrawal_checkpoint(self):
+        def current():
+            return json.loads(self.run_cli("withdrawal-checkpoint", "--json"))
+
+        empty = current()
+        self.assertEqual(empty["receipts"], 0)
+        self.assertIn(empty["checkpoint"], self.run_cli("withdrawal-checkpoint"))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root / "different.db")):
+            self.run_cli("plan", "A", "Different workspace")
+            unrelated = current()
+        self.assertNotEqual(empty, unrelated)
+        self.run_cli("withdraw", "A", "--note", self.uid)
+        expected = current()
+        self.assertEqual(expected["receipts"], 1)
+        self.assertEqual(set(expected), {"checkpoint", "receipts"})
+        self.assertEqual(expected, current())
+        self.assertNotIn(self.uid, str(expected))
+        self.assertNotIn("synthetic", str(expected))
+        with closing(Store(self.path, read_only=True).db) as db:
+            folder = withdrawals.directory(db)
+        out = self.root / "target.db"
+
+        def restore(pin):
+            with patch.dict(os.environ, DAILIES_DB=str(out)):
+                self.run_cli("restore", str(self.archive), "--withdrawal-checkpoint", pin)
+
+        for invalid in (empty["checkpoint"], unrelated["checkpoint"], "broken"):
+            with self.assertRaisesRegex(Error, "mismatch"):
+                restore(invalid)
+            self.assertFalse(out.exists())
+        receipt = next(folder.glob("*.receipt"))
+        contents = receipt.read_bytes()
+        receipt.write_bytes(b"invalid")
+        with self.assertRaisesRegex(Error, "receipts"):
+            current()
+        with self.assertRaisesRegex(Error, "receipts"):
+            restore(expected["checkpoint"])
+        self.assertFalse(out.exists())
+        receipt.write_bytes(contents)
+        saved = folder.rename(self.root / "away")
+        with self.assertRaisesRegex(Error, "receipts"):
+            current()
+        with self.assertRaisesRegex(Error, "mismatch"):
+            restore(expected["checkpoint"])
+        self.assertFalse(out.exists())
+        saved.rename(folder)
+        restore(expected["checkpoint"])
+        self.check(out)
+        with self.assertRaisesRegex(Error, "only to restores"):
+            recovery.snapshot(self.path, out, withdrawal_checkpoint=expected["checkpoint"])
+
+    def test_missing_decision_receipt(self):
+        uid = json.loads(self.run_cli("decision", "A", "--add", "Private choice", "--json"))["decision"]
+        self.run_cli("decision", "A", "--redact", uid)
+        self.assertEqual(json.loads(self.run_cli("withdrawal-checkpoint", "--json"))["receipts"], 1)
+        with closing(Store(self.path, read_only=True).db) as db:
+            folder = withdrawals.directory(db)
+        (folder / f"decision-{uid}.receipt").unlink()
+        with self.assertRaisesRegex(Error, "receipts"):
+            self.run_cli("withdrawal-checkpoint")
+
     def test_restore(self):
         listed = self.run_cli("withdraw", "A")
         self.assertIn(self.uid, listed)

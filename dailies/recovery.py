@@ -9,11 +9,14 @@ from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
 
-def snapshot(source, destination, *, restore=False):
+def snapshot(source, destination, *, restore=False, withdrawal_checkpoint=None):
+    require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
     if vault.selected(source) or vault.selected(destination):
         from .protected_copy import transfer
 
-        return transfer(Path(source).expanduser(), Path(destination).expanduser(), restore)
+        return transfer(
+            Path(source).expanduser(), Path(destination).expanduser(), restore, withdrawal_checkpoint
+        )
     source = Path(source).expanduser().resolve()
     require(source.is_file(), "Choose an existing Dailies database.")
     destination = Path(destination).expanduser()
@@ -43,7 +46,7 @@ def snapshot(source, destination, *, restore=False):
             )
         if restore:
             store = Store(tmp)
-            reconcile(store)
+            reconcile(store, withdrawal_checkpoint)
 
     rollouts.private_file(destination, copy)
     result = {"file": str(destination), "result": "restored" if restore else "backed up"}
@@ -52,13 +55,13 @@ def snapshot(source, destination, *, restore=False):
     return result
 
 
-def reconcile(store):
+def reconcile(store, withdrawal_checkpoint=None):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
         # SQLite integrity does not establish completeness of derived summaries.
         if not store.workspace:
             sharing.pause(store, "restore", "recovery")
-        withdrawals.reconcile(store)
+        withdrawals.reconcile(store, withdrawal_checkpoint)
         store.rebuild_summaries()
         for (project,) in store.db.execute("SELECT DISTINCT project FROM policy_rollouts").fetchall():
             state = rollouts.current(store.db, project)

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 import time
@@ -201,6 +202,14 @@ def lines(d, mode, w):
     yield title(d)
     if d.get("description"):
         yield d["description"]
+    if d.get("milestones"):
+        yield "  Milestones · tasks in this issue"
+        for group in d["milestones"]:
+            uid = group["id"] or "unassigned"
+            yield f"    {group['name']}   {group['done']} of {group['total']} done"
+            yield "    " + shlex.join(
+                ["dailies", "milestones", "show", "--milestone", uid, "--", d["project"]]
+            )
     for item in d.get("attachments", []):
         yield (
             f"  Attachment · {item['name']} · {item['bytes']} bytes · {'Unavailable' if item.get('unavailable') else item['status']} · {item['id']}"
@@ -219,6 +228,8 @@ def lines(d, mode, w):
             yield "  No recorded test, workflow or review result"
         for pr in resume["heads"]:
             yield f"  Recorded head   {pr['ref']} @ {pr['head'][:12]}"
+    if flow := d.get("workflow"):
+        yield f"  Workflow · {flow['label']} · {flow['scheme']} · {flow['revision']}"
     if d.get("roadmap"):
         yield "  " + roadmap.describe(d["roadmap"])
     if d.get("team"):
@@ -533,7 +544,7 @@ def watch(store, keys, project, active, once, user=None, attention=False, initia
     for key in keys:
         require(key in cache, "Unknown feature in this selection: " + key)
     selected = choose(cache, active, store.clock(), user)
-    if once or not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if once or sys.platform == "win32" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         if attention:
             return print_attention(selected, False, now=store.clock())
         if initial or (len(keys) == 1 and selected):

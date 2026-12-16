@@ -67,3 +67,148 @@ class Rollups(unittest.TestCase):
         self.assertIn("All planned tasks complete", self.run_cli("B"))
         self.store.write("Z", "add", "Riley", name="First")
         self.assertIn("three timed completions", self.run_cli("Z"))
+
+    def need(self, key, target):
+        self.store.write(key, "depends", "Riley", add=target, condition="Private acceptance details")
+
+    def test_parallel_paths_and_join(self):
+        self.need("C", "local:A")
+        self.need("C", "local:B")
+        self.need("D", "local:C")
+        self.need("E", "local:B")
+        for n in range(4):
+            self.store.write("E", "add", "Riley", name=f"Another task {n}")
+        with patch("dailies.dependencies.index", side_effect=AssertionError):
+            group = json.loads(self.run_cli(*"EDCBAB", "--json"))
+        order = group["order"]
+        self.assertEqual(order["first"], ["A", "B"])
+        steps = json.loads(json.dumps(order, sort_keys=True))["after"]
+        self.assertEqual(
+            {step["key"]: step["needs"] for step in steps}, {"C": ["A", "B"], "D": ["C"], "E": ["B"]}
+        )
+        sequence = [step["key"] for step in steps]
+        self.assertLess(sequence.index("C"), sequence.index("D"))
+        # E can run while C and D run. A shared prerequisite counts only once.
+        self.assertEqual(order["seconds"], [360] * 3)
+        self.assertEqual(group["serial"], [540] * 3)
+        self.assertEqual(group["parallel"], [300] * 3)
+        self.assertNotIn("Private acceptance", str(group))
+        text = self.run_cli(*"ABCDE")
+        self.assertIn("With dependencies", text)
+        self.assertIn("C after A, B", text)
+        self.assertLess(text.index("With dependencies"), text.index("Ignoring dependencies"))
+        url = "view=briefing&project=One" + "".join("&watch=" + k for k in "EDCBA")
+        self.assertEqual(web.view(self.path, url, None, False)[2]["briefing"]["watch"], group)
+        self.store.write("B", "wait", "Riley", id=4, detail="Blocked")
+        self.assertIsNone(json.loads(self.run_cli(*"ABCDE", "--json"))["order"]["seconds"])
+        self.assertIn("C after A, B", self.run_cli(*"ABCDE"))
+
+    def test_unresolved_outside_alias_cycle_and_retry(self):
+        self.store.write("Z", "plan", "Riley", title="Unplanned")
+        self.need("E", "local:Z")
+        self.assertIn("E · Unplanned prerequisite", self.run_cli("E", "Z"))
+        self.need("A", "demo/app#42")
+        self.need("B", "local:A")
+        self.assertIn("A · Unresolved", self.run_cli("A", "B"))
+        self.store.write("B", "link", "Riley", refs=["demo/app#42"])
+        self.assertIn("A · Outside watchlist", self.run_cli("A"))
+        self.assertIn("Dependency cycle", self.run_cli("B", "A"))
+        self.store.write("C", "link", "Riley", refs=["demo/app#42"])
+        self.assertIn("A · Ambiguous", self.run_cli("A", "B", "C"))
+        self.store.write("A", "depends", "Riley", remove="demo/app#42")
+        self.need("A", "demo/app#5")
+        self.need("A", "local:C")
+        self.store.write("C", "link", "Riley", refs=["demo/app#5"])
+        order = json.loads(self.run_cli("A", "B", "C", "--json"))["order"]
+        self.assertEqual(order["after"][0]["needs"], ["C"])
+        self.assertEqual(order["seconds"], [180] * 3)
+        self.store.write("C", "done", "Riley", id=4)
+        self.assertEqual(json.loads(self.run_cli("A", "B", "C", "--json"))["order"]["seconds"], [120] * 3)
+        self.store.write("A", "done", "Riley", id=4)
+        self.assertIsNone(json.loads(self.run_cli("A", "C", "--json"))["order"])
+
+    def test_qualified_links_share_one_lookup_and_each_bound_uses_its_own_path(self):
+        self.store.write("A", "link", "Riley", refs=["demo/app#7"])
+        self.store.write("B", "link", "Riley", refs=["demo/app#8"])
+        self.need("C", "demo/app#7")
+        self.need("C", "demo/app#8")
+        with patch("dailies.dependencies.index", wraps=rollup.dependencies.index) as lookup:
+            group = rollup.watch(self.store, "CBA", 600)
+        lookup.assert_called_once()
+        self.assertEqual(group["order"]["after"], [{"key": "C", "needs": ["A", "B"]}])
+        estimates = {"A": [10, 20, 90], "B": [15, 35, 50], "C": [5, 10, 20]}
+        with patch(
+            "dailies.rollup.task_eta", side_effect=lambda feature, now: ("", estimates[feature.key])
+        ):
+            group = rollup.watch(self.store, "CBA", 600)
+        self.assertEqual(group["order"]["seconds"], [20, 45, 110])
+
+    def save(self, scope, base=0):
+        from dailies import dashboards
+
+        doc = dict(version=1, title="My work", scope=scope, order="recent", widgets=["progress"])
+        dashboards.change(self.store.db, "Sam", 600, dict(op="save", id="shift", base=base, definition=doc))
+
+    @patch.dict(os.environ, DAILIES_USER="Sam")
+    def test_saved_revision_scope_and_pin(self):
+        from dailies import dashboards
+
+        self.need("C", "local:A")
+        self.save({"issues": ["A", "C"]})
+        self.save({"projects": ["One"]}, 1)
+        dashboards.change(self.store.db, "Sam", 601, dict(op="pin", id="shift", base=2, revision=1))
+        args = ["--dashboard", "shift"]
+        url = "view=views&id=shift&remaining=1"
+        with patch("dailies.storage.time.time", return_value=1000):
+            saved = json.loads(self.run_cli(*args, "--json"))
+            self.assertEqual(saved, web.view(self.path, url, None, False)[2])
+            self.assertIn("shift · layout v1", self.run_cli(*args))
+            self.assertEqual(saved["order"]["seconds"], [120] * 3)
+            self.assertEqual(saved["dashboard"], dict(id="shift", revision=1, captured=1000))
+            self.assertNotIn("Private acceptance", str(saved))
+            other = json.loads(self.run_cli(*args, "--revision", "2", "--json"))
+            self.assertEqual(other, web.view(self.path, url + "&revision=2", None, False)[2])
+            self.assertEqual([i["key"] for i in other["members"]], ["A"])
+            self.store.write("A", "done", "Riley", id=4, now=800)
+            self.assertEqual(json.loads(self.run_cli(*args, "--json"))["done"], 7)
+        with self.assertRaisesRegex(Error, "unavailable"):
+            self.run_cli(*args, "--user", "Another")
+        with self.assertRaisesRegex(Error, "revision unavailable"):
+            self.run_cli(*args, "--revision", "3")
+        with self.assertRaisesRegex(Error, "positive revision"):
+            self.run_cli(*args, "--revision", "0")
+        with self.assertRaisesRegex(Error, "Local dashboards unavailable"):
+            web.view(self.path, url, None, True)
+        for mixed in (["A", *args], ["A", "--revision", "1"], ["A", "--user", "Sam"], []):
+            with self.assertRaisesRegex(Error, "dashboard"):
+                self.run_cli(*mixed)
+
+    @patch.dict(os.environ, DAILIES_USER="Sam")
+    def test_saved_limits_and_missing_selectors(self):
+        self.save({"issues": ["A", "MISSING"]})
+        args = ["--dashboard", "shift"]
+        group = json.loads(self.run_cli(*args, "--json"))
+        self.assertEqual(group["missing"], ["MISSING"])
+        self.assertIsNone(group["serial"])
+        self.save({"projects": ["One", "Missing"]}, 1)
+        with self.assertRaisesRegex(Error, "unmatched"):
+            self.run_cli(*args)
+        url = "view=views&id=shift&remaining=1"
+        status, _, error = web.view(self.path, url, None, False)
+        self.assertEqual(status, 400)
+        self.assertIn("unmatched", error["error"])
+        for invalid in ("abc", "0", "-1", "9223372036854775808"):
+            status, _, error = web.view(self.path, url + "&revision=" + invalid, None, False)
+            self.assertEqual(status, 400)
+            self.assertIn("positive revision", error["error"])
+        self.save({"projects": ["One", "Two"]}, 2)
+        for n in range(20):
+            self.store.write(f"X-{n}", "plan", "Sam", title="New", project="Two")
+        self.assertEqual(json.loads(self.run_cli(*args, "--json"))["issues"], 25)
+        self.store.write("EXTRA", "plan", "Sam", title="Extra", project="One")
+        with patch("dailies.rollup.watch", side_effect=AssertionError):
+            with self.assertRaisesRegex(Error, "25"):
+                self.run_cli(*args)
+            status, _, error = web.view(self.path, url, None, False)
+            self.assertEqual(status, 400)
+            self.assertIn("25", error["error"])

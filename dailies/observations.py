@@ -187,9 +187,7 @@ class Observations:
 
 
 def receive(provider, phase):
-    from . import live_tools, vault
-    from .assistants import PROVIDERS
-    from .storage import Store
+    from . import vault
 
     try:
         env = os.environ
@@ -204,6 +202,10 @@ def receive(provider, phase):
         item = normalize(session or provider, phase, payload)
         if not item:
             return 0
+        from . import live_tools
+        from .providers import PROVIDERS
+        from .storage import Store
+
         if session:
             path = env["DAILIES_DB"]
             require(Path(path).is_absolute(), "Missing launcher path")

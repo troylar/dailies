@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from dailies import (
     dashboard,
+    dashboards,
     decisions,
     display,
     handoff,
@@ -162,6 +163,7 @@ def exercise():
             for i in range(12):
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
+            store.write("A-20", "depends", "test", add="local:A-0", condition="Check scope")
             store.write("A-999", "roadmap", "test", rank=100, due="2029-01-01")
             store.write("A-999", "depends", "test", add="local:A-998", condition="Approve the contract")
             revision = store.refresh(all_rows, revision)
@@ -220,6 +222,19 @@ def exercise():
                         brief = payload["briefing"]
                         assert brief["watch"]["total"] == 500 and brief["overall"]["total"] == 5000
                         assert brief["goals"][0]["total"] == 5000
+                        assert brief["watch"]["order"]["after"] == [{"key": "A-20", "needs": ["A-0"]}]
+                        # Each task has a one-second history. Active work can exceed
+                        # that range during refresh, leaving the order but no timing.
+                        watch = brief["watch"]
+                        if not active:
+                            assert watch["order"]["seconds"] == [20, 20, 20]
+                        estimates = {row["key"]: row["eta"] for row in watch["members"]}
+                        if all(estimates.values()):
+                            assert watch["order"]["seconds"] == [
+                                a + b for a, b in zip(estimates["A-0"], estimates["A-20"], strict=True)
+                            ]
+                        else:
+                            assert watch["order"]["seconds"] is None
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE
@@ -260,6 +275,31 @@ def exercise():
                     f"update median {statistics.median(timings[1:]):.1f} ms, p95 {warm_p95:.1f} ms"
                 )
             assert project.run()["milestones"][0]["active"] == 3
+            # Time all 25 watched histories independently of dashboard pagination.
+            selection = [f"A-{i}" for i in range(25)]
+            dashboards.change(
+                store.db,
+                web.local_user(),
+                store.clock(),
+                dict(
+                    op="save",
+                    id="watch",
+                    base=0,
+                    definition=dict(
+                        title="Scale sample",
+                        scope={"issues": selection},
+                        order="recent",
+                        version=1,
+                        widgets=["progress"],
+                    ),
+                ),
+            )
+            started = time.perf_counter()
+            status, _, saved = web.view(path, "view=views&id=watch&remaining=1", None, False)
+            print(f"Saved dashboard 2,500 tasks {(time.perf_counter() - started) * 1000:.1f} ms")
+            assert status == 200 and len(json.dumps(saved).encode()) < 64 * 1024
+            assert saved["issues"] == 25 and saved["total"] == 2500 and saved["done"] == 2250
+            assert saved["order"]["after"] == [{"key": "A-20", "needs": ["A-0"]}]
             assert len(display.choose(all_rows, True, time.time())) == 50
             assert len(display.choose(all_rows, True, time.time(), ["person-1"])) == 10
             for name, values in [("Write", writes), ("Read delta + 30-row window", reads)]:
