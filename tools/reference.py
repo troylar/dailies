@@ -48,6 +48,8 @@ def reference():
                         "",
                     ]
                 )
+            if name == "subscription":
+                lines.extend(["[Poll a local subscription](hooks.md#poll-a-local-subscription)", ""])
             if name == "policy":
                 lines.extend(["[Practice a rollback](policies.md) · [Run a team rollout](rollouts.md)", ""])
             if name == "backup":

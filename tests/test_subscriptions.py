@@ -1,0 +1,203 @@
+"""Pull notifications have separate permissions and do not run a local reader."""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from dailies import cli
+from dailies.storage import Store
+from dailies.tracker import Error
+
+
+class Subscriptions(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.home / "work.db"
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                HOME=str(self.home),
+                DAILIES_DB=str(self.path),
+                DAILIES_USER="Sam",
+                DAILIES_FEATURE="",
+                DAILIES_SESSION="",
+            )
+        )
+        self.store = Store(self.path)
+        self.addCleanup(self.store.db.close)
+        for key, project in [("A", "Shop"), ("B", "Other"), ("C", "Shop")]:
+            self.store.write(key, "plan", "Sam", project=project, title="Private title")
+
+    def cli(self, *args):
+        with redirect_stdout(io.StringIO()) as out:
+            cli.main(list(args))
+        return out.getvalue()
+
+    def call(self, *args):
+        return json.loads(self.cli("subscription", *args, "--json"))
+
+    def create(self, name="refresh", *args):
+        return self.call("create", name, "--project", "Shop", "--kind", "note", "--minutes", "60", *args)
+
+    def note(self, key="A"):
+        self.store.write(key, "note", "Sam", detail="Private detail")
+
+    def test_scoping_retry_and_acks(self):
+        self.note()
+        created = self.create("refresh", "--feature", "A")
+        self.assertEqual(created["scanned_through"], 4)
+        self.assertIsNone(self.call("read", "refresh")["receipt"])
+        self.note("B")
+        self.note("C")
+        self.store.write("A", "add", "Sam", name="Private task")
+        self.note()
+        page = self.call("read", "refresh")
+        (change,) = page["changes"]
+        self.assertEqual(set(change), {"schema", "id", "seq", "feature", "project", "at", "kind"})
+        self.assertEqual((change["seq"], change["feature"], change["kind"]), (8, "A", "note"))
+        self.assertNotIn("Private", str(page))
+        self.note()
+        self.assertEqual(page, self.call("read", "refresh"))
+        with self.assertRaisesRegex(Error, "receipt"):
+            self.call("ack", "refresh", "wrong")
+        self.assertEqual(self.call("status", "refresh")["scanned_through"], 4)
+        receipt = page["receipt"]
+        self.assertEqual(self.call("ack", "refresh", receipt)["scanned_through"], 8)
+        next_page = self.call("read", "refresh")
+        self.assertEqual(self.call("ack", "refresh", receipt)["scanned_through"], 8)
+        self.assertEqual(next_page["changes"][0]["seq"], 9)
+        self.call("ack", "refresh", next_page["receipt"])
+        with self.assertRaisesRegex(Error, "receipt"):
+            self.call("ack", "refresh", receipt)
+        self.assertEqual(self.store.latest_sequence(), 9)
+
+    def test_concurrent_read_and_revoke(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+
+        from dailies import subscriptions
+
+        self.create()
+        self.create("another")
+        self.note()
+
+        def read(_):
+            store = Store(self.path)
+            with closing(store.db):
+                return subscriptions.apply(store, "Reader", "read", name="refresh")
+
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(read, [1, 2])
+        self.assertEqual(first, second)
+        token = first["receipt"]
+        self.assertNotIn("Sam", str(first))
+        self.assertNotEqual(token, self.call("read", "another")["receipt"])
+        with self.assertRaisesRegex(Error, "receipt"):
+            self.call("ack", "another", token)
+        stop = json.loads(self.cli("sharing", "pause", "--json"))["reference"]
+        self.assertIn("Publication paused", self.cli("subscription", "status", "refresh"))
+        for args in [("read", "refresh"), ("ack", "refresh", token)]:
+            with self.assertRaisesRegex(Error, "paused"):
+                self.call(*args)
+        self.assertEqual(self.call("revoke", "refresh")["revoked_by"], "Sam")
+        self.cli("sharing", "resume", stop)
+        with self.assertRaisesRegex(Error, "revoked"):
+            self.call("revoke", "refresh")
+        for args in [("read", "refresh"), ("ack", "refresh", token)]:
+            with self.assertRaisesRegex(Error, "unavailable"):
+                self.call(*args)
+        with self.assertRaisesRegex(Error, "already used"):
+            self.create()
+        self.assertIn("After processing", self.cli("subscription", "read", "another"))
+
+    def test_restore_invalidates_old_grant(self):
+        self.create()
+        self.note()
+        token = self.call("read", "refresh")["receipt"]
+        snapshot = self.home / "copy.db"
+        self.cli("backup", str(snapshot))
+        self.call("revoke", "refresh")
+        with patch.dict(os.environ, DAILIES_DB=str(self.home / "new.db")):
+            self.cli("restore", str(snapshot))
+            hold = json.loads(self.cli("sharing", "status", "--json"))["pauses"][0]["id"]
+            self.cli("sharing", "resume", hold)
+            self.assertEqual(self.call("status", "refresh")["status"], "restored")
+            with self.assertRaisesRegex(Error, "unavailable"):
+                self.call("ack", "refresh", token)
+            with self.assertRaisesRegex(Error, "unavailable"):
+                self.call("read", "refresh")
+            self.create("new")
+            self.assertIn("Caught up", self.cli("subscription", "read", "new"))
+
+    def test_expiry_and_scope(self):
+        from dailies import subscriptions
+
+        with self.assertRaisesRegex(Error, "Unknown subscription"):
+            self.call("status", "missing")
+        with self.assertRaisesRegex(Error, "lifetime"):
+            self.create("test", "--minutes", "0")
+        with self.assertRaisesRegex(Error, "labels"):
+            self.create("A" * 129)
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="session", DAILIES_FEATURE="A"),
+            self.assertRaisesRegex(Error, "outside"),
+        ):
+            self.create()
+        with (
+            patch("dailies.cli.vault.selected", return_value=True),
+            self.assertRaisesRegex(Error, "protected"),
+        ):
+            self.create()
+        item = self.create()
+        self.note()
+        with patch.object(self.store, "clock", return_value=item["expires"]):
+            with self.assertRaisesRegex(Error, "unavailable"):
+                subscriptions.apply(self.store, "Sam", "read", name="refresh")
+        with (
+            patch.object(self.store, "clock", side_effect=[item["expires"] - 1, item["expires"]]),
+            self.assertRaisesRegex(Error, "expired during"),
+        ):
+            subscriptions.apply(self.store, "Sam", "read", name="refresh")
+        self.assertFalse(self.call("status", "refresh")["pending"])
+
+    def test_changed_page(self):
+        self.create()
+        self.note()
+        token = self.call("read", "refresh")["receipt"]
+        with self.store.db as db:
+            db.execute("UPDATE events SET event=json_set(event,'$.at',5) WHERE seq=4")
+        with self.assertRaisesRegex(Error, "changed"):
+            self.call("ack", "refresh", token)
+        self.assertEqual(self.call("status", "refresh")["scanned_through"], 3)
+
+    def test_paged_inventory_and_filtered_scan(self):
+        from dailies import subscriptions
+
+        self.assertIn("No subscriptions", self.cli("subscription", "list"))
+        for i in range(51):
+            subscriptions.apply(
+                self.store,
+                "Sam",
+                "create",
+                name=f"reader-{i:02}",
+                project="Shop",
+                kind=["note"],
+                minutes=10,
+            )
+        self.assertIn("Continue after reader-49", self.cli("subscription", "list"))
+        last = self.call("list", "--after", "reader-49")
+        self.assertFalse(last["more"])
+        self.assertEqual([e["name"] for e in last["items"]], ["reader-50"])
+        self.note("B")
+        self.note()
+        with patch.object(subscriptions, "PAGE", 1):
+            filtered = self.call("read", "reader-50")
+            self.assertEqual(filtered["changes"], [])
+            self.assertEqual(filtered["through"], 4)
+            self.call("ack", "reader-50", filtered["receipt"])
+            self.assertEqual(self.call("read", "reader-50")["changes"][0]["seq"], 5)

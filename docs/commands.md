@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 99 commands with `dailies` or `python -m dailies`.
+Use these 100 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -915,6 +915,16 @@ Inspect the last scanned sequence for a named hook.
 ```text
 dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] name
 ```
+
+### subscription
+
+Manage local pull subscriptions for project changes.
+
+```text
+dailies subscription [-h] {create,list,status,read,ack,revoke} ...
+```
+
+[Poll a local subscription](hooks.md#poll-a-local-subscription)
 
 ### record
 
