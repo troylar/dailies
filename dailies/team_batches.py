@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import stat
 import time
 from contextlib import closing
 from pathlib import Path
@@ -204,7 +205,7 @@ def advance(db, scope, cursor, dispute):
 
 
 class FolderMissing(Error):
-    """The selected directory disappeared before enumeration."""
+    """The selected directory became unavailable during enumeration."""
 
 
 def _folders(folder):
@@ -215,15 +216,29 @@ def _folders(folder):
     return paths
 
 
+def _identity(directory: Path) -> tuple[int, int]:
+    info = directory.lstat()
+    require(stat.S_ISDIR(info.st_mode), "Select a local exchange directory.")
+    return info.st_dev, info.st_ino
+
+
 def candidates(folder):
+    # Consumers read each file before resuming iteration. Check even the first
+    # directory again after the final read, before returning a usable scan.
+    directories = _folders(folder)
+    try:
+        original = tuple(map(_identity, directories))
+        yield from _entries(directories)
+        if original != tuple(map(_identity, directories)):
+            raise FolderMissing("Exchange folder replaced. Retry the full scan.")
+    except FileNotFoundError as exc:
+        raise FolderMissing("Exchange folder unavailable.") from exc
+
+
+def _entries(directories):
     count = 0
-    for directory in _folders(folder):
-        require(not directory.is_symlink(), "Select a local exchange directory.")
-        try:
-            listing = os.scandir(directory)
-        except FileNotFoundError as exc:
-            raise FolderMissing("Exchange folder unavailable.") from exc
-        with listing as entries:
+    for directory in directories:
+        with os.scandir(directory) as entries:
             for entry in entries:
                 count += 1
                 require(

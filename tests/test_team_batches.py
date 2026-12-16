@@ -586,6 +586,34 @@ class Batches(unittest.TestCase):
         with self.assertRaisesRegex(Error, "eight"):
             team_batches.signature([first] * 9)
 
+    def test_folder_lost_or_replaced_mid_scan_keeps_cursor(self):
+        first, second = self.root / "east", self.root / "west"
+        for folder, batch in ((first, self.one), (second, self.two)):
+            folder.mkdir()
+            (folder / "progress-copy.json").write_bytes(self.seal(batch))
+        read = team_batches.team.read_regular
+        for replace in (False, True):
+            hidden = self.root / "hidden"
+
+            def interrupt(path, limit, hidden=hidden, replace=replace):
+                if path.parent == second:
+                    second.rename(hidden)
+                    if replace:
+                        second.mkdir()
+                return read(path, limit)
+
+            with (
+                patch.object(team_batches.team, "read_regular", side_effect=interrupt),
+                self.assertRaises(team_batches.FolderMissing),
+            ):
+                team_batches.receive(self.db, self.grant, self.receiver, folder=(first, second))
+            self.assertEqual(team_batches.receive(self.db, self.grant, self.receiver)["cursor"], 0)
+            if replace:
+                second.rmdir()
+            hidden.rename(second)
+        result = team_batches.receive(self.db, self.grant, self.receiver, folder=(first, second))
+        self.assertEqual(result["advanced"], 2)
+
     def test_folder_bounds_and_changed_grant_rollback(self):
         folder = self.root / "exchange"
         folder.mkdir()
