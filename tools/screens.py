@@ -293,6 +293,7 @@ WITHDRAWAL = [
     dict(hook="Project journal", status="pending", attempted=1733213100),
     dict(hook="Review queue", status="filtered", attempted=1733213100),
     dict(hook="Team archive", status="hook accepted", attempted=1733213100),
+    dict(hook="Earlier integration", status="unconfirmed", attempted=None),
 ]
 
 

@@ -35,6 +35,8 @@ def tables(db):
         team_batches.publisher_tables(db)
     if "sharing_pauses" in names:
         sharing.ensure_table(db)
+    if "hook_acceptances" in names:
+        hook_scope.ensure_acceptances(db)
     if "hook_notes" in names:
         hook_scope.ensure_table(db)
     if "file_blobs" in names:

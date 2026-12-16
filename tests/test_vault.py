@@ -303,6 +303,7 @@ class Vault(unittest.TestCase):
             with old.db:
                 sharing.pause(old, "incident", "Sam")
             hook_scope.ensure_table(old.db)
+            hook_scope.ensure_acceptances(old.db)
             live_tools.ensure_tables(old.db)
             live_tools.ensure_receipts(old.db)
             with self.assertRaisesRegex(Error, "offline"):

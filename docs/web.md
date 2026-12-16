@@ -383,7 +383,7 @@ In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This rea
 
 ![Withdrawal delivery showing a pending hook, a filtered subscription and an accepted withdrawal](images/web-withdrawal.png)
 
-**Filtered** needs follow-up even if the hook has processed more recent work. **Hook accepted** means the process reported success. Confirm deletion separately with the recipient. See [how the delivery report works](hooks.md#check-withdrawal-delivery) for limitations and the matching CLI command.
+**Unconfirmed** means the hook advanced without a receipt for this withdrawal. Check with the recipient, especially for older deliveries. **Filtered** needs follow-up even if the hook has processed more recent work. **Hook accepted** means the process reported success. Confirm deletion separately with the recipient. See [how the delivery report works](hooks.md#check-withdrawal-delivery) for limitations and the matching CLI command.
 
 ### Publication paused
 

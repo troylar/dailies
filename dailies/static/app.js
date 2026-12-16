@@ -1587,12 +1587,14 @@ function withdrawalStatus(key, note, trigger) {
       const rows = recipients.map(r => {
         const filtered = r.status === "filtered";
         const sent = r.status === "hook accepted";
-        const hint = filtered ? "Record events excluded. Contact the recipient." :
+        const uncertain = r.status === "unconfirmed";
+        const hint = uncertain ? "No receipt for this withdrawal. Confirm with the recipient." :
+          filtered ? "Subscription excludes this withdrawal. Contact the recipient." :
           sent ? "Check removal with the recipient." : "Check the receiver and retry when authorized.";
         const when = r.attempted == null ? "Earlier delivery possible" :
           "First send attempt · " + date(r.attempted) + " · " + time(r.attempted);
         return `<li><div><strong>${esc(r.hook)}</strong>
-          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : "Pending"}</b></div>
+          <b class="${sent ? "accepted" : ""}">${filtered ? "Filtered" : sent ? "Hook accepted" : uncertain ? "Unconfirmed" : "Pending"}</b></div>
           <small>${esc(when)}</small><span>${hint}</span></li>`;
       }).join("");
       if (summary.textContent !== message) summary.textContent = message;

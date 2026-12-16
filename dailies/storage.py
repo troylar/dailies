@@ -13,6 +13,7 @@ from . import (
     dependencies,
     file_limits,
     hierarchy,
+    hook_scope,
     privacy,
     roadmap,
     rollouts,
@@ -506,14 +507,19 @@ class Store:
         source = self.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         rows = self.db.execute(
             """
-            SELECT e.seq,e.feature,s.project,e.event
-            FROM events e JOIN summaries s ON s.feature=e.feature
+            SELECT e.seq,e.feature,(
+                SELECT CASE WHEN json_extract(event,'$.kind')='plan'
+                            THEN json_extract(event,'$.project') END
+                FROM events WHERE feature=e.feature ORDER BY seq LIMIT 1
+            ),e.event
+            FROM events e
             WHERE e.seq>? ORDER BY e.seq LIMIT ?
             """,
             (after, limit),
         )
         batch = []
         for seq, key, project, raw in rows:
+            require(project, "Issue plan unavailable. Review the workspace history before delivery.")
             event = json.loads(raw)
             if event.get("shift"):
                 event["payload"] = {"operation": event["payload"]["operation"]}
@@ -547,9 +553,15 @@ class Store:
             )
             return seq
 
-    def acknowledge(self, name: str, after: int, seq: int) -> None:
+    def acknowledge(self, name: str, after: int, seq: int, *, accepted: tuple[int, ...] = ()) -> None:
         with self.db:
             update = self.db.execute(
                 "UPDATE hook_cursors SET seq=? WHERE name=? AND seq=?", (seq, name, after)
             )
             require(update.rowcount == 1, "Hook checkpoint changed. Run only one worker per name.")
+            if accepted:
+                hook_scope.ensure_acceptances(self.db)
+                self.db.executemany(
+                    "INSERT INTO hook_acceptances(seq,name) VALUES(?,?)",
+                    [(position, name) for position in accepted],
+                )

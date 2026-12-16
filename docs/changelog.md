@@ -410,7 +410,7 @@ Open a withdrawn note’s delivery status from the timeline. Follow named hooks 
 
 ### Withdrawal delivery
 
-Check which named hooks may have received a note, which still need the withdrawal and which filters skip it.
+Withdrawal delivery follows the original project. A checkpoint without a receipt now shows as unconfirmed.
 
 `dailies withdraw --help`
 
