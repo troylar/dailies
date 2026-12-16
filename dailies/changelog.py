@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev40",
+        date="2026-12-16",
+        status="Preview",
+        title="Check archive holds before review",
+        issues={"Archive holds": 430},
+        changes=[
+            (
+                "Archive holds",
+                "Preview signed schedules, protect overlapping holds and check the decision history before owner review. The exercise never deletes records.",
+                "python -B -m unittest tests.test_retention",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev39",
         date="2026-12-16",
         status="Preview",

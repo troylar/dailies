@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev40 · Preview
+
+**Check archive holds before review** · 2026-12-16
+
+### Archive holds
+
+Preview signed schedules, protect overlapping holds and check the decision history before owner review. The exercise never deletes records.
+
+`python -B -m unittest tests.test_retention`
+
+[Review archive holds](docs/pilot.md#review-archive-holds) · [#430](https://github.com/troylar/dailies/issues/430)
+
 ## 0.5.1.dev39 · Preview
 
 **Verify encrypted archive receipts** · 2026-12-16

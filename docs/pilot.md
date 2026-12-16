@@ -211,3 +211,69 @@ signatures, conflicts and SQLite overhead. A receipt proves acceptance of
 bytes. It cannot prove continued retention or detect a rollback of the whole
 archive by itself. Keep receipts and recovery keys separately. This component
 does not run a service, enforce holds, authorize deletion or export any data.
+
+### Review archive holds
+
+Run `python -B -m unittest tests.test_retention` from the source checkout
+with the encrypted-team extra. The local Python preview evaluates one stream
+at a time. Keep records with different obligations in separate streams.
+It makes no tenant changes and has no disposal operation.
+
+Use a dedicated trusted archive connection with the custody tables above.
+Call `retention.initialize(db)` once to add the decision history.
+Pin two **different** raw ML-DSA-65 public keys independently of the database.
+The archive signs receipts. The records owner signs schedule changes.
+
+The following example assumes an existing archive containing one synthetic
+record, an authorized test owner key and an independently known empty decision
+history. The dates and duration only illustrate the calculation.
+
+```python
+import json
+from datetime import date
+from dailies import retention
+
+stream = retention.Stream("vault", "alpha", archive_public, owner_public)
+rule = retention.Schedule(
+    policy="demo-v1",
+    jurisdiction="demo",
+    classification="release",
+    expected=1,
+    closed=date(2024, 2, 28),
+    days=2,
+    place=("audit", "dispute"),
+)
+proposal = stream.preview(db, None, rule)
+print(json.loads(proposal.body))
+```
+
+Inspect the scope, previous digest, revision, dates, releases and resulting
+holds. After the records owner approves that exact preview, use the signature
+and keep the returned decision digest outside the archive.
+
+```python
+signature = proposal.sign(owner_key)
+current = stream.apply(db, None, rule, signature)
+print(stream.audit(db, current))
+print(stream.review(db, current, date(2024, 3, 1)))
+```
+
+For the next decision, pass the independently confirmed latest digest in
+place of `None` to both preview and apply. Set `place=()` and
+`release=("audit",)` to leave the dispute hold in force. Up to 128 opaque
+hold labels may be active. Avoid names, personal data and case details.
+Decision metadata and signatures are visible in the archive.
+
+- Reapplying the same decision is safe. Refresh after a competing change.
+- Closure plus the configured calendar days sets the review date. A later
+  schedule cannot reduce the existing date or expected count. Reopening
+  suspends review until the owner signs a new decision. Missing classification
+  or closure also requires retention.
+- Review verifies the decision history and the signed records in one read
+  snapshot. Treat an error, stale checkpoint, gap or conflict as a reason to
+  preserve records. Confirm the latest checkpoint with the owner after any
+  restore. A stale database paired with an equally stale checkpoint can hide
+  later holds.
+- **Needs owner review** authorizes no deletion. Recheck before acting.
+  Tenant enforcement, evidence across replicas, authenticated operator roles,
+  clock management and independent checkpoint distribution remain separate.

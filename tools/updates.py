@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Archive holds": ("Review archive holds", "pilot.md#review-archive-holds"),
         "Archive receipts": ("Verify an archive receipt", "pilot.md#verify-an-archive-receipt"),
         "Encrypted pipe": ("Connect a process pipe", "team-dashboard.md#connect-a-process-pipe"),
         "Review activity": ("Catch up on a release", "milestones.md#catch-up-on-a-release"),

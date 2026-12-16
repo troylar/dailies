@@ -135,6 +135,12 @@ def recover(db: sqlite3.Connection, authority: bytes, archive: str, stream: str,
     """Verify one read snapshot. Never return a partially reconstructed history."""
     _check(archive, stream, expected)
     require(not db.in_transaction, "Custody requires an idle archive connection.")
+    return _recover_snapshot(db, authority, archive, stream, expected)
+
+
+def _recover_snapshot(
+    db: sqlite3.Connection, authority: bytes, archive: str, stream: str, expected: int
+) -> Recovery:
     records = {}
     conflicts = []
     total = 0
