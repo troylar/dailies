@@ -19,6 +19,17 @@ All three steps use one temporary workspace.
 These rows describe test scope. Check CI for the actual candidate commit.
 Keep production acceptance and support commitments with your pilot owner.
 
+### What happens if a local attachment save stops?
+
+Each CI publisher uses a disposable database to interrupt a replacement after
+staging its history, before commit. On reopen, the original must still be current.
+The check compares the stored bytes, revision records and event history, then
+retries and exits immediately after commit. A second reopen must show exactly
+one replacement and its original parent. Both revisions must be readable.
+
+This covers abrupt process exit on local storage. Power loss, interrupted file
+exports, synced folders and incoming team files remain outside this check.
+
 ## 1. Leave a decision for the next shift
 
 The first shift has finished the copy change. The next person must verify it.
