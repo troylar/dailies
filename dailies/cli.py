@@ -306,7 +306,12 @@ Start here
     receive.add_argument("--recipient-key", type=clean, required=True)
     delivery = receive.add_mutually_exclusive_group()
     delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
-    delivery.add_argument("--folder", type=clean, help="Scan completed progress batches in one folder")
+    delivery.add_argument(
+        "--folder",
+        action="append",
+        type=clean,
+        help="Scan progress batches together (repeat for up to 8 folders)",
+    )
     receive.add_argument(
         "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
     )

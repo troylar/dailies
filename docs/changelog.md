@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev26 · Preview
+
+**Receive progress from multiple folders** · 2026-12-16
+
+### Progress folders
+
+Scan up to eight selected folders together. Mirrored copies advance progress once.
+
+`dailies team-receive --help`
+
+[Receive from multiple folders](team-dashboard.md#receive-from-multiple-folders) · [#392](https://github.com/troylar/dailies/issues/392)
+
 ## 0.5.1.dev25 · Preview
 
 **Keep partial exports out of the destination** · 2026-12-16

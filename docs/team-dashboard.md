@@ -1046,6 +1046,31 @@ updated. Restoring a database requires obtaining the latest grant separately.
 Device enrollment, automatic acknowledgements, verified compaction, independent
 protocol review and cross-platform qualification remain open.
 
+### Receive from multiple folders
+
+If two sync services carry the same publisher's updates, select both local
+folders in one scan. Use the same receiver grant and recipient key.
+
+```bash
+dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./east --folder ./west --json
+```
+
+Choose up to eight distinct folders. Keep the receiving workspace, grant and
+key outside all of them. The entry and byte limits above apply to the combined
+scan. Each folder contributes only its immediate batch files. Nothing is written
+to either folder. Dailies does not contact a sync provider.
+
+For example, if east contains revisions 1 and 2 and west contains another
+copy of 2, a new receiver reports three verified files and advances twice.
+Different authenticated contents for revision 2 stop the accepted history at 1.
+The filenames can be identical across folders.
+
+Add `--follow` to monitor the set. If any selected folder is missing, the
+watch reports **offline** and retries the whole set. A one-time scan fails.
+No new batches from that partial scan are applied. Local membership and
+retirement decisions still apply. A folder present on disk does not establish
+that its sync service is online.
+
 ### Follow a progress folder
 
 Run this in the receiving terminal with the same protected workspace and local

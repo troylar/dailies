@@ -549,6 +549,43 @@ class Batches(unittest.TestCase):
         result = scan()
         self.assertEqual((result["dispute"], result["cursor"], result["observations"]), (2, 1, 1))
 
+    def test_combined_folders_share_limits_and_reconcile_once(self):
+        first, second = self.root / "first", self.root / "second"
+        first.mkdir()
+        left, right = (folder / "progress-copy.json" for folder in (first, second))
+        left.write_bytes(self.seal(self.two))
+
+        def scan():
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=(first, second))
+
+        with self.assertRaises(team_batches.FolderMissing):
+            scan()
+        self.assertEqual(team_batches.receive(self.db, self.grant, self.receiver)["cursor"], 0)
+        second.mkdir()
+        right.write_bytes(self.seal(self.one))
+        (second / "progress-mirror.json").write_bytes(left.read_bytes())
+        self.assertEqual(len(team_batches.signature([first, second])), 3)
+        with (
+            patch.object(team_batches, "MAX_SCAN_BYTES", max(left.stat().st_size, right.stat().st_size)),
+            self.assertRaisesRegex(Error, "64 MiB"),
+        ):
+            scan()
+        with (
+            patch.object(team_batches, "MAX_BATCHES", 1),
+            self.assertRaisesRegex(Error, "directory entries"),
+        ):
+            scan()
+        result = scan()
+        self.assertEqual((result["verified"], result["advanced"], result["observations"]), (3, 2, 2))
+        self.assertEqual(scan()["advanced"], 0)
+        left.write_bytes(self.seal(self.batch(2, self.one, done=0)))
+        result = scan()
+        self.assertEqual((result["dispute"], result["cursor"]), (2, 1))
+        with self.assertRaisesRegex(Error, "distinct"):
+            team_batches.signature([first, first])
+        with self.assertRaisesRegex(Error, "eight"):
+            team_batches.signature([first] * 9)
+
     def test_folder_bounds_and_changed_grant_rollback(self):
         folder = self.root / "exchange"
         folder.mkdir()
@@ -644,7 +681,17 @@ class Batches(unittest.TestCase):
             receipt = json.loads(result.getvalue())
             self.assertEqual((receipt["verified"], receipt["advanced"], receipt["cursor"]), (1, 1, 2))
 
-            watch = [*args, "--folder", str(folder), "--follow"]
+            other = self.root / "mirror"
+            other.mkdir()
+            (other / "progress-next.json").write_bytes(self.seal(self.two))
+            combined = [*args, "--folder", str(other), "--folder", str(folder)]
+            with redirect_stdout(io.StringIO()) as result:
+                self.assertEqual(cli.main(combined), 0)
+            receipt = json.loads(result.getvalue())
+            self.assertEqual((receipt["verified"], receipt["advanced"]), (2, 0))
+            with self.assertRaisesRegex(Error, "receiver state"):
+                cli.main([*combined, "--folder", str(self.root)])
+            watch = [*combined, "--follow"]
             with self.assertRaisesRegex(Error, "requires --folder"):
                 cli.main([*args, "--follow"])
             with self.assertRaisesRegex(Error, "requires --follow"):

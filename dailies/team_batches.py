@@ -207,19 +207,31 @@ class FolderMissing(Error):
     """The selected directory disappeared before enumeration."""
 
 
+def _folders(folder):
+    values = folder if isinstance(folder, (list, tuple)) else (folder,)
+    require(1 <= len(values) <= 8, "Select one to eight exchange folders.")
+    paths = tuple(Path(value).expanduser() for value in values)
+    require(len({path.resolve() for path in paths}) == len(paths), "Select distinct exchange folders.")
+    return paths
+
+
 def candidates(folder):
-    require(not folder.is_symlink(), "Select a local exchange directory.")
-    try:
-        listing = os.scandir(folder)
-    except FileNotFoundError as exc:
-        raise FolderMissing("Exchange folder unavailable.") from exc
-    with listing as entries:
-        for index, entry in enumerate(entries, start=1):
-            require(
-                index <= 2 * MAX_BATCHES, "Too many directory entries. Select a smaller exchange folder."
-            )
-            if entry.name.startswith("progress-") and entry.name.endswith(".json"):
-                yield entry
+    count = 0
+    for directory in _folders(folder):
+        require(not directory.is_symlink(), "Select a local exchange directory.")
+        try:
+            listing = os.scandir(directory)
+        except FileNotFoundError as exc:
+            raise FolderMissing("Exchange folder unavailable.") from exc
+        with listing as entries:
+            for entry in entries:
+                count += 1
+                require(
+                    count <= 2 * MAX_BATCHES,
+                    "Too many directory entries. Select a smaller exchange folder.",
+                )
+                if entry.name.startswith("progress-") and entry.name.endswith(".json"):
+                    yield entry
 
 
 def signature(folder):
@@ -229,7 +241,7 @@ def signature(folder):
             info = entry.stat(follow_symlinks=False)
         except FileNotFoundError:
             continue
-        files[entry.name] = (
+        files[entry.path] = (
             info.st_dev,
             info.st_ino,
             info.st_size,
@@ -358,9 +370,8 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
 def command(path, grant, recipient_key, file=None, folder=None, *, expected=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
-    directory = Path(folder).expanduser() if folder else None
-    if file or directory:
-        shared = Path(file).expanduser().parent if file else directory
+    directory = _folders(folder) if folder is not None else None
+    for shared in (Path(file).expanduser().parent,) if file else directory or ():
         for private in (workspace, authority, key):
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     trusted = team.read_regular(authority, team.MAX_TRUST)
@@ -380,12 +391,13 @@ def follow(path, grant, recipient_key, folder, interval):
     """Use metadata for scheduling only. Every delivery goes through command()."""
     require(folder, "--follow requires --folder.")
     require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
-    directory = Path(folder).expanduser()
+    directory = _folders(folder)
     authority = Path(grant).expanduser()
     key = Path(recipient_key).expanduser()
     require(vault.selected(path), "Select an existing protected receiving workspace.")
-    for private in (Path(path).expanduser(), authority, key):
-        team.outside_shared(private, directory, "Keep receiver state outside the batch folder.")
+    for shared in directory:
+        for private in (Path(path).expanduser(), authority, key):
+            team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     trusted = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(trusted.decode())
     contract(local)

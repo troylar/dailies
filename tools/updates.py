@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Progress folders": (
+            "Receive from multiple folders",
+            "team-dashboard.md#receive-from-multiple-folders",
+        ),
         "Local exports": ("Export a local revision", "web.md#export-a-local-revision"),
         "Partial dependencies": ("Overlap part of an issue", "web.md#overlap-part-of-an-issue"),
         "Handoff scope": ("Review a changed handoff", "hierarchy.md#review-a-changed-handoff"),

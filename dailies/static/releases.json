@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev26",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Receive progress from multiple folders",
+    "issues": {
+      "Progress folders": 392
+    },
+    "changes": [
+      [
+        "Progress folders",
+        "Scan up to eight selected folders together. Mirrored copies advance progress once.",
+        "dailies team-receive --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev25",
     "date": "2026-12-16",
     "status": "Preview",
