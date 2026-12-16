@@ -48,11 +48,11 @@ class Shift(unittest.TestCase):
         flags = ["--receipt", prev["receipt"]] if prev else []
         return json.loads(self.command(op, "--user", user, "--json", *flags, *args))["current"]
 
-    def request(self, mode="verify"):
+    def request(self, mode="verify", previous=None):
         return self.step(
             "request",
             "Sam",
-            None,
+            previous,
             "--mode",
             mode,
             "--to",
@@ -210,6 +210,47 @@ class Shift(unittest.TestCase):
         data = web.view(self.path, "view=handoff&key=A", None, False)[2]
         self.assertEqual(data["shift"]["current"], end)
         self.assertNotIn("Checked again", data["text"])
+
+    def test_dependency_pin_encoding(self):
+        edges = {"local:API": "Confirm response"}
+        event = dict(dependency=True, payload=edges)
+        doc = dict(events=4, milestone_revision=0)
+        legacy = handoff.token("A", doc, edges)
+        self.assertEqual(handoff.token("A", doc, handoff.plan_requirements([event])), legacy)
+        pins = {legacy}
+        for task in (1, 2):
+            scoped = dict(event, dependency_tasks={"local:API": [task]})
+            pins.add(handoff.token("A", doc, handoff.plan_requirements([scoped])))
+        self.assertEqual(len(pins), 3)
+
+    def test_task_selection_invalidates_shift(self):
+        ref = "owner/repo#1"
+        self.write("add", name="Sign in")
+        self.write("add", name="Sign out")
+        self.write("depends", add=ref, condition="Private requirement", tasks=[1])
+        first = self.request()
+        seen = self.step("receive", "Maya", first)
+        self.write("depends", set_tasks=ref, tasks=[2])
+        pin = first["pin"]
+        report = web.view(self.path, "view=handoff&key=A&pin=" + pin, None, False)[2]
+        self.assertIn("Dependencies changed", str(report["comparison"]))
+        self.assertNotIn("Private requirement", str(report))
+        seq = self.store.latest_sequence()
+        for candidate in (pin, self.pin()):
+            with self.assertRaises(Error):
+                self.step("accept", "Maya", seen, "--pin", candidate)
+        self.assertEqual(self.store.latest_sequence(), seq)
+        cancelled = self.step("cancel", "Sam", seen)
+        renewed = self.request(previous=cancelled)
+        receipt = self.step("receive", "Maya", renewed)
+        accepted = self.step("accept", "Maya", receipt, "--pin", renewed["pin"])
+        back = self.step("return", "Maya", accepted, "--message", "Verified", "--pin", self.pin())
+        self.write("depends", set_tasks=ref, whole_issue=True)
+        for candidate in (back["pin"], self.pin()):
+            with self.assertRaises(Error):
+                self.step("ack", "Sam", back, "--pin", candidate)
+        revised = self.step("return", "Maya", back, "--message", "Verified both", "--pin", self.pin())
+        self.step("ack", "Sam", revised, "--pin", revised["pin"])
 
     def test_drift(self):
         first = self.request("transfer")

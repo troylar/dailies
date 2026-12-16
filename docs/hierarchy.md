@@ -119,3 +119,9 @@ In **Hierarchy**, open MOBILE → **Depends on** or API → **Blocks**. Look for
 With `--json`, inspect `requirements[].tasks` on entries in `needs` or `impact.items` when present. An empty task list means the whole issue. If two tracker references resolve to the same issue, each keeps its own condition and selection. For indirect paths, tasks refer to the requirement on the displayed link to `via`.
 
 Task selections stay local and are excluded from team snapshots. Use the same preview for all writers to a local store. Older versions can omit the selection when rewriting summaries or editing dependencies.
+
+### Review a changed handoff
+
+If Sam asks Maya to verify task 1, then moves the API requirement to task 2, the handoff comparison shows **Dependencies changed**. Maya must review the revised scope. A new pin alone cannot authorize the old request. Sam can cancel the open request and use the cancellation receipt to request verification again. If the scope changes after Maya returns the work, Maya must return it again before Sam acknowledges it.
+
+Pins without task selections keep their original format. If you used the experimental dev22 build to pin a plan with a task selection, renew that handoff under dev23. The old pin did not identify the selected tasks.

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev23 · Preview
+
+**Review changed tasks before accepting a handoff** · 2026-12-16
+
+### Handoff scope
+
+Changing the tasks linked to a requirement now prompts a fresh review before acceptance or acknowledgment.
+
+`dailies handoff --help`
+
+[Review a changed handoff](hierarchy.md#review-a-changed-handoff) · [#384](https://github.com/troylar/dailies/issues/384)
+
 ## 0.5.1.dev22 · Preview
 
 **See which tasks need an upstream issue** · 2026-12-16

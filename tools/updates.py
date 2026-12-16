@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Handoff scope": ("Review a changed handoff", "hierarchy.md#review-a-changed-handoff"),
         "Task dependencies": ("Link tasks to a requirement", "hierarchy.md#link-tasks-to-a-requirement"),
         "Backlog reminders": ("Review a large backlog", "web.md#review-a-large-backlog"),
         "Assistant callbacks": (

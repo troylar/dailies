@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev23",
+        date="2026-12-16",
+        status="Preview",
+        title="Review changed tasks before accepting a handoff",
+        issues={"Handoff scope": 384},
+        changes=[
+            (
+                "Handoff scope",
+                "Changing the tasks linked to a requirement now prompts a fresh review before acceptance or acknowledgment.",
+                "dailies handoff --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev22",
         date="2026-12-16",
         status="Preview",
