@@ -2019,6 +2019,28 @@ body:has(#releases[open]) { overflow: hidden; }
 }
 
 .live-tools { margin-block: 1.5rem; }
+.live-tools details { border-bottom: 1px solid var(--line); }
+.live-tools summary { cursor: pointer; padding: .75rem 0; }
+.live-tools summary::marker { color: var(--tone-live); }
+.live-tools summary:hover { background: var(--hover); }
+.live-tools .tool-summary {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  width: calc(100% - 1.6rem);
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.tool-summary strong { color: var(--ink); font-size: 1rem; }
+.tool-summary b { color: var(--tone-warn); }
+.tool-summary .tool-running { display: inline-flex; align-items: center; gap: .4rem; color: var(--tone-live); }
+.tool-summary .tool-count { margin-left: auto; }
+.live-tools .quiet { font-size: .85rem; margin: .65rem 0; }
+.live-tools ul { max-height: 19rem; overflow: auto; }
+.live-tools li { font-size: .9rem; }
+.live-tools li [data-live-start] { margin-left: auto; }
 .live-tools h2 { font-size: 1rem; }
 .live-tools ul { list-style: none; margin: 0; padding: 0; }
 .live-tools li {

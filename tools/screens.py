@@ -429,6 +429,34 @@ def check_receipt_and_note(page, sample):
         assert ratio >= 4.5, (scheme, ratio)
 
 
+def check_agent_groups(page):
+    """An unlinked burst must leave space for the workflow timeline."""
+    page.evaluate("""() => {
+        const base = {provider:"Claude Code", scope:"session1", name:"Shell",
+          outcome:"finished", started:data.now-20, finished:data.now-19};
+        const calls = Array.from({length:98}, () => base);
+        calls.push({...base, outcome:"failed"}, {...base, outcome:"running", finished:null});
+        document.querySelector(".activity-ledger").insertAdjacentHTML("beforebegin",
+          liveTools([...calls, {...base, issue:"APP-1"}, {...base, provider:"Codex"},
+            {...base, scope:"session2", outcome:"uncertain"}]));
+    }""")
+    groups = page.locator(".live-tools details")
+    assert groups.count() == 4
+    summary = groups.first.locator("summary")
+    assert "100 calls" in summary.inner_text() and "1 failed" in summary.inner_text()
+    assert "Shell running" in summary.inner_text()
+    assert not page.locator(".live-tools li:visible").count()
+    summary.press("Enter")
+    rows = groups.first.locator("li:visible")
+    assert rows.count() == 100
+    assert "Running" in rows.first.inner_text() and "Failed" in rows.nth(1).inner_text()
+    assert "current-branch" in groups.first.inner_text()
+    assert "1 incomplete" in groups.nth(1).inner_text()
+    summary.press("Space")
+    assert not rows.count()
+    page.locator(".live-tools").evaluate("el => el.remove()")
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -565,6 +593,7 @@ def capture(pages, sample):
                 browser_page.locator("#forecast-scenario").click()
                 browser_page.locator(".forecast-chart").wait_for()
             if name == "web-activity":
+                check_agent_groups(browser_page)
                 browser_page.locator("[data-activity-lane]").filter(
                     has_text="API-24 · email-checks"
                 ).click()

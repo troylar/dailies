@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Grouped tool calls": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
         "Handoff timing": ("Shift receipts", "web.md#shift-receipts"),
         "Downstream requirements": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Bitbucket Cloud refresh": (

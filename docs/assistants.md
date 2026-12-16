@@ -226,7 +226,14 @@ Use explicit sessions when a single branch serves multiple issues.
 
 Enable the current native hooks once, then open your assistant as usual. Existing generated configurations show **upgradeable**. The installer makes a private backup. For Claude and Codex settings that contain other hooks, use the user-level merge command above. Restart the client so it loads the new hook configuration.
 
-**Agent activity** shows a live feed of tool starts and finishes. An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **Unlinked activity**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
+**Agent activity** groups recent calls by assistant, short session ID and issue.
+Running sessions appear first. Expand a summary to see the session ID, start times,
+durations and pull request links. Running calls, failures and incomplete timing
+come before finished calls. Counts describe the calls in the feed (up to 100 recent
+records before filters), never the total work done. A failed shell call by itself
+does not establish that a test failed.
+
+An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **No issue linked**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
 
 Use `dailies activity KEY` or `dailies activity KEY --json` to see the same last hour of linked live calls as the issue page. Unlinked and ambiguous calls appear only in the unfiltered project view. A call starting during a feature pause or crossing one displays **Timing unavailable**, even after resume. An observation does not advance a task, contribute to workflow effort or establish a test verdict.
 

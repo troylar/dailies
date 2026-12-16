@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev16 · Preview
+
+**Scan agent activity by session** · 2026-12-16
+
+### Grouped tool calls
+
+See running tools and failures first. Expand a session to inspect individual calls and timings.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](docs/assistants.md#track-regular-assistant-sessions) · [#370](https://github.com/troylar/dailies/issues/370)
+
 ## 0.5.1.dev15 · Preview
 
 **See how long a handoff has taken** · 2026-12-16

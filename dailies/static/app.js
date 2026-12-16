@@ -2217,27 +2217,58 @@ function attemptHistory(lane) {
   </section>`;
 }
 
+function toolClock(row) {
+  if (!["running","finished","failed"].includes(row.outcome)) return "";
+  return `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>`;
+}
+
 function liveTools(rows, inIssue = false) {
   if (!rows?.length) return "";
-  const labels = {
-    running:"Running", finished:"Finished", failed:"Failed",
-    stale:"Completion missing", uncertain:"Timing unavailable",
-  };
+  const labels = {running:"Running", finished:"Finished", failed:"Failed", stale:"Completion missing", uncertain:"Timing unavailable"};
+  const groups = new Map();
+  for (const row of rows) {
+    const key = JSON.stringify([inIssue, row.provider, row.scope, row.issue]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const sessions = [...groups].map(([key, calls]) => {
+    const latest = calls[0];
+    const running = calls.filter(row => row.outcome === "running");
+    const failed = calls.filter(row => row.outcome === "failed");
+    const unknown = calls.filter(row => ["stale","uncertain"].includes(row.outcome));
+    const id = "tools-" + encodeURIComponent(key);
+    const expanded = document.getElementById(id)?.parentElement.open;
+    const issue = latest.issue && !inIssue
+      ? `<a href="#view=work&issue=${encodeURIComponent(latest.issue)}">Open ${esc(latest.issue)}</a>` : "";
+    const status = running.length
+      ? `<span class="tool-running">${liveMark} ${esc(running[0].name)} running ${toolClock(running[0])}${running.length > 1 ? " + " + (running.length-1) + " more" : ""}</span>`
+      : `<span>Last · ${esc(latest.name)} · ${labels[latest.outcome]} · ${esc(time(latest.finished ?? latest.started))}</span>`;
+    const ordered = [...running, ...failed, ...unknown, ...calls.filter(row => row.outcome === "finished")];
+    return {
+      rank: running.length ? 0 : failed.length || unknown.length ? 1 : 2,
+      html: `<details ${expanded ? "open" : ""}>
+        <summary id="${id}"><span class="tool-summary">
+          <strong>${esc(latest.provider)}${inIssue ? "" : " · " + esc(latest.issue || "No issue linked")}</strong>
+          ${status}
+          ${failed.length ? `<b>${failed.length} failed</b>` : ""}
+          ${unknown.length ? `<b>${unknown.length} incomplete</b>` : ""}
+          <span class="tool-count">${calls.length} ${calls.length === 1 ? "call" : "calls"}</span>
+        </span></summary>
+        <p class="quiet">Session ${esc(latest.scope)} · ${issue || "Calls by status, newest first within each status"}</p>
+        ${!inIssue && !latest.issue ? `<p class="quiet">The branch or pull request didn’t match a single issue. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
+        <ul>${ordered.map(row => `<li>
+          <span>${esc(stamp(row.started).toLocaleTimeString())}</span>
+          <strong>${esc(row.name)}</strong>
+          <span>${labels[row.outcome]}</span>${toolClock(row)}
+          ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
+        </li>`).join("")}</ul>
+      </details>`
+    };
+  });
   return `<section class="live-tools" aria-label="Live tool activity">
-    <h2>Live tool activity</h2>
-    <ul>${rows.map(row => {
-      const state = row.outcome;
-      const elapsed = state === "running" || state === "finished" || state === "failed";
-      const issue = row.issue
-        ? `<a href="#view=work&issue=${encodeURIComponent(row.issue)}">${esc(row.issue)}</a>`
-        : '<span>Unlinked activity</span>';
-      return `<li><strong>${esc(row.name)}</strong><span>${esc(row.provider)} · ${esc(row.scope)}</span>
-        ${inIssue ? "" : issue}
-        <span>${state === "running" ? liveMark : ""}${labels[state]}</span>
-        ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
-        ${elapsed ? `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>` : ""}
-      </li>`;
-    }).join("")}</ul></section>`;
+    <h2>Recent tool calls</h2>
+    ${sessions.sort((a,b) => a.rank-b.rank).map(group => group.html).join("")}
+  </section>`;
 }
 
 function activityView(window) {
@@ -2777,9 +2808,15 @@ async function load(force = false) {
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
+      const toolScroll = [...document.querySelectorAll(".live-tools details[open]")]
+        .map(group => [group.querySelector("summary").id, group.querySelector("ul").scrollTop]);
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
       const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
       render();
+      for (const [id, offset] of toolScroll) {
+        const list = document.getElementById(id)?.parentElement.querySelector("ul");
+        if (list) list.scrollTop = offset;
+      }
       const sameScope = oldScope && oldScope === taskViewKey();
       if (sameScope) {
         for (const n of document.querySelectorAll("[data-wait]")) n.open = expandedWaits.has(n.dataset.wait);

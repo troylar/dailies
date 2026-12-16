@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev16",
+        date="2026-12-16",
+        status="Preview",
+        title="Scan agent activity by session",
+        issues={"Grouped tool calls": 370},
+        changes=[
+            (
+                "Grouped tool calls",
+                "See running tools and failures first. Expand a session to inspect individual calls and timings.",
+                "dailies activity --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev15",
         date="2026-12-16",
         status="Preview",
