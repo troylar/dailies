@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 98 commands with `dailies` or `python -m dailies`.
+Use these 99 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -852,12 +852,20 @@ Record verified folder revisions in this workspace.
 dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-key FILE] [--json]
 ```
 
+### team-notice-keygen
+
+Create a dedicated ML-DSA-65 retirement authority and print its fingerprint.
+
+```text
+dailies team-notice-keygen [-h] [--json] PRIVATE_FILE
+```
+
 ### team-notice
 
 Sign a publisher retirement proposal for other receivers.
 
 ```text
-dailies team-notice [-h] --exchange EXCHANGE --public-key PUBLIC_KEY --signing-key FILE --expires YYYY-MM-DD --output FILE [--json]
+dailies team-notice [-h] --exchange EXCHANGE --public-key PUBLIC_KEY (--ml-dsa-key FILE | --signing-key FILE) --expires YYYY-MM-DD --output FILE [--json]
 ```
 
 ### team-retire

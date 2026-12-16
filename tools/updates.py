@@ -61,6 +61,7 @@ def updates(handbook):
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
         "Folder receipt": ("Scan a folder", "team-dashboard.md#receive-a-folder-in-one-pass"),
         "Progress batches": ("Exchange progress", "team-dashboard.md#exchange-progress-batches"),
+        "ML-DSA retirement notices": ("Choose ML-DSA", "team-dashboard.md#sign-a-notice-with-ml-dsa-65"),
         "Signed retirement notices": (
             "Review a notice",
             "team-dashboard.md#review-a-signed-retirement-notice",

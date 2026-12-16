@@ -218,7 +218,7 @@ operator must still contact every receiver. Copying the file changes nothing.
 ### Prepare a notice
 
 Agree on a dedicated retirement authority for this exchange through your
-organization’s independent approval process. Distribute the **public** key
+organization’s independent approval process. Distribute the public key or ML-DSA fingerprint
 through that trusted channel. Never select the authority from the notice or
 the folder containing it. Use a separate key from the publisher, policies
 and other exchanges. Dailies cannot determine your organization’s approvers.
@@ -239,10 +239,47 @@ The new file is signed and **unencrypted**. It discloses the exchange,
 publisher public key and expiry. Send only that file through an approved
 channel. Keep its bytes unchanged. The command does not retire anyone.
 
+### Sign a notice with ML-DSA-65
+
+For a post-quantum signature on the proposal, install the `encrypted-team`
+extra on the signing machine and every receiver. Use the same verified
+Dailies preview build with ML-DSA support. This pilot uses the
+[cryptography ML-DSA API](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa/)
+for [ML-DSA-65](https://csrc.nist.gov/pubs/fips/204/final).
+
+On a POSIX machine, choose a new file on a protected local volume outside
+the shared folder. The owner-only PKCS8 private key file is **unencrypted**.
+Generate it once for the dedicated authority. Keep the original private
+and distribute only the printed `authority` fingerprint independently.
+
+```sh
+dailies team-notice-keygen ./retirement.der --json
+```
+
+Set the same `PUBLISHER` and `EXPIRY` values as above. Use a new output
+file for every proposal. A fresh signature can change the notice digest.
+
+```sh
+dailies team-notice --exchange portal --public-key "$PUBLISHER" \
+  --expires "$EXPIRY" --ml-dsa-key ./retirement.der \
+  --output ./portal-retirement.json --json
+```
+
+The signed file includes the authority’s public key. Each receiver must
+supply the independently obtained `mldsa65:` prefix and all 64 lowercase
+SHA-256 hex digits as one value. If the provider is missing or the notice
+uses a different signature algorithm, stop. Never switch authorities just
+to make verification pass.
+
+This option covers **retirement notice signatures only**. It adds no
+confidentiality. Existing publisher signatures, policy files and other
+team messages are unchanged. This pilot has no independent cryptographic
+certification or automatic enforcement of the organization’s chosen algorithm.
+
 ### Review on each receiver
 
 Check `dailies info` and the current UTC date. Set `AUTHORITY` to the
-independently verified current public key. Preview the decision.
+independently verified Ed25519 public key or full ML-DSA fingerprint. Preview the decision.
 
 ```sh
 dailies team-retire --exchange portal --notice ./portal-retirement.json \
@@ -267,8 +304,8 @@ and back up the receiver. Tell the team which receivers still need action.
 
 Expiry limits acceptance. It never undoes a confirmed retirement. A confirmation
 helps prevent mistakes and is scoped to the workspace identity, which restored
-copies share. It does not authenticate the operator. This preview uses Ed25519
-and provides no post-quantum protection, authority rotation, automatic delivery
+copies share. It does not authenticate the operator. This preview provides
+no authority rotation, automatic delivery
 or proof that all receivers applied a decision.
 
 ## Keep a checkpoint across restarts

@@ -58,7 +58,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice team-retire team-send team-receive events hook receipt record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-send team-receive events hook receipt record observe",
 }
 
 
@@ -193,17 +193,26 @@ Start here
     checkpoint.add_argument("--team-trust", required=True, type=clean, metavar="FILE")
     checkpoint.add_argument("--recipient-key", type=clean, metavar="FILE")
     checkpoint.add_argument("--json", action="store_true")
+    authority_key = sub.add_parser(
+        "team-notice-keygen",
+        help="Create a dedicated ML-DSA-65 retirement authority and print its fingerprint",
+    )
+    authority_key.add_argument("file", type=clean, metavar="PRIVATE_FILE")
+    authority_key.add_argument("--json", action="store_true")
     notice = sub.add_parser("team-notice", help="Sign a publisher retirement proposal for other receivers")
     notice.add_argument("--exchange", required=True, type=clean)
     notice.add_argument(
         "--public-key", required=True, type=clean, help="Publisher signing public key to retire"
     )
-    notice.add_argument(
+    signer = notice.add_mutually_exclusive_group(required=True)
+    signer.add_argument(
+        "--ml-dsa-key", type=clean, metavar="FILE", help="Dedicated ML-DSA-65 authority private key"
+    )
+    signer.add_argument(
         "--signing-key",
-        required=True,
         type=clean,
         metavar="FILE",
-        help="Dedicated retirement authority private key",
+        help="Dedicated Ed25519 retirement authority private key",
     )
     notice.add_argument(
         "--expires",
@@ -220,7 +229,9 @@ Start here
     retire.add_argument("--exchange", required=True, type=clean)
     subject = retire.add_mutually_exclusive_group(required=True)
     subject.add_argument("--notice", type=clean, metavar="FILE", help="Signed retirement proposal")
-    retire.add_argument("--authority", type=clean, help="Independently trusted notice signing public key")
+    retire.add_argument(
+        "--authority", type=clean, help="Trusted Ed25519 public key or mldsa65: fingerprint"
+    )
     subject.add_argument("--public-key", type=clean, help="Publisher signing public key in lowercase hex")
     retire.add_argument(
         "--confirm", type=clean, help="Repeat the preview confirmation to retire this key for this exchange"
@@ -889,6 +900,10 @@ def main(args):
                     print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
             sys.stdout.flush()
         return 0
+    if action == "team-notice-keygen":
+        from . import team_notices
+
+        return policy_cli.show(team_notices.generate(**opts), as_json)
     if action == "team-notice":
         from . import team_notices
 

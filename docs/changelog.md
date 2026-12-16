@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### ML-DSA retirement notices
+
+Use a dedicated ML-DSA-65 authority for retirement proposals. Receivers verify the independently trusted fingerprint before accepting a notice.
+
+`dailies team-notice-keygen --help`
+
+[Choose ML-DSA](team-dashboard.md#sign-a-notice-with-ml-dsa-65) · [#283](https://github.com/troylar/dailies/issues/283)
+
 ### Signed retirement notices
 
 Review a signed request to retire a publisher. Each receiver decides whether to apply it locally.

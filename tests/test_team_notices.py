@@ -115,3 +115,65 @@ class Notices(unittest.TestCase):
         ):
             with self.assertRaises(Error):
                 self.command(self.a, *(new if value == old else value for value in self.sign))
+
+    def test_ml_dsa_notice(self):
+        import hashlib
+
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+
+        path = self.root / "notice.der"
+        created = self.command(self.a, "team-notice-keygen", str(path))
+        with self.assertRaises(FileExistsError):
+            self.command(self.a, "team-notice-keygen", str(path))
+        self.assertEqual(set(created), {"authority"})
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        sign = [*self.sign[:5], "--ml-dsa-key", str(path), *self.sign[7:]]
+        signed = self.command(self.a, *sign)
+        self.assertEqual(signed["authority"], created["authority"])
+        envelope = json.loads(self.path.read_bytes())
+        raw = bytes.fromhex(envelope["authority"])
+        self.assertEqual(created["authority"], "mldsa65:" + hashlib.sha256(raw).hexdigest())
+        body = json.dumps(envelope["body"], sort_keys=True, separators=(",", ":")).encode()
+        MLDSA65PublicKey.from_public_bytes(raw).verify(
+            bytes.fromhex(envelope["signature"]), body, b"dailies.team.retirement.mldsa65.v1"
+        )
+        args = [*self.review, "--authority", created["authority"]]
+        with patch("dailies.team_notices._provider", side_effect=ImportError):
+            with self.assertRaisesRegex(Error, "encrypted-team"):
+                self.command(self.a, *args)
+        preview = self.command(self.a, *args)
+        self.assertEqual(preview["notice_digest"], signed["notice_digest"])
+        for key in (self.authority, "mldsa65:" + "a" * 64):
+            with self.assertRaises(Error):
+                self.command(self.a, *self.review, "--authority", key)
+        original = self.path.read_bytes()
+        self.path.write_bytes(original.replace(self.subject.encode(), b"0" * 64))
+        with self.assertRaises(Error):
+            self.command(self.a, *args, "--confirm", preview["confirmation"])
+        self.assertFalse(team_checkpoints.retire(self.a, "portal", self.subject, None)["retired"])
+        self.path.write_bytes(original)
+        self.assertTrue(self.command(self.a, *args, "--confirm", preview["confirmation"])["changed"])
+        self.path.unlink()
+        self.command(self.a, *self.sign)
+        with self.assertRaises(Error):
+            self.command(self.b, *args)
+
+    def test_ml_dsa_key_errors(self):
+        from cryptography.exceptions import UnsupportedAlgorithm
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        flags = [*self.sign[:5], "--ml-dsa-key", *self.sign[6:]]
+        with self.assertRaisesRegex(Error, "ML-DSA"):
+            self.command(self.a, *flags)
+        self.private.write_bytes(
+            Ed25519PrivateKey.generate().private_bytes(
+                serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            )
+        )
+        with self.assertRaisesRegex(Error, "ML-DSA"):
+            self.command(self.a, *flags)
+        with patch("dailies.team_notices._provider", side_effect=UnsupportedAlgorithm("unsupported")):
+            with self.assertRaisesRegex(Error, "encrypted-team"):
+                self.command(self.a, "team-notice-keygen", str(self.path))
+        self.assertFalse(self.path.exists())

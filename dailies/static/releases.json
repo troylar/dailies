@@ -48,6 +48,7 @@
       "Folder watcher": 230,
       "Folder receipt": 228,
       "Progress batches": 224,
+      "ML-DSA retirement notices": 283,
       "Signed retirement notices": 281,
       "Recover retirements": 279,
       "Check retired publishers": 277,
@@ -301,6 +302,11 @@
         "Progress batches",
         "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
         "dailies team-receive --help"
+      ],
+      [
+        "ML-DSA retirement notices",
+        "Use a dedicated ML-DSA-65 authority for retirement proposals. Receivers verify the independently trusted fingerprint before accepting a notice.",
+        "dailies team-notice-keygen --help"
       ],
       [
         "Signed retirement notices",
