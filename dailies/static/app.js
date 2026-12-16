@@ -1696,7 +1696,7 @@ const preflightStates = {
 };
 const coveragePercent = ([covered, total]) => total ? `${(100 * covered / total).toFixed(1)}%` : "Unavailable";
 
-function preflightRow(rule, report) {
+function preflightRow(rule, report, hold) {
   const {name, minimum, no_regression: noRegression, mode, state} = rule;
   const ruleParts = [
     mode === "advisory" ? "Advisory" : "Required",
@@ -1709,6 +1709,8 @@ function preflightRow(rule, report) {
     ? `${coveragePercent(coverage.head)} (${coverage.head[0]} of ${coverage.head[1]})${coverage.target ? ` · target ${coveragePercent(coverage.target)}` : ""}`
     : tests ? `${tests.passed} passed · ${tests.failed} failed · ${tests.skipped} skipped · ${duration(tests.duration_ms / 1000)}` : "";
   const testNote = name === "unit_tests" ? "No test failures" : "";
+  // A held receipt can be stale because of a PR update or conflicting observations.
+  const verdict = state === "stale" && hold ? "Stale evidence" : preflightStates[state];
   const label = preflightNames[name] || name.replaceAll("_", " ");
   const uncovered = name === "changed_lines" ? report?.uncovered : [];
   const stripeCount = coverage?.head[1] ? Math.round(50 * coverage.head[0] / coverage.head[1]) : 0;
@@ -1716,7 +1718,7 @@ function preflightRow(rule, report) {
     ? `<div class="preflight-stripe" aria-hidden="true">${Array.from({length: 50}, (_, i) => `<i class="${i < stripeCount ? "covered" : "uncovered"}"></i>`).join("")}</div>` : "";
   return `<div class="preflight-row">
     <div><strong>${esc(label)}</strong><small>${ruleParts.filter(Boolean).join(" · ")}${testNote ? ` · ${testNote}` : ""}</small></div>
-    <span class="status ${state === "pass" ? "neutral" : state === "fail" ? "warning" : "neutral"}">${tests?.failed && state === "fail" ? `${tests.failed} failed` : preflightStates[state]}</span>
+    <span class="status ${state === "pass" ? "neutral" : state === "fail" ? "warning" : "neutral"}">${tests?.failed && state === "fail" ? `${tests.failed} failed` : verdict}</span>
     ${metric ? `<small class="preflight-detail">${metric}${coverage ? ` · ${esc(coverage.scope)}` : ""}</small>` : ""}
     ${stripe}
     ${uncovered?.length ? `<details class="preflight-detail"><summary>Inspect reported uncovered lines</summary>
@@ -1735,7 +1737,7 @@ function preflightView(data) {
       <small>Target <code>${esc(report.target_ref)} @ ${esc(report.target.slice(0, 12))}</code> · Reported ${esc(new Date(report.observed_at).toLocaleString())}</small>` : ""}
       <div class="preflight-verdict ${ready ? "ready" : ""}"><h2>${hold ? "Readiness on hold" : ready ? "Recorded checks pass" : report ? `${blocking} required ${blocking === 1 ? "check" : "checks"} outstanding` : "Waiting for local evidence"}</h2>
       <small>${hold ? esc(hold) : report ? "Check your current worktree with the Preflight CLI before pushing." : "Import a receipt with dailies preflight FEATURE --from FILE."}</small></div>
-      ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report)).join("")}
+      ${checks.filter(({mode}) => mode !== "disabled").map((rule) => preflightRow(rule, report, hold)).join("")}
     </section>`).join("")}
     ${data.count > data.observations.length ? `<p>Showing ${data.observations.length} of ${data.count} receipts. Use the CLI to see every branch.</p>` : ""}
     <h3>After pushing</h3><p class="quiet">Open Repositories for hosted checks, and Pull requests for recorded review decisions.</p>

@@ -386,6 +386,48 @@ def capture_receipt(page, source):
         assert page.locator(".open small").first.inner_text().startswith("HB-38")
 
 
+def check_receipt_and_note(page, sample):
+    """Exercise the same receipt renderer and note colors used in the issue view."""
+    data = json.loads(sample["web-preflight"])["issue"]["preflight"]
+    item = data["observations"][0]
+    item.update(ready=False, checks=[dict(item["checks"][0], state="stale")])
+    data["observations"] = [item]
+    for hold, expected in [(None, "Policy changed"), ("Recorded PR head changed.", "Stale evidence")]:
+        item["hold"] = hold
+        label = page.evaluate(
+            """data => {
+                const container = document.createElement("div");
+                container.innerHTML = preflightView(data);
+                return container.querySelector(".preflight-row .status").textContent;
+            }""",
+            data,
+        )
+        assert label == expected, (hold, label)
+
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        # Measure the rendered note text against the issue page in linear sRGB.
+        ratio = page.evaluate(
+            """() => {
+                const note = document.createElement("div");
+                note.innerHTML = formattedNote("Run `tests`");
+                document.querySelector("main").append(note);
+                const luminance = color => {
+                    const [r, g, b] = color.match(/[0-9]+/g).slice(0, 3).map(n => {
+                        const c = n / 255;
+                        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                    });
+                    return 0.2126*r + 0.7152*g + 0.0722*b;
+                };
+                const ink = luminance(getComputedStyle(note.querySelector("code")).color);
+                const paper = luminance(getComputedStyle(document.documentElement).backgroundColor);
+                note.remove();
+                return (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05);
+            }"""
+        )
+        assert ratio >= 4.5, (scheme, ratio)
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -699,6 +741,7 @@ def capture(pages, sample):
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
         readme.route("**/*", respond)
+        check_receipt_and_note(browser_page, sample)
         capture_readme(readme)
         browser.close()
 

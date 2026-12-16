@@ -2070,7 +2070,7 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .note-body p, .note-body ul { margin: .35em 0; color: inherit; }
 .note-body ul { list-style: disc; padding-left: 1.35em; }
 .note-body li { display: list-item; margin: .2em 0; }
-.note-body code { color: var(--mint); white-space: pre-wrap; }
+.note-body code { color: var(--green); white-space: pre-wrap; }
 .note-section { display: block; margin-top: .45em; }
 
 #withdrawal-report { width:min(540px,94vw); max-height:85dvh; overflow-wrap:anywhere; }

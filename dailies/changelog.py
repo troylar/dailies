@@ -397,7 +397,7 @@ RELEASES = [
             ),
             (
                 "Formatted notes",
-                "Start a local issue from the empty Work view guide. Opt in to Markdown for new notes and keep earlier notes literal.",
+                "Start a local issue from the empty Work view guide. Use Markdown with theme-aware inline code. Earlier notes stay literal.",
                 'dailies note APP-42 "**Next** Review the invite" --markdown',
             ),
             (
@@ -407,7 +407,7 @@ RELEASES = [
             ),
             (
                 "Revision evidence",
-                "Bind Preflight receipts to a recorded PR. See when its head changes and distinguish a local checkout match from reported test results.",
+                "Bind Preflight receipts to a recorded PR. A changed PR head marks evidence stale. Reported results remain distinct from checkout verification.",
                 "dailies preflight KEY",
             ),
             (
