@@ -22,7 +22,7 @@ Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The
 
 ## Installed recovery check
 
-Every Ubuntu, macOS and Windows test lane runs the installed CLI against a disposable local SQLite database. After a pause and resume, the check backs up a running task and completes it in the original. It checks that neither the snapshot nor the live database can be overwritten. A fresh restore must show the earlier running task and the same timeline with publication paused. The original must still show the completed task with publication available.
+Every Ubuntu, macOS and Windows test lane runs the installed CLI against a disposable local SQLite database. After a pause and resume, the check backs up a running task and completes it in the original. It checks that neither the snapshot nor the live database can be overwritten. An empty backup must leave the restore destination unused. Retrying there with the valid backup must show the earlier running task and its five original events with publication paused. The original must still show the completed task with publication available.
 
 Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on PATH. Look for **Installed backup, overwrite refusal and recovery passed**. Each runner restores its own file. Testing an encrypted workspace or transferring a backup between systems requires separate exercises.
 

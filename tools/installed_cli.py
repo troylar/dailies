@@ -48,7 +48,9 @@ def exercise(root):
     recovered = root / "Restored copy día.db"
     history = read("timeline", "WIN-1")
     active = read("show", "WIN-1")
-    assert active["tasks"][0]["status"] == "active" and history
+    assert active["tasks"][0]["status"] == "active"
+    expected = ["plan", "add", "start", "pause", "start"]
+    assert [event["kind"] for event in history["events"]] == expected
     assert read("backup", str(backup))["result"] == "backed up"
     snapshot = backup.read_bytes()
     run("done", "WIN-1", task)
@@ -61,9 +63,13 @@ def exercise(root):
     assert read("show", "WIN-1")["event_count"] == issue["event_count"]
 
     finished_history = read("timeline", "WIN-1")
-    assert finished_history != history
+    assert [event["kind"] for event in finished_history["events"]] == [*expected, "done"]
     for operation in ("backup", "restore"):
         assert "unused destination" in run(operation, str(backup), failure=True)
+    empty = root / "empty.db"
+    empty.touch()
+    assert "supported Dailies database" in run("restore", str(empty), db=recovered, failure=True)
+    assert not recovered.exists()
     assert read("restore", str(backup), db=recovered)["result"] == "restored"
     restored = read("show", "WIN-1", db=recovered)
     assert restored["title"] == title and restored["tasks"][0]["status"] == "active"
