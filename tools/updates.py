@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Dependency cycles": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Routine writers": (
             "Keep scheduled check-ins out of recent work",
             "hooks.md#keep-scheduled-check-ins-out-of-recent-work",

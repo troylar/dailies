@@ -87,10 +87,55 @@ def routes(reverse: dict[str, set[str]], key: str) -> dict[str, tuple[int, str]]
     return paths
 
 
+def cycle_links(
+    key: str, forward: dict[str, set[str]], reverse: dict[str, set[str]]
+) -> tuple[dict[str, str], set[str]]:
+    """Find one in-cycle requirement per member and the selected issue's component.
+
+    Iterative Kosaraju traversal. Visit only dependents of key, then follow
+    prerequisites in decreasing finish order without leaving that selection.
+    """
+    remaining = set()
+    finished = []
+    stack = [(key, False)]
+    while stack:
+        node, exiting = stack.pop()
+        if exiting:
+            finished.append(node)
+        elif node not in remaining:
+            remaining.add(node)
+            stack.append((node, True))
+            stack.extend((child, False) for child in reverse.get(node, ()))
+
+    links = {}
+    shared = set()
+    for root in reversed(finished):
+        if root not in remaining:
+            continue
+        component = {root}
+        remaining.remove(root)
+        pending = [root]
+        while pending:
+            node = pending.pop()
+            for need in forward.get(node, ()):
+                if need in remaining:
+                    remaining.remove(need)
+                    component.add(need)
+                    pending.append(need)
+        if key in component:
+            shared = component
+        if len(component) > 1 or root in forward.get(root, ()):
+            for member in component:
+                # Prefer a navigable edge when a member also points to itself.
+                links[member] = min((forward[member] & component) - {member}, default=member)
+    return links, shared
+
+
 def impact_page(
     db: sqlite3.Connection,
     paths: dict[str, tuple[int, str]],
-    upstream: set[str],
+    shared: set[str],
+    links: dict[str, str],
     offset: int,
     rows: dict,
     aliases: dict,
@@ -119,7 +164,8 @@ def impact_page(
             done=labels[k][2],
             total=labels[k][3],
             conditions=[condition for ref, condition in rows[k].items() if aliases[ref] == {paths[k][1]}],
-            cycle=k in upstream,
+            cycle=k in shared,
+            cycle_via=links.get(k),
         )
         for k in keys
     ]
@@ -174,7 +220,9 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
     forward, reverse = graph(rows, aliases)
     paths = routes(reverse, key)
     downstream = paths.keys() | {key}
-    upstream = reachable(forward, key)
+    links, shared = cycle_links(key, forward, reverse)
+    links.pop(key, None)
+    first_cycle = next((i // LIMIT * LIMIT for i, node in enumerate(paths) if node in links), None)
     remote = defaultdict(list)
     ambiguous_targets = set()
     if not warnings:
@@ -243,7 +291,7 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
         if local is not None and target in ambiguous_targets:
             by_local[local].setdefault("ambiguous_refs", []).append(target)
     direct = len(reverse[key] - {key})
-    page = impact_page(db, paths, upstream, offset, rows, aliases)
+    page = impact_page(db, paths, shared, links, offset, rows, aliases)
     return dict(
         key=key,
         needs=needs,
@@ -254,8 +302,10 @@ def read(db, key, now, snapshots=(), warnings=(), offset=0):
             direct=direct,
             indirect=len(paths) - direct,
             items=page,
+            cycle_members=len(links),
+            first_cycle_offset=first_cycle,
         ),
-        cyclic=sorted((downstream & upstream) - {key})[:LIMIT],
+        cyclic=sorted(shared - {key})[:LIMIT],
         offset=offset,
         limit=LIMIT,
     )
@@ -317,9 +367,20 @@ def command(
             )
     impact = report["impact"]
     print(f"Blocks · {impact['direct']} direct · {impact['indirect']} indirect across local projects")
+    if impact["cycle_members"]:
+        print(
+            f"Issues in cycles · {impact['cycle_members']} · First page with a cycle · --offset {impact['first_cycle_offset']}"
+        )
     for item in impact["items"]:
         route = "Direct" if item["distance"] == 1 else f"{item['distance']} links via {item['via']}"
-        warning = " · Cycle" if item["cycle"] else ""
+        warning = ""
+        if via := item["cycle_via"]:
+            if via == item["key"]:
+                warning = " · Self-reference"
+            elif item["cycle"]:
+                warning = f" · Cycle with selected issue via {via}"
+            else:
+                warning = f" · Separate cycle via {via}"
         unit = "task" if item["total"] == 1 else "tasks"
         progress = f"{item['done']} of {item['total']} {unit} done" if item["total"] else "No tasks planned"
         print(f"  {item['key']} · {item['title']} · {item['project']} · {route}{warning} · {progress}")

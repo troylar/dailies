@@ -91,12 +91,24 @@ def large_portfolio(path: Path) -> dict:
         elapsed_ms = (time.perf_counter() - start) * 1000
         impact = chain["impact"]
         assert impact["total"] == 10000 and impact["direct"] == 1 and impact["indirect"] == 9999
+        assert impact["cycle_members"] == 0
         assert len(impact["items"]) == 16 and impact["items"][-1]["distance"] == 10000
         assert impact["items"][-1]["via"] == "9998"
         assert impact["items"][-1]["conditions"] == ["Review"]
         size = len(json.dumps(chain).encode())
         assert size < 16 * 1024
         print(f"10,000 dependency links, last page {elapsed_ms:.1f} ms, {size} bytes")
+        with db:
+            db.execute(
+                "UPDATE summaries SET body=json_set(body,'$.dependencies',json(?)) WHERE feature='0'",
+                (json.dumps({"local:LIVE": "Review", "local:9999": "Wait"}),),
+            )
+        closed = dependencies.read(db, "LIVE", time.time(), offset=9984)
+        impact = closed["impact"]
+        assert impact["cycle_members"] == 10000 and impact["first_cycle_offset"] == 0
+        assert not closed["cyclic"] and not any(row["cycle"] for row in impact["items"])
+        assert impact["items"][-1]["cycle_via"] == "9998"
+        assert len(json.dumps(closed).encode()) < 16 * 1024
     warm = elapsed[1:]
     result = scale.view(elapsed[:1], warm)
     print(

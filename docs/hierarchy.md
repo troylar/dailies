@@ -89,3 +89,13 @@ Select **MOBILE** beside **2 links via** to follow one shortest path back toward
 The list shows 24 issues per page in order of distance, then key. Use **More issues** or `dailies depends API --offset 24` for the next page. In JSON, `count` and `blocks` cover direct dependents. `impact.total` includes direct and indirect dependents. Each entry in `impact.items` includes its project, title, distance, next key toward the prerequisite (`via`) and whether it shares a cycle with the selected issue. The `done` and `total` counts belong to that dependent. Its `conditions` list contains all requirements that map uniquely to `via`, including references that later resolved to the same issue. These conditions stay local.
 
 Only references with one local match extend a path. Ambiguous references and remote reports cannot add inferred links. The selected issue never counts itself. Review a **Cycle** before using its path to plan work.
+
+### Which issues are waiting on each other?
+
+Suppose WEB and MOBILE both need the API. Later, a tracker link reveals that each client needs the other to go first. **Issues in cycles · 2** counts WEB and MOBILE once each across all pages. API sits outside the loop. RELEASE depends on those clients but does not participate in their loop either.
+
+- Follow **Separate cycle via MOBILE** on WEB to inspect MOBILE’s requirements. From MOBILE, WEB now reads **Cycle with selected issue via MOBILE**.
+- **Self-reference** means an issue points to itself. Check the tracker mapping before changing the plan.
+- If the current page has no affected rows, choose **Show first cycle** or use the offset printed by `dailies depends API`.
+
+In JSON, `impact.cycle_members` excludes the selected issue. `impact.first_cycle_offset` is the first affected page’s offset, or `null` when none qualify. A row’s `cycle_via` identifies one prerequisite in its loop, or `null` outside a loop. The `cycle` flag still means the row shares a loop with the selected issue. Follow `via` for the path back to API and `cycle_via` to investigate the loop.

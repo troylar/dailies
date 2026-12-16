@@ -363,6 +363,67 @@ class Dependencies(unittest.TestCase):
         self.assertEqual((rerouted["via"], rerouted["conditions"]), ("C", ["Check mobile"]))
         self.assertEqual(hierarchy.read(self.local, "A")["total"], 1)
 
+    def test_separate_cycles_in_impact(self):
+        self.add("B", "local:A")
+        self.add("B", REF)
+        self.local.write("C", "plan", "Riley", title="Mobile", project="Three")
+        self.add("C", "local:B")
+        self.local.write("D", "plan", "Riley", title="Release")
+        self.add("D", "local:C")
+        self.local.write("C", "link", "Riley", refs=[REF])
+        query = "key=A&dependencies=0"
+        revision = self.local.latest_sequence()
+        data = self.read()
+        self.assertEqual(data["cyclic"], [])
+        impact = data["impact"]
+        self.assertEqual(impact["cycle_members"], 2)
+        self.assertEqual(impact["first_cycle_offset"], 0)
+        self.assertEqual(
+            [(r["key"], r["cycle"], r["cycle_via"]) for r in impact["items"]],
+            [("B", False, "C"), ("C", False, "B"), ("D", False, None)],
+        )
+        self.assertIn("Separate cycle via C", self.show("A"))
+        self.assertIn("Cycle with selected issue via B", self.show("B"))
+        self.assertEqual(self.read("B")["cyclic"], ["C"])
+        _, tag, response = web.view(self.path, query, None, False)
+        self.assertEqual(response["issue"]["hierarchy"]["dependencies"], data)
+        self.assertEqual(self.local.latest_sequence(), revision)
+        self.local.write("E", "plan", "Riley", title="Other", refs=[REF])
+        status, _, response = web.view(self.path, query, tag, False)
+        self.assertEqual(status, 200)
+        cleared = response["issue"]["hierarchy"]["dependencies"]["impact"]
+        self.assertEqual(cleared["cycle_members"], 0)
+        self.assertIsNone(cleared["first_cycle_offset"])
+        self.assertTrue(all(r["cycle_via"] is None for r in cleared["items"]))
+
+    def test_independent_loops_and_self_reference(self):
+        forward = {"A": {"B"}, "B": {"A"}, "C": {"A", "C", "D"}, "D": {"C"}, "E": {"D"}}
+        reverse = {k: {v for v in forward if k in forward[v]} for k in forward}
+        links, shared = dependencies.cycle_links("A", forward, reverse)
+        self.assertEqual(shared, {"A", "B"})
+        self.assertEqual(links, {"A": "B", "B": "A", "C": "D", "D": "C"})
+
+    def test_cycle_links_match_mutual_reachability(self):
+        # Enumerate all directed graphs on three vertices, including self-references.
+        keys = "ABC"
+        for mask in range(512):
+            graph = {k: set() for k in keys}
+            reverse = {k: set() for k in keys}
+            for i, k in enumerate(keys):
+                for j, need in enumerate(keys):
+                    if mask & (1 << (3 * i + j)):
+                        graph[k].add(need)
+                        reverse[need].add(k)
+            selected = dependencies.reachable(reverse, "A")
+            expected = {}
+            for k in selected:
+                choices = [v for v in graph[k] if k in dependencies.reachable(graph, v)]
+                if choices:
+                    expected[k] = min(choices, key=lambda v: (v == k, v))
+            links, shared = dependencies.cycle_links("A", graph, reverse)
+            self.assertEqual(links, expected, mask)
+            self.assertEqual(shared, selected & dependencies.reachable(graph, "A"), mask)
+
     def test_late_cycles_and_ambiguous_paths(self):
         self.add("A", REF)
         self.add("B", "local:A")
@@ -386,7 +447,11 @@ class Dependencies(unittest.TestCase):
             key = f"Leaf-{n:02}"
             self.local.write(key, "plan", "Riley", title=key)
             self.add(key, "local:B")
+        self.add("Leaf-24", REF)
+        self.local.write("Leaf-24", "link", "Riley", refs=[REF])
+        self.assertEqual(self.read()["impact"]["first_cycle_offset"], 24)
         self.assertIn("--offset 24", self.show("A"))
+        self.assertIn("Self-reference", self.show("A", "--offset", "24"))
         page = self.read("A", "--offset", "24")
         self.assertEqual(page["blocks"], [])
         self.assertEqual([r["key"] for r in page["impact"]["items"]], ["Leaf-23", "Leaf-24"])

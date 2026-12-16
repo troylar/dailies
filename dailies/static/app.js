@@ -1831,13 +1831,18 @@ function dependencyView(graph) {
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
     <h2 tabindex="-1" id="dependent-heading">Blocks · ${impact.total}</h2>
     <small>${impact.direct} direct · ${impact.indirect} indirect across local projects</small>
+    ${impact.cycle_members ? `<div class="dependency-status">
+      <strong class="attention">Issues in cycles · ${impact.cycle_members}</strong>
+      ${impact.items.some(item=>item.cycle_via) ? "" : `<button class="text-action" data-dependency-page="${impact.first_cycle_offset}">Show first cycle</button>`}
+    </div>` : ""}
     ${impact.total ? '<p class="quiet">Task progress belongs to each dependent. Check its requirements separately.</p>' : ""}
     ${impact.items.map(item => `<div>
       <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
       <div class="dependency-status"><small>${esc(item.project)}</small>
         ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
         <small>${item.total ? `${item.done} of ${item.total} ${item.total === 1 ? "task" : "tasks"} done` : "No tasks planned"}</small>
-        ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
+        ${item.cycle_via ? `<strong class="attention">${item.cycle_via === item.key ? "Self-reference" :
+          `${item.cycle ? "Cycle with selected issue" : "Separate cycle"} via ${jump(item.cycle_via)}`}</strong>` : ""}
       </div>
       <div class="dependency-requirements">
         <small>Needs from ${esc(item.via)}</small>
