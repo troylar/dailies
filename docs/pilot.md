@@ -277,3 +277,51 @@ Decision metadata and signatures are visible in the archive.
 - **Needs owner review** authorizes no deletion. Recheck before acting.
   Tenant enforcement, evidence across replicas, authenticated operator roles,
   clock management and independent checkpoint distribution remain separate.
+
+### Inspect an offline archive
+
+With the encrypted-team extra installed, try the command without any files.
+It creates an encrypted sample in memory with two signed holds. It never
+opens your Dailies workspace.
+
+```sh
+dailies archive-review --demo
+dailies archive-review --demo --json
+```
+
+**Keep records** means a hold, missing evidence, conflict, reopened item or
+retention period prevents a clean review. Follow **Next**. Even **Owner
+review required** does not authorize deletion.
+
+For a real review, obtain a trusted, closed, unchanging local SQLite archive
+copy from the custodian. Use a consistent offline snapshot without SQLite
+sidecars. Never manually remove sidecars. Never open a live, synced or
+untrusted database. Separately obtain the latest checkpoint from the records
+owner over a trusted channel. Confirm the intended archive and stream with
+the owner. Do not accept a checkpoint bundled with the database.
+
+```sh
+dailies archive-review records.db --checkpoint current.json
+dailies archive-review records.db --checkpoint current.json --json
+```
+
+The owner can produce the checkpoint from the approved stream and digest in
+the [hold example](#review-archive-holds). Use a new private destination.
+The file contains public keys, opaque scope labels and the decision digest.
+The file itself cannot authenticate its sender.
+
+```python
+from dailies.archive_review import checkpoint
+
+with open("current.json", "xb") as output:
+    output.write(checkpoint(stream, current))
+```
+
+The command checks the signed decision history and record receipts on the
+current UTC date. Output includes the decision, reason, date, due date,
+active hold count, missing and conflicting record counts and next action.
+Missing due dates are `null` in JSON. No hold names or record contents are
+printed. A zero exit code means review succeeded, including when retention is
+required. Check `demo`, `decision` and `reason`. The field
+`deletion_authorized` is always false. On any error, preserve the records
+and obtain fresh evidence. A matching stale pair cannot reveal newer holds.

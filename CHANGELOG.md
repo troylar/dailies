@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev41 · Preview
+
+**Review an offline archive** · 2026-12-16
+
+### Archive review
+
+See what keeps records on hold and who needs to act. Try a private in-memory example without opening your tracker.
+
+`dailies archive-review --demo`
+
+[Inspect an offline archive](docs/pilot.md#inspect-an-offline-archive) · [#432](https://github.com/troylar/dailies/issues/432)
+
 ## 0.5.1.dev40 · Preview
 
 **Check archive holds before review** · 2026-12-16

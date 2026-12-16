@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 110 commands with `dailies` or `python -m dailies`.
+Use these 111 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev40 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev41 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -790,6 +790,14 @@ Inspect local storage without applying a migration.
 
 ```text
 dailies storage-check [-h] [--json]
+```
+
+### archive-review
+
+Review holds on a trusted offline archive without modifying it.
+
+```text
+dailies archive-review [-h] [--checkpoint FILE] [--demo] [--json] [ARCHIVE]
 ```
 
 ### vault-create

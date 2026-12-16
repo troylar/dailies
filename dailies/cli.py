@@ -59,7 +59,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
-    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
@@ -473,6 +473,17 @@ Start here
         "--save", type=clean, metavar="FILE", help="Save opaque retirement records to a new private file"
     )
     retirements.add_argument("--json", action="store_true")
+    archive = sub.add_parser(
+        "archive-review", help="Review holds on a trusted offline archive without modifying it"
+    )
+    archive.add_argument(
+        "archive", nargs="?", metavar="ARCHIVE", type=clean, help="trusted offline SQLite copy"
+    )
+    archive.add_argument(
+        "--checkpoint", type=clean, metavar="FILE", help="independently confirmed current JSON checkpoint"
+    )
+    archive.add_argument("--demo", action="store_true", help="practice with synthetic records in memory")
+    archive.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -1050,6 +1061,10 @@ def main(args):
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "archive-review":
+        from . import archive_review
+
+        return archive_review.show(as_json=as_json, **opts)
     if action == "repo-distance":
         from . import branch_distance
 

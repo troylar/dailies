@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev41",
+        date="2026-12-16",
+        status="Preview",
+        title="Review an offline archive",
+        issues={"Archive review": 432},
+        changes=[
+            (
+                "Archive review",
+                "See what keeps records on hold and who needs to act. Try a private in-memory example without opening your tracker.",
+                "dailies archive-review --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev40",
         date="2026-12-16",
         status="Preview",
