@@ -285,8 +285,7 @@ def verify_dashboard(root: Path, receiver: Path, vector: Path, run: Callable[...
         terminal = run(receiver, *overview, "--revision", "2", *receive)
         assert history() == original
         if expected != "current":
-            assert "Progress withheld" in terminal
-            assert all(text not in terminal for text in ("WEB-", "Confirm contract", "tasks complete"))
+            assert terminal.strip() == f"{expected.capitalize()} · Review batch 2 · Progress withheld"
             assert pinned == project == dict(schema="dailies.team-overview.v1", status=expected, batch=2)
             continue
         done = int(number == 2)
