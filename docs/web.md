@@ -129,6 +129,12 @@ dailies note APP-42 "Review ready"
 
 Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
 
+### Review a large backlog
+
+**Needs attention** in Portfolio and Briefing shows up to 12 issues with one reason each. Higher priority alerts appear first. Within a priority, older alerts come first, with ties broken by issue key. Paused work can fill remaining places.
+
+A quiet planning or ready issue becomes idle after 24 hours without a substantive change. A routine check-in leaves that clock alone. To see all alerts, including multiple reasons for one issue, run `dailies attention --project Portal --json` with your own project name.
+
 ## Filter issues by status
 
 In **Issues**, choose **In progress** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.
@@ -377,7 +383,7 @@ The issue list loads up to 60 rows at a time. The browser keeps the existing lis
 
 Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.
 
-The portfolio and briefing views read the current SQLite snapshot on each changed request. When the full list is already available, the default sidebar reuses it for counts and pagination. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
+The portfolio and briefing views read the current SQLite snapshot on each changed request. When the full list is already available, the default sidebar reuses the briefing order or sorts just the selected portfolio scope. Portfolio totals use the original scan order. When two issues changed at the same instant, the later substantive event wins the tie. Paused work in the focus list and the CLI briefing follows that same rule. Routine check-ins keep their timeline timestamps without moving an issue ahead. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
 
 The server keeps a single index of unchanged summaries from the latest scan. It admits up to 12,288 summaries, each at most 4,096 characters, with a combined limit of 8 MiB of UTF-8 source text. Decoded Python objects and concurrent requests use additional memory. Larger rows and overflow are decoded on demand. An identical revision with different text is always decoded again.
 
@@ -418,7 +424,7 @@ Duplicate keys count once. A 1/1 issue and a 1/9 issue together show 2/10 or 20%
 
 **Time remaining** uses each unfinished issue’s own timed tasks. Sequential adds their ranges. Fully parallel takes the longest remaining range at each endpoint. These are scenarios assuming uninterrupted work. Neither predicts review, future waits or release dates. If any unfinished issue lacks a usable range, inspect its status and timing reason. No combined estimate is shown for partial evidence.
 
-**With dependencies** models the time needed if each issue starts as soon as its prerequisites finish and independent issues can run together. Expand **See task order** to find the first issues and what follows each one. For example, if API and design each take two minutes and the web change needs both plus one minute of work, the group needs three minutes with dependencies. The five-minute sequential and two-minute fully parallel comparisons ignore the links.
+**With dependencies** models one worker per issue. Independent issues can run together. By default, an issue starts when its prerequisites finish. Expand **See task order** to find the first issues and what follows each one. For example, if API and design each take two minutes and the web change needs both plus one minute of work, the group needs three minutes with dependencies. The five-minute sequential and two-minute fully parallel comparisons ignore the links.
 
 ![A five-issue watchlist with API and UI first, followed by web and verification work](images/web-order.png)
 
@@ -441,6 +447,23 @@ never counts itself. To include received reports, use the separate
 [team comparison](team-dashboard.md#rank-dependency-impact).
 
 In `rollup --json`, `order` is null when no unfinished issue records dependencies. Otherwise `first` lists issues with no remaining task prerequisites, `after` lists each subsequent `key` and its `needs` in dependency order and `seconds` gives low, midpoint and high estimates or null. A nonempty `problems` map withholds the order. The result never includes private condition text.
+
+### Overlap part of an issue
+
+Suppose API has two minutes left. WEB has three one-minute tasks. Only task 4, the error screen, needs the new API. [Select that task on the requirement](hierarchy.md#link-tasks-to-a-requirement), then run `dailies rollup API WEB` or open **See task order** in Briefing or a saved dashboard.
+
+| When | API | WEB |
+| --- | --- | --- |
+| First two minutes | Finish the API | Work on two independent tasks |
+| Third minute | No tasks left | Check the error screen |
+
+That is **three minutes with dependencies**, compared with five minutes if the whole issue waits. This assumes each worker picks up available tasks on their issue. A task with two prerequisites waits for both and counts once. The order covers task work only. Check actual waits and confirm delivery separately.
+
+![Watchlist showing two WEB tasks in parallel with API work and one after it](images/web-overlap.png)
+
+In `--json`, each `order.after` entry still has the prerequisites for finishing the issue. When tasks can start at different points, `groups` lists each count (`tasks`) and its prerequisite keys (`needs`). An empty list means there is no remaining prerequisite in this model. Groups describe requirements, not a fixed sequence. If timing evidence is incomplete, the groups still appear without a duration.
+
+A finished task stops adding time to its link. Reopening it restores the constraint. If a selected task becomes a group or leaves scope, review the selection in **Hierarchy** and update it before relying on the estimate.
 
 ## Issue context
 
@@ -467,11 +490,39 @@ dailies attach SHIFT-1 --get ID --output review.png
 dailies attach SHIFT-1 --remove ID
 ```
 
-Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+Use the ID from **Local files** below the issue title or the CLI list. Each copy gets a new ID. Save to a new path in a private local folder. Protected workspaces disable file export. The web view lists metadata only. No uploaded code runs. Files are excluded from event streams and team reports. Local backups include them. Removal deletes the current copy and leaves an audit event. Older backups and exported files can still contain the bytes.
+
+### Export a local revision
+
+Choose the exact revision ID and a new destination. Dailies writes a temporary
+copy in the destination folder, then creates the requested name with a hard
+link. If another program saves there first, its file stays intact. If the
+filesystem cannot create hard links, choose another private local folder.
+
+After an abrupt exit, check the destination before retrying. A complete export
+may already exist. An interrupted process can also leave a temporary directory
+containing a partial or complete copy named `output`. Keep the directory private.
+Review its contents and ownership before removing anything. Avoid synced folders.
+
 
 By default keep up to 50 file copies per issue, including earlier revisions, each between 1 byte and 10 MiB. Deleting files can free database space for reuse without shrinking the database file.
 
 ## Shift receipts
+
+**Action open** in the inbox starts at the latest receipt. **Handoff elapsed** in
+the local shift history starts at the original request. For example, if Sam asks
+at noon and Maya records receipt at 1 pm, at 1:15 pm Maya has had 15 minutes to
+decide and the handoff has taken 1 hour 15 minutes. Reassignment starts a new
+action. Reading and snoozing leave both clocks alone.
+
+Reopen the view for a fresh snapshot. These are elapsed times, never measured
+effort. After acknowledgment, decline or cancellation only the final total
+remains. A future start shows as unknown until the clock catches up.
+`dailies shift APP-7 --json` adds `elapsed_seconds`, `action_seconds`,
+`next_actor` and `prompt` when a receipt exists. A closed shift has a null actor
+and action age. Inbox handoff rows include only the action age in whole seconds
+alongside the existing metadata.
+
 
 **Inbox → Needs you** shows who needs to act on a local handoff. For example, if Sam asks Maya to verify a fix, Maya sees the request. If Maya asks a question or returns a result, Sam sees the next action. Reassigning replaces the request. Declining, cancelling or acknowledging closes it. Participant labels must match exactly, including case. They are self-reported.
 

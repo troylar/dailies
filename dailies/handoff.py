@@ -52,6 +52,13 @@ def project(db, feature, revision):
     )
 
 
+def plan_requirements(events):
+    """Keep the original pin encoding for issues without task selections."""
+    edges = dependencies.current(events)
+    bindings = dependencies.bindings(events)
+    return [edges, bindings] if bindings else edges
+
+
 def token(issue_id, doc, edges):
     # Retain prior pins for plans without requirements. Never render the condition text.
     content = [issue_id, doc]
@@ -79,7 +86,12 @@ def changes(before, after):
 
 def preview(store, key, pin=None):
     """Caller holds one read transaction for both the pinned and latest revisions."""
-    issue = store.read(key)
+    return preview_issue(store, store.read(key), pin)
+
+
+def preview_issue(store, issue: Feature, pin: str | None = None) -> dict:
+    """Use one loaded issue for both the plan and its dependency selections."""
+    key = issue.key
     require(issue.key, "Unknown issue.")
     identity = {"key": key, "tasks": []}
     store.identify(identity)
@@ -91,14 +103,14 @@ def preview(store, key, pin=None):
         or 0
     )
     latest = project(store.db, issue, revision)
-    latest_edges = dependencies.current(issue.events)
+    latest_edges = plan_requirements(issue.events)
     draft_edges = latest_edges
     draft = latest
     if pin is not None:
         match = PIN.fullmatch(pin)
         require(match and int(match[1]) <= len(issue.events), "Unknown handoff pin.")
         draft = project(store.db, Feature(issue.events[: int(match[1])]), int(match[2]))
-        draft_edges = dependencies.current(issue.events[: int(match[1])])
+        draft_edges = plan_requirements(issue.events[: int(match[1])])
         require(
             token(identity["issue_id"], draft, draft_edges) == pin, "Pin does not match this local plan."
         )

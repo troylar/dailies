@@ -1,13 +1,21 @@
 """Exchange synthetic public reports between installed wheels on native CI runners."""
 
 import argparse
+import base64
+import hashlib
+import io
+import json
+import multiprocessing
+import os
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from dailies import team, team_view
+from dailies import artifacts, team, team_view
 from dailies.storage import Store
+from dailies.tracker import Error
 
 PLATFORMS = {"linux": "Linux", "darwin": "macOS", "win32": "Windows"}
 NOW = 1_780_000_000
@@ -16,10 +24,151 @@ PROJECT = "Portal"
 PRIVATE = "private journal entry"
 
 
+class InterruptedStore(Store):
+    """Exit after staging the revision, event and projection, before commit."""
+
+    def append(self, feature, changes):
+        super().append(feature, changes)
+        assert self.db.in_transaction
+        assert len(artifacts.listing(self.db, "APP-1")) == 2
+        os._exit(41)
+
+
+def revise(root, owner, base, interrupt):
+    store_type = InterruptedStore if interrupt else Store
+    store = store_type(root / "revision.db", clock=lambda: NOW)
+    store.write("APP-1", "attach", owner, add=root / "revision.bin", base=base)
+    os._exit(42)  # Committed, without normal connection shutdown.
+
+
+def revision_snapshot(store):
+    assert store.db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    return (
+        store.read("APP-1").events,
+        artifacts.listing(store.db, "APP-1"),
+        store.db.execute("SELECT * FROM attachments").fetchall(),
+        store.db.execute("SELECT * FROM file_versions").fetchall(),
+        store.db.execute("SELECT * FROM file_blobs").fetchall(),
+    )
+
+
+def check_exit(operation, args, expected):
+    child = multiprocessing.get_context("spawn").Process(target=operation, args=args)
+    child.start()
+    child.join(30)
+    if child.is_alive():
+        child.kill()
+        child.join()
+        raise TimeoutError("Attachment child did not exit")
+    assert child.exitcode == expected, child.exitcode
+
+
+def interrupt_export(root, uid, target, phase):
+    write = Path.write_bytes
+    link = os.link
+
+    def partial(path, content):
+        assert 0 < write(path, content[:3]) < len(content)
+        os._exit(43)
+
+    def publish(staged, output):
+        link(staged, output)
+        os._exit(44)
+
+    stop = (
+        patch.object(Path, "write_bytes", partial)
+        if phase == "writing"
+        else patch.object(os, "link", publish)
+    )
+    with closing(Store(root / "día.db", read_only=True).db) as db, stop:
+        artifacts.read(db, "APP-1", uid, target, True)
+
+
+def check_export_recovery(root, revisions):
+    uid, expected = next(iter(revisions.items()))
+    target = root / "review.bin"
+    check_exit(interrupt_export, (root, uid, target, "writing"), 43)
+    assert not target.exists()
+    check_exit(interrupt_export, (root, uid, target, "published"), 44)
+    assert target.read_bytes() == expected
+
+
+def check_revision_recovery(root, owner):
+    """Prove rollback and retry on a disposable database owned by this publisher."""
+    source = root / "revision.bin"
+    source.write_bytes(b"original")
+    path = root / "revision.db"
+    store = Store(path, clock=lambda: NOW)
+    with closing(store.db):
+        store.write("APP-1", "plan", owner, title=TITLE, project=PROJECT, refs=[])
+        store.write("APP-1", "attach", owner, add=source)
+        before = revision_snapshot(store)
+        base = before[1][0]["id"]
+    source.write_bytes(b"replacement")
+    for interrupt, expected in ((True, 41), (False, 42)):
+        check_exit(revise, (root, owner, base, interrupt), expected)
+        store = Store(path, clock=lambda: NOW)
+        with closing(store.db):
+            after = revision_snapshot(store)
+            assert artifacts.verified(store.db, "APP-1", base) == b"original"
+            if interrupt:
+                assert after == before
+            else:
+                events, items, attachments, versions, blobs = after
+                assert events[:-1] == before[0]
+                assert len(items) == len(attachments) == len(versions) == len(blobs) == 2
+                assert any(item["id"] == base and item["status"] == "previous" for item in items)
+                (current,) = [item for item in items if item["status"] == "current"]
+                assert current["parents"] == [base]
+                assert events[-1]["topic"] == artifacts.TOPIC
+                assert events[-1]["payload"] == {"action": "revised", "attachment": current["id"]}
+                assert artifacts.verified(store.db, "APP-1", current["id"]) == b"replacement"
+
+
+def private_revisions(root, store, owner):
+    """Exercise explicit local exports. Only report JSON may leave this runner."""
+    source = root / "private-evidence-東京.bin"
+    original = b"private-original\r\n\x00\x1a\xff"
+    changed = b"private-update\n\x00\xff"
+    source.write_bytes(original)
+    store.write("APP-1", "attach", owner, add=source)
+    (first,) = artifacts.listing(store.db, "APP-1")
+    source.write_bytes(changed)
+    store.write("APP-1", "attach", owner, add=source, base=first["id"])
+    items = artifacts.listing(store.db, "APP-1")
+    assert len(items) == 2
+    current = next(item for item in items if item["status"] == "current")
+    assert current["parents"] == [first["id"]]
+    return {first["id"]: original, current["id"]: changed}
+
+
+def check_exports(root, revisions):
+    with closing(Store(root / "día.db", read_only=True).db) as db, redirect_stdout(io.StringIO()):
+        for uid, content in revisions.items():
+            target = root / f"{uid}.bin"
+            try:
+                artifacts.read(db, "LOCAL", uid, target, True)
+            except Error:
+                assert not target.exists()
+            else:
+                raise AssertionError("Exported an attachment from a different issue")
+            artifacts.read(db, "APP-1", uid, target, True)
+            assert target.read_bytes() == content
+            target.write_bytes(b"local edit")
+            try:
+                artifacts.read(db, "APP-1", uid, target, True)
+            except FileExistsError:
+                assert target.read_bytes() == b"local edit"
+            else:
+                raise AssertionError("Reused an existing export destination")
+
+
 def publish(destination, owner):
     destination.mkdir()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        check_revision_recovery(root, owner)
+        print(f"{owner} recovered an interrupted local revision and verified the committed retry")
         store = Store(root / "día.db", clock=lambda: NOW)
         with closing(store.db):
             store.write("LOCAL", "plan", owner, title="Excluded", project="Private", refs=[])
@@ -27,6 +176,7 @@ def publish(destination, owner):
             store.write("APP-1", "note", owner, detail=PRIVATE)
             store.write("APP-1", "add", owner, name="Check the release")
             store.write("APP-1", "start", owner, id=1)
+            revisions = private_revisions(root, store, owner)
             for revision in (1, 2):
                 if revision == 2:
                     store.write("APP-1", "done", owner, id=1)
@@ -34,7 +184,17 @@ def publish(destination, owner):
                 assert result["revision"] == revision and result["issues"] == 1
                 data = Path(result["file"]).read_bytes()
                 assert PRIVATE.encode() not in data and b"Excluded" not in data
+                report = json.dumps(json.loads(data), ensure_ascii=False)
+                assert "private-evidence" not in report
+                for uid, content in revisions.items():
+                    assert uid not in report
+                    assert content.splitlines()[0].decode() not in report
+                    assert hashlib.sha256(content).hexdigest() not in report
+                    assert base64.b64encode(content).decode() not in report
                 (destination / Path(result["file"]).name).write_bytes(data)
+        check_export_recovery(root, revisions)
+        check_exports(root, revisions)
+        print(f"{owner} verified interrupted exports before and after publication")
 
 
 def check(reader, revision, incomplete=False):

@@ -213,7 +213,8 @@ def receive(provider, phase):
             path = Path(env.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db").expanduser()
             if not path.is_absolute() or not (vault.selected(path) or path.is_file()):
                 return 0
-        store = Store(path, existing=True)
+        # Wait inside SQLite for short competing writes. Never replay the callback.
+        store = Store(path, existing=True, existing_timeout=1.0)
         store.origin = PROVIDERS[provider].name + " · hook"
         with closing(store.db):
             if session:
@@ -251,6 +252,12 @@ def receive(provider, phase):
         sqlite3.Error,
         vault.driver().Error,
         OSError,
-    ):
-        print("Dailies skipped a callback. Check session context and dailies info.", file=sys.stderr)
+    ) as error:
+        if isinstance(error, (sqlite3.OperationalError, vault.driver().OperationalError)) and (
+            getattr(error, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+            or str(error) in ("database is locked", "database table is locked")
+        ):
+            print("Dailies database is busy. Check activity for a missing update.", file=sys.stderr)
+        else:
+            print("Dailies skipped a callback. Check session context and dailies info.", file=sys.stderr)
     return 0

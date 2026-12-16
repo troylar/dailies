@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import file_limits, privacy
+from .rollouts import private_file
 from .tracker import Error, require
 
 LIMIT = file_limits.BOUNDS["max_file_mib"][1] * file_limits.MIB
@@ -314,8 +315,11 @@ def read(db, key, get, output, as_json):
     if get:
         require(any(item["id"] == get for item in items), "Unknown attachment on this issue.")
         content = verified(db, key, get)
-        with os.fdopen(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
-            stream.write(content)
+        require(os.path.basename(output) not in ("", ".", ".."), "Choose a new output filename.")
+        # Resolve only the directory. Keep the final name literal and never replace it.
+        target = Path(output)
+        destination = target.parent.resolve(strict=True) / target.name
+        private_file(destination, lambda staged: staged.write_bytes(content))
         items = [item for item in items if item["id"] == get]
     if as_json:
         print(json.dumps(items))

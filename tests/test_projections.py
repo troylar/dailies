@@ -8,7 +8,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dailies import dashboard, display, milestone_view, policy, reports, web_activity
+from dailies import dashboard, display, milestone_view, policy, reports, web_activity, web_overview
 from dailies.milestones import Project
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error, Feature, flow_eta, pr_key, task_eta
@@ -32,6 +32,51 @@ class ProjectionTests(unittest.TestCase):
         cache = {}
         self.store.refresh(cache)
         return reports.attention_items(cache.values(), self.now)
+
+    def test_portfolio_focus_matches_full_attention(self):
+        template = reports.overview(self.store.read("W"), self.now)
+        now = self.now + 86400
+        quiet = [
+            dict(template, key=f"Q{i:02}", status="ready" if i % 2 else "planning", updated=now - 86400)
+            for i in reversed(range(30))
+        ]
+        rows = [
+            *quiet,
+            dict(template, key="Routine", updated=now, change_at=now - 90000),
+            dict(
+                template,
+                key="Review",
+                prs=[
+                    dict(ref="demo/web#22", status="review", transitions=[[now, "review"]]),
+                    dict(ref="demo/web#23", status="changes", transitions=[[now, "changes"]]),
+                ],
+            ),
+            dict(template, key="Blocked", signals=[("blocked", "Fix build", now)]),
+            dict(
+                template,
+                key="Session",
+                sessions=[dict(status="handoff", session="demo", reason="Next", last=now)],
+            ),
+            dict(template, key="Gate", gate=dict(prs=[], hold="Confirm policy")),
+            dict(template, key="Step", steps=[dict(lane="CI", name="Build", expires=now - 1)]),
+            dict(template, key="Wait", delivery=dict(waiting=dict(reason="Check", at=now), next="Review")),
+            dict(
+                template,
+                key="Delivery",
+                status="delivery pending",
+                delivery=dict(waiting=None, next="Ship", since=now),
+            ),
+        ]
+        for clock in (now - 1, now, now + 86400):
+            first = {}
+            for item in reports.attention_items(rows, clock, include_title=True):
+                first.setdefault(item["key"], item)
+            expected = list(first.values())[: web_overview.MAX_ITEMS]
+            actual = web_overview.portfolio_data(rows, "", clock, None, None)["focus"]
+            self.assertEqual(actual, expected)
+        self.assertEqual(len(reports.attention_items(quiet, now)), 30)
+        self.assertEqual(len(list(reports.focus_candidates(quiet, now, 12))), 12)
+        self.assertFalse(list(reports.focus_candidates(quiet, now - 1, 12)))
 
     def test_task_estimates_and_plain_countdown(self):
         for i in range(1, 5):

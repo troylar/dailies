@@ -725,7 +725,7 @@ function openInbox() {
         ${report.items.map(item=>`<article>
           <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
           <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
-          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?"Action open "+esc(shiftAge(item.action_seconds))+" · "+(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
           ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
         </article>`).join("")||"<p>No items in this view.</p>"}
         <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
@@ -1170,19 +1170,22 @@ function previewPlan(key, fromShift=false) {
       const state = preview.shift?.current;
       shift.hidden = !state;
       if (state) {
+        const elapsed = "Handoff elapsed " + shiftAge(preview.shift.elapsed_seconds);
+        const pending = preview.shift_next
+          ? "Next · " + preview.shift_next + " · Action open " + shiftAge(preview.shift.action_seconds) : "";
         if (fromShift) {
           const text = state.message || state.next_action;
           action.innerHTML=`<strong>${esc(preview.shift_action)}</strong>
-            ${preview.shift_next ? `<p>${esc(text)}</p><small>Next · ${esc(preview.shift_next)} · </small>` : " "}
-            <small>Owner · ${esc(state.owner)}</small>`;
+            ${preview.shift_next ? `<p>${esc(text)}</p><small>${esc(pending)}</small><br>` : " "}
+            <small>Owner · ${esc(state.owner)} · ${esc(elapsed)}</small>`;
           action.hidden=false;
         }
         shift.querySelector("pre").textContent = [
           "Local labels · no message sent",
           "Accountable owner · " + state.owner,
           state.sender + " → " + state.recipient + " · " + state.mode,
-          "Next action · " + state.next_action,
-          ...preview.shift.history.map(item => stamp(item.at).toLocaleString() + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
+          elapsed, preview.shift_action, ...(pending ? [pending] : []),
+          ...preview.shift.history.map(item => stamp(item.at).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"long"}) + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
         ].join("\n");
       }
       pin.value = preview.pin;
@@ -1337,6 +1340,9 @@ function statusMark(status) {
 const when = (at) => stamp(at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit"});
 const instant = (at) => '<time title="'+esc(stamp(at).toLocaleString())+'">'+esc(when(at))+'</time>';
 const liveMark = '<i class="live-ring" role="img" aria-label="Running"></i>';
+function shiftAge(seconds) {
+  return Number.isFinite(seconds) ? timerText(seconds) : "unknown";
+}
 function timerText(n) {
   if (n > 0 && n < 1) return "<1s";
   const sec = Math.max(0, Math.floor(n));
@@ -1807,6 +1813,17 @@ function hierarchyItem(item, role) {
   </button></li>`;
 }
 
+function dependencyTasks(requirement) {
+  if (!requirement?.tasks?.length) return "";
+  return `<ul class="dependency-tasks" aria-label="Affected tasks">${requirement.tasks.map(task=>{
+    const waiting = task.status === "waiting";
+    const state = waiting
+      ? `Waiting${task.on ? " on " + task.on : ""} since ${when(task.since)}`
+      : ({todo:"To do",active:"In progress",group:"Task group",dropped:"Removed from scope",stale:"Update overdue"})[task.status] || task.status;
+    return `<li><span>#${esc(task.id)} · ${esc(task.name)}</span><small class="${waiting ? "attention" : ""}">${esc(state)}</small></li>`;
+  }).join("")}</ul>`;
+}
+
 function dependencyView(graph) {
   if (!graph) return "";
   const {needs,impact,limit,offset} = graph;
@@ -1818,24 +1835,30 @@ function dependencyView(graph) {
   return `<section class="dependency-list"><h2>Depends on · ${needs.length}</h2>
     ${needs.map(row=>`<div><b>${esc(row.condition)}</b>
       <div class="dependency-status">${target(row)} <span>${esc(row.state)}</span></div>
-      ${row.requirements ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small></li>`).join("")}</ul>` : ""}
+      ${dependencyTasks(row.requirements?.[0])}
+      ${row.requirements?.length > 1 ? `<ul>${row.requirements.slice(1).map(requirement=>`<li>${esc(requirement.condition)} <small>${esc(compact(requirement.target))}</small>${dependencyTasks(requirement)}</li>`).join("")}</ul>` : ""}
       ${(row.ambiguous_refs || []).map(ref=>`<div><small>Ambiguous team report ignored · ${esc(compact(ref))}</small></div>`).join("")}
       ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
       </div>`).join("")}
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
     <h2 tabindex="-1" id="dependent-heading">Blocks · ${impact.total}</h2>
     <small>${impact.direct} direct · ${impact.indirect} indirect across local projects</small>
+    ${impact.cycle_members ? `<div class="dependency-status">
+      <strong class="attention">Issues in cycles · ${impact.cycle_members}</strong>
+      ${impact.items.some(item=>item.cycle_via) ? "" : `<button class="text-action" data-dependency-page="${impact.first_cycle_offset}">Show first cycle</button>`}
+    </div>` : ""}
     ${impact.total ? '<p class="quiet">Task progress belongs to each dependent. Check its requirements separately.</p>' : ""}
     ${impact.items.map(item => `<div>
       <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
       <div class="dependency-status"><small>${esc(item.project)}</small>
         ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
         <small>${item.total ? `${item.done} of ${item.total} ${item.total === 1 ? "task" : "tasks"} done` : "No tasks planned"}</small>
-        ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
+        ${item.cycle_via ? `<strong class="attention">${item.cycle_via === item.key ? "Self-reference" :
+          `${item.cycle ? "Cycle with selected issue" : "Separate cycle"} via ${jump(item.cycle_via)}`}</strong>` : ""}
       </div>
       <div class="dependency-requirements">
         <small>Needs from ${esc(item.via)}</small>
-        ${item.conditions.map(condition=>`<div>${esc(condition)}</div>`).join("")}
+        ${item.conditions.map((condition,i)=>`<div>${esc(condition)}${dependencyTasks(item.requirements?.[i])}</div>`).join("")}
       </div></div>`).join("")}
     ${impact.total>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous issues</button>
       <button data-dependency-page="${offset+limit}" ${offset+limit<impact.total?"":"disabled"}>More issues</button></div>` : ""}
@@ -2066,8 +2089,14 @@ function watchOrder(order, toggleId = "order-toggle") {
   const lines = problems.length
     ? problems.map(([key, reason]) => `<b>${esc(key)}</b> · ${esc(reason)}`)
     : [`First · <b>${esc(order.first.join(", "))}</b>`,
-       ...order.after.map(({key, needs}) =>
-         `<b>${esc(key)}</b> after ${esc(needs.join(", "))}`)];
+       ...order.after.flatMap(({key, needs, groups}) => {
+         if (!groups) return [`<b>${esc(key)}</b> after ${esc(needs.join(", "))}`];
+         return groups.map(batch => {
+           const early = order.seconds ? "can overlap" : "with no prerequisite";
+           const when = batch.needs.length ? "after " + esc(batch.needs.join(", ")) : early;
+           return `<b>${esc(key)}</b> · ${batch.tasks} ${batch.tasks === 1 ? "task" : "tasks"} ${when}`;
+         });
+       })];
   return `<div class="watch-order"><strong>${heading}</strong>
     <details ${document.getElementById(toggleId)?.parentElement.open ? "open" : ""}>
       <summary id="${toggleId}">${problems.length ? "Review affected issues" : "See task order"}</summary>
@@ -2211,27 +2240,67 @@ function attemptHistory(lane) {
   </section>`;
 }
 
+function toolClock(row) {
+  if (!["running","finished","failed"].includes(row.outcome)) return "";
+  return `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>`;
+}
+
 function liveTools(rows, inIssue = false) {
   if (!rows?.length) return "";
-  const labels = {
-    running:"Running", finished:"Finished", failed:"Failed",
-    stale:"Completion missing", uncertain:"Timing unavailable",
-  };
+  const labels = {running:"Running", finished:"Finished", failed:"Failed", stale:"Completion missing", uncertain:"Timing unavailable"};
+  const groups = new Map();
+  for (const row of rows) {
+    const key = JSON.stringify([inIssue, row.provider, row.scope, row.issue]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const sessions = [...groups].map(([key, calls]) => {
+    // PR enrichment can update an old call after a newer one has finished.
+    calls.sort((a,b) => (b.finished ?? b.started) - (a.finished ?? a.started));
+    const latest = calls[0];
+    const running = calls.filter(row => row.outcome === "running");
+    const failed = calls.filter(row => row.outcome === "failed");
+    const unknown = calls.filter(row => ["stale","uncertain"].includes(row.outcome));
+    const id = "tools-" + encodeURIComponent(key);
+    const expanded = document.getElementById(id)?.parentElement.open;
+    const duplicates = new Map();
+    function pullId(row) {
+      const anchor = id + "-pr-" + row.started + "-" + encodeURIComponent(row.pull.url);
+      const occurrence = duplicates.get(anchor) || 0;
+      duplicates.set(anchor, occurrence + 1);
+      return anchor + "-" + occurrence;
+    }
+    const issue = latest.issue && !inIssue
+      ? `<a id="${id}-issue" href="#view=work&issue=${encodeURIComponent(latest.issue)}">Open ${esc(latest.issue)}</a>` : "";
+    const status = running.length
+      ? `<span class="tool-running">${liveMark} ${esc(running[0].name)} running ${toolClock(running[0])}${running.length > 1 ? " + " + (running.length-1) + " more" : ""}</span>`
+      : `<span>Last · ${esc(latest.name)} · ${labels[latest.outcome]} · ${esc(time(latest.finished ?? latest.started))}</span>`;
+    const ordered = [...running, ...failed, ...unknown, ...calls.filter(row => row.outcome === "finished")];
+    return {
+      rank: running.length ? 0 : failed.length || unknown.length ? 1 : 2,
+      html: `<details ${expanded ? "open" : ""}>
+        <summary id="${id}"><span class="tool-summary">
+          <strong>${esc(latest.provider)}${inIssue ? "" : " · " + esc(latest.issue || "No issue linked")}</strong>
+          ${status}
+          ${failed.length ? `<b>${failed.length} failed</b>` : ""}
+          ${unknown.length ? `<b>${unknown.length} incomplete</b>` : ""}
+          <span class="tool-count">${calls.length} ${calls.length === 1 ? "call" : "calls"}</span>
+        </span></summary>
+        <p class="quiet">Session ${esc(latest.scope)} · ${issue || "Calls by status, newest first within each status"}</p>
+        ${!inIssue && !latest.issue ? `<p class="quiet">The branch or pull request didn’t match a single issue. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
+        <ul id="${id}-calls">${ordered.map(row => `<li>
+          <span>${esc(stamp(row.started).toLocaleTimeString())}</span>
+          <strong>${esc(row.name)}</strong>
+          <span>${labels[row.outcome]}</span>${toolClock(row)}
+          ${row.pull ? `<a id="${pullId(row)}" href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
+        </li>`).join("")}</ul>
+      </details>`
+    };
+  });
   return `<section class="live-tools" aria-label="Live tool activity">
-    <h2>Live tool activity</h2>
-    <ul>${rows.map(row => {
-      const state = row.outcome;
-      const elapsed = state === "running" || state === "finished" || state === "failed";
-      const issue = row.issue
-        ? `<a href="#view=work&issue=${encodeURIComponent(row.issue)}">${esc(row.issue)}</a>`
-        : '<span>Unlinked activity</span>';
-      return `<li><strong>${esc(row.name)}</strong><span>${esc(row.provider)} · ${esc(row.scope)}</span>
-        ${inIssue ? "" : issue}
-        <span>${state === "running" ? liveMark : ""}${labels[state]}</span>
-        ${row.pull ? `<a href="${esc(row.pull.url)}" target="_blank" rel="noopener noreferrer">GitHub · ${esc(row.pull.state)}</a>` : ""}
-        ${elapsed ? `<span data-live-start="${row.started}"${row.finished == null ? "" : ` data-live-end="${row.finished}"`}>${esc(toolTime((row.finished ?? data.now) - row.started))}</span>` : ""}
-      </li>`;
-    }).join("")}</ul></section>`;
+    <h2>Recent tool calls</h2>
+    ${sessions.sort((a,b) => a.rank-b.rank).map(group => group.html).join("")}
+  </section>`;
 }
 
 function activityView(window) {
@@ -2771,9 +2840,15 @@ async function load(force = false) {
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
+      const toolScroll = [...document.querySelectorAll(".live-tools details[open]")]
+        .map(group => [group.querySelector("summary").id, group.querySelector("ul").scrollTop]);
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
       const expandedEvidence = new Set([...document.querySelectorAll("[data-evidence][open]")].map(n => n.dataset.evidence));
       render();
+      for (const [id, offset] of toolScroll) {
+        const list = document.getElementById(id)?.parentElement.querySelector("ul");
+        if (list) list.scrollTop = offset;
+      }
       const sameScope = oldScope && oldScope === taskViewKey();
       if (sameScope) {
         for (const n of document.querySelectorAll("[data-wait]")) n.open = expandedWaits.has(n.dataset.wait);

@@ -16,6 +16,10 @@ Choose a coding assistant. Give it one small task. Watch the task appear in Dail
 
 Check the skill and hooks separately. A ready hook can coexist with a missing or outdated skill. A passing file check does not establish that a client loaded the file. Claude Code setup does not configure Claude Desktop Projects.
 
+For [local handoffs](web.md#shift-receipts), use `dailies shift KEY --json` to check
+who acts next. A receipt starts a new action even when the person stays the same.
+Report elapsed time separately from work time and never infer acceptance from a read.
+
 ## Match skills and plugins to the CLI
 
 Check home and project installations separately. A project copy can take precedence over the one in your home directory. Several early previews shared a version number, so Dailies checks file contents too.
@@ -222,13 +226,27 @@ Use explicit sessions when a single branch serves multiple issues.
 
 Enable the current native hooks once, then open your assistant as usual. Existing generated configurations show **upgradeable**. The installer makes a private backup. For Claude and Codex settings that contain other hooks, use the user-level merge command above. Restart the client so it loads the new hook configuration.
 
-**Agent activity** shows a live feed of tool starts and finishes. An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **Unlinked activity**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
+**Agent activity** groups recent calls by assistant, short session ID and issue.
+Running sessions appear first. Expand a summary to see the session ID, start times,
+durations and pull request links. Running calls, failures and incomplete timing
+come before finished calls. Counts describe the calls in the feed (up to 100 recent
+records before filters), never the total work done. A failed shell call by itself
+does not establish that a test failed.
+
+An exact repository and branch match to a unique Dailies branch link also brings the event onto the issue page. Activity with no unique match appears as **No issue linked**. If a matching link is recorded later, the current feed associates it with that issue. Each event uses the checkout at the start of the tool call, so one assistant thread can work on several issues. The dashboard refreshes every two seconds while visible.
 
 Use `dailies activity KEY` or `dailies activity KEY --json` to see the same last hour of linked live calls as the issue page. Unlinked and ambiguous calls appear only in the unfiltered project view. A call starting during a feature pause or crossing one displays **Timing unavailable**, even after resume. An observation does not advance a task, contribute to workflow effort or establish a test verdict.
 
 For calls without a provider call ID, Dailies remembers the last 4,096 timestamped callback fingerprints. An identical retry in that window cannot open a second timer or finish the next one. Calls without a stable identifier or timestamp cannot be reliably deduplicated. Overlapping anonymous calls remain uncertain.
 
-The view shows the most recent 100 observations in the selected time window. An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
+The CLI and web feed share a limit of 100 observations. Within the time
+window, unfinished calls started in the last 90 minutes get space first.
+If more than 100 qualify, the latest starts win. Recent updates fill the
+remaining slots. A call appears once even when it fits both groups.
+Project, search and issue filters narrow that selection. Older unfinished
+calls can appear in recent history with timing marked stale.
+
+An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
 
 Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
 
@@ -248,6 +266,7 @@ Ask the assistant to run an authorized test directly, for example `python -m pyt
 
 - **What is measured?** Time between callbacks, including any waits in between. Direct test and build commands get a label. Other recognized tools appear as Shell, Edit or Delegate. Complex scripts can appear as Shell. File reads are ignored. No observation changes tasks, review gates or delivery.
 - **What is stored?** A local `dailies.tool` record with the Dailies session, identity, category, timing, outcome and opaque correlation values. The receiver processes JSON in memory and discards raw inputs, output, prompts and provider IDs. Existing event exports can include these records. Only use trusted local clients. Session matching prevents accidental attribution and does not isolate other programs running as your OS user.
+- **Database is busy?** When two assistants write at once, a callback can wait up to one second for a database lock. There is no extra sleep when the lock is available. If the wait expires, the assistant continues. Check **Agents** or `dailies activity KEY --json` for a missing update. Verify the outcome from the original tool before recording evidence. Never repeat the command just to fill a gap. Dailies does not queue a replay or reopen a closed session.
 - **Missing or overlapping calls?** Duplicate IDs are ignored. Without IDs, only one call per tool group and provider session can be paired reliably. An overlapping start ends the ambiguous timing as unknown. Further calls in that group stay unpaired until all outstanding callbacks arrive or you start a new session. Lost or reordered callbacks may leave gaps. Stale calls lose their timer after 90 minutes. A pause or session close stops incomplete attempts with unknown duration. If an old completion arrives after a pause without an ID, Dailies drains the outstanding callbacks before timing that group again. Use distinct `--agent` labels for concurrent launches.
 - **No entries?** Check the active session, project, CLI version, file discovery, trust and PATH. The launcher must pass its environment to the hook. A mismatched store, paused issue, busy database or payload over 1 MiB can drop an observation. The receiver makes no permission decision, creates no database and performs no migration. Check exact records with `dailies timeline APP-42 --json`.
 - **Remove hooks** by deleting only the dedicated files you created or just the Dailies entries in shared settings. Restart the client. Existing activity remains in the local history.

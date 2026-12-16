@@ -45,7 +45,15 @@ def description(feature):
 
 class Store:
     def __init__(
-        self, path, *, clock=None, read_only=False, existing=False, _create_vault=False, _staged=False
+        self,
+        path,
+        *,
+        clock=None,
+        read_only=False,
+        existing=False,
+        existing_timeout=0.25,
+        _create_vault=False,
+        _staged=False,
     ):
         self.clock = clock or time.time
         self.origin = "Python"
@@ -60,7 +68,7 @@ class Store:
             self.db = vault.connect(
                 path,
                 read_only=read_only,
-                timeout=2 if read_only else 0.25 if existing else 8,
+                timeout=2 if read_only else existing_timeout if existing else 8,
                 create=_create_vault,
                 schema=SCHEMA_VERSION,
                 suffix=".staged" if _staged else ".cipher",
@@ -72,7 +80,7 @@ class Store:
         if read_only or existing:
             mode = "ro" if read_only else "rw"
             uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
-            self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else 0.25)
+            self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else existing_timeout)
             if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 self.db.close()
                 raise Error("Database version differs. Run dailies info and check the upgrade guide.")
@@ -190,6 +198,8 @@ class Store:
         # Routine reports belong in the timeline without changing the sidebar's recency.
         if edges := dependencies.current(f.events):
             body["dependencies"] = edges
+            if details := dependencies.task_details(f):
+                body["dependency_tasks"] = details
         if is_routine(f.events[-1]):
             body["change_seq"], body["change_at"] = self.db.execute(
                 """SELECT seq,json_extract(event, '$.at') FROM events
@@ -230,6 +240,7 @@ class Store:
             if revisions is not None:
                 revisions[key] = seq
             row = decode(body)
+            row.pop("dependency_tasks", None)  # Private to explicit dependency queries.
             # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
             # affected rows until the next write replaces the cached projection.
             gate = row.get("gate")
@@ -424,17 +435,22 @@ class Store:
                 )
                 changes[0].update(shift=True, detail="Shift · " + state["operation"])
             elif action == "depends":
-                edges = dependencies.revise(
+                edges, scoped = dependencies.update(
                     self.db,
                     feature,
                     add=data.get("add"),
                     remove=data.get("remove"),
                     condition=data.get("condition"),
+                    tasks=data.get("tasks"),
+                    set_tasks=data.get("set_tasks"),
+                    whole_issue=data.get("whole_issue", False),
                 )
                 changes = feature.change(
                     "record", t, actor, data.get("user", ""), topic=dependencies.TOPIC, payload=edges
                 )
                 changes[0].update(dependency=True, detail="Dependencies updated")
+                if scoped:
+                    changes[0]["dependency_tasks"] = scoped
             elif action == "workflow":
                 require(type(expected) is int, "Supply the current issue revision.")
                 require(

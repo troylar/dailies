@@ -4,6 +4,186 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev29 · Preview
+
+**Keep running tools in view** · 2026-12-16
+
+### Running tool visibility
+
+A burst of finished calls from another session no longer hides a recent running tool in the CLI or Agents view.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](assistants.md#track-regular-assistant-sessions) · [#400](https://github.com/troylar/dailies/issues/400)
+
+## 0.5.1.dev28 · Preview
+
+**Review the next shift’s issue plan** · 2026-12-16
+
+### Issue plan exchange
+
+Preview one issue and its dependencies before sharing a pinned copy with a designated receiver.
+
+`dailies team-plan --help`
+
+[Share a reviewed issue plan](team-dashboard.md#share-a-reviewed-issue-plan) · [#396](https://github.com/troylar/dailies/issues/396)
+
+## 0.5.1.dev27 · Preview
+
+**Publish one update to selected folders** · 2026-12-16
+
+### Publisher copies
+
+Queue once and check which folders have a matching copy before retrying an interrupted write.
+
+`dailies team-outbox --help`
+
+[Publish to multiple folders](team-dashboard.md#publish-to-multiple-folders) · [#394](https://github.com/troylar/dailies/issues/394)
+
+## 0.5.1.dev26 · Preview
+
+**Receive progress from multiple folders** · 2026-12-16
+
+### Progress folders
+
+Scan up to eight selected folders together. Mirrored copies advance progress once.
+
+`dailies team-receive --help`
+
+[Receive from multiple folders](team-dashboard.md#receive-from-multiple-folders) · [#392](https://github.com/troylar/dailies/issues/392)
+
+## 0.5.1.dev25 · Preview
+
+**Keep partial exports out of the destination** · 2026-12-16
+
+### Local exports
+
+Local attachment exports appear at the requested name only after the copy finishes. Existing files keep their contents.
+
+`dailies attach --help`
+
+[Export a local revision](web.md#export-a-local-revision) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev24 · Preview
+
+**See which tasks can overlap** · 2026-12-16
+
+### Partial dependencies
+
+Watchlists let independent tasks run alongside prerequisites when only part of an issue depends on them.
+
+`dailies rollup --help`
+
+[Overlap part of an issue](web.md#overlap-part-of-an-issue) · [#386](https://github.com/troylar/dailies/issues/386)
+
+## 0.5.1.dev23 · Preview
+
+**Review changed tasks before accepting a handoff** · 2026-12-16
+
+### Handoff scope
+
+Changing the tasks linked to a requirement now prompts a fresh review before acceptance or acknowledgment.
+
+`dailies handoff --help`
+
+[Review a changed handoff](hierarchy.md#review-a-changed-handoff) · [#384](https://github.com/troylar/dailies/issues/384)
+
+## 0.5.1.dev22 · Preview
+
+**See which tasks need an upstream issue** · 2026-12-16
+
+### Task dependencies
+
+Link a requirement to specific tasks. Check their progress and open waits from either issue.
+
+`dailies depends --help`
+
+[Link tasks to a requirement](hierarchy.md#link-tasks-to-a-requirement) · [#381](https://github.com/troylar/dailies/issues/381)
+
+## 0.5.1.dev21 · Preview
+
+**Review a large backlog** · 2026-12-16
+
+### Backlog reminders
+
+Portfolio and Briefing skip formatting idle reminders beyond the visible list. The CLI still lists every alert.
+
+`dailies attention --help`
+
+[Review a large backlog](web.md#review-a-large-backlog) · [#85](https://github.com/troylar/dailies/issues/85)
+
+## 0.5.1.dev20 · Preview
+
+**Keep updates during short database waits** · 2026-12-16
+
+### Assistant callbacks
+
+Concurrent assistants can wait briefly for a write. If the database stays busy, check activity for a missing update.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](assistants.md#track-regular-assistant-sessions) · [#378](https://github.com/troylar/dailies/issues/378)
+
+## 0.5.1.dev19 · Preview
+
+**Spot cycles among dependent issues** · 2026-12-16
+
+### Dependency cycles
+
+See which dependent issues are waiting on each other. Follow a link into the loop from Hierarchy.
+
+`dailies depends --help`
+
+[Trace a dependency](hierarchy.md#trace-a-dependency) · [#376](https://github.com/troylar/dailies/issues/376)
+
+## 0.5.1.dev18 · Preview
+
+**Keep routine reviews out of recent work** · 2026-12-16
+
+### Routine writers
+
+Name a local writer check-in:daily to keep every note on the timeline without reordering work.
+
+`dailies writer create --help`
+
+[Keep scheduled check-ins out of recent work](hooks.md#keep-scheduled-check-ins-out-of-recent-work) · [#373](https://github.com/troylar/dailies/issues/373)
+
+## 0.5.1.dev17 · Preview
+
+**Keep tied issues in the same order** · 2026-12-16
+
+### Portfolio order
+
+Keep paused issues in the same recent order across Portfolio and Briefing, even after a routine check-in. Avoid sorting the full portfolio twice.
+
+`dailies briefing --help`
+
+[Web performance](web.md#web-performance) · [#85](https://github.com/troylar/dailies/issues/85)
+
+## 0.5.1.dev16 · Preview
+
+**Scan agent activity by session** · 2026-12-16
+
+### Grouped tool calls
+
+See running tools and failures first. Expand a session to inspect individual calls and timings.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](assistants.md#track-regular-assistant-sessions) · [#370](https://github.com/troylar/dailies/issues/370)
+
+## 0.5.1.dev15 · Preview
+
+**See how long a handoff has taken** · 2026-12-16
+
+### Handoff timing
+
+See how long the current action has been open and when the whole handoff finished.
+
+`dailies shift --help`
+
+[Shift receipts](web.md#shift-receipts) · [#368](https://github.com/troylar/dailies/issues/368)
+
 ## 0.5.1.dev14 · Preview
 
 **See what downstream teams need** · 2026-12-16

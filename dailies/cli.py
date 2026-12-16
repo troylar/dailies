@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
 
@@ -180,6 +180,11 @@ Start here
     for option in ("project", "exchange", "signing-key", "recipients", "output"):
         prepare.add_argument("--" + option, type=clean, required=True)
     prepare.add_argument(
+        "--plan-issue",
+        type=clean,
+        help="Create a dedicated grant for one issue plan, including task names and dependency references",
+    )
+    prepare.add_argument(
         "--expires",
         type=date.fromisoformat,
         metavar="YYYY-MM-DD",
@@ -198,12 +203,29 @@ Start here
         "--expect", type=clean, required=True, help="full grant digest obtained independently"
     )
     verify.add_argument("--json", action="store_true")
+    shared_plan = sub.add_parser(
+        "team-plan", help="Preview or read a signed issue plan without importing tasks"
+    )
+    shared_plan.add_argument("operation", choices=("preview", "show"))
+    shared_plan.add_argument("--grant", type=clean, required=True)
+    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show")
+    shared_plan.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
-    for option in ("grant", "signing-key", "recipients", "folder"):
+    for option in ("grant", "signing-key", "recipients"):
         send.add_argument("--" + option, type=clean, required=True)
+    send.add_argument(
+        "--folder",
+        type=clean,
+        action="append",
+        required=True,
+        help="Write the same batch to each selected folder (up to 8)",
+    )
     selection = send.add_mutually_exclusive_group(required=True)
     selection.add_argument("--issue", action="append", type=clean)
     selection.add_argument("--replay", type=int)
+    selection.add_argument(
+        "--plan", type=clean, metavar="DIGEST", help="Send the exact reviewed team-plan preview"
+    )
     send.add_argument("--json", action="store_true")
     suspend = sub.add_parser(
         "team-suspend", help="Preview or apply a disabled grant on one offline publisher"
@@ -216,7 +238,13 @@ Start here
         "team-outbox", help="Check queued progress files in a local folder without sending"
     )
     outbox.add_argument("--grant", required=True, type=clean)
-    outbox.add_argument("--folder", required=True, type=clean)
+    outbox.add_argument(
+        "--folder",
+        required=True,
+        type=clean,
+        action="append",
+        help="Check copies in selection order (up to 8 folders)",
+    )
     outbox.add_argument("--start", type=int, default=1, help="first queued batch position to inspect")
     outbox.add_argument("--json", action="store_true")
     compare = sub.add_parser("team-compare", help="Compare offline progress positions without sending")
@@ -306,7 +334,12 @@ Start here
     receive.add_argument("--recipient-key", type=clean, required=True)
     delivery = receive.add_mutually_exclusive_group()
     delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
-    delivery.add_argument("--folder", type=clean, help="Scan completed progress batches in one folder")
+    delivery.add_argument(
+        "--folder",
+        action="append",
+        type=clean,
+        help="Scan progress batches together (repeat for up to 8 folders)",
+    )
     receive.add_argument(
         "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
     )
@@ -600,6 +633,17 @@ Start here
     update = a.add_mutually_exclusive_group()
     update.add_argument("--add", type=clean, metavar="REFERENCE")
     update.add_argument("--remove", type=clean, metavar="REFERENCE")
+    update.add_argument(
+        "--set-tasks", type=clean, metavar="REFERENCE", help="replace the tasks for an existing requirement"
+    )
+    a.add_argument(
+        "--task",
+        dest="tasks",
+        type=int,
+        action="append",
+        help="affected local task ID, repeat up to 24 times",
+    )
+    a.add_argument("--whole-issue", action="store_true", help="clear task selection with --set-tasks")
     a.add_argument("--condition", type=clean, help="what must happen before resuming")
     a.add_argument(
         "--team-folder", type=clean, metavar="DIR", help="read existing team snapshots for this query"
@@ -1035,6 +1079,10 @@ def main(args):
 
         operation = team_grants.prepare if opts.pop("operation") == "prepare" else team_grants.check
         return team_grants.display(operation(path, **opts), as_json)
+    if action == "team-plan":
+        from . import team_plans
+
+        return team_plans.display(team_plans.command(path, **opts), as_json)
     if action == "team-send":
         from . import team_batches
 
@@ -1046,6 +1094,7 @@ def main(args):
             opts["folder"],
             opts["issue"],
             opts["replay"],
+            plan=opts["plan"],
         )
         policy_cli.show(result, as_json)
         return 0
@@ -1239,7 +1288,7 @@ def main(args):
         )
         or (action == "decision" and not (opts["add"] or opts["redact"]))
         or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
-        or (action == "depends" and not (opts["add"] or opts["remove"]))
+        or (action == "depends" and not (opts["add"] or opts["remove"] or opts["set_tasks"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
         or (
             action == "repo"

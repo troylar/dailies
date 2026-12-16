@@ -8,9 +8,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import unittest
-from contextlib import chdir, redirect_stderr, redirect_stdout
+from contextlib import chdir, closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -274,6 +275,41 @@ class NativeHooks(unittest.TestCase):
                 self.cmd("observe", provider or os.environ["DAILIES_SESSION"].split("-")[0], phase), ""
             )
             self.assertEqual(bool(err.getvalue()), skip, err.getvalue())
+            return err.getvalue()
+
+    def test_callback_writer_contention(self):
+        self.session()
+        body = {"tool_use_id": "one", "tool_name": "Bash", "tool_input": {"command": "pytest"}}
+        with closing(sqlite3.connect(self.db, check_same_thread=False)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            release = threading.Timer(0.4, writer.rollback)
+            release.start()
+            try:
+                self.send("before", body)
+            finally:
+                release.join()
+            self.send("before", body)
+            events = self.store.read("UI-126").events
+            self.assertEqual(sum(bool(e.get("native")) for e in events), 1)
+            writer.execute("BEGIN IMMEDIATE")
+            message = self.send("after", body, skip=True)
+            self.assertIn("database is busy", message)
+            self.assertNotIn("pytest", message)
+            self.assertNotIn(str(self.db), message)
+            writer.rollback()
+        self.assertEqual(self.store.read("UI-126").events, events)
+        self.session(operation="end")
+        self.assertNotIn("database is busy", self.send("after", body, skip=True))
+        self.assertEqual(len(self.store.read("UI-126").events), len(events) + 1)
+
+    def test_regular_callback_contention(self):
+        body = {"session_id": "trial", "tool_use_id": "one", "tool_name": "Bash"}
+        with patch.dict(os.environ, DAILIES_SESSION=""), patch("dailies.live_tools.record") as record:
+            record.side_effect = sqlite3.OperationalError("database is locked")
+            self.assertIn("database is busy", self.send("before", body, provider="claude", skip=True))
+            record.assert_called_once()
+            record.side_effect = sqlite3.OperationalError("unrelated")
+            self.assertNotIn("database is busy", self.send("before", body, provider="claude", skip=True))
 
     def view(self):
         with patch("dailies.storage.time.time", return_value=self.now):
@@ -432,6 +468,61 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual([item["issue"] for item in scoped], ["UI-127"])
             self.assertEqual(self.store.latest_sequence(), baseline + 3)
 
+    def test_unfinished_burst_prefers_latest_starts_then_revision(self):
+        db = self.store.db
+        live_tools.ensure_tables(db)
+        with db:
+            db.executemany(
+                """INSERT INTO live_tools VALUES
+                (?,?,?,'Codex','Shell',?,NULL,'running','[]',NULL)""",
+                [(str(i), i, str(i), self.now - (50 if i == 102 else 1)) for i in range(1, 103)],
+            )
+        rows = live_tools.recent(db, self.now, 0, "", "")
+        self.assertEqual([r["scope"] for r in rows], [str(i) for i in range(101, 1, -1)])
+
+    def test_active_call_survives_a_different_sessions_burst(self):
+        db = self.store.db
+        live_tools.ensure_tables(db)
+        now = self.now
+        with db:
+            db.execute(
+                """INSERT INTO live_tools VALUES
+                ('first',1,'aaaaaaaa','Codex','Shell',?,NULL,'running','[]','UI-126')""",
+                (now - 120,),
+            )
+            db.executemany(
+                """INSERT INTO live_tools VALUES
+                (?,?, 'bbbbbbbb','Claude Code','Shell',?,?,'finished','[]',NULL)""",
+                [(str(i), i + 2, now - 110 + i, now - 109.9 + i) for i in range(100)],
+            )
+
+        def check():
+            rows = self.view()["live"]
+            self.assertEqual(len(rows), 100)
+            self.assertEqual(rows[-1]["outcome"], "running")
+            self.assertEqual([r["started"] for r in rows[:-1]], list(range(now - 11, now - 110, -1)))
+            self.assertEqual(live_tools.recent(db, now, 0, "Portal", ""), rows[-1:])
+            self.assertEqual(live_tools.recent(db, now, 0, "Other", ""), [])
+            self.assertEqual(live_tools.recent(db, now, 0, "", "codex"), rows[-1:])
+            self.assertEqual(live_tools.recent(db, now, now - 119, "", "codex"), [])
+            self.assertEqual(
+                live_tools.recent(db, now + IDLE - 120, 0, "", "codex")[0]["outcome"], "running"
+            )
+            self.assertEqual(live_tools.recent(db, now + IDLE - 119, 0, "", "codex"), [])
+            with patch("dailies.storage.time.time", return_value=now):
+                self.assertEqual(json.loads(self.cmd("activity", "UI-126", "--json"))["live"], rows[-1:])
+
+        check()
+        db.execute("DROP INDEX live_tool_unfinished")
+        check()
+        with db:
+            db.execute(
+                "UPDATE live_tools SET revision=102, finished=?, outcome='finished' WHERE key='first'",
+                (now,),
+            )
+        self.assertEqual([r["outcome"] for r in self.view()["live"]], ["finished"] * 100)
+        self.assertEqual(self.store.latest_sequence(), 1)
+
     def test_timestamped_retries_never_drain_a_new_anonymous_call(self):
         with (
             patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
@@ -483,6 +574,7 @@ class NativeHooks(unittest.TestCase):
                 self.now += 1
             self.assertEqual(live_tools.recent(self.store.db, self.now, 0, "Portal", "unlinked"), [])
             rows = live_tools.recent(self.store.db, self.now, 0, "", "unlinked")
+            self.assertEqual(rows, live_tools.recent(self.store.db, self.now, 0, "", "no issue linked"))
             self.assertEqual([row["outcome"] for row in rows], ["finished", "uncertain"])
             self.send("before", dict(payload, tool_name="apply_patch"), "codex")
             newest = live_tools.recent(self.store.db, self.now + IDLE + 1, 0, "", "codex")[0]

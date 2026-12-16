@@ -89,3 +89,39 @@ Select **MOBILE** beside **2 links via** to follow one shortest path back toward
 The list shows 24 issues per page in order of distance, then key. Use **More issues** or `dailies depends API --offset 24` for the next page. In JSON, `count` and `blocks` cover direct dependents. `impact.total` includes direct and indirect dependents. Each entry in `impact.items` includes its project, title, distance, next key toward the prerequisite (`via`) and whether it shares a cycle with the selected issue. The `done` and `total` counts belong to that dependent. Its `conditions` list contains all requirements that map uniquely to `via`, including references that later resolved to the same issue. These conditions stay local.
 
 Only references with one local match extend a path. Ambiguous references and remote reports cannot add inferred links. The selected issue never counts itself. Review a **Cycle** before using its path to plan work.
+
+### Which issues are waiting on each other?
+
+Suppose WEB and MOBILE both need the API. Later, a tracker link reveals that each client needs the other to go first. **Issues in cycles · 2** counts WEB and MOBILE once each across all pages. API sits outside the loop. RELEASE depends on those clients but does not participate in their loop either.
+
+- Follow **Separate cycle via MOBILE** on WEB to inspect MOBILE’s requirements. From MOBILE, WEB now reads **Cycle with selected issue via MOBILE**.
+- **Self-reference** means an issue points to itself. Check the tracker mapping before changing the plan.
+- If the current page has no affected rows, choose **Show first cycle** or use the offset printed by `dailies depends API`.
+
+In JSON, `impact.cycle_members` excludes the selected issue. `impact.first_cycle_offset` is the first affected page’s offset, or `null` when none qualify. A row’s `cycle_via` identifies one prerequisite in its loop, or `null` outside a loop. The `cycle` flag still means the row shares a loop with the selected issue. Follow `via` for the path back to API and `cycle_via` to investigate the loop.
+
+### Link tasks to a requirement
+
+Suppose only the error screen needs the new API response. In the example above, task 2 belongs to MOBILE. Point the existing requirement at that task, then inspect either end.
+
+```sh
+dailies depends MOBILE --set-tasks local:API --task 2
+dailies depends MOBILE
+dailies depends API
+```
+
+In **Hierarchy**, open MOBILE → **Depends on** or API → **Blocks**. Look for **#2 · Verify the error screen** under **Confirm the response format**. If someone records a wait on that task, both views show when it began and who was asked, if known. Linking a task leaves its timer and status alone. Completing it does not confirm the API contract.
+
+- On a new requirement, append `--task 1 --task 2` to the `--add` command. Choose up to 24 distinct leaf tasks on the issue that needs the change. Omit the flags for the whole issue.
+- Replace the full selection with `--set-tasks local:API --task 1 --task 2`. A later scope change can turn a selected task into a group or remove it from scope. Its original ID stays visible until you change the selection.
+- Use `dailies depends MOBILE --set-tasks local:API --whole-issue` to keep the condition and clear the task selection. Use `--remove local:API` to remove the requirement itself.
+
+With `--json`, inspect `requirements[].tasks` on entries in `needs` or `impact.items` when present. An empty task list means the whole issue. If two tracker references resolve to the same issue, each keeps its own condition and selection. For indirect paths, tasks refer to the requirement on the displayed link to `via`.
+
+Task selections stay local and are excluded from team snapshots. Use the same preview for all writers to a local store. Older versions can omit the selection when rewriting summaries or editing dependencies.
+
+### Review a changed handoff
+
+If Sam asks Maya to verify task 1, then moves the API requirement to task 2, the handoff comparison shows **Dependencies changed**. Maya must review the revised scope. A new pin alone cannot authorize the old request. Sam can cancel the open request and use the cancellation receipt to request verification again. If the scope changes after Maya returns the work, Maya must return it again before Sam acknowledges it.
+
+Pins without task selections keep their original format. If you used the experimental dev22 build to pin a plan with a task selection, renew that handoff under dev23. The old pin did not identify the selected tasks.

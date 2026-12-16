@@ -195,7 +195,7 @@ def query(db, viewer, now, mode="all", page=1, target=None):
         "needs-you": "category='needs-you'",
     }
     require(isinstance(mode, str) and mode in filters, "Unknown inbox filter.")
-    from .shifts import next_actor, prompt
+    from .shifts import elapsed, next_actor, prompt
 
     db.create_function("shift_actor", 3, next_actor)
 
@@ -251,7 +251,7 @@ def query(db, viewer, now, mode="all", page=1, target=None):
                 read=bool(seen),
                 until=until if until > now else None,
                 link=link,
-                **({"shift": True} if shift else {}),
+                **({"shift": True, "action_seconds": elapsed(at, now)} if shift else {}),
             )
         )
     return dict(
@@ -294,6 +294,8 @@ def update(db, viewer, now, payload):
 
 
 def command(store, action, opts, as_json):
+    from .shifts import age
+
     viewer = opts["user"]
     db, now = store.db, store.clock()
     if opts.get("preview"):
@@ -350,7 +352,11 @@ def command(store, action, opts, as_json):
             item["local_at"],
             "·",
             item["subject"],
-            *([f"· dailies shift {item['key']}"] if item.get("shift") else []),
+            *(
+                [f"· Action open {age(item['action_seconds'])} · dailies shift {item['key']}"]
+                if item.get("shift")
+                else []
+            ),
         )
         print(
             "Snoozed until " + item["local_until"]

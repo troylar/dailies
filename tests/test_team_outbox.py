@@ -9,7 +9,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, rollouts, sharing, team, team_outbox
+from dailies import cli, rollouts, sharing, team, team_batches, team_outbox
 from dailies.storage import Store
 from dailies.tracker import Error
 from tests import test_team_batches
@@ -20,6 +20,7 @@ class Outbox(unittest.TestCase):
         setup = test_team_batches.Batches()
         self.addCleanup(setup.doCleanups)
         setup.setUp()
+        self.receiver = setup
         self.root = setup.root
         self.db = self.root / "publisher.db"
         self.folder = self.root / "folder"
@@ -113,6 +114,114 @@ class Outbox(unittest.TestCase):
         self.assertEqual(third.read_bytes(), b"unexpected")
         self.assertFalse(second.exists())
 
+    def test_mirror_replay_and_per_folder_inspection(self):
+        mirror = self.root / "mirror"
+        mirror.mkdir()
+        self.args.extend(["--folder", str(mirror)])
+        write = rollouts.private_file
+
+        def interrupt(path, writer):
+            if path.parent == mirror:
+                raise OSError
+            write(path, writer)
+
+        with (
+            patch.object(rollouts, "private_file", side_effect=interrupt),
+            self.assertRaisesRegex(Error, "folder 2 of 2.*--replay 1"),
+        ):
+            self.send()
+        self.assertEqual(
+            self.inspect()["items"], [dict(position=1, status="missing", copies=["present", "missing"])]
+        )
+        self.assertIn("Folder 2 · Missing", self.inspect(text=True))
+        self.assertEqual(
+            self.send("--replay", "1"),
+            dict(position=1, status="written locally", copies=2, delivery="unknown"),
+        )
+        first = next(self.folder.iterdir())
+        second = mirror / first.name
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        self.assertEqual(self.inspect()["queued"], 1)
+        self.assertEqual(self.send()["position"], 2)
+        result = team_batches.receive(
+            self.receiver.db, self.local, self.receiver.receiver, folder=(self.folder, mirror)
+        )
+        self.assertEqual((result["verified"], result["advanced"]), (4, 2))
+        second.write_bytes(b"changed")
+        with self.assertRaisesRegex(Error, "folder 2 of 2"):
+            self.send("--replay", "1")
+        self.assertEqual(
+            self.inspect()["items"][0], dict(position=1, status="review", copies=["present", "review"])
+        )
+        self.assertEqual(second.read_bytes(), b"changed")
+        self.args = self.args[:-2]
+        first.write_bytes(b"other")
+        with self.assertRaisesRegex(Error, "differs"):
+            self.send("--replay", "1")
+
+    def test_validate_all_before_queueing_and_recheck_each_destination(self):
+        mirror = self.root / "mirror"
+        self.args.extend(["--folder", str(mirror)])
+        with self.assertRaisesRegex(Error, "existing batch"):
+            self.send()
+        mirror.mkdir()
+        with self.assertRaisesRegex(Error, "outside"):
+            self.send("--issue", "P-1", "--folder", str(self.root))
+        self.assertEqual(self.inspect()["queued"], 0)
+        write = rollouts.private_file
+
+        def replace(path, writer):
+            write(path, writer)
+            mirror.rename(self.root / "previous")
+            mirror.mkdir()
+
+        with (
+            patch.object(rollouts, "private_file", side_effect=replace),
+            self.assertRaisesRegex(Error, "folder 2 of 2"),
+        ):
+            self.send()
+        self.assertEqual(list(mirror.iterdir()), [])
+        self.assertEqual(self.send("--replay", "1")["position"], 1)
+
+        def suspend(path, writer):
+            write(path, writer)
+            self.authorize(enabled=False, epoch=2)
+
+        with (
+            patch.object(rollouts, "private_file", side_effect=suspend),
+            self.assertRaisesRegex(Error, "folder 2 of 2"),
+        ):
+            self.send()
+        self.assertEqual(len(list(mirror.iterdir())), 1)
+        self.assertEqual(self.inspect()["status"], "suspended")
+        self.assertEqual(self.send()["status"], "suspended")
+
+    def test_writer_contention_after_first_copy_reports_replay_position(self):
+        mirror = self.root / "mirror"
+        mirror.mkdir()
+        self.args.extend(["--folder", str(mirror)])
+
+        def contend(sql):
+            if sql == "BEGIN IMMEDIATE" and any(self.folder.iterdir()):
+                self.conn.execute("BEGIN IMMEDIATE")
+
+        def monitored(*args, **kwargs):
+            store = Store(*args, **kwargs)
+            store.db.set_trace_callback(contend)
+            return store
+
+        try:
+            with (
+                patch.object(team_batches, "Store", monitored),
+                self.assertRaisesRegex(Error, "folder 2 of 2.*--replay 1"),
+            ):
+                self.send()
+        finally:
+            self.conn.rollback()
+        self.assertEqual(self.inspect()["items"][0]["copies"], ["present", "missing"])
+        self.assertEqual(self.send("--replay", "1")["copies"], 2)
+        self.assertEqual(self.inspect()["queued"], 1)
+
     def test_limits(self):
         self.send()
         scope = self.conn.execute("SELECT scope FROM progress_grants").fetchone()[0]
@@ -126,6 +235,12 @@ class Outbox(unittest.TestCase):
             self.assertEqual(read.call_count, 52)
         self.assertEqual((page["queued"], page["next_start"], len(page["items"])), (4096, 51, 50))
         self.assertIn("Continue with --start 51", self.inspect(text=True))
+        mirror = self.root / "mirror"
+        mirror.mkdir()
+        with patch.object(team, "read_regular", wraps=team.read_regular) as read:
+            page = self.inspect("--folder", str(mirror))
+            self.assertEqual(read.call_count, 52)
+        self.assertEqual((page["queued"], page["next_start"], len(page["items"])), (4096, 26, 25))
         self.assertEqual(self.inspect("--start", "4096")["items"], [dict(position=4096, status="missing")])
         with self.assertRaisesRegex(Error, "4096"):
             self.inspect("--start", "4097")

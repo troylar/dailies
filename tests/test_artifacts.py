@@ -28,6 +28,33 @@ class Attachments(unittest.TestCase):
             cli.main(list(args))
         return out.getvalue()
 
+    def test_incomplete_export_and_racing_edit(self):
+        self.command("plan", "A", "Example")
+        source = self.path.parent / "source.bin"
+        source.write_bytes(b"complete")
+        self.command("attach", "A", "--add", str(source))
+        (item,) = json.loads(self.command("attach", "A", "--json"))
+        target = self.path.parent / "review.bin"
+        args = ("attach", "A", "--get", item["id"], "--output", str(target))
+        with self.assertRaises(Error):
+            self.command(*args[:-1], str(target) + os.sep)
+        link = os.link
+
+        def race(staged, output):
+            self.assertFalse(target.exists())
+            self.assertEqual(Path(staged).read_bytes(), b"complete")
+            target.write_bytes(b"local edit")
+            link(staged, output)
+
+        with patch("os.link", side_effect=OSError("unsupported")), self.assertRaises(OSError):
+            self.command(*args)
+        self.assertFalse(target.exists())
+        before = set(self.path.parent.iterdir())
+        with patch("os.link", side_effect=race), self.assertRaises(FileExistsError):
+            self.command(*args)
+        self.assertEqual(target.read_bytes(), b"local edit")
+        self.assertEqual(set(self.path.parent.iterdir()), before | {target})
+
     def test_files(self):
         self.command("plan", "A", "Example")
         self.command("plan", "B", "Other")

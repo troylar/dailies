@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import sqlite3
+import stat
 import time
 from contextlib import closing
 from pathlib import Path
@@ -29,7 +31,8 @@ def fingerprint(value):
 def contract(grant):
     require(
         isinstance(grant, dict)
-        and set(grant)
+        and ("plan_issue" not in grant or team.label(grant["plan_issue"]))
+        and set(grant) - {"plan_issue"}
         == {
             "format",
             "exchange",
@@ -62,7 +65,9 @@ def contract(grant):
 
 def validate(doc, grant):
     require(
-        set(doc) == {"source", "revision", "grant", "previous", "events"}
+        set(doc)
+        == {"source", "revision", "grant", "previous", "events"}
+        | ({"plan"} if "plan_issue" in grant else set())
         and doc["source"] == grant["source"]
         and doc["grant"] == team.digest(grant)
         and positive(doc["revision"])
@@ -86,6 +91,11 @@ def validate(doc, grant):
             "Invalid progress observation.",
         )
     privacy.screen(doc["events"], "progress observations")
+    if "plan_issue" in grant:
+        from . import team_plans
+
+        require(len(doc["events"]) == 1, "Select a single issue plan.")
+        team_plans.validate(doc["plan"], doc["events"][0], grant)
 
 
 def open_batch(raw, grant, recipient):
@@ -183,7 +193,10 @@ def apply_batch(db, scope, position, doc):
             "INSERT OR IGNORE INTO progress_events VALUES (?,?,?,?)", (scope, event["seq"], position, body)
         )
     db.execute("RELEASE batch_events")
-    db.execute("UPDATE progress_batches SET body=NULL WHERE scope=? AND position=?", (scope, position))
+    # Retain only the current plan in addition to pending batches. Older
+    # digests still reject forks. A disputed stream never displays a plan.
+    discard = position - 1 if "plan" in doc else position
+    db.execute("UPDATE progress_batches SET body=NULL WHERE scope=? AND position=?", (scope, discard))
     return True
 
 
@@ -204,22 +217,48 @@ def advance(db, scope, cursor, dispute):
 
 
 class FolderMissing(Error):
-    """The selected directory disappeared before enumeration."""
+    """The selected directory became unavailable during enumeration."""
+
+
+def selected_folders(folder: str | Path | list[str] | tuple[Path, ...]) -> tuple[Path, ...]:
+    values = folder if isinstance(folder, (list, tuple)) else (folder,)
+    require(1 <= len(values) <= 8, "Select one to eight exchange folders.")
+    paths = tuple(Path(value).expanduser() for value in values)
+    require(len({path.resolve() for path in paths}) == len(paths), "Select distinct exchange folders.")
+    return paths
+
+
+def _identity(directory: Path) -> tuple[int, int]:
+    info = directory.lstat()
+    require(stat.S_ISDIR(info.st_mode), "Select a local exchange directory.")
+    return info.st_dev, info.st_ino
 
 
 def candidates(folder):
-    require(not folder.is_symlink(), "Select a local exchange directory.")
+    # Consumers read each file before resuming iteration. Check even the first
+    # directory again after the final read, before returning a usable scan.
+    directories = selected_folders(folder)
     try:
-        listing = os.scandir(folder)
+        original = tuple(map(_identity, directories))
+        yield from _entries(directories)
+        if original != tuple(map(_identity, directories)):
+            raise FolderMissing("Exchange folder replaced. Retry the full scan.")
     except FileNotFoundError as exc:
         raise FolderMissing("Exchange folder unavailable.") from exc
-    with listing as entries:
-        for index, entry in enumerate(entries, start=1):
-            require(
-                index <= 2 * MAX_BATCHES, "Too many directory entries. Select a smaller exchange folder."
-            )
-            if entry.name.startswith("progress-") and entry.name.endswith(".json"):
-                yield entry
+
+
+def _entries(directories):
+    count = 0
+    for directory in directories:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                count += 1
+                require(
+                    count <= 2 * MAX_BATCHES,
+                    "Too many directory entries. Select a smaller exchange folder.",
+                )
+                if entry.name.startswith("progress-") and entry.name.endswith(".json"):
+                    yield entry
 
 
 def signature(folder):
@@ -229,7 +268,7 @@ def signature(folder):
             info = entry.stat(follow_symlinks=False)
         except FileNotFoundError:
             continue
-        files[entry.name] = (
+        files[entry.path] = (
             info.st_dev,
             info.st_ino,
             info.st_size,
@@ -358,9 +397,8 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
 def command(path, grant, recipient_key, file=None, folder=None, *, expected=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
-    directory = Path(folder).expanduser() if folder else None
-    if file or directory:
-        shared = Path(file).expanduser().parent if file else directory
+    directory = selected_folders(folder) if folder is not None else None
+    for shared in (Path(file).expanduser().parent,) if file else directory or ():
         for private in (workspace, authority, key):
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     trusted = team.read_regular(authority, team.MAX_TRUST)
@@ -380,12 +418,13 @@ def follow(path, grant, recipient_key, folder, interval):
     """Use metadata for scheduling only. Every delivery goes through command()."""
     require(folder, "--follow requires --folder.")
     require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
-    directory = Path(folder).expanduser()
+    directory = selected_folders(folder)
     authority = Path(grant).expanduser()
     key = Path(recipient_key).expanduser()
     require(vault.selected(path), "Select an existing protected receiving workspace.")
-    for private in (Path(path).expanduser(), authority, key):
-        team.outside_shared(private, directory, "Keep receiver state outside the batch folder.")
+    for shared in directory:
+        for private in (Path(path).expanduser(), authority, key):
+            team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     trusted = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(trusted.decode())
     contract(local)
@@ -448,7 +487,7 @@ def observations(db, project, issues):
     return rows
 
 
-def queue(db, scope, grant, signer, recipients, issues, replay):
+def queue(db, scope, grant, signer, recipients, issues, replay, reviewed=None):
     from . import rollouts
 
     if replay is not None:
@@ -467,7 +506,8 @@ def queue(db, scope, grant, signer, recipients, issues, replay):
         revision=position,
         grant=team.digest(grant),
         previous=last[1] if last else None,
-        events=observations(db, grant["project"], issues),
+        events=[reviewed["event"]] if reviewed else observations(db, grant["project"], issues),
+        **({"plan": reviewed["plan"]} if reviewed else {}),
     )
     validate(doc, grant)
     bundle = dict(format=FORMAT, exchange=grant["exchange"], snapshot=doc)
@@ -485,19 +525,25 @@ def publisher_tables(db):
             scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
 
 
-def send(path, grant, signing_key, recipients, folder, issue, replay):
+def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=None):
     from . import kits, rollouts, sharing
 
-    target = Path(folder).expanduser()
-    require(target.is_dir(), "Select an existing batch folder.")
+    targets = selected_folders(folder)
     workspace, authority, key, keys = (
         Path(value).expanduser() for value in (path, grant, signing_key, recipients)
     )
-    for private in (workspace, authority, key, keys):
-        team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    for target in targets:
+        require(target.is_dir(), "Select an existing batch folder.")
+        for private in (workspace, authority, key, keys):
+            team.outside_shared(private, target, "Keep publisher state outside the batch folder.")
+    directories = tuple(map(_identity, targets))
     raw = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(raw.decode())
     scope = contract(local)
+    require(
+        replay is not None or ("plan_issue" in local) == (plan is not None),
+        "Use --plan only with a dedicated plan grant and --issue only with a counts grant.",
+    )
     signer = kits.sealing_key(key)
     audience = team_crypto.recipient_list(keys)
     require(
@@ -515,6 +561,16 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 == local["source"],
                 "Grant belongs to a different publisher.",
             )
+            if plan is not None:
+                from . import team_plans
+
+                require(
+                    local["enabled"]
+                    and local["expires"] > time.time()
+                    and team.read_regular(authority, team.MAX_TRUST) == raw
+                    and plan == team_plans.review(store, local)["confirm"],
+                    "Plan or grant changed. Review team-plan preview again.",
+                )
             publisher_tables(db)
             old = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
             identity = team.digest(local)
@@ -537,26 +593,48 @@ def send(path, grant, signing_key, recipients, folder, issue, replay):
                 == identity,
                 "Publication grant changed. Recheck membership.",
             )
-            position, payload = queue(db, scope, local, signer, audience, issue, replay)
-        # A failed folder write leaves an exact encrypted copy available for retry.
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            sharing.permit(store, generation)
-            require(
-                team.read_regular(authority, team.MAX_TRUST) == raw
-                and local["expires"] > time.time()
-                and db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()[0]
-                == identity,
-                "Publication grant changed. Recheck membership.",
-            )
-            output = target / f"progress-{team_crypto.fingerprint(payload)}.json"
-            try:
-                rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
-            except FileExistsError:
+            reviewed = None
+            if plan is not None:
+                from . import team_plans
+
+                reviewed = team_plans.review(store, local)
                 require(
-                    team.read_regular(output, MAX_BATCH) == payload,
-                    "Existing batch differs. Review the folder.",
+                    plan == reviewed["confirm"], "Plan or grant changed. Review team-plan preview again."
                 )
-            except OSError as exc:
-                raise Error(f"Batch queued. Retry with --replay {position}.") from exc
-        return dict(status="written locally", position=position, file=str(output))
+            position, payload = queue(db, scope, local, signer, audience, issue, replay, reviewed)
+        # One durable position, separate writes. Recheck permission after each
+        # slow folder without holding the writer lock across destinations.
+        filename = f"progress-{team_crypto.fingerprint(payload)}.json"
+        for number, target in enumerate(targets, 1):
+            output = target / filename
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    sharing.permit(store, generation)
+                    require(
+                        team.read_regular(authority, team.MAX_TRUST) == raw
+                        and local["expires"] > time.time()
+                        and db.execute(
+                            "SELECT digest FROM progress_grants WHERE scope=?", (scope,)
+                        ).fetchone()
+                        == (identity,),
+                        "Publication grant changed. Recheck membership.",
+                    )
+                    require(_identity(target) == directories[number - 1], "Batch folder replaced.")
+                    try:
+                        rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
+                    except FileExistsError:
+                        require(
+                            team.read_regular(output, MAX_BATCH) == payload,
+                            "Existing batch differs. Review the folder.",
+                        )
+                    require(_identity(target) == directories[number - 1], "Batch folder replaced.")
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                if len(targets) == 1 and isinstance(exc, Error):
+                    raise
+                raise Error(
+                    f"Batch queued. Stopped at folder {number} of {len(targets)}. Check membership and team-outbox before retrying with --replay {position}."
+                ) from exc
+        if len(targets) == 1:
+            return dict(status="written locally", position=position, file=str(output))
+        return dict(status="written locally", position=position, copies=len(targets), delivery="unknown")

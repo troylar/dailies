@@ -169,6 +169,10 @@ def ensure_tables(db):
     db.execute(TABLE)
     db.execute(PENDING)
     db.execute(PULLS)
+    db.execute(
+        """CREATE INDEX IF NOT EXISTS live_tool_unfinished
+           ON live_tools(started, revision) WHERE finished IS NULL"""
+    )
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS live_tool_revision ON live_tools(revision)")
     db.execute(
         """CREATE INDEX IF NOT EXISTS live_tool_branch_links
@@ -318,11 +322,26 @@ def recent(db, now, since, project, search, key=None):
     results = []
     matches = {}
     for row in db.execute(
-        """SELECT scope, provider, name, started, finished, outcome, branch_refs, issue, url, state
-           FROM live_tools LEFT JOIN live_tool_pulls ON attempt = key
-           WHERE COALESCE(finished, started) >= ?
-           ORDER BY revision DESC LIMIT ?""",
-        (since, MAX_ROWS),
+        # Merge two bounded sets before looking up links. A burst of finished
+        # calls must not evict a longer operation from a different session.
+        """WITH active AS (
+               SELECT revision FROM live_tools
+               WHERE finished IS NULL AND started BETWEEN :cutoff AND :now
+               ORDER BY started DESC, revision DESC LIMIT :size
+           ), history AS (
+               SELECT revision FROM live_tools WHERE COALESCE(finished, started) >= :since
+               ORDER BY revision DESC LIMIT :size
+           ), recent_history AS (
+               SELECT revision FROM history WHERE revision NOT IN (SELECT revision FROM active)
+               ORDER BY revision DESC LIMIT (:size - (SELECT count(*) FROM active))
+           ), candidates AS (
+               SELECT revision FROM active UNION ALL SELECT revision FROM recent_history
+           )
+           SELECT scope, provider, name, started, finished, outcome, branch_refs, issue, url, state
+           FROM candidates JOIN live_tools USING (revision)
+           LEFT JOIN live_tool_pulls ON attempt = key
+           ORDER BY revision DESC""",
+        dict(cutoff=max(since, now - IDLE), now=now, since=since, size=MAX_ROWS),
     ):
         scope, provider, name, started, finished, outcome, refs, issue, pr_url, pr_state = row
         if not issue and (refs != "[]" or pr_url):
@@ -338,7 +357,8 @@ def recent(db, now, since, project, search, key=None):
             ).fetchone()
             if not belongs:
                 continue
-        if search and search not in f"{issue or 'unlinked activity'} {name} {provider}".casefold():
+        label = issue or "no issue linked · unlinked activity"
+        if search and search not in f"{label} {name} {provider}".casefold():
             continue
         end = now if finished is None else finished
         if end < started or (issue and interrupted(db, issue, started, end)):

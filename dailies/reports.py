@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from heapq import nsmallest
 
 from . import roadmap
 from .observations import Observations
@@ -385,16 +386,46 @@ def choose(cache, active, t, users=None, *, preserve_order=False, revisions=None
             rows.append(d)
     # Match the web sidebar, including events recorded at the same timestamp.
     # Keep updated intact for timer arithmetic and the raw event timestamp in JSON.
+    if not preserve_order:
+        sort_recent(rows, revisions)
+    return rows
+
+
+def sort_recent(rows, revisions):
+    """Order a private list by substantive event time and sequence, newest first."""
     sequences = revisions or {}
-    return (
-        rows
-        if preserve_order
-        else sorted(
-            rows,
-            key=lambda row: (last_change(row), row.get("change_seq", sequences.get(row["key"], 0))),
-            reverse=True,
-        )
+    rows.sort(
+        key=lambda row: (last_change(row), row.get("change_seq", sequences.get(row["key"], 0))),
+        reverse=True,
     )
+
+
+def idle_due(row, now):
+    return now - last_change(row) >= 86400
+
+
+def focus_candidates(rows, now, limit):
+    """Keep all possible actions, but only the oldest visible idle-only issues.
+
+    Portfolio and Briefing pass one summary per issue. Quiet rows can only
+    emit an idle alert, so later ones cannot displace the first limit keys.
+    """
+    idle = []
+    for row in rows:
+        if (
+            row["status"] in ("planning", "ready")
+            and not row["prs"]
+            and not row["signals"]
+            and not row["steps"]
+            and not row["sessions"]
+            and not row.get("gate")
+            and not row["delivery"]["waiting"]
+        ):
+            if idle_due(row, now):
+                idle.append(row)
+        else:
+            yield row
+    yield from nsmallest(limit, idle, key=lambda row: (last_change(row), row["key"]))
 
 
 def attention_items(rows, t, mine=None, *, include_title: bool = False):
@@ -489,10 +520,6 @@ def attention_items(rows, t, mine=None, *, include_title: bool = False):
             add("waiting", delivery["next"] + " · " + wait["reason"], wait["at"])
         elif r["status"] == "delivery pending" and len(items) == before:
             add("next", "Confirm " + delivery["next"] + " when verified", delivery["since"], 2)
-        elif (
-            len(items) == before
-            and r["status"] not in ("tasks done", "active")
-            and t - last_change(r) >= 86400
-        ):
+        elif len(items) == before and r["status"] not in ("tasks done", "active") and idle_due(r, t):
             add("idle", r["title"] + " · no substantive change in 24h", last_change(r), 2)
     return sorted(items, key=lambda item: (item["priority"], item["since"], item["key"]))

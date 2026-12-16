@@ -1,5 +1,245 @@
 [
   {
+    "version": "0.5.1.dev29",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep running tools in view",
+    "issues": {
+      "Running tool visibility": 400
+    },
+    "changes": [
+      [
+        "Running tool visibility",
+        "A burst of finished calls from another session no longer hides a recent running tool in the CLI or Agents view.",
+        "dailies activity --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev28",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Review the next shift’s issue plan",
+    "issues": {
+      "Issue plan exchange": 396
+    },
+    "changes": [
+      [
+        "Issue plan exchange",
+        "Preview one issue and its dependencies before sharing a pinned copy with a designated receiver.",
+        "dailies team-plan --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev27",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Publish one update to selected folders",
+    "issues": {
+      "Publisher copies": 394
+    },
+    "changes": [
+      [
+        "Publisher copies",
+        "Queue once and check which folders have a matching copy before retrying an interrupted write.",
+        "dailies team-outbox --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev26",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Receive progress from multiple folders",
+    "issues": {
+      "Progress folders": 392
+    },
+    "changes": [
+      [
+        "Progress folders",
+        "Scan up to eight selected folders together. Mirrored copies advance progress once.",
+        "dailies team-receive --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev25",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep partial exports out of the destination",
+    "issues": {
+      "Local exports": 195
+    },
+    "changes": [
+      [
+        "Local exports",
+        "Local attachment exports appear at the requested name only after the copy finishes. Existing files keep their contents.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev24",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "See which tasks can overlap",
+    "issues": {
+      "Partial dependencies": 386
+    },
+    "changes": [
+      [
+        "Partial dependencies",
+        "Watchlists let independent tasks run alongside prerequisites when only part of an issue depends on them.",
+        "dailies rollup --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev23",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Review changed tasks before accepting a handoff",
+    "issues": {
+      "Handoff scope": 384
+    },
+    "changes": [
+      [
+        "Handoff scope",
+        "Changing the tasks linked to a requirement now prompts a fresh review before acceptance or acknowledgment.",
+        "dailies handoff --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev22",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "See which tasks need an upstream issue",
+    "issues": {
+      "Task dependencies": 381
+    },
+    "changes": [
+      [
+        "Task dependencies",
+        "Link a requirement to specific tasks. Check their progress and open waits from either issue.",
+        "dailies depends --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev21",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Review a large backlog",
+    "issues": {
+      "Backlog reminders": 85
+    },
+    "changes": [
+      [
+        "Backlog reminders",
+        "Portfolio and Briefing skip formatting idle reminders beyond the visible list. The CLI still lists every alert.",
+        "dailies attention --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev20",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep updates during short database waits",
+    "issues": {
+      "Assistant callbacks": 378
+    },
+    "changes": [
+      [
+        "Assistant callbacks",
+        "Concurrent assistants can wait briefly for a write. If the database stays busy, check activity for a missing update.",
+        "dailies activity --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev19",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Spot cycles among dependent issues",
+    "issues": {
+      "Dependency cycles": 376
+    },
+    "changes": [
+      [
+        "Dependency cycles",
+        "See which dependent issues are waiting on each other. Follow a link into the loop from Hierarchy.",
+        "dailies depends --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev18",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep routine reviews out of recent work",
+    "issues": {
+      "Routine writers": 373
+    },
+    "changes": [
+      [
+        "Routine writers",
+        "Name a local writer check-in:daily to keep every note on the timeline without reordering work.",
+        "dailies writer create --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev17",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Keep tied issues in the same order",
+    "issues": {
+      "Portfolio order": 85
+    },
+    "changes": [
+      [
+        "Portfolio order",
+        "Keep paused issues in the same recent order across Portfolio and Briefing, even after a routine check-in. Avoid sorting the full portfolio twice.",
+        "dailies briefing --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev16",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Scan agent activity by session",
+    "issues": {
+      "Grouped tool calls": 370
+    },
+    "changes": [
+      [
+        "Grouped tool calls",
+        "See running tools and failures first. Expand a session to inspect individual calls and timings.",
+        "dailies activity --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev15",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "See how long a handoff has taken",
+    "issues": {
+      "Handoff timing": 368
+    },
+    "changes": [
+      [
+        "Handoff timing",
+        "See how long the current action has been open and when the whole handoff finished.",
+        "dailies shift --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev14",
     "date": "2026-12-16",
     "status": "Preview",

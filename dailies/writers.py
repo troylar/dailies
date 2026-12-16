@@ -12,6 +12,8 @@ from .tracker import Error, require
 SCHEMA = "dailies.writer.v1"
 PREFIX = "writer.v1:"
 MAX_NOTES = 120
+# Older CLIs reject colons in writer names before they can post a normal note.
+ROUTINE = "check-in:"
 
 
 def register(sub, clean):
@@ -33,7 +35,7 @@ def register(sub, clean):
         ("revoke", "Permanently stop a writer"),
     ):
         p = commands.add_parser(op, help=label, description=label)
-        p.add_argument("name", type=clean)
+        p.add_argument("name", type=clean, help="use check-in:NAME for a check-in-only writer")
         if op in ("create", "note"):
             p.add_argument("--project", required=True, type=clean)
             p.add_argument("--feature", required=True, type=clean)
@@ -125,6 +127,7 @@ def summary(db, item: dict, now: float, restore: str | None) -> dict:
         status=state,
         revision=current,
         paused=bool(sharing.state(db)[0]),
+        check_in_only=item["name"].startswith(ROUTINE),
         remaining=MAX_NOTES - item["count"],
         **{k: v for k, v in item.items() if k != "restore"},
     )
@@ -135,9 +138,14 @@ INVALID = "Writer receipts do not match local history. Stop and review the works
 PAGE = 25
 
 
+def receipt_prefix(name: str) -> str:
+    """Keep check-in:daily outside writer check-in's receipt range. Names exclude dots."""
+    return f"writer-receipt.v1:{name.replace(':', '.')}:"
+
+
 def history_keys(db, item: dict) -> list:
     """One indexed range for a writer. A grant never accepts more than 120 notes."""
-    prefix = f"writer-receipt.v1:{item['name']}:"
+    prefix = receipt_prefix(item["name"])
     rows = db.execute(
         "SELECT key FROM metadata WHERE key>? AND key<? LIMIT ?", (prefix, prefix[:-1] + ";", MAX_NOTES + 1)
     ).fetchall()
@@ -148,7 +156,7 @@ def history_keys(db, item: dict) -> list:
 def verified(db, item: dict, request: str) -> tuple[dict, dict]:
     """Verify the stored receipt and its original note without returning arbitrary metadata."""
     identifier(request)
-    key = f"writer-receipt.v1:{item['name']}:{request}"
+    key = receipt_prefix(item["name"]) + request
     try:
         receipt = json.loads(db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0])
         seq = receipt["revision"]
@@ -161,6 +169,7 @@ def verified(db, item: dict, request: str) -> tuple[dict, dict]:
         require(
             event["kind"] == "note"
             and event["actor"] == "writer/" + item["name"]
+            and (not item["name"].startswith(ROUTINE) or event.get("check_in") is True)
             and type(event["at"]) in (float, int)
             and item["created"] <= event["at"] < item["expires"],
             INVALID,
@@ -250,7 +259,7 @@ class Request:
 
     @property
     def key(self) -> str:
-        return f"writer-receipt.v1:{self.name}:{self.request}"
+        return receipt_prefix(self.name) + self.request
 
     def authorize(self, store, now: float, data: dict) -> dict | None:
         """Inside Store.write's transaction. Reserve capacity only for new notes."""
@@ -268,6 +277,9 @@ class Request:
         latest = revision(db, self.project, self.feature)
         require(latest is not None, "Writer target unavailable.")
         require(item["name"] == self.name, INVALID)
+        if self.name.startswith(ROUTINE):
+            # Normalize inside the transaction before comparing retries or saving the event.
+            data["check_in"] = True
         history = checked_history(db, item)
         if self.request in history:
             receipt, original = history[self.request]
@@ -320,11 +332,20 @@ def command(store, operator: str, as_json: bool, operation: str, name: str = "",
         else:
             print(len(items), "writers")
             for item in items:
-                print(item["name"], "·", item["status"], "·", item["project"], "·", item["feature"])
+                print(
+                    item["name"],
+                    "·",
+                    item["status"],
+                    "·",
+                    item["project"],
+                    "·",
+                    item["feature"],
+                    "· Check-ins only" if item["check_in_only"] else "· Progress notes",
+                )
             if len(rows) > 50:
                 print("Continue with --after", items[-1]["name"])
         return
-    identifier(name)
+    identifier(name.removeprefix(ROUTINE))
     require(operator.isprintable() and len(operator) <= 128, "Use a short operator label.")
     privacy.screen((operator, name, opts), "writer")
     if operation == "receipts":
@@ -366,6 +387,7 @@ def command(store, operator: str, as_json: bool, operation: str, name: str = "",
             result["revision"],
         )
         print(
+            "Check-ins only ·" if result["check_in_only"] else "Progress notes ·",
             result["remaining"],
             "notes remaining ·",
             "Publication paused" if result["paused"] else "Publication enabled",

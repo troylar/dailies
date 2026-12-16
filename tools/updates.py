@@ -15,6 +15,42 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Running tool visibility": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
+        "Issue plan exchange": (
+            "Share a reviewed issue plan",
+            "team-dashboard.md#share-a-reviewed-issue-plan",
+        ),
+        "Publisher copies": (
+            "Publish to multiple folders",
+            "team-dashboard.md#publish-to-multiple-folders",
+        ),
+        "Progress folders": (
+            "Receive from multiple folders",
+            "team-dashboard.md#receive-from-multiple-folders",
+        ),
+        "Local exports": ("Export a local revision", "web.md#export-a-local-revision"),
+        "Partial dependencies": ("Overlap part of an issue", "web.md#overlap-part-of-an-issue"),
+        "Handoff scope": ("Review a changed handoff", "hierarchy.md#review-a-changed-handoff"),
+        "Task dependencies": ("Link tasks to a requirement", "hierarchy.md#link-tasks-to-a-requirement"),
+        "Backlog reminders": ("Review a large backlog", "web.md#review-a-large-backlog"),
+        "Assistant callbacks": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
+        "Dependency cycles": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
+        "Routine writers": (
+            "Keep scheduled check-ins out of recent work",
+            "hooks.md#keep-scheduled-check-ins-out-of-recent-work",
+        ),
+        "Portfolio order": ("Web performance", "web.md#web-performance"),
+        "Grouped tool calls": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
+        "Handoff timing": ("Shift receipts", "web.md#shift-receipts"),
         "Downstream requirements": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Bitbucket Cloud refresh": (
             "Refresh one Bitbucket Cloud pull request",

@@ -100,7 +100,25 @@ dailies writer list
 dailies writer revoke build
 ```
 
-**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Writer names and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+
+### Keep scheduled check-ins out of recent work
+
+Choose **`check-in:daily`** as the writer name when a scheduled tool records a review. The full name includes the prefix. Its notes stay on the issue timeline without moving work up in the sidebar or Briefing. The issue revision still advances. Skip unchanged issues unless a check needs to be recorded.
+
+<!-- walkthrough -->
+```sh
+dailies writer create check-in:daily --project Dispatch --feature API-12 --minutes 30
+dailies writer status check-in:daily --json > daily.json
+revision=$(python -c 'import json; w=json.load(open("daily.json")); assert w["check_in_only"] and w["status"]=="active" and not w["paused"]; print(w["revision"])')
+printf '%s\n' 'Reviewed with no change' | dailies writer note check-in:daily --project Dispatch --feature API-12 --request review-1 --revision "$revision"
+dailies writer receipts check-in:daily --request review-1
+dailies writer revoke check-in:daily
+```
+
+Status and list expose `check_in_only` in JSON. The prefix makes this restriction permanent for that writer. With a restricted writer, adding or omitting `--check-in` has the same effect, including during retries. An ordinary writer can still report progress or choose `--check-in` per note. Earlier versions reject the restricted name when posting. Never strip the prefix or switch writers after an error.
+
+### Retry and audit
 
 **After a timeout.** Repeat the original command with the same input. A successful JSON receipt has schema `dailies.writer.v1`, writer `name`, `project`, `feature`, `request`, the original `previous` revision, resulting `revision`, `note` ID and Unix timestamp `at`. The revision is a workspace sequence number for the issue and can skip numbers. An identical retry returns the earlier receipt even if other notes arrived. A changed request, withdrawn note or stale new write fails. Inspect the issue before choosing a new request. Never bypass a refusal by changing names. Replays require an unexpired, unrevoked grant and no publication pause.
 

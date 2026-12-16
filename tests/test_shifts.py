@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -47,11 +48,11 @@ class Shift(unittest.TestCase):
         flags = ["--receipt", prev["receipt"]] if prev else []
         return json.loads(self.command(op, "--user", user, "--json", *flags, *args))["current"]
 
-    def request(self, mode="verify"):
+    def request(self, mode="verify", previous=None):
         return self.step(
             "request",
             "Sam",
-            None,
+            previous,
             "--mode",
             mode,
             "--to",
@@ -62,7 +63,41 @@ class Shift(unittest.TestCase):
             self.pin(),
         )
 
+    def test_handoff_clocks(self):
+        now = time.time() + 60
+        with patch("time.time", return_value=now) as clock:
+            first = self.request()
+            self.assertEqual(self.alerts("Maya")[0]["action_seconds"], 0)
+            clock.return_value -= 1
+            self.assertIsNone(self.alerts("Maya")[0]["action_seconds"])
+            self.assertIn("Action open unknown", self.command())
+            clock.return_value = now + 3600
+            seen = self.step("receive", "Maya", first)
+            clock.return_value += 900
+            status = json.loads(self.command("--json"))
+            self.assertEqual(status, web.view(self.path, "view=handoff&key=A", None, False)[2]["shift"])
+            self.assertEqual(status["elapsed_seconds"], 4500)
+            self.assertEqual(status["action_seconds"], 900)
+            self.assertEqual(status["next_actor"], "Maya")
+            self.assertEqual(self.alerts("Maya")[0]["action_seconds"], 900)
+            with patch.dict(os.environ, DAILIES_USER="Maya"), redirect_stdout(io.StringIO()) as out:
+                cli.main(["inbox"])
+            self.assertIn("Action open 15m", out.getvalue())
+            clock.return_value += 900
+            self.step("decline", "Maya", seen)
+            clock.return_value += 86400
+            closed = json.loads(self.command("--json"))
+            self.assertEqual(closed["elapsed_seconds"], 5400)
+            self.assertIsNone(closed["next_actor"])
+            self.assertIsNone(closed["action_seconds"])
+            self.assertNotIn("Action open", self.command())
+            self.assertNotIn("elapsed_seconds", closed["current"])
+
     def alerts(self, viewer):
+        with patch("time.time", return_value=time.time()):
+            return self.read_alerts(viewer)
+
+    def read_alerts(self, viewer):
         with patch.dict(os.environ, DAILIES_USER=viewer), redirect_stdout(io.StringIO()) as output:
             cli.main(["inbox", "--filter", "needs-you", "--json"])
             items = json.loads(output.getvalue())["items"]
@@ -175,6 +210,47 @@ class Shift(unittest.TestCase):
         data = web.view(self.path, "view=handoff&key=A", None, False)[2]
         self.assertEqual(data["shift"]["current"], end)
         self.assertNotIn("Checked again", data["text"])
+
+    def test_dependency_pin_encoding(self):
+        edges = {"local:API": "Confirm response"}
+        event = dict(dependency=True, payload=edges)
+        doc = dict(events=4, milestone_revision=0)
+        legacy = handoff.token("A", doc, edges)
+        self.assertEqual(handoff.token("A", doc, handoff.plan_requirements([event])), legacy)
+        pins = {legacy}
+        for task in (1, 2):
+            scoped = dict(event, dependency_tasks={"local:API": [task]})
+            pins.add(handoff.token("A", doc, handoff.plan_requirements([scoped])))
+        self.assertEqual(len(pins), 3)
+
+    def test_task_selection_invalidates_shift(self):
+        ref = "owner/repo#1"
+        self.write("add", name="Sign in")
+        self.write("add", name="Sign out")
+        self.write("depends", add=ref, condition="Private requirement", tasks=[1])
+        first = self.request()
+        seen = self.step("receive", "Maya", first)
+        self.write("depends", set_tasks=ref, tasks=[2])
+        pin = first["pin"]
+        report = web.view(self.path, "view=handoff&key=A&pin=" + pin, None, False)[2]
+        self.assertIn("Dependencies changed", str(report["comparison"]))
+        self.assertNotIn("Private requirement", str(report))
+        seq = self.store.latest_sequence()
+        for candidate in (pin, self.pin()):
+            with self.assertRaises(Error):
+                self.step("accept", "Maya", seen, "--pin", candidate)
+        self.assertEqual(self.store.latest_sequence(), seq)
+        cancelled = self.step("cancel", "Sam", seen)
+        renewed = self.request(previous=cancelled)
+        receipt = self.step("receive", "Maya", renewed)
+        accepted = self.step("accept", "Maya", receipt, "--pin", renewed["pin"])
+        back = self.step("return", "Maya", accepted, "--message", "Verified", "--pin", self.pin())
+        self.write("depends", set_tasks=ref, whole_issue=True)
+        for candidate in (back["pin"], self.pin()):
+            with self.assertRaises(Error):
+                self.step("ack", "Sam", back, "--pin", candidate)
+        revised = self.step("return", "Maya", back, "--message", "Verified both", "--pin", self.pin())
+        self.step("ack", "Sam", revised, "--pin", revised["pin"])
 
     def test_drift(self):
         first = self.request("transfer")

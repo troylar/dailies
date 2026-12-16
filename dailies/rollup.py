@@ -6,7 +6,7 @@ from graphlib import TopologicalSorter
 
 from . import dependencies, dependency_impact, reports
 from .display import span
-from .tracker import combine_estimates, require, task_eta
+from .tracker import combine_estimates, require, scoped_eta, task_eta, task_history
 
 LIMIT = 25
 REASONS = {
@@ -32,6 +32,59 @@ def progress(rows):
     }
 
 
+def task_batches(feature, edges, now, estimate):
+    """Partition unfinished leaves once. Whole-issue links apply to every batch."""
+    selected = dependencies.bindings(feature.events)
+    if not selected:
+        done, total = feature.counts()
+        return {tuple(edges): (total - done, estimate)}, False
+    invalid = False
+    specific = defaultdict(set)
+    for ref, ids in selected.items():
+        for task_id in ids:
+            task = feature.task(task_id)
+            if task.children or task.status == "dropped":
+                invalid = True
+                continue  # Other links still contribute to cycles and impact.
+            specific[task_id].add(ref)
+    common = edges.keys() - selected.keys()
+    leaves = feature.leaves()
+    groups = defaultdict(list)
+    for task in leaves:
+        if task.status != "done":
+            targets = common | specific.get(task.id, set())
+            groups[tuple(sorted(targets))].append(task)
+    history = task_history(leaves) if estimate else None
+    return {
+        targets: (len(tasks), scoped_eta(tasks, now, history)[1] if estimate else None)
+        for targets, tasks in groups.items()
+    }, invalid
+
+
+def schedule(batches, resolved, finish, timed):
+    """One worker per issue. Run available tasks while other prerequisites finish."""
+    counts = defaultdict(int)
+    releases = []
+    for targets, (count, duration) in batches.items():
+        needs = tuple(sorted({resolved[ref] for ref in targets if ref in resolved}))
+        counts[needs] += count
+        releases.append((needs, duration))
+    groups = [dict(tasks=counts[needs], needs=list(needs)) for needs in sorted(counts)]
+    if not timed:
+        return groups, None
+    result = []
+    for i in range(3):
+        ready = []
+        for needs, duration in releases:
+            start = max((finish[parent][i] for parent in needs), default=0)
+            ready.append((start, duration[i]))
+        elapsed = 0
+        for start, seconds in sorted(ready):
+            elapsed = max(elapsed, start) + seconds
+        result.append(elapsed)
+    return groups, result
+
+
 def work_order(db, members, requirements, timed):
     """Longest remaining task path at each endpoint, without a barrier between waves."""
     if not requirements:
@@ -42,8 +95,11 @@ def work_order(db, members, requirements, timed):
     graph = {key: set() for key in pending}
     reasons = defaultdict(set)
     aliases = None
-    for key, targets in requirements.items():
-        for target in targets:
+    resolved = {}
+    for key, (batches, invalid) in requirements.items():
+        if invalid:
+            reasons[key].add("Review dependency task selection")
+        for target in sorted({ref for group in batches for ref in group}):
             if target.startswith(dependencies.LOCAL):
                 upstream = target.removeprefix(dependencies.LOCAL)
             else:
@@ -60,6 +116,7 @@ def work_order(db, members, requirements, timed):
                 reasons[key].add("Unplanned prerequisite")
             elif upstream in pending:
                 graph[key].add(upstream)
+                resolved[target] = upstream
     impact = dependency_impact.rank(graph)
     for key in impact["cycles"]:
         reasons[key].add("Dependency cycle")
@@ -69,16 +126,20 @@ def work_order(db, members, requirements, timed):
     sorter = TopologicalSorter({key: sorted(graph[key]) for key in sorted(graph)})
     order = list(sorter.static_order())
     finish = {}
-    if timed:
-        for key in order:
-            finish[key] = [
-                seconds + max((finish[parent][i] for parent in graph[key]), default=0)
-                for i, seconds in enumerate(pending[key])
-            ]
+    after = []
+    for key in order:
+        if not graph[key]:
+            finish[key] = pending[key]
+            continue
+        groups, finish[key] = schedule(requirements[key][0], resolved, finish, timed)
+        step = dict(key=key, needs=sorted(graph[key]))
+        if len(groups) > 1:
+            step["groups"] = groups
+        after.append(step)
     return dict(
         seconds=[max(part) for part in zip(*finish.values(), strict=True)] if timed else None,
         first=sorted(key for key in order if not graph[key]),
-        after=[dict(key=key, needs=sorted(graph[key])) for key in order if graph[key]],
+        after=after,
         problems={},
         impact=impact,
     )
@@ -97,11 +158,14 @@ def watch(store, keys, now):
             missing.append(key)
             continue
         row = reports.overview(feature, now)
-        if row["done"] < row["total"] and (edges := dependencies.current(feature.events)):
-            requirements[key] = edges
         reason, estimate = task_eta(feature, now)
         if row["status"] in ("paused", "stale", "blocked", "waiting"):
             reason, estimate = row["status"], None
+        if row["done"] < row["total"] and (edges := dependencies.current(feature.events)):
+            batches, invalid = task_batches(feature, edges, now, estimate)
+            # An empty target tuple means all selected work is already complete.
+            if invalid or set(batches) != {()}:
+                requirements[key] = batches, invalid
         if estimate:
             estimates.append(estimate)
         members.append(
@@ -149,7 +213,16 @@ def display(group, as_json):
                 print("With dependencies ·", span(order["seconds"]))
             print("No remaining task prerequisites ·", ", ".join(order["first"]))
             for step in order["after"]:
-                print(step["key"], "after", ", ".join(step["needs"]))
+                if "groups" not in step:
+                    print(step["key"], "after", ", ".join(step["needs"]))
+                    continue
+                for batch in step["groups"]:
+                    count = batch["tasks"]
+                    unit = "task" if count == 1 else "tasks"
+                    when = "can overlap" if order["seconds"] else "with no prerequisite"
+                    if batch["needs"]:
+                        when = "after " + ", ".join(batch["needs"])
+                    print(f"{step['key']} · {count} {unit} {when}")
         if order["impact"]["ranking"] or order["impact"]["cycles"]:
             dependency_impact.display(order["impact"])
         print("Task order only. Confirm conditions and delivery separately.")
