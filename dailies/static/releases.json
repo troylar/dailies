@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev13",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Refresh a Bitbucket Cloud pull request",
+    "issues": {
+      "Bitbucket Cloud refresh": 40
+    },
+    "changes": [
+      [
+        "Bitbucket Cloud refresh",
+        "Read one Bitbucket Cloud pull request into local repository evidence. Check the actual target and source revision before relying on reported builds.",
+        "dailies repo --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev12",
     "date": "2026-12-16",
     "status": "Preview",

@@ -1,6 +1,6 @@
 # Repository status
 
-Dailies can import a pull request observation from a local YAML or JSON file. Use the **Repositories** tab on an issue to inspect the reported source branch, actual target, branch comparison, review, and checks. GitHub and Bitbucket Data Center support explicit read-only refresh. The file contract also accepts Bitbucket Cloud evidence. [Connector design and follow-up](https://github.com/troylar/dailies/issues/8)
+Dailies can import a pull request observation from a local YAML or JSON file. Use the **Repositories** tab on an issue to inspect the reported source branch, actual target, branch comparison, review, and checks. GitHub, Bitbucket Cloud and Bitbucket Data Center support explicit read-only refresh. [Connector design and follow-up](https://github.com/troylar/dailies/issues/8)
 
 [![Repository evidence showing a target branch and previous-revision approval](images/web-repositories.png)](images/web-repositories.png)
 
@@ -49,6 +49,22 @@ Each command requests up to 25 open inbound PRs. Reuse the same provider and rep
 
 Pages can change between requests. Deduplicate by provider, repository and PR number. An absent PR never proves a merge. If the request fails or the target cannot be verified, the command exits with an error. Check access and retry the same page. No local cache or automatic refresh is involved.
 
+## Refresh one Bitbucket Cloud pull request
+
+Use the destination workspace and repository for the [pull request](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/). Replace `APP-42` with an existing Dailies issue.
+
+```bash
+dailies repo APP-42 --bitbucket-cloud 'team/web#7' --json
+dailies repo APP-42
+```
+
+The first command reads from Bitbucket Cloud and records evidence locally. The second reads saved observations offline. Open **Repositories** on the issue to see the same evidence. Refreshing never merges a PR, changes a gate or approves work.
+
+- **Access** is anonymous by default. For private work, have your local secret manager supply a scoped bearer access token in `DAILIES_BITBUCKET_CLOUD_TOKEN` for this process, with read access to pull requests and repositories. Leave it unset for public reads. Keep it out of issue text, arguments and files shared with the team.
+- **Revisions** come from the source and destination recorded on the PR. Dailies resolves shortened hashes in the owning repository and reads [build statuses](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commit-statuses/) for the full source commit. A fork can require separate access to its source. Review remains unknown.
+- **Distance** counts [commits](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) unique to each side within one repository. Forks have no distance here. Each direction must fit in one complete page of at most 100 commits. Checks must fit in one complete page of at most 32 statuses. Missing or conflicting results leave that section unknown.
+- **Limits** are six GET requests at most, seven seconds of socket timeout per request and 1 MiB per response. Dailies never follows redirects or pagination links. If the PR or revisions cannot be verified, the attempt is partial. Check the slug, PR number and access before retrying. Earlier evidence remains historical.
+
 ## Refresh one Bitbucket Data Center pull request
 
 Set `DAILIES_BITBUCKET_DC_URL` to the HTTPS base URL of your instance. Include the context path and any non-default port, such as `https://git.example.org:8443/bitbucket`. Supply a scoped HTTP access token through `DAILIES_BITBUCKET_DC_TOKEN` when authentication is required.
@@ -95,7 +111,7 @@ An ahead or behind count describes the recorded commits. A comparison from other
 ## Planned provider refresh
 
 1. Allow several repository roots per project. Detect configured remotes locally. Ask when the target is ambiguous. Store the provider, host and repository identity separately from local paths and credentials.
-2. Extend the explicit GitHub and Data Center refreshes and add a live Bitbucket Cloud adapter. Use discovery pages to refresh details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
+2. Extend on-demand repository discovery to Bitbucket Cloud. Use discovery pages to refresh details only for changed heads. Retain the latest successful observation, timestamp, source and stale reason. Treat incomplete results as unknown. Never infer a merge from a missing PR.
 3. Compare the exact PR head to its actual base, including fork targets. Keep live comparisons separate from the local `repo-distance` check. Avoid guessing `main` or `master`. Use provider comparisons or count unique commits on both sides of locally available refs. Surface missing refs and shallow history.
 4. Scope approvals and checks to the observed head. Distinguish missing, pending, failed and stale evidence. Keep remote observations separate from team gates and manual decisions. Use explicit links when a feature spans several repositories.
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.

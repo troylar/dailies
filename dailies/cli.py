@@ -762,6 +762,7 @@ Start here
     source.add_argument("--from", dest="source", metavar="FILE", type=clean)
     source.add_argument("--github", metavar="OWNER/REPOSITORY#NUMBER", type=clean)
     source.add_argument("--bitbucket-dc", metavar="PROJECT/REPOSITORY#NUMBER", type=clean)
+    source.add_argument("--bitbucket-cloud", metavar="WORKSPACE/REPOSITORY#NUMBER", type=clean)
     a = cmd("preflight", "Show or import checks required before pushing")
     a.add_argument("--from", dest="source", metavar="FILE", type=clean)
     a.add_argument("--pr", type=clean, help="bind this import to an existing PR head")
@@ -1240,7 +1241,10 @@ def main(args):
         or (action == "attach" and not (opts["add"] or opts["remove"] or opts["pin"] or opts["restore"]))
         or (action == "depends" and not (opts["add"] or opts["remove"]))
         or (action == "hierarchy" and not (opts["parent"] or opts["detach"]))
-        or (action == "repo" and not (opts["source"] or opts["github"] or opts["bitbucket_dc"]))
+        or (
+            action == "repo"
+            and not (opts["source"] or opts["github"] or opts["bitbucket_dc"] or opts["bitbucket_cloud"])
+        )
         or (action == "preflight" and not opts.get("source"))
         or (action == "milestones" and opts["operation"] in ("history", "show"))
         or (action == "policy" and opts["operation"] == "status")
@@ -1284,7 +1288,13 @@ def main(args):
         store.binding = (os.environ["DAILIES_FEATURE"], os.environ["DAILIES_SESSION"])
     if action == "repo":
         store.origin += " · " + (
-            "GitHub" if opts["github"] else "Bitbucket" if opts["bitbucket_dc"] else "Repository import"
+            "GitHub"
+            if opts["github"]
+            else "Bitbucket Cloud"
+            if opts["bitbucket_cloud"]
+            else "Bitbucket"
+            if opts["bitbucket_dc"]
+            else "Repository import"
         )
     if action == "preflight":
         store.origin += " · Preflight"
@@ -1498,6 +1508,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             opts["source"],
             as_json,
             github=opts["github"],
+            bitbucket_cloud=opts["bitbucket_cloud"],
             bitbucket_dc=opts["bitbucket_dc"],
         )
     if action == "publish":

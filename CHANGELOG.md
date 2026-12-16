@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev13 · Preview
+
+**Refresh a Bitbucket Cloud pull request** · 2026-12-16
+
+### Bitbucket Cloud refresh
+
+Read one Bitbucket Cloud pull request into local repository evidence. Check the actual target and source revision before relying on reported builds.
+
+`dailies repo --help`
+
+[Refresh one Bitbucket Cloud pull request](docs/repository-status.md#refresh-one-bitbucket-cloud-pull-request) · [#40](https://github.com/troylar/dailies/issues/40)
+
 ## 0.5.1.dev12 · Preview
 
 **Compare your branch with its cached target** · 2026-12-16

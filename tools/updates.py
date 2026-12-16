@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Bitbucket Cloud refresh": (
+            "Refresh one Bitbucket Cloud pull request",
+            "repository-status.md#refresh-one-bitbucket-cloud-pull-request",
+        ),
         "Local branch distance": ("Compare a local branch", "repository-status.md#compare-a-local-branch"),
         "Open pull requests": ("Find open pull requests", "repository-status.md#find-open-pull-requests"),
         "Work browser focus": ("Browse with the keyboard", "web.md#browse-with-the-keyboard"),

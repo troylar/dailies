@@ -2,7 +2,7 @@
 
 Use these 109 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev12 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev13 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -609,8 +609,10 @@ dailies repo-open [-h] (--github OWNER/REPOSITORY | --bitbucket-dc PROJECT/REPOS
 Read or import revision-specific repository evidence.
 
 ```text
-dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER] FEATURE
+dailies repo [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--from FILE | --github OWNER/REPOSITORY#NUMBER | --bitbucket-dc PROJECT/REPOSITORY#NUMBER | --bitbucket-cloud WORKSPACE/REPOSITORY#NUMBER] FEATURE
 ```
+
+[Refresh one Bitbucket Cloud pull request](repository-status.md#refresh-one-bitbucket-cloud-pull-request)
 
 ### preflight
 

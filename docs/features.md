@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.5.1.dev12 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.5.1.dev13 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 
@@ -113,7 +113,7 @@ Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installat
 | [Feature hierarchy](hierarchy.md) | Roll up issues and nested features. Use a local feature or link it to an external tracker issue. |
 | [Activity and forecasts](web.md#estimate-remaining-effort) | Compare agent attempts and timings. See an active-work estimate when ten comparable completed runs support it. |
 | [Preflight](preflight.md) | Import local evidence and check changed-line coverage, whole-repository coverage and team standards for the reported revision. |
-| [Repository evidence](repository-status.md) | Refresh one linked GitHub or Bitbucket Data Center PR on demand. Inspect the actual target, the recorded revision comparison and available checks. Import observations from other sources, including Bitbucket Cloud. |
+| [Repository evidence](repository-status.md) | Refresh one linked GitHub, Bitbucket Cloud or Bitbucket Data Center PR on demand. Inspect the actual target, the recorded revision comparison and available checks. Import observations from a local file. |
 | [Team dashboard](team-dashboard.md) | Combine published summaries from separate local trackers through a synced folder such as OneDrive. Inspect source, freshness and disagreements. |
 
 ## Where updates come from
@@ -130,7 +130,7 @@ The launcher tests use local stand-ins. Verify skill discovery and permissions w
 
 ## Still planned
 
-- Automatic PR polling, live Bitbucket Cloud refresh, and background updates from issue trackers and build systems.
+- Automatic PR polling and background updates from issue trackers and build systems.
 - A delivery-date forecast that also accounts for reviewer availability, future waits and deployments.
 - A public network API and MCP integration. Local commands, subscriptions and writer receipts are available in this build.
 

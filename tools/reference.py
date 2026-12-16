@@ -53,6 +53,13 @@ def reference():
             )
             if name == "repo-distance":
                 lines.extend(["[Compare a local branch](repository-status.md#compare-a-local-branch)", ""])
+            if name == "repo":
+                lines.extend(
+                    [
+                        "[Refresh one Bitbucket Cloud pull request](repository-status.md#refresh-one-bitbucket-cloud-pull-request)",
+                        "",
+                    ]
+                )
             if name == "repo-open":
                 lines.extend(
                     ["[Find open pull requests](repository-status.md#find-open-pull-requests)", ""]
