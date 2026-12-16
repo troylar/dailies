@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev29",
+        date="2026-12-16",
+        status="Preview",
+        title="Keep running tools in view",
+        issues={"Running tool visibility": 400},
+        changes=[
+            (
+                "Running tool visibility",
+                "A burst of finished calls from another session no longer hides a recent running tool in the CLI or Agents view.",
+                "dailies activity --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev28",
         date="2026-12-16",
         status="Preview",

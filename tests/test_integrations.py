@@ -468,6 +468,61 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual([item["issue"] for item in scoped], ["UI-127"])
             self.assertEqual(self.store.latest_sequence(), baseline + 3)
 
+    def test_unfinished_burst_prefers_latest_starts_then_revision(self):
+        db = self.store.db
+        live_tools.ensure_tables(db)
+        with db:
+            db.executemany(
+                """INSERT INTO live_tools VALUES
+                (?,?,?,'Codex','Shell',?,NULL,'running','[]',NULL)""",
+                [(str(i), i, str(i), self.now - (50 if i == 102 else 1)) for i in range(1, 103)],
+            )
+        rows = live_tools.recent(db, self.now, 0, "", "")
+        self.assertEqual([r["scope"] for r in rows], [str(i) for i in range(101, 1, -1)])
+
+    def test_active_call_survives_a_different_sessions_burst(self):
+        db = self.store.db
+        live_tools.ensure_tables(db)
+        now = self.now
+        with db:
+            db.execute(
+                """INSERT INTO live_tools VALUES
+                ('first',1,'aaaaaaaa','Codex','Shell',?,NULL,'running','[]','UI-126')""",
+                (now - 120,),
+            )
+            db.executemany(
+                """INSERT INTO live_tools VALUES
+                (?,?, 'bbbbbbbb','Claude Code','Shell',?,?,'finished','[]',NULL)""",
+                [(str(i), i + 2, now - 110 + i, now - 109.9 + i) for i in range(100)],
+            )
+
+        def check():
+            rows = self.view()["live"]
+            self.assertEqual(len(rows), 100)
+            self.assertEqual(rows[-1]["outcome"], "running")
+            self.assertEqual([r["started"] for r in rows[:-1]], list(range(now - 11, now - 110, -1)))
+            self.assertEqual(live_tools.recent(db, now, 0, "Portal", ""), rows[-1:])
+            self.assertEqual(live_tools.recent(db, now, 0, "Other", ""), [])
+            self.assertEqual(live_tools.recent(db, now, 0, "", "codex"), rows[-1:])
+            self.assertEqual(live_tools.recent(db, now, now - 119, "", "codex"), [])
+            self.assertEqual(
+                live_tools.recent(db, now + IDLE - 120, 0, "", "codex")[0]["outcome"], "running"
+            )
+            self.assertEqual(live_tools.recent(db, now + IDLE - 119, 0, "", "codex"), [])
+            with patch("dailies.storage.time.time", return_value=now):
+                self.assertEqual(json.loads(self.cmd("activity", "UI-126", "--json"))["live"], rows[-1:])
+
+        check()
+        db.execute("DROP INDEX live_tool_unfinished")
+        check()
+        with db:
+            db.execute(
+                "UPDATE live_tools SET revision=102, finished=?, outcome='finished' WHERE key='first'",
+                (now,),
+            )
+        self.assertEqual([r["outcome"] for r in self.view()["live"]], ["finished"] * 100)
+        self.assertEqual(self.store.latest_sequence(), 1)
+
     def test_timestamped_retries_never_drain_a_new_anonymous_call(self):
         with (
             patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),

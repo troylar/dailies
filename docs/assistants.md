@@ -239,7 +239,14 @@ Use `dailies activity KEY` or `dailies activity KEY --json` to see the same last
 
 For calls without a provider call ID, Dailies remembers the last 4,096 timestamped callback fingerprints. An identical retry in that window cannot open a second timer or finish the next one. Calls without a stable identifier or timestamp cannot be reliably deduplicated. Overlapping anonymous calls remain uncertain.
 
-The view shows the most recent 100 observations in the selected time window. An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
+The CLI and web feed share a limit of 100 observations. Within the time
+window, unfinished calls started in the last 90 minutes get space first.
+If more than 100 qualify, the latest starts win. Recent updates fill the
+remaining slots. A call appears once even when it fits both groups.
+Project, search and issue filters narrow that selection. Older unfinished
+calls can appear in recent history with timing marked stale.
+
+An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
 
 Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
 

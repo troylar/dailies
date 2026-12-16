@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Running tool visibility": (
+            "Track regular assistant sessions",
+            "assistants.md#track-regular-assistant-sessions",
+        ),
         "Issue plan exchange": (
             "Share a reviewed issue plan",
             "team-dashboard.md#share-a-reviewed-issue-plan",

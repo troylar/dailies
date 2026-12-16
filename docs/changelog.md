@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev29 · Preview
+
+**Keep running tools in view** · 2026-12-16
+
+### Running tool visibility
+
+A burst of finished calls from another session no longer hides a recent running tool in the CLI or Agents view.
+
+`dailies activity --help`
+
+[Track regular assistant sessions](assistants.md#track-regular-assistant-sessions) · [#400](https://github.com/troylar/dailies/issues/400)
+
 ## 0.5.1.dev28 · Preview
 
 **Review the next shift’s issue plan** · 2026-12-16
