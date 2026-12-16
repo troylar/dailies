@@ -19,6 +19,8 @@ dailies backup "$backup" --json
 
 Choose a private, local directory that already exists when you run the backup command. The command opens the source read-only, snapshots it through SQLite and checks the copy's integrity before writing the finished file. Existing destinations and names with SQLite sidecar files are rejected. The snapshot contains the entire local history, including notes, evidence and hook cursors. Treat it as private data.
 
+**Using coding assistants?** The backup excludes skills, plugins and client settings. [Save the original assistant files](assistants.md#roll-back-assistant-files) before upgrading. If you switch back to the earlier CLI, check both personal and project copies before restarting assistants.
+
 **No database yet?** Skip the backup. Use `dailies demo` to explore in memory. A first real plan creates local storage.
 
 ## Upgrade from 0.3
