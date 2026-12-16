@@ -57,6 +57,7 @@ def reference():
             if name == "team-outbox":
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-dependency":
+                lines.extend(["[Check a saved dashboard](team-dashboard.md#check-a-saved-dashboard)", ""])
                 lines.extend(
                     ["[Compare multiple publishers](team-dashboard.md#compare-multiple-publishers)", ""]
                 )

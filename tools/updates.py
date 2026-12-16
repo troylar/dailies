@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Saved watchlists": ("Check a saved dashboard", "team-dashboard.md#check-a-saved-dashboard"),
         "Publisher agreement": (
             "Compare multiple publishers",
             "team-dashboard.md#compare-multiple-publishers",

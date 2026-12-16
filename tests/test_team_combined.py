@@ -2,12 +2,13 @@
 
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
 from importlib.util import find_spec
 from unittest.mock import patch
 
-from dailies import cli, team, team_batches, team_checkpoints, team_combined, team_matches
+from dailies import cli, dashboards, team, team_batches, team_checkpoints, team_combined, team_matches
 from dailies.tracker import Error
 from tests import test_team_batches, test_team_matches
 
@@ -75,6 +76,89 @@ class Combined(unittest.TestCase):
         with patch("time.time", return_value=now), redirect_stdout(io.StringIO()) as out:
             cli.main(args if text else [*args, "--json"])
         return out.getvalue() if text else json.loads(out.getvalue())
+
+    def dashboard(self, base=0, **scope):
+        doc = dict(version=1, title="Private release", widgets=["progress"], order="recent", scope=scope)
+        dashboards.change(self.db, "Riley", NOW, dict(id="launch", op="save", base=base, definition=doc))
+
+    def test_saved_selection(self):
+        self.enroll()
+        self.dashboard(issues=["WEB-1"])
+        self.dashboard(1, projects=["App"])
+        self.m.store.write("WEB-2", "plan", "Riley", title="New", project="App", refs=[])
+        args = ("--dashboard", "launch")
+        with patch.dict(os.environ, DAILIES_USER="Riley"):
+            latest = self.check(*args)
+            self.assertEqual(latest["selected"], ["WEB-1", "WEB-2"])
+            self.assertEqual(latest["empty"], ["WEB-2"])
+            dashboards.change(self.db, "Riley", NOW, dict(id="launch", op="pin", base=2, revision=1))
+            before = self.db.total_changes
+            self.assertEqual(latest, self.check(*args, "--revision", "2"))
+            result = self.check(*args)
+            self.assertEqual(result.pop("dashboard"), {"id": "launch", "revision": 1})
+            self.assertEqual(result, self.check("WEB-1"))
+            self.assertIn("Dashboard launch · Revision 1", self.check(*args, text=True))
+            compact = self.check(*args, summary=True)
+            self.assertEqual(compact.pop("dashboard"), {"revision": 1})
+            self.assertEqual(compact, self.check(summary=True))
+            self.assertIn("Dashboard · Revision 1", self.check(*args, text=True, summary=True))
+            single = self.m.overview(*args)
+            self.assertEqual(single.pop("dashboard"), {"id": "launch", "revision": 1})
+            self.assertEqual(single, self.m.overview("WEB-1"))
+            self.assertIn("Dashboard launch · Revision 1", self.m.overview(*args, text=True))
+            self.assertEqual(before, self.db.total_changes)
+            with self.assertRaisesRegex(Error, "Dashboard unavailable"):
+                self.check(*args, "--user", "Pat")
+            with self.assertRaisesRegex(Error, "revision unavailable"):
+                self.check(*args, "--revision", "3")
+            with self.assertRaisesRegex(Error, "separately"):
+                self.check("WEB-1", *args)
+            with self.assertRaisesRegex(Error, "only with"):
+                self.m.overview("WEB-1", "--revision", "1")
+            with self.assertRaisesRegex(Error, "50 distinct"):
+                self.m.overview()
+
+    def test_project_membership_must_agree_with_plans(self):
+        self.enroll()
+        self.m.store.write("OTHER-1", "plan", "Riley", title="Extra", project="Other", refs=[])
+        self.m.store.write("OTHER-1", "depends", "Riley", add="demo/api#44", condition="Other team")
+        self.dashboard(projects=["App"])
+        args = ("--dashboard", "launch", "--user", "Riley")
+        self.assertEqual(self.m.overview(*args)["selected"], ["WEB-1"])
+        with self.db:
+            self.db.execute("UPDATE summaries SET project='App' WHERE feature='OTHER-1'")
+        for read in (self.check, self.m.overview):
+            with self.assertRaisesRegex(Error, "membership"):
+                read(*args)
+        with self.db:
+            self.db.execute("UPDATE summaries SET project='Other' WHERE feature='OTHER-1'")
+        self.m.store.write("WEB-2", "plan", "Riley", title="App change", project="App", refs=[])
+        with self.db:
+            self.db.execute("DELETE FROM summaries WHERE feature='WEB-2'")
+        with self.assertRaisesRegex(Error, "membership"):
+            self.check(*args, summary=True)
+        with self.db:
+            self.m.store.rebuild_summaries()
+        self.assertEqual(self.check(*args)["selected"], ["WEB-1", "WEB-2"])
+
+    def test_whole_dashboard_or_nothing(self):
+        self.enroll()
+        args = ("--dashboard", "launch", "--user", "Riley")
+        self.dashboard(issues=["WEB-1", "MISSING"])
+        with self.assertRaisesRegex(Error, "Unknown local"):
+            self.check(*args, summary=True)
+        self.dashboard(1, projects=["App", "Missing"])
+        with self.assertRaisesRegex(Error, "unmatched projects"):
+            self.m.overview(*args)
+        self.dashboard(2, projects=["App"])
+        for i in range(2, 51):
+            self.m.store.write(f"WEB-{i}", "plan", "Riley", title="Test", project="App", refs=[])
+        self.assertEqual(self.check(*args)["counts"]["selected"], 50)
+        self.m.store.write("WEB-51", "plan", "Riley", title="Extra", project="App", refs=[])
+        with self.assertRaisesRegex(Error, "More than 50"):
+            self.check(*args)
+        self.dashboard(3, issues=["WEB-1"])
+        self.assertEqual(self.check(*args)["counts"]["left"], 8)
 
     def test_agreement(self):
         self.enroll()

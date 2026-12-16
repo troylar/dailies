@@ -64,6 +64,7 @@ RELEASES = [
             "Interrupted timers": 226,
             "Withdrawal checkpoint": 234,
             "Publisher migration": 232,
+            "Saved watchlists": 318,
             "Publisher agreement": 316,
             "Shared requirements": 314,
             "Saved matches": 312,
@@ -344,6 +345,11 @@ RELEASES = [
                 "Publisher migration",
                 "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
                 "dailies vault-import --help",
+            ),
+            (
+                "Saved watchlists",
+                "Check dependencies across a saved dashboard. Follow a pinned release or see what changed for every issue in a project.",
+                "dailies team-dependency combined --help",
             ),
             (
                 "Publisher agreement",

@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Saved watchlists
+
+Check dependencies across a saved dashboard. Follow a pinned release or see what changed for every issue in a project.
+
+`dailies team-dependency combined --help`
+
+[Check a saved dashboard](team-dashboard.md#check-a-saved-dashboard) · [#318](https://github.com/troylar/dailies/issues/318)
+
 ### Publisher agreement
 
 Compare reports from different teammates. See shared work once and find disagreements before relying on a task total.

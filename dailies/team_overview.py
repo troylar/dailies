@@ -1,11 +1,13 @@
 """Read a bounded set of private conditions against one reconciled publisher stream."""
 
+import getpass
 import json
+import os
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from . import dependencies, team, team_matches, team_progress
+from . import dashboards, dependencies, team, team_matches, team_progress
 from .tracker import require
 
 SCHEMA = "dailies.team-overview.v1"
@@ -96,12 +98,59 @@ def observations(
     }
 
 
-def command(path, local_keys: list[str], grant: str, recipient_key: str) -> dict:
-    """Only include fresh, distinct upstream task counts. Never infer local acceptance."""
+def selection(
+    db, local_keys: list[str], dashboard: str | None, revision: int | None, user: str | None
+) -> tuple[list[str], dict]:
+    """Resolve the local selection only inside the receiving transaction."""
+    if dashboard:
+        require(not local_keys, "Use --dashboard or local issue keys separately.")
+        viewer = user or os.environ.get("DAILIES_USER") or getpass.getuser()
+        saved = dashboards.layout(db, viewer, dashboard, revision, dashboards.index(db, viewer))
+        keys = dashboards.scope_keys(db, saved, LIMIT)
+        if projects := saved["definition"]["scope"].get("projects"):
+            # A damaged summary could admit an unrelated issue or silently omit a member.
+            # Read one original event per issue, even for projects spanning multiple pages.
+            planned = db.execute(
+                """WITH first_event AS (
+                       SELECT min(seq) AS seq FROM events GROUP BY feature
+                   )
+                   SELECT e.feature FROM first_event JOIN events e USING(seq)
+                   WHERE json_extract(e.event,'$.kind')='plan'
+                     AND json_extract(e.event,'$.project') IN (SELECT value FROM json_each(?))
+                   LIMIT ?""",
+                (json.dumps(projects), LIMIT + 1),
+            )
+            require(
+                keys == sorted(row[0] for row in planned),
+                "Project membership disagrees with issue plans. Check the receiving vault summaries.",
+            )
+        return keys, {"dashboard": dict(id=dashboard, revision=saved["revision"])}
+    require(user is None and revision is None, "Use --user and --revision only with --dashboard.")
     selected = list(dict.fromkeys(local_keys))
     require(0 < len(selected) <= LIMIT, "Select 1 to 50 distinct local issues.")
+    return selected, {}
+
+
+def show_dashboard(result: dict) -> None:
+    if saved := result.get("dashboard"):
+        label = f"Dashboard {saved['id']}" if "id" in saved else "Dashboard"
+        print(label, "· Revision", saved["revision"])
+
+
+def command(
+    path,
+    local_keys: list[str],
+    grant: str,
+    recipient_key: str,
+    *,
+    dashboard: str | None = None,
+    revision: int | None = None,
+    user: str | None = None,
+) -> dict:
+    """Only include fresh, distinct upstream task counts. Never infer local acceptance."""
 
     def inspect(db, authority, recipient):
+        selected, metadata = selection(db, local_keys, dashboard, revision, user)
         state = team_progress.read_stream(db, authority, recipient, SCHEMA)
         if isinstance(state, dict):
             return state
@@ -129,6 +178,7 @@ def command(path, local_keys: list[str], grant: str, recipient_key: str) -> dict
             grant=identity,
             epoch=authority["epoch"],
             cursor=state.cursor,
+            **metadata,
             selected=selected,
             empty=empty,
             separate=separate,
@@ -156,6 +206,7 @@ def display(result: dict, as_json: bool) -> None:
     if as_json or "groups" not in result:
         team_progress.display(result, as_json)
         return
+    show_dashboard(result)
     counts = result["counts"]
     print(
         f"{result['project']} · Local issues {counts['selected']} · Requirements {counts['requirements']}"

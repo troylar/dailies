@@ -847,6 +847,60 @@ and `counts.left`. Look at `separate` and `empty` for other work.
 Totals cover only the confirmed portion of your selection. Keep
 the output local because it includes private conditions and references.
 
+### Check a saved dashboard
+
+**Which dependencies still matter for this release?** Save your watchlist
+once in the receiving vault. You can check it against one team or compare
+several teams without copying issue keys from the first page.
+
+1. Use the same receiving vault as your [confirmed matches](#reuse-a-confirmed-match).
+   Save a [personal dashboard](web.md) named `launch`. For example, use this
+   local file named `launch.yaml`.
+
+    ```yaml
+    version: 1
+    title: Launch
+    scope:
+      issues: [WEB-1, WEB-2]
+    order: priority
+    widgets: [progress, issues]
+    ```
+
+2. Save once, then repeat either check whenever new reports arrive.
+
+    ```sh
+    dailies views launch --save launch.yaml --base 0
+    dailies team-dependency overview --dashboard launch \
+      --grant portal.yaml --recipient-key reader.key
+    dailies team-dependency combined --dashboard launch \
+      --grant portal.yaml --grant support.yaml --recipient-key reader.key --summary
+    ```
+
+3. Check the revision and coverage. If WEB-1 has a confirmed dependency
+   with 2 of 10 tasks complete and WEB-2 has no dependencies, **8 upstream
+   tasks remain**. That tells you nothing about WEB-2's own remaining tasks.
+   Omit `--summary` for the local keys, conditions and publisher evidence.
+
+| What you choose | What Dailies reads |
+| --- | --- |
+| `--dashboard launch` | The pinned revision, otherwise the latest layout |
+| `--dashboard launch --revision 2` | Revision 2 for this read only. Your pin stays put. |
+| `--user Riley` with a dashboard | Riley's local layout. Otherwise Dailies uses `DAILIES_USER` or the OS username. This selects a profile and grants no access. |
+| `projects: [App]` in the layout | All current issues in App, including issues added after pinning |
+
+A revision fixes the selection rules. Reports and project membership
+stay live. Choose up to 25 explicit issue keys in a dashboard or use
+projects covering up to 50 issues. Missing projects, unknown issues and
+oversized selections stop the comparison. If project membership disagrees
+with the original plans, verify the vault summaries before retrying. Correct the scope or use a
+smaller dashboard. Avoid mixing a dashboard and positional issue keys.
+
+For scripts, add `--json`. A successful detailed result includes
+`dashboard.id` and `dashboard.revision`. A current combined summary
+retains only the revision and aggregate results. Always check the
+top-level status before reading totals. The dashboard never stores
+grants or recipient keys. Supply them separately for each check.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

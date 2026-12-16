@@ -149,13 +149,21 @@ def _combine(db, selected, streams):
     )
 
 
-def command(path, local_keys: list[str], grants: list[str], recipient_key: str) -> dict:
+def command(
+    path,
+    local_keys: list[str],
+    grants: list[str],
+    recipient_key: str,
+    *,
+    dashboard: str | None = None,
+    revision: int | None = None,
+    user: str | None = None,
+) -> dict:
     """Inspect an explicit exchange selection. No implicit healthy subset on failure."""
-    selected = list(dict.fromkeys(local_keys))
-    require(0 < len(selected) <= team_overview.LIMIT, "Select 1 to 50 distinct local issues.")
     require(2 <= len(grants) <= MAX_STREAMS, "Select 2 to 16 distinct publisher streams.")
 
     def inspect(db, authorities, recipient):
+        selected, metadata = team_overview.selection(db, local_keys, dashboard, revision, user)
         scopes = {team_batches.contract(grant) for grant in authorities}
         require(len(scopes) == len(authorities), "Select each publisher stream only once.")
         require(len({g["exchange"] for g in authorities}) == 1, "Choose grants for one exchange.")
@@ -172,7 +180,7 @@ def command(path, local_keys: list[str], grants: list[str], recipient_key: str) 
                     batch=state.dispute or state.cursor + 1,
                 )
             streams.append((grant, state))
-        return _combine(db, selected, streams)
+        return _combine(db, selected, streams) | metadata
 
     return team_progress.with_grants(path, grants, recipient_key, inspect)
 
@@ -183,6 +191,7 @@ def compact(result: dict) -> dict:
         schema=SCHEMA,
         status="current",
         summary=True,
+        **({"dashboard": {"revision": result["dashboard"]["revision"]}} if "dashboard" in result else {}),
         counts=result["counts"],
         streams=len(result["streams"]),
         empty=len(result["empty"]),
@@ -202,6 +211,7 @@ def display(result: dict, as_json: bool, *, summary: bool = False) -> None:
         if not as_json:
             print("Check stream", result["stream"])
         return
+    team_overview.show_dashboard(result)
     counts = result["counts"]
     heading = (
         f"Streams {result['streams']}"

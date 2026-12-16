@@ -241,7 +241,6 @@ Start here
         help="Compare confirmed dependencies across publisher streams",
         description="Check 1–50 local issues across 2–16 streams of one exchange. Each shared upstream issue counts once.",
     )
-    combined.add_argument("locals", nargs="+", type=clean, metavar="LOCAL")
     combined.add_argument(
         "--grant",
         type=clean,
@@ -260,7 +259,18 @@ Start here
         help="Count shared upstream work once across selected issues",
         description="Group saved requirements for up to 50 distinct local issues. Only fresh reports contribute to totals.",
     )
-    overview.add_argument("locals", nargs="+", type=clean, metavar="LOCAL")
+    for comparison in (overview, combined):
+        comparison.add_argument("locals", nargs="*", type=clean, metavar="LOCAL")
+        comparison.add_argument(
+            "--dashboard",
+            type=clean,
+            metavar="ID",
+            help="use a saved dashboard instead of listing local issues",
+        )
+        comparison.add_argument(
+            "--revision", type=int, help="use this layout revision instead of the pin or latest"
+        )
+        comparison.add_argument("--user", type=clean, help="local dashboard owner")
     overview.add_argument("--grant", type=clean, required=True)
     overview.add_argument("--recipient-key", type=clean, required=True)
     overview.add_argument("--json", action="store_true")
@@ -1008,20 +1018,23 @@ def main(args):
 
         return team_outbox.display(team_outbox.command(path, **opts), as_json)
     if action == "team-dependency":
-        if opts["operation"] == "combined":
-            from . import team_combined
+        if opts["operation"] in ("combined", "overview"):
+            from . import team_combined, team_overview
 
-            return team_combined.display(
-                team_combined.command(path, opts["locals"], opts["grant"], opts["recipient_key"]),
-                as_json,
-                summary=opts["summary"],
+            combined = opts["operation"] == "combined"
+            module = team_combined if combined else team_overview
+            result = module.command(
+                path,
+                opts["locals"],
+                opts["grant"],
+                opts["recipient_key"],
+                dashboard=opts["dashboard"],
+                revision=opts["revision"],
+                user=opts["user"],
             )
-        if opts["operation"] == "overview":
-            from . import team_overview
-
-            return team_overview.display(
-                team_overview.command(path, opts["locals"], opts["grant"], opts["recipient_key"]), as_json
-            )
+            if combined:
+                return team_combined.display(result, as_json, summary=opts["summary"])
+            return team_overview.display(result, as_json)
         from . import team_matches
 
         return team_matches.display(team_matches.command(path, **opts), as_json)
