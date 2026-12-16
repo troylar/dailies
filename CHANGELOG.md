@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev38 · Preview
+
+**Connect an approved process pipe** · 2026-12-16
+
+### Encrypted pipe
+
+Send one encrypted batch through a POSIX pipe with an explicit grant. Folder-only grants keep their original permissions.
+
+`dailies team-grant prepare --help`
+
+[Connect a process pipe](docs/team-dashboard.md#connect-a-process-pipe) · [#424](https://github.com/troylar/dailies/issues/424)
+
 ## 0.5.1.dev37 · Preview
 
 **Catch up on a release** · 2026-12-16

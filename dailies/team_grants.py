@@ -29,6 +29,7 @@ def _summary(grant: dict, status: str) -> dict:
         epoch=grant["epoch"],
         expires=grant["expires"],
         digest=team.digest(grant),
+        **({"allow_pipe": True} if grant.get("allow_pipe") else {}),
         **({"plan_issue": grant["plan_issue"]} if "plan_issue" in grant else {}),
     )
 
@@ -61,6 +62,7 @@ def prepare(
     expires: date,
     output: str,
     plan_issue: str | None = None,
+    allow_pipe: bool = False,
 ) -> dict:
     """Write a new local YAML file, expiring at 00:00 UTC on the selected date."""
     workspace = Path(path).expanduser()
@@ -92,6 +94,8 @@ def prepare(
             expires=expiration,
             enabled=True,
         )
+        if allow_pipe:
+            grant["allow_pipe"] = True
         if plan_issue is not None:
             require(
                 db.execute(
@@ -191,5 +195,7 @@ def display(result: dict, as_json: bool) -> None:
     print(f"Expires {expires:%Y-%m-%d %H:%M:%S} UTC")
     if "plan_issue" in result:
         print("Plan details enabled ·", result["plan_issue"])
+    if result.get("allow_pipe"):
+        print("Routes · folders and process pipes")
     print("Grant digest", result["digest"])
     print("Verify independently · No enrollment or transfer")

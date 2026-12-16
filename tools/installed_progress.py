@@ -295,6 +295,59 @@ def verify(
     return check_history
 
 
+def verify_pipe(root: Path, publisher: Path, receiver: Path) -> None:
+    """Pipe an installed publisher directly into a receiving CLI, then replay via folder."""
+    grant = str(root / "pipe.yaml")
+    keys = ["--signing-key", str(root / "publisher.key"), "--recipients", str(root / "recipients.yaml")]
+    expiry = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+    invoke(
+        publisher,
+        "team-grant",
+        "prepare",
+        "--allow-pipe",
+        "--project",
+        "Portal",
+        "--exchange",
+        "pipe",
+        *keys,
+        "--expires",
+        expiry,
+        "--output",
+        grant,
+    )
+    send = ["team-send", "--grant", grant, *keys]
+    accept = ["team-receive", "--grant", grant, "--recipient-key", str(root / "reader.key"), "--json"]
+    cmd = [sys.executable, "-I", "-m", "dailies"]
+    with subprocess.Popen(
+        [*cmd, *send, "--issue", "APP-1", "--pipe"],
+        stdout=subprocess.PIPE,
+        cwd=root,
+        env=dict(os.environ, DAILIES_DB=str(publisher), DAILIES_UPDATE_CHECK="0"),
+    ) as source:
+        try:
+            result = subprocess.run(
+                [*cmd, *accept, "--pipe"],
+                stdin=source.stdout,
+                cwd=root,
+                env=dict(os.environ, DAILIES_DB=str(receiver), DAILIES_UPDATE_CHECK="0"),
+                check=True,
+                capture_output=True,
+                timeout=45,
+            )
+            assert source.wait(timeout=10) == 0
+        finally:
+            if source.poll() is None:
+                source.kill()
+    first = json.loads(result.stdout)
+    assert first["cursor"] == first["observations"] == 1
+    folder = root / "pipe-replay"
+    folder.mkdir()
+    invoke(publisher, *send, "--replay", "1", "--folder", str(folder))
+    again = json.loads(invoke(receiver, *accept, "--folder", str(folder)))
+    assert again["advanced"] == 0 and again["recent"] == first["recent"] and again["observations"] == 1
+    print("Pipe to protected vault and folder replay verified one logical observation.")
+
+
 def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str]) -> None:
     """Use fresh private keys for the single-host suspension rehearsal."""
     reader = str(root / "reader.key")
@@ -495,6 +548,7 @@ def main() -> None:
                 )
                 return
             exchange(root, root / "publisher.db", receiver, invoke)
+            verify_pipe(root, root / "publisher.db", receiver)
         finally:
             vault.backend().delete_password(vault.SERVICE, file.stem)
     print("Suspended receiver held both replay and new work from the disconnected copy.")

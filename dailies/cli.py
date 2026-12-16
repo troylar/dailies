@@ -191,6 +191,9 @@ Start here
         required=True,
         help="expires at midnight UTC at the start of this date",
     )
+    prepare.add_argument(
+        "--allow-pipe", action="store_true", help="Authorize process pipes in addition to folders"
+    )
     prepare.add_argument("--json", action="store_true")
     verify = grant_ops.add_parser(
         "check",
@@ -216,11 +219,14 @@ Start here
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
     for option in ("grant", "signing-key", "recipients"):
         send.add_argument("--" + option, type=clean, required=True)
-    send.add_argument(
+    route = send.add_mutually_exclusive_group(required=True)
+    route.add_argument(
+        "--pipe", action="store_true", help="Send one encrypted batch to a POSIX pipe on stdout"
+    )
+    route.add_argument(
         "--folder",
         type=clean,
         action="append",
-        required=True,
         help="Write the same batch to each selected folder (up to 8)",
     )
     selection = send.add_mutually_exclusive_group(required=True)
@@ -336,6 +342,9 @@ Start here
     receive.add_argument("--grant", type=clean, required=True)
     receive.add_argument("--recipient-key", type=clean, required=True)
     delivery = receive.add_mutually_exclusive_group()
+    delivery.add_argument(
+        "--pipe", action="store_true", help="Read one encrypted batch from a POSIX pipe on stdin"
+    )
     delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
     delivery.add_argument(
         "--folder",
@@ -1103,6 +1112,7 @@ def main(args):
     if action == "team-send":
         from . import team_batches
 
+        require(not (opts["pipe"] and as_json), "Pipe output is encrypted data. Omit --json.")
         result = team_batches.send(
             path,
             opts["grant"],
@@ -1112,8 +1122,14 @@ def main(args):
             opts["issue"],
             opts["replay"],
             plan=opts["plan"],
+            pipe=opts["pipe"],
         )
-        policy_cli.show(result, as_json)
+        if opts["pipe"]:
+            print(
+                f"Queued position {result['position']} · Pipe written · Delivery unknown", file=sys.stderr
+            )
+        else:
+            policy_cli.show(result, as_json)
         return 0
     if action == "team-suspend":
         from . import team_suspension
@@ -1162,11 +1178,12 @@ def main(args):
 
         args = (path, opts["grant"], opts["recipient_key"])
         interval = opts["interval"]
+        require(not (opts["pipe"] and opts["follow"]), "Use --follow only with a folder.")
         if opts["follow"]:
             receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
         else:
             require(interval is None, "--interval requires --follow.")
-            receipts = (team_batches.command(*args, opts["file"], opts["folder"]),)
+            receipts = (team_batches.command(*args, opts["file"], opts["folder"], pipe=opts["pipe"]),)
         for result in receipts:
             if as_json:
                 print(json.dumps(result))

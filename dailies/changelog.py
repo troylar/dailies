@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev38",
+        date="2026-12-16",
+        status="Preview",
+        title="Connect an approved process pipe",
+        issues={"Encrypted pipe": 424},
+        changes=[
+            (
+                "Encrypted pipe",
+                "Send one encrypted batch through a POSIX pipe with an explicit grant. Folder-only grants keep their original permissions.",
+                "dailies team-grant prepare --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev37",
         date="2026-12-16",
         status="Preview",

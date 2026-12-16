@@ -2,7 +2,7 @@
 
 Use these 110 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev37 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev38 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -913,7 +913,7 @@ dailies team-grant [-h] {prepare,check} ...
 Write a new local YAML file for one project and one recipient. Expiry is at the start of the selected UTC date.
 
 ```text
-dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--json]
+dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--allow-pipe] [--json]
 ```
 
 #### dailies team-grant check
@@ -937,7 +937,7 @@ dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--baseline
 Queue and write an encrypted progress batch.
 
 ```text
-dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS --folder FOLDER (--issue ISSUE | --replay REPLAY | --plan DIGEST) [--json]
+dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS (--pipe | --folder FOLDER) (--issue ISSUE | --replay REPLAY | --plan DIGEST) [--json]
 ```
 
 ### team-receive
@@ -945,7 +945,7 @@ dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECI
 Receive an encrypted progress batch in a protected workspace.
 
 ```text
-dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
 ```
 
 ### team-outbox

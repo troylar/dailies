@@ -5,11 +5,12 @@ import os
 import re
 import sqlite3
 import stat
+import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import policy, privacy, team, team_checkpoints, team_crypto, team_progress, vault
+from . import policy, privacy, team, team_checkpoints, team_crypto, team_pipe, team_progress, vault
 from .storage import Store
 from .tracker import Error, require
 
@@ -32,7 +33,8 @@ def contract(grant):
     require(
         isinstance(grant, dict)
         and ("plan_issue" not in grant or team.label(grant["plan_issue"]))
-        and set(grant) - {"plan_issue"}
+        and grant.get("allow_pipe", True) is True
+        and set(grant) - {"plan_issue", "allow_pipe"}
         == {
             "format",
             "exchange",
@@ -98,7 +100,7 @@ def validate(doc, grant):
         team_plans.validate(doc["plan"], doc["events"][0], grant)
 
 
-def open_batch(raw, grant, recipient):
+def verified_envelope(raw, grant):
     require(len(raw) <= MAX_BATCH, "Progress batch exceeds 256 KiB.")
     try:
         envelope = json.loads(raw, object_pairs_hook=policy.unique_object)
@@ -108,6 +110,11 @@ def open_batch(raw, grant, recipient):
         envelope, grant["exchange"], {grant["source"]: bytes.fromhex(grant["public_key"])}
     )
     require(set(envelope["recipients"]) == {grant["recipient"]}, "Unexpected progress audience.")
+    return envelope, header
+
+
+def open_batch(raw, grant, recipient):
+    envelope, header = verified_envelope(raw, grant)
     bundle = team_crypto.open_bundle(envelope, header, recipient, MAX_BATCH)
     require(
         set(bundle) == {"exchange", "format", "snapshot"} and bundle["format"] == FORMAT,
@@ -394,7 +401,7 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
         return result
 
 
-def command(path, grant, recipient_key, file=None, folder=None, *, expected=None):
+def command(path, grant, recipient_key, file=None, folder=None, *, expected=None, pipe=False):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
     directory = selected_folders(folder) if folder is not None else None
@@ -405,8 +412,19 @@ def command(path, grant, recipient_key, file=None, folder=None, *, expected=None
     require(expected is None or trusted == expected, "Grant changed. Review and restart the receiver.")
     local = policy.load_yaml(trusted.decode())
     recipient = team_crypto.recipient_key(key)
+    data = None
+    if pipe:
+        require(file is None and folder is None, "Choose a single receive route.")
+        contract(local)
+        fd = team_pipe.endpoint(sys.stdin, local)
+        require(local["enabled"] and local["expires"] > time.time(), "Pipe grant suspended or expired.")
+        data = team_pipe.read(fd, MAX_BATCH)
+        # Validate before a new grant epoch can replace received state.
+        open_batch(data, local, recipient)
     with closing(Store(workspace, existing=True).db) as db:
-        return receive(db, local, recipient, file=file, folder=directory, authority=(authority, trusted))
+        return receive(
+            db, local, recipient, data, file=file, folder=directory, authority=(authority, trusted)
+        )
 
 
 def _retired_on_disk(path, grant: dict) -> bool:
@@ -525,10 +543,11 @@ def publisher_tables(db):
             scope TEXT, position INTEGER, digest TEXT, payload BLOB, PRIMARY KEY(scope,position))""")
 
 
-def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=None):
+def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=None, pipe=False):
     from . import kits, rollouts, sharing
 
-    targets = selected_folders(folder)
+    require(not pipe or folder is None, "Choose a single send route.")
+    targets = () if pipe else selected_folders(folder)
     workspace, authority, key, keys = (
         Path(value).expanduser() for value in (path, grant, signing_key, recipients)
     )
@@ -540,6 +559,9 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
     raw = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(raw.decode())
     scope = contract(local)
+    if pipe:
+        fd = team_pipe.endpoint(sys.stdout, local)
+        require(local["enabled"] and local["expires"] > time.time(), "Pipe grant suspended or expired.")
     require(
         replay is not None or ("plan_issue" in local) == (plan is not None),
         "Use --plan only with a dedicated plan grant and --issue only with a counts grant.",
@@ -584,6 +606,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
             if old and old[0] != local["epoch"]:
                 db.execute("DELETE FROM progress_outbox WHERE scope=?", (scope,))
             if not local["enabled"] or local["expires"] <= time.time():
+                require(not pipe, "Pipe grant suspended or expired.")
                 return {"status": "suspended"}
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -602,24 +625,42 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
                     plan == reviewed["confirm"], "Plan or grant changed. Review team-plan preview again."
                 )
             position, payload = queue(db, scope, local, signer, audience, issue, replay, reviewed)
+
+        @contextmanager
+        def authorized():
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                sharing.permit(store, generation)
+                require(
+                    team.read_regular(authority, team.MAX_TRUST) == raw
+                    and local["expires"] > time.time()
+                    and db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
+                    == (identity,),
+                    "Publication grant changed. Recheck membership.",
+                )
+                yield
+
+        if pipe:
+            try:
+                envelope, header = verified_envelope(payload, local)
+                require(
+                    header.revision == position and rollouts.encoded(envelope) == payload,
+                    "Invalid queued batch.",
+                )
+                team_pipe.write(fd, payload, authorized)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                raise Error(
+                    f"Pipe transfer incomplete. Review membership and receipt before retrying with --replay {position}."
+                ) from exc
+            return dict(status="pipe written", position=position, delivery="unknown")
+
         # One durable position, separate writes. Recheck permission after each
         # slow folder without holding the writer lock across destinations.
         filename = f"progress-{team_crypto.fingerprint(payload)}.json"
         for number, target in enumerate(targets, 1):
             output = target / filename
             try:
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    sharing.permit(store, generation)
-                    require(
-                        team.read_regular(authority, team.MAX_TRUST) == raw
-                        and local["expires"] > time.time()
-                        and db.execute(
-                            "SELECT digest FROM progress_grants WHERE scope=?", (scope,)
-                        ).fetchone()
-                        == (identity,),
-                        "Publication grant changed. Recheck membership.",
-                    )
+                with authorized():
                     require(_identity(target) == directories[number - 1], "Batch folder replaced.")
                     try:
                         rollouts.private_file(output, lambda tmp: tmp.write_bytes(payload))
