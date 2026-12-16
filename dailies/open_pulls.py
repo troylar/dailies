@@ -11,6 +11,11 @@ from .repository_evidence import is_repository
 from .tracker import require
 
 LIMIT = 25
+# The list response can omit the detail endpoint's merged flag.
+# Keep timestamps as contradictions only, never as report content.
+FIELDS = (
+    'if type == "array" then {items: map(' + github.PR_FIELDS + " + {merged_at,closed_at})} else null end"
+)
 INVALID = "Incomplete repository response. Retry this page before comparing pull requests."
 UNAVAILABLE = "Cannot read open pull requests. Check repository access and retry this page."
 
@@ -24,7 +29,7 @@ def github_page(slug: str, page: int) -> tuple[str, list[dict], int | None]:
     )
     data = github.get(
         f"repos/{slug}/pulls?state=open&sort=created&direction=desc&per_page={LIMIT}&page={page}",
-        'if type == "array" then {items: map(' + github.PR_FIELDS + ")} else null end",
+        FIELDS,
     )
     require(data is not None, UNAVAILABLE)
     rows = data.get("items")
@@ -77,12 +82,24 @@ def discover(
     for row in rows:
         require(isinstance(row, dict), INVALID)
         if github_slug is not None:
-            require(row.get("state") == "open", INVALID)
+            require(
+                row.get("state") == "open"
+                and (row.get("merged") is False or row.get("merged") is None)
+                and row.get("merged_at") is None
+                and row.get("closed_at") is None,
+                INVALID,
+            )
             number = row.get("number")
             head = github.branch(row.get("head"))
             target = github.branch(row.get("target"))
         else:
-            require(row.get("state") == "OPEN", INVALID)
+            require(
+                row.get("state") == "OPEN"
+                and row.get("open", True) is True
+                and row.get("closed", False) is False
+                and row.get("closedDate") is None,
+                INVALID,
+            )
             site = identity.rsplit("/", 2)[0]
             number = row.get("id")
             head = dc.branch(row.get("fromRef"), site)

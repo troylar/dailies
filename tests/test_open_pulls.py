@@ -105,6 +105,26 @@ class OpenPulls(unittest.TestCase):
         self.github.assert_not_called()
         self.dc.assert_not_called()
 
+    def test_conflicting_lifecycle_rejects_entire_page(self):
+        first = dict(github.pull(), state="open", merged=False)
+        for conflict in (
+            dict(merged=True),
+            dict(merged=0),
+            dict(merged_at="yesterday"),
+            dict(closed_at="today"),
+        ):
+            self.github.return_value = {"items": [first, dict(first, number=8, **conflict)]}
+            with self.subTest(conflict=conflict), self.assertRaisesRegex(Error, "Incomplete"):
+                self.read("--github", "owner/portal", "--json")
+            self.assertEqual(self.output.getvalue(), "")
+        for conflict in (dict(open=False), dict(closed=True), dict(closedDate=123), dict(open=1)):
+            self.dc.return_value = dc.page(
+                [dict(dc.pull(), open=True, closed=False), dict(dc.pull(), id=13, **conflict)]
+            )
+            with self.subTest(conflict=conflict), self.assertRaisesRegex(Error, "Incomplete"):
+                self.read("--bitbucket-dc", "PORTAL/web")
+            self.assertEqual(self.output.getvalue(), "")
+
     def test_incomplete(self):
         row = dict(github.pull(), state="open")
         other = dict(row["target"], repo="other/portal")
