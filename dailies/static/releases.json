@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev10",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Browse issues with the keyboard on narrow screens",
+    "issues": {
+      "Work browser focus": 351
+    },
+    "changes": [
+      [
+        "Work browser focus",
+        "Use Tab to stay inside the open work browser. Escape returns to the previous control. Choose an issue to move focus to its heading.",
+        "dailies web --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev9",
     "date": "2026-12-16",
     "status": "Preview",

@@ -214,7 +214,7 @@ header button:hover {
 #shade {
   display: none;
 }
-aside {
+#sidebar {
   position: fixed;
   inset: var(--head) auto 0 0;
   width: var(--rail);
@@ -923,11 +923,13 @@ pre {
   #dismiss {
     display: grid;
   }
-  aside {
+  #sidebar {
     display: none;
     width: min(360px, 90vw);
   }
-  .browse aside {
+  .browse { overflow: hidden; }
+  .browse header { z-index: 0; }
+  .browse #sidebar {
     display: flex;
   }
   .browse #shade {
@@ -1845,7 +1847,7 @@ main .update-evidence { color: var(--reading-ink); margin: 2px 0 0; }
 .status-picks button { width:auto; height:auto; min-height:40px; }
 .status-picks button[value=apply] { background:var(--selected); color:var(--selected-ink); font-weight:600; padding:8px 14px; border-radius:8px; }
 @media (max-height: 670px) {
-  aside .filters { max-height: 50%; padding-block: 8px; }
+  #sidebar .filters { max-height: 50%; padding-block: 8px; }
 }
 #issue-order[hidden] { display:none; }
 #issue-order { color:var(--muted); font-size:13px; }

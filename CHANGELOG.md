@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev10 · Preview
+
+**Browse issues with the keyboard on narrow screens** · 2026-12-16
+
+### Work browser focus
+
+Use Tab to stay inside the open work browser. Escape returns to the previous control. Choose an issue to move focus to its heading.
+
+`dailies web --help`
+
+[Browse with the keyboard](docs/web.md#browse-with-the-keyboard) · [#351](https://github.com/troylar/dailies/issues/351)
+
 ## 0.5.1.dev9 · Preview
 
 **See what is running alongside a blocker** · 2026-12-16

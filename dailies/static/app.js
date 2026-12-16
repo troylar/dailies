@@ -2757,6 +2757,8 @@ async function load(force = false) {
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
+      const inBrowser = workBrowser.contains(focus);
+      const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
       const focusAttribute = [...disclosureFocus, "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
@@ -2775,9 +2777,12 @@ async function load(force = false) {
         [...document.querySelectorAll("[" + focusAttribute + "]")]
           .find((b) => b.getAttribute(focusAttribute) === restore)
           ?.focus({ preventScroll: true });
+      } else if (onHeading && sameScope) {
+        focusWorkHeading();
       } else if (focusId) {
         document.getElementById(focusId)?.focus({ preventScroll: true });
       }
+      if (inBrowser && document.activeElement === document.body) $("#search").focus();
     }
     startUpdateChecks();
     firstLook();
@@ -2838,9 +2843,59 @@ document.addEventListener("change", async (event) => {
     $("#issue-priority")?.setAttribute("aria-busy", "false");
   }
 });
+const compactBrowser = matchMedia("(max-width: 970px)");
+const workBrowser = $("#sidebar");
+let browserOpener = null;
 function drawer(open) {
+  const menu = $("#menu");
+  const wasOpen = document.body.classList.contains("browse");
+  if (open && !compactBrowser.matches) {
+    $("#search").focus();
+    return;
+  }
+  if (open && !wasOpen) {
+    browserOpener = document.activeElement;
+    firstVisit = null;
+  }
   document.body.classList.toggle("browse", open);
-  if (open) $("#search").focus();
+  menu.setAttribute("aria-expanded", String(open));
+  workBrowser.setAttribute("role", open ? "dialog" : "complementary");
+  if (open) workBrowser.setAttribute("aria-modal","true");
+  else workBrowser.removeAttribute("aria-modal");
+  $("header").inert = $("main").inert = open;
+  if (open) {
+    $("#search").focus();
+  } else if (wasOpen) {
+    if (compactBrowser.matches) {
+      const opener = browserOpener?.isConnected && browserOpener !== document.body ? browserOpener : menu;
+      opener.focus({preventScroll:true});
+      if (document.activeElement !== opener) menu.focus({preventScroll:true});
+    } else if (document.activeElement === document.body || document.activeElement === $("#dismiss")) {
+      $("#search").focus();
+    }
+    browserOpener = null;
+  }
+}
+compactBrowser.addEventListener("change", () => {
+  if (!compactBrowser.matches) drawer(false);
+  else if (workBrowser.contains(document.activeElement)) $("#menu").focus();
+});
+workBrowser.addEventListener("keydown", event => {
+  if (event.key !== "Tab" || !document.body.classList.contains("browse")) return;
+  const controls = [...workBrowser.querySelectorAll("button,input,select,a[href]")]
+    .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+  const first = controls[0], last = controls.at(-1);
+  if (event.shiftKey ? event.target === first : event.target === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+});
+function focusWorkHeading() {
+  const heading = $("#detail h1");
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+  }
 }
 function filter() {
   if (view === "team") teamSearch = $("#search").value;
@@ -2974,7 +3029,6 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (tourIndex >= 0) visitChapter(-1);
     drawer(true);
-    $("#search").focus();
   }
   if (e.key === "Escape") {
     if ($("#search").value) {
@@ -3218,14 +3272,15 @@ document.addEventListener("click", async (e) => {
     } else {
       view = "work";
     }
+    const fromBrowser = workBrowser.contains(button) && document.body.classList.contains("browse");
     setSelection(d.key, fromMilestone);
     drawer(false);
     window.scrollTo(0, 0);
     await load();
-    if ((fromMilestone || button.closest(".dependency-list")) && view === "work" && selected === d.key) {
-      const title = $("#detail h1");
-      if (title) { title.tabIndex = -1; title.focus({preventScroll:true}); }
-    }
+    const openedIssue = view === "work" && data?.issue?.key === d.key;
+    const openedForecast = view === "forecast" && data?.forecast?.key === d.key;
+    if (selected === d.key && ((fromBrowser && (openedIssue || openedForecast)) ||
+        (openedIssue && (fromMilestone || button.closest(".dependency-list"))))) focusWorkHeading();
   }
   if (d.page) {
     page += Number(d.page);

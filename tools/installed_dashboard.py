@@ -116,6 +116,53 @@ def check_team_notices(page, url):
     expect(page.locator(".team-report")).not_to_contain_text("1 own tasks")
 
 
+def check_work_browser(page):
+    """Keyboard-only navigation stays visible at both sides of the sidebar breakpoint."""
+    menu = page.locator("#menu")
+    search = page.locator("#search")
+    sidebar = page.get_by_role("dialog", name="Work browser")
+    last = page.locator("#list button").last
+    menu.press("Enter")
+    expect(sidebar).to_be_visible()
+    expect(menu).to_have_attribute("aria-expanded", "true")
+    expect(search).to_be_focused()
+    last.press("Tab")
+    expect(page.locator("#dismiss")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(last).to_be_focused()
+    page.locator("#pick-status").press("Enter")
+    expect(page.locator("#status-dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#pick-status")).to_be_focused()
+    search.fill("no matches here")
+    expect(page.locator("#list button")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(search).to_have_value("")
+    expect(sidebar).to_be_visible()
+    expect(last).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_focused()
+    expect(menu).to_have_attribute("aria-expanded", "false")
+    page.locator("#help").press("/")
+    expect(search).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#help")).to_be_focused()
+    menu.press("Enter")
+    page.set_viewport_size({"width": 1366, "height": 850})
+    expect(sidebar).to_have_count(0)
+    expect(page.locator("main")).not_to_have_attribute("inert", "")
+    page.locator("#help").press("/")
+    expect(search).to_be_focused()
+    assert not page.evaluate("document.body.classList.contains('browse')")
+    page.set_viewport_size({"width": 375, "height": 850})
+    menu.press("Enter")
+    last.press("Enter")
+    heading = page.locator("#detail h1")
+    expect(heading).to_be_focused()
+    page.evaluate("() => load(true)")
+    expect(heading).to_be_focused()
+
+
 def check_expiring_step(page):
     """Keep the revision fixed and expire only the selected workflow timer."""
     endpoint = "**/api/work?*"
@@ -192,6 +239,7 @@ def exercise(root, browser):
         assert cli("show")["event_count"] == initial
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("0 of 2 done")
+        check_work_browser(phone)
         cli("wait", "2", "Review the receipt", "--on", "Sam")
         cli("begin", "verify", "--lane", "checks", "--task", "1")
         issue = cli("show")

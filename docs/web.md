@@ -216,6 +216,12 @@ The CLI works without the preview flag. A pin identifies the local issue, event 
 
 Drafts are read-only. They never send a message, accept ownership, start a timer or confirm delivery. Run the comparison again for fresh results.
 
+## Browse with the keyboard
+
+Press `/` to focus the issue filter. On a narrow screen, this opens **Browse all work**. Tab and Shift+Tab cycle through the visible controls. Select an issue with Enter to read its heading. If you open another dialog, Escape closes that dialog first. Escape clears a typed filter before it closes the work browser and returns focus to the previous control.
+
+On wider screens the issue list stays beside the selected issue. You can tab directly between the two.
+
 ## Check parallel work
 
 An issue can be **Blocked** while a test runs. **In progress** pairs each task or workflow step with its owner and tracked time. The lane identifies the workflow. Expand the list after three entries. A running task and its linked test can overlap, so avoid adding their timers together.
