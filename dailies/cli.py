@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-suspend team-progress events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-send team-receive team-outbox team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
 
@@ -234,6 +234,22 @@ Start here
         help="compare a private requirement with one explicitly selected publisher issue",
     )
     progress.add_argument("--json", action="store_true")
+    matches = sub.add_parser("team-dependency", help="Reuse a confirmed dependency in a receiving vault")
+    match_ops = matches.add_subparsers(dest="operation", required=True)
+    for op, description in (
+        ("save", "Save the selected issue for a private requirement"),
+        ("show", "Read the latest progress for a saved match"),
+        ("forget", "Forget only the specified match"),
+    ):
+        pair = match_ops.add_parser(op, help=description, description=description)
+        pair.add_argument("local", type=clean, metavar="LOCAL")
+        pair.add_argument("reference", type=clean, metavar="REFERENCE")
+        if op != "show":
+            pair.add_argument("stream", type=clean, metavar="STREAM")
+            pair.add_argument("issue", type=clean, metavar="KEY")
+        pair.add_argument("--grant", type=clean, required=True)
+        pair.add_argument("--recipient-key", type=clean, required=True)
+        pair.add_argument("--json", action="store_true")
     receive = sub.add_parser(
         "team-receive", help="Receive an encrypted progress batch in a protected workspace"
     )
@@ -963,6 +979,10 @@ def main(args):
         from . import team_outbox
 
         return team_outbox.display(team_outbox.command(path, **opts), as_json)
+    if action == "team-dependency":
+        from . import team_matches
+
+        return team_matches.display(team_matches.command(path, **opts), as_json)
     if action == "team-progress":
         from . import team_progress
 

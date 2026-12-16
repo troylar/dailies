@@ -109,11 +109,20 @@ def prepare(
     return _summary(grant, "prepared")
 
 
-def _read(path: Path) -> bytes:
+def read_grant(path: Path) -> bytes:
     try:
         return team.read_regular(path, team.MAX_TRUST)
     except (OSError, ValueError):
         raise Error(READ) from None
+
+
+def load_grant(file: Path) -> tuple[bytes, dict]:
+    raw = read_grant(file)
+    try:
+        local = policy.load_yaml(raw.decode())
+    except (ValueError, OverflowError):
+        raise Error(READ) from None
+    return raw, local
 
 
 def check(path: str, grant: str, recipient_key: str, expect: str) -> dict:
@@ -121,11 +130,7 @@ def check(path: str, grant: str, recipient_key: str, expect: str) -> dict:
     workspace = Path(path).expanduser()
     require(vault.selected(workspace), "Select an existing protected receiving workspace.")
     file = Path(grant).expanduser()
-    raw = _read(file)
-    try:
-        local = policy.load_yaml(raw.decode())
-    except (ValueError, OverflowError):
-        raise Error(READ) from None
+    raw, local = load_grant(file)
     scope = team_batches.contract(local)
     require(team.digest(local) == expect, "Grant differs from the expected digest. Verify independently.")
     require(local["enabled"] and time.time() < local["expires"] < 253402300800, EXPIRED)
@@ -152,7 +157,8 @@ def check(path: str, grant: str, recipient_key: str, expect: str) -> dict:
             "The receiver has a different grant. Review membership separately.",
         )
         require(
-            _read(file) == raw and time.time() < local["expires"], "Grant changed or expired. Check again."
+            read_grant(file) == raw and time.time() < local["expires"],
+            "Grant changed or expired. Check again.",
         )
     return _summary(local, "matched")
 

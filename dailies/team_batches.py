@@ -132,6 +132,9 @@ def admit(db, scope, grant):
         require(state[:2] == (epoch, identity), "Stale or conflicting stream grant.")
         return state[2:]
     # Every membership change starts a fresh sequence and retires the old projection.
+    from .team_matches import clear
+
+    clear(db, scope)
     team_progress.clear(db, scope)
     db.execute("DELETE FROM progress_horizon WHERE scope=?", (scope,))
     db.execute("DELETE FROM progress_events WHERE scope=?", (scope,))

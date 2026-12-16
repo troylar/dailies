@@ -2,13 +2,14 @@
 
 import json
 import time
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import policy, team, team_checkpoints, team_crypto, vault
+from . import team, team_checkpoints, team_crypto, vault
 from .storage import Store
-from .tracker import require
+from .tracker import Error, require
 
 SCHEMA = "dailies.team-progress.v1"
 DEPENDENCY = "dailies.team-dependency.v1"
@@ -91,6 +92,23 @@ def refresh(db, scope: str, grant: dict, cursor: int) -> None:
     )
 
 
+class MissingRequirement(Error):
+    """The local dependency is absent from the latest plan."""
+
+
+def requirement(db, local: str, target: str | None) -> tuple[str, str]:
+    """Pin the whole dependency revision, including removal and later recreation."""
+    row = db.execute(
+        """SELECT seq,event FROM events INDEXED BY dependency_events WHERE feature=? AND json_extract(event,'$.dependency')=1
+           ORDER BY seq DESC LIMIT 1""",
+        (local,),
+    ).fetchone()
+    conditions = json.loads(row[1])["payload"] if row else {}
+    if target not in conditions:
+        raise MissingRequirement("Select an existing qualified dependency from depends.")
+    return conditions[target], team.digest(row)
+
+
 def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> dict:
     """Compare only an explicit pair. The publisher never asserts the association."""
     local, reference, _, key = dependency
@@ -103,18 +121,12 @@ def compare(db, scope: str, grant: dict, cursor: int, dependency: list[str]) -> 
         == 2,
         RECONCILE,
     )
-    row = db.execute(
-        """SELECT event FROM events INDEXED BY dependency_events WHERE feature=? AND json_extract(event,'$.dependency')=1
-           ORDER BY seq DESC LIMIT 1""",
-        (local,),
-    ).fetchone()
-    conditions = json.loads(row[0])["payload"] if row else {}
-    require(target in conditions, "Select an existing qualified dependency from depends.")
+    condition, _ = requirement(db, local, target)
     result = dict(
         schema=DEPENDENCY,
         local=local,
         target=target,
-        condition=conditions[target],
+        condition=condition,
         project=grant["project"],
         stream=grant["stream"],
         epoch=grant["epoch"],
@@ -228,24 +240,35 @@ def snapshot(
     )
 
 
+def receiver(path, grant: str, recipient_key: str, inspect: Callable, *, write: bool = False) -> dict:
+    """Keep the validated file and the SQLite transaction together through the final check."""
+    require(vault.selected(path), "Select an existing protected receiving workspace.")
+    authority = Path(grant).expanduser()
+    from .team_grants import load_grant, read_grant
+
+    raw, local = load_grant(authority)
+    recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
+    with closing(Store(Path(path).expanduser(), read_only=not write, existing=True).db) as db, db:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        result = inspect(db, local, recipient[2])
+        require(
+            read_grant(authority) == raw,
+            "Grant changed. Check membership and start again.",
+        )
+        if "items" in result or "condition" in result or result["status"] == "review":
+            require(local["expires"] > time.time(), "Expired progress grant.")
+        return result
+
+
 def command(
     path, grant: str, recipient_key: str, after: str | None, dependency: list[str] | None = None
 ) -> dict:
-    require(vault.selected(path), "Select an existing protected receiving workspace.")
-    authority = Path(grant).expanduser()
-    raw = team.read_regular(authority, team.MAX_TRUST)
-    local = policy.load_yaml(raw.decode())
-    recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
-    with closing(Store(Path(path).expanduser(), read_only=True).db) as db:
-        db.execute("BEGIN")
-        result = snapshot(db, local, recipient[2], after, dependency=dependency)
-        require(
-            team.read_regular(authority, team.MAX_TRUST) == raw,
-            "Grant changed. Check membership and start again.",
-        )
-        if "items" in result or "condition" in result:
-            require(local["expires"] > time.time(), "Expired progress grant.")
-        return result
+    return receiver(
+        path,
+        grant,
+        recipient_key,
+        lambda db, local, recipient: snapshot(db, local, recipient, after, dependency=dependency),
+    )
 
 
 def display(result: dict, as_json: bool) -> None:

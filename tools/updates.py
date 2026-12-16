@@ -64,6 +64,7 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Saved matches": ("Reuse a confirmed match", "team-dashboard.md#reuse-a-confirmed-match"),
         "Dependency check": ("Compare a team dependency", "team-dashboard.md#compare-a-team-dependency"),
         "Folder setup": ("Set up one stream", "team-dashboard.md#set-up-one-stream"),
         "Offline suspension": ("Suspend a publisher", "team-dashboard.md#suspend-an-offline-publisher"),

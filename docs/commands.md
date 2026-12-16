@@ -1,6 +1,6 @@
 # Command reference
 
-Use these 105 commands with `dailies` or `python -m dailies`.
+Use these 106 commands with `dailies` or `python -m dailies`.
 
 This reference covers Dailies 0.5.1.dev1 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
@@ -949,6 +949,40 @@ dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after 
 [Inspect received issues](team-dashboard.md#inspect-received-issues)
 
 [Compare a team dependency](team-dashboard.md#compare-a-team-dependency)
+
+### team-dependency
+
+Reuse a confirmed dependency in a receiving vault.
+
+```text
+dailies team-dependency [-h] {save,show,forget} ...
+```
+
+[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)
+
+#### dailies team-dependency save
+
+Save the selected issue for a private requirement.
+
+```text
+dailies team-dependency save [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE STREAM KEY
+```
+
+#### dailies team-dependency show
+
+Read the latest progress for a saved match.
+
+```text
+dailies team-dependency show [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE
+```
+
+#### dailies team-dependency forget
+
+Forget only the specified match.
+
+```text
+dailies team-dependency forget [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--json] LOCAL REFERENCE STREAM KEY
+```
 
 ### events
 

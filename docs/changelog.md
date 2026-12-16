@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Saved matches
+
+Save a confirmed upstream issue in your receiving vault. Check its latest task counts without retyping the publisher issue or stream.
+
+`dailies team-dependency --help`
+
+[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match) · [#312](https://github.com/troylar/dailies/issues/312)
+
 ### Dependency check
 
 Compare a private requirement with one received issue. See stale reports and missing batches before deciding whether to resume work.

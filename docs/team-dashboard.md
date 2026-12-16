@@ -661,6 +661,70 @@ A wrong stream, wrong recipient or unrecorded reference stops the command.
 Use `--after` only when listing progress. Never add two publishers' counts
 for the same upstream issue.
 
+### Reuse a confirmed match
+
+**What changed since yesterday?** If Sam confirmed that `API-7` tracks
+`demo/api#42`, you can keep that selection in your receiving vault. Each
+lookup reads Sam's latest received observation. You can work offline.
+
+**Save once.** Check the approved grant and run the
+[one-time comparison](#compare-a-team-dependency) first. Confirm the local
+condition, stream and publisher issue with your teammate. Replace the
+example stream ID with the one you verified.
+
+```sh
+dailies team-dependency save WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+**Check again.** After receiving the next batch, reuse the same grant and
+recipient key. You only need the local issue and its qualified reference.
+
+```sh
+dailies team-dependency show WEB-1 'demo/api#42' \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+If Sam moves from one task complete to three, the next check can show
+`3/3 tasks`. Your contract review is still open. No command here changes
+your plan, task counts, timers or acceptance decision.
+
+If the local dependency list changes, even if you add the same requirement
+back, `show` returns `review` with only the old stream and issue key. Use
+those identifiers to forget the match or independently confirm it again
+before saving. No counts or private condition appear during review.
+
+**Correct a selection.** A different issue cannot silently replace an
+existing match. Specify the exact old pair to forget it, then save the
+correct pair after verifying it. Forgetting keeps all received progress.
+
+```sh
+dailies team-dependency forget WEB-1 'demo/api#42' bbbbbbbb-1111-2222-3333-444444444444 API-7 \
+  --grant grant.yaml --recipient-key reader.key
+```
+
+| What changed | What to do |
+| --- | --- |
+| No match yet | Verify the reference and exact grant. Receive the publisher issue before saving. |
+| The local dependency list changed | Check the full list again, even if the same reference was removed and added back. Save again to confirm. |
+| Missing or conflicting batch | Resolve the batch first. The saved choice cannot bypass a gap or dispute. |
+| Stale or future update | Confirm the publisher's time and latest work. A match cannot prove freshness. |
+| Membership replaced or backup restored | Verify the current grant and confirm a new selection. Old selections are cleared. |
+| Publisher retired or access suspended | Stop relying on the stream. Use the approved recovery process. |
+
+Append `--json` for `dailies.team-match.v1`. A successful comparison
+includes `association: saved` and the operation. Read `status` first.
+A restricted response may omit the observation. A successful removal
+returns `forgotten`.
+
+**Privacy.** The vault stores the selected publisher issue key and digests
+for the grant, local reference and revision. It never copies counts or
+key paths into the match. Matches stay local and are not shared with
+publishers. An encrypted backup can contain earlier selections. Restoring
+through Dailies discards them. Forgetting a match does not erase old
+backups. Treat command history and output as private. The read-only
+`show` command neither polls the folder nor opens a network connection.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

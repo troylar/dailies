@@ -56,6 +56,8 @@ def reference():
                 )
             if name == "team-outbox":
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
+            if name == "team-dependency":
+                lines.extend(["[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)", ""])
             if name == "team-progress":
                 lines.extend(["[Inspect received issues](team-dashboard.md#inspect-received-issues)", ""])
                 lines.extend(
@@ -93,7 +95,7 @@ def reference():
                 )
             if name == "milestones":
                 lines.extend(["See [project milestones](milestones.md) for a working YAML example.", ""])
-            if name in ("milestones", "policy", "team-grant"):
+            if name in ("milestones", "policy", "team-grant", "team-dependency"):
                 actions = next(a for a in cmd._actions if isinstance(a, argparse._SubParsersAction))
                 for child in actions.choices.values():
                     lines.extend(

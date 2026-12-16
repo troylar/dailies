@@ -88,7 +88,11 @@ def reconcile(store, withdrawal_checkpoint=None, retirement_checkpoint=None, ret
                 "Publisher retirement checkpoint mismatch. Choose a matching backup.",
             )
         # SQLite integrity does not establish completeness of derived summaries.
-        if not store.workspace:
+        if store.workspace:
+            from .team_matches import clear
+
+            clear(store.db)
+        else:
             sharing.pause(store, "restore", "recovery")
         withdrawals.reconcile(store, withdrawal_checkpoint)
         store.rebuild_summaries()
