@@ -87,6 +87,8 @@ def check_revision_recovery(root, owner):
                 assert any(item["id"] == base and item["status"] == "previous" for item in items)
                 (current,) = [item for item in items if item["status"] == "current"]
                 assert current["parents"] == [base]
+                assert events[-1]["topic"] == artifacts.TOPIC
+                assert events[-1]["payload"] == {"action": "revised", "attachment": current["id"]}
                 assert artifacts.verified(store.db, "APP-1", current["id"]) == b"replacement"
 
 
