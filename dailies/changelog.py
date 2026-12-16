@@ -157,7 +157,7 @@ RELEASES = [
             ),
             (
                 "Profile photos",
-                "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
+                "Preview a photo in the dashboard or use profile --preview in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
                 "dailies profile --help",
             ),
             (

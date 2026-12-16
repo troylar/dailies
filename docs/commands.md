@@ -145,7 +145,7 @@ dailies inbox [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--r
 Set a local name, photo, role and quiet hours.
 
 ```text
-dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--photo FILE | --gravatar | --remove-photo]
+dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--preview] [--photo FILE | --gravatar | --remove-photo]
 ```
 
 ### views

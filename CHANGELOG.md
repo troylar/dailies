@@ -90,7 +90,7 @@ Inspect reusable database pages and see how much space attachments and profile p
 
 ### Profile photos
 
-Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.
+Preview a photo in the dashboard or use profile --preview in a protected workspace. Keep initials or explicitly request one Gravatar lookup.
 
 `dailies profile --help`
 

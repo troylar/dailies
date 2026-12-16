@@ -910,11 +910,16 @@ You can replace or remove it later. The importer accepts one JPEG or PNG
 up to 5 MiB and 16 megapixels. It saves a 256 × 256 PNG in the local vault.
 The original file, metadata, email, lookup hash and URL stay out of the store.
 
-The CLI saves immediately. Read the current revision before each edit and
-replace the example numbers with your own.
+Read your revision first. Add `--preview` for a monochrome terminal crop.
+The profile and revision stay unchanged. With `--preview --json`, the
+`image` field contains the actual base64 PNG. Keep that output private.
+Omitting `--preview` imports again and saves immediately. If the source
+changes between commands the saved photo can differ. For Gravatar each
+command requires separate consent and makes a separate request.
 
 ```sh
 dailies profile --json
+dailies profile --photo landscape.png --revision 0 --preview
 dailies profile --photo landscape.png --revision 0
 dailies profile --remove-photo --revision 1
 ```

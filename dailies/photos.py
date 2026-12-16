@@ -136,10 +136,33 @@ def web_edit(store, viewer, payload):
         if op == "save":
             replace(store, viewer, revision, png)
             return {}
+    return preview(png)
+
+
+def preview(png: bytes) -> dict[str, str]:
     return dict(image=base64.b64encode(png).decode())
 
 
-def command(store, viewer, opts):
+def terminal_preview(png: bytes) -> str:
+    """Approximate the crop in monochrome using tall terminal cells."""
+    from PIL import Image
+
+    ramp = " .:-=+*#%@"
+    with Image.open(io.BytesIO(png)) as image:
+        small = image.convert("L").resize((32, 16))
+        rows = [
+            "".join(ramp[small.getpixel((x, y)) * len(ramp) // 256] for x in range(32)) for y in range(16)
+        ]
+    return "\n".join(
+        [
+            "Preview only · profile unchanged",
+            *("|" + row + "|" for row in rows),
+            "Omit --preview to save a new import.",
+        ]
+    )
+
+
+def candidate(store, viewer: str, opts: dict) -> bytes | None:
     revision = opts["revision"]
     require(
         not opts["reset"] and all(opts[k] is None for k in ("name", "role", "zone", "quiet")),
@@ -160,4 +183,4 @@ def command(store, viewer, opts):
         digest = hashlib.sha256(email.encode()).hexdigest()
         print("Send this hash once? Type yes to continue.", file=sys.stderr)
         png = fetch(digest, input().strip() == "yes")
-    replace(store, viewer, revision, png)
+    return png

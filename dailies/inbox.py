@@ -30,6 +30,11 @@ def register(profile, inbox):
         "--revision", type=int, help="current profile revision, required to change settings"
     )
     profile.add_argument("--reset", action="store_true", help="clear personal settings and the saved photo")
+    profile.add_argument(
+        "--preview",
+        action="store_true",
+        help="preview --photo or --gravatar without saving (JSON includes the thumbnail)",
+    )
     images = profile.add_mutually_exclusive_group()
     images.add_argument(
         "--photo", metavar="FILE", help="import a local JPEG or PNG in a protected workspace"
@@ -45,6 +50,8 @@ def register(profile, inbox):
 
 
 def writing(action, opts):
+    if opts.get("preview"):
+        return False
     keys = (
         ("name", "role", "zone", "quiet", "revision")
         if action == "profile"
@@ -289,10 +296,19 @@ def update(db, viewer, now, payload):
 def command(store, action, opts, as_json):
     viewer = opts["user"]
     db, now = store.db, store.clock()
+    if opts.get("preview"):
+        require(opts["photo"] is not None or opts["gravatar"], "Choose --photo or --gravatar to preview.")
+        png = photos.candidate(store, viewer, opts)
+        if as_json:
+            print(json.dumps(photos.preview(png)))
+        else:
+            print(photos.terminal_preview(png))
+        return
     if writing(action, opts):
         if action == "profile":
             if opts["photo"] is not None or opts["gravatar"] or opts["remove_photo"]:
-                photos.command(store, viewer, opts)
+                png = photos.candidate(store, viewer, opts)
+                photos.replace(store, viewer, opts["revision"], png)
             else:
                 update(db, viewer, now, dict(opts, op="profile"))
         else:
