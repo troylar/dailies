@@ -56,6 +56,14 @@ class ScaleReport(unittest.TestCase):
             with self.subTest(value=bad[:50]), self.assertRaises(ValueError):
                 scale.budgets(self.path)
 
+    def test_invalid_scalar_reports_configuration_failure(self):
+        for raw in ["!!bool 1", "!!int ''", "!!timestamp abc", "!!float ''"]:
+            self.path.write_text("version: 1\nlimits: {write_ms: " + raw + "}")
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as result:
+                check_scale.main(["--budgets", str(self.path)])
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("Invalid scale budgets", err.getvalue())
+
     def test_rss(self):
         for system, raw, expected in [
             ("darwin", 1048576, 1),
@@ -105,6 +113,9 @@ class ScaleReport(unittest.TestCase):
             for fmt in ("text", "markdown"):
                 with redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(check_scale.main(["--format", fmt, "--budgets", str(self.path)]), 1)
+                if fmt == "markdown":
+                    self.assertIn("Cold samples", out.getvalue())
+                    self.assertIn("| `activity` | 1 | 20.00 | 2 |", out.getvalue())
                 self.assertIn("missing", out.getvalue())
                 self.assertIn("Peak process RSS", out.getvalue())
             self.path.unlink()

@@ -25,7 +25,11 @@ def budgets(path: Path) -> dict:
         raw = stream.read(16385)
     if len(raw) > 16384:
         raise ValueError("Scale limits must fit in 16 KiB.")
-    data = load_yaml(raw.decode("utf-8"))
+    try:
+        data = load_yaml(raw.decode("utf-8"))
+    except (LookupError, AttributeError, TypeError, OverflowError) as exc:
+        # PyYAML scalar constructors can fail outside its normal YAMLError hierarchy.
+        raise ValueError("Invalid YAML scalar in scale limits.") from exc
     if not (
         isinstance(data, dict)
         and data.keys() == {"version", "limits"}
@@ -115,12 +119,12 @@ def summary(report):
         print(
             f"| {LABELS[key]} | {value} | {check['target'] or '—'} | {check['limit'] or '—'} | {check['status']} |"
         )
-    print("\n| View | Cold median (ms) | Warm samples | Warm median (ms) | Warm p95 (ms) |")
-    print("| --- | ---: | ---: | ---: | ---: |")
+    print("\n| View | Cold samples | Cold median (ms) | Warm samples | Warm median (ms) | Warm p95 (ms) |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
     for name, row in m["views"].items():
         w = row["warm"]
         print(
-            f"| `{name}` | {row['cold']['median_ms']:.2f} | {w['samples']} | {w['median_ms']:.2f} | {w['p95_ms']:.2f} |"
+            f"| `{name}` | {row['cold']['samples']} | {row['cold']['median_ms']:.2f} | {w['samples']} | {w['median_ms']:.2f} | {w['p95_ms']:.2f} |"
         )
     print(
         f"\n{m['writes']['samples']} writes · {m['search']['samples']} warm searches · nearest-rank p95 · timings exclude browser rendering."
