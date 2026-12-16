@@ -554,7 +554,9 @@ or suspension prevents code generation.
 
 Either side can go first by omitting `--expect`. Add `--json` for
 `dailies.team-compare.v1`. Check `status` even when the command succeeds.
-The comparison reads local records only. It cannot detect later edits,
+The receiver checks for a digest record at every accepted position. If a
+record is missing, stop and review the receiver backup before continuing.
+This local check cannot reconstruct discarded batch bodies, detect later edits,
 revalidate stored files or prove identity, receipt or delivery. Codes reveal
 positions and can link repeated checks. Keep them out of public logs and
 treat them as data. Comparing never authorizes or triggers a replay.

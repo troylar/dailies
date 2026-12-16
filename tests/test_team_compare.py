@@ -141,3 +141,17 @@ class Compare(unittest.TestCase):
         retired = self.compare("receiver")
         self.assertEqual(retired["status"], "retired")
         self.assertNotIn("code", retired)
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
+    def test_missing_intermediate_digest_with_intact_head(self):
+        self.setup_vault()
+        for _ in range(3):
+            self.receive(self.source.send()["file"])
+        publisher = self.compare()["code"]
+        self.assertEqual(self.compare("receiver", publisher)["status"], "matched")
+        with closing(Store(self.receiver, existing=True).db) as db, db:
+            db.execute("DELETE FROM progress_batches WHERE position=2")
+        with self.assertRaisesRegex(Error, "Incomplete receiver history"):
+            self.compare("receiver", publisher)
+        with self.assertRaisesRegex(Error, "Incomplete receiver history"):
+            self.compare("receiver")

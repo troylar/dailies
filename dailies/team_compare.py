@@ -36,6 +36,16 @@ def _compare(db, grant, scope, side, position, expected):
     require(type(position) is int and 0 <= position <= team_batches.MAX_BATCHES, "Invalid batch position.")
     if not position:
         return {"status": "empty"}
+    if side == "receiver":
+        # Accepted batch bodies are discarded. Every position must retain its digest.
+        count = db.execute(
+            """SELECT count(*) FROM progress_batches
+               WHERE scope=? AND position BETWEEN 1 AND ?
+               AND typeof(position)='integer' AND length(digest)=64
+               AND digest NOT GLOB '*[^0-9a-f]*'""",
+            (scope, position),
+        ).fetchone()[0]
+        require(count == position, "Incomplete receiver history. Review the receiver backup.")
     query = (
         "SELECT digest FROM progress_outbox WHERE scope=? AND position=?"
         if side == "publisher"
