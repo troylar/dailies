@@ -642,12 +642,25 @@ def capture(pages, sample):
                 browser_page.keyboard.press("Escape")
             if name == "web-milestones":
                 assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
+                assert (
+                    browser_page.locator(".release-activity").inner_text()
+                    == "6 finished today · 1 active · 0 stale"
+                )
+                assert (
+                    "1 blocked"
+                    in browser_page.locator(".release-blockers [data-open-blocked=profile]").inner_text()
+                )
+                browser_page.locator('[data-milestone="profile"]').press("Enter")
+                browser_page.locator("#milestone-title").wait_for(state="detached")
+                browser_page.locator('[data-open-blocked="profile"]').press("Enter")
+                browser_page.locator("#milestone-title:focus").wait_for()
+                assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
                 assert browser_page.evaluate("""() => {
                     const node = document.createElement("div");
                     node.innerHTML = releaseRoadmap({
                         plan: {approved:"v1",groups:[{id:"pilot",name:"Pilot",done:0,total:2}]},
                         roadmap: {included:["pilot"], missing:["retired"], changed:[],
-                                  percent:null,done:0,total:2,left:2,blocked:0}
+                                  percent:null,done:0,total:2,left:2,blocked:0,finished_today:0,active:0,stale:0}
                     });
                     return node.querySelectorAll('[data-release][aria-pressed="true"]').length === 2
                         && node.textContent.includes("2 selected · 1 missing")

@@ -85,9 +85,14 @@ def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
     print(
         f"{summary['done']} of {summary['total']} known tasks done · {summary['left']} left · {summary['blocked']} blocked"
     )
+    print(
+        f"{summary['finished_today']} finished today · {summary['active']} active · {summary['stale']} stale"
+    )
+    selected = set(summary["included"])
     for group in report["milestones"]:
-        if group["id"] in summary["included"]:
-            print(f"  {group['name']} [{group['id']}] · {group['done']}/{group['total']}")
+        if group["id"] in selected:
+            blocked = f" · {group['blocked']} blocked" if group["blocked"] else ""
+            print(f"  {group['name']} [{group['id']}] · {group['done']}/{group['total']}{blocked}")
     print("Task progress only. Verify delivery separately.")
 
 

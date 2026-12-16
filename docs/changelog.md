@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev37 · Preview
+
+**Catch up on a release** · 2026-12-16
+
+### Review activity
+
+See how many selected tasks finished today, which are active or stale and where work is blocked. Open a blocked milestone from Portfolio.
+
+`dailies milestones show --demo --release profile --release access`
+
+[Catch up on a release](milestones.md#catch-up-on-a-release) · [#422](https://github.com/troylar/dailies/issues/422)
+
 ## 0.5.1.dev36 · Preview
 
 **Take a release roadmap offline** · 2026-12-16

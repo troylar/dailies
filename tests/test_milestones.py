@@ -175,12 +175,42 @@ class MilestoneTest(unittest.TestCase):
         self.assertEqual(summary, json.loads(run("--json"))["roadmap"])
         self.assertEqual((summary["total"], summary["percent"]), (2, 50))
         self.assertIn("1 of 2 known tasks", run())
+        self.write("W", "wait", id=2, detail="Test inbox")
+        self.assertIn("Profile [profile] · 1/2 · 1 blocked", run())
+        self.assertIn("finished today · 0 active · 0 stale", run())
         self.assertIn("Review scope", run("--release", "retired"))
         self.assertIsNone(json.loads(run("--release", "retired", "--json"))["roadmap"]["percent"])
         report = self.run_action()
         self.assertIsNone(roadmap(report, ["pilot"])["percent"])
         report["milestones"][0]["scope_changes"] = [{"retired": 1}]
         self.assertIsNone(roadmap(report, ["profile"])["percent"])
+
+    def test_daily_release_activity(self):
+        from dailies.milestones import roadmap
+
+        doc = plan()
+        doc["milestones"][1]["tasks"] = {"A": [2, 3]}
+        self.write("A", "add", name="Third")
+        self.write("A", "add", name="Unassigned")
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+        self.write("A", "done", id=4)
+        self.write("A", "start", id=3)
+        self.write("W", "wait", id=2, detail="Test inbox")
+        self.write("A", "result", id=2, outcome="pass", detail="Verified")
+        selected = ["pilot", "profile", "pilot"]
+
+        def activity(report):
+            group = roadmap(report, selected)
+            return group["finished_today"], group["active"], group["blocked"]
+
+        self.assertEqual(activity(self.run_action()), (2, 1, 1))
+        tomorrow = self.project.run("show", now=NOW + 86400)
+        self.assertEqual(activity(tomorrow), (0, 0, 1))
+        self.assertEqual(roadmap(tomorrow, selected)["stale"], 1)
+        self.write("A", "reopen", id=1)
+        self.assertEqual(activity(self.run_action()), (1, 1, 1))
 
     def test_follow_issue_across_approved_milestones(self):
         def command(*args):

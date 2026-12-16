@@ -121,7 +121,8 @@ def roadmap(report: dict, releases: list[str]) -> dict:
     included = [g["id"] for g in groups]
     missing = sorted(wanted.difference(included))
     changed = [g["id"] for g in groups if g["scope_changes"]]
-    counts = {key: sum(g[key] for g in groups) for key in ("done", "total", "left", "blocked")}
+    fields = ("done", "total", "left", "blocked", "finished_today", "active", "stale")
+    counts = {key: sum(g[key] for g in groups) for key in fields}
     percent = None
     if counts["total"] and not missing and not changed:
         percent = 100 * counts["done"] // counts["total"]

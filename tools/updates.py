@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Review activity": ("Catch up on a release", "milestones.md#catch-up-on-a-release"),
         "Save a roadmap": ("Save a snapshot", "milestones.md#save-a-roadmap"),
         "Choose milestones": ("Follow a release roadmap", "milestones.md#release-roadmap"),
         "Compare received plans": ("Compare received plans", "team-dashboard.md#compare-received-plans"),

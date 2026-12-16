@@ -1,3 +1,3 @@
 """Local delivery tracking. Use the versioned event feed for integrations."""
 
-__version__ = "0.5.1.dev36"
+__version__ = "0.5.1.dev37"

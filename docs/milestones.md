@@ -151,6 +151,12 @@ dailies milestones show Portal --release profile --release pilot --json
 
 Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
 
+### Catch up on a release
+
+Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
+
+For the selected tasks, `roadmap.finished_today` counts tasks now complete that were not complete at local midnight. A reopened task leaves that count. This uses the current assignments, so it does not measure changes in plan size. `roadmap.active` excludes overdue activity signals, counted under `roadmap.stale`. Waiting and failed tasks count as blocked. The offline snapshot keeps the totals and omits the daily activity line.
+
 ### Save a roadmap
 
 Choose the approved milestone IDs and a **new local file**. Review the project and milestone names before sharing. The demo uses fictional data.

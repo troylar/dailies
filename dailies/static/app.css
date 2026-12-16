@@ -2379,5 +2379,9 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .release-choices .watch-toggle { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .release-choices .watch-toggle[aria-pressed=true] { border-color: currentColor; }
 .release-roadmap progress { display: block; width: 100%; }
+.release-roadmap .journey-score .release-activity { font-size: 15px; color: var(--ink); }
+.release-blockers { display: grid; gap: 6px; margin-bottom: 14px; }
+.release-blockers button { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+.release-blockers b { color: var(--attention-ink); margin-right: 6px; white-space: nowrap; }
 .release-choices b { font-variant-numeric: tabular-nums; }
 .release-roadmap .journey-score .release-count { display: inline; white-space: nowrap; color: inherit; font: inherit; }

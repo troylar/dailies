@@ -2022,6 +2022,7 @@ function releaseRoadmap({plan, roadmap}) {
   const available = plan.groups.filter(g => g.id);
   const selected = new Set(roadmap?.included);
   const missing = new Set(roadmap?.missing);
+  const blocked = available.filter(g => selected.has(g.id) && g.blocked);
   const review = roadmap && (roadmap.missing.length || roadmap.changed.length);
   return `<section class="release-roadmap" aria-label="Release roadmap">
     <div class="ledger-title"><h2>Release roadmap</h2>
@@ -2032,8 +2033,11 @@ function releaseRoadmap({plan, roadmap}) {
         <div><strong>${roadmap.percent == null ? "—" : roadmap.percent+"%"}</strong><span>Tasks done</span></div>
         <div><b>${roadmap.done} of ${roadmap.total} tasks · <span class="release-count">${roadmap.left} left</span> · <span class="release-count">${roadmap.blocked} blocked</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
+          <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} active · ${roadmap.stale} stale</span>
           <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""} · Check delivery separately.</span></div>
       </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
+    ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
+      <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)} <span aria-hidden="true">→</span></button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
       const on = selected.has(g.id) || missing.has(g.id);
       return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span>
@@ -2872,7 +2876,7 @@ async function load(force = false) {
       const inBrowser = workBrowser.contains(focus);
       const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-open-blocked", "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -3349,16 +3353,20 @@ document.addEventListener("click", async (e) => {
     }
     return;
   }
-  if (button.hasAttribute("data-milestone")) {
-    expanded = expanded === d.milestone ? "" : d.milestone;
+  if (d.openBlocked || button.hasAttribute("data-milestone")) {
+    expanded = d.openBlocked || (expanded === d.milestone ? "" : d.milestone);
     resetMilestoneTasks();
     saveRoute(true);
-    button.setAttribute("aria-expanded", String(expanded === d.milestone));
     const panel = document.getElementById("milestone-detail");
     panel.innerHTML = expanded ? milestoneDetail(data.overview.plan.groups) : "";
     document.querySelectorAll("[data-milestone]").forEach((other) => {
       other.setAttribute("aria-expanded", String(other.dataset.milestone === expanded));
     });
+    if (d.openBlocked) {
+      const heading = $("#milestone-title");
+      heading?.focus({preventScroll: true});
+      heading?.scrollIntoView({block: "start"});
+    }
     load();
   }
   if (d.activityLane) {
