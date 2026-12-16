@@ -4,12 +4,15 @@ import hashlib
 import json
 import uuid
 
-from . import hooks, privacy, sharing
+from . import hooks, privacy, rollup, sharing
 from .display import clock
 from .tracker import require
 
 PREFIX = "subscription.v1:"
 SCHEMA = "dailies.subscription.v1"
+COUNTS = "dailies.subscription-counts.v1"
+ROLLUP = "dailies.subscription-rollup.v1"
+INSPECT = ("list", "status", "counts", "rollup")
 PAGE = 250
 
 
@@ -20,12 +23,16 @@ def register(sub, clean):
         ("create", "Start a new metadata subscription after the current event"),
         ("list", "Inspect up to 50 local subscriptions"),
         ("status", "Inspect scope and last acknowledgment"),
+        ("counts", "Read current task counts for one approved issue without advancing the page"),
+        ("rollup", "Combine task counts across approved subscriptions in one snapshot"),
         ("read", "Read the next page or repeat the pending page"),
         ("ack", "Acknowledge a page after processing it"),
         ("revoke", "Permanently close this subscription"),
     ):
         p = ops.add_parser(op, help=label, description=label)
-        if op == "list":
+        if op == "rollup":
+            p.add_argument("names", nargs="+", type=clean, help="1–25 subscriptions with count permission")
+        elif op == "list":
             p.add_argument("--after", type=clean, help="continue after this name")
         else:
             p.add_argument("name", type=clean)
@@ -33,6 +40,11 @@ def register(sub, clean):
             p.add_argument("--project", required=True, type=clean)
             p.add_argument("--kind", required=True, action="append", type=clean)
             p.add_argument("--feature", type=clean)
+            p.add_argument(
+                "--counts",
+                action="store_true",
+                help="also allow current task counts for this existing issue",
+            )
             p.add_argument("--minutes", type=int, required=True, help="valid for 1–1440 minutes")
         if op == "ack":
             p.add_argument("receipt", type=clean)
@@ -76,7 +88,82 @@ def summary(item: dict, now: float, restore: str | None) -> dict:
             "acknowledged",
         )
     }
+    if item.get("counts") is True:
+        public["counts"] = True
     return dict(public, status=state(item, now, restore), pending=item["pending"] is not None)
+
+
+def revision(db, project: str, feature: str) -> int | None:
+    """Read both ends of the indexed event history, independent of cached summaries."""
+    row = db.execute(
+        """
+        SELECT (SELECT seq FROM events WHERE feature=? ORDER BY seq DESC LIMIT 1)
+        FROM (SELECT event FROM events WHERE feature=? ORDER BY seq LIMIT 1)
+        WHERE json_valid(event) AND json_extract(event,'$.kind')='plan'
+          AND json_extract(event,'$.key')=? AND json_extract(event,'$.project')=?
+        """,
+        (feature, feature, feature, project),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def task_counts(db, project: str, feature: str) -> dict:
+    """Check the source project and revision before using the indexed projection."""
+    unavailable = "Counts unavailable. Check the project, issue and summary."
+    current = revision(db, project, feature)
+    row = db.execute(
+        """SELECT json_extract(body, '$.done', '$.total')
+           FROM summaries WHERE feature=? AND project=? AND revision=?
+           AND json_valid(body) AND json_extract(body, '$.key')=?
+           AND json_extract(body, '$.project')=?""",
+        (feature, project, current, feature, project),
+    ).fetchone()
+    require(row, unavailable)
+    done, total = json.loads(row[0])
+    require(type(done) is int and type(total) is int and 0 <= done <= total, unavailable)
+    return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
+
+
+def approved_counts(store, names, now, restore) -> list[dict]:
+    """Check each grant in the same read transaction, even for overlapping scopes."""
+    require(0 < len(names) <= rollup.LIMIT, f"Choose 1–{rollup.LIMIT} subscriptions.")
+    sharing.permit(store)
+    grants = []
+    issues = {}
+    for name in names:
+        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + name,)).fetchone()
+        require(row, "Unknown subscription. Check subscription list.")
+        item = json.loads(row[0])
+        require(
+            item.get("counts") is True
+            and item["name"] == name
+            and item["feature"]
+            and state(item, now, restore) == "active",
+            "Current counts are unavailable for this subscription.",
+        )
+        grants.append(item)
+        scope = item["project"], item["feature"]
+        if scope not in issues:
+            issues[scope] = task_counts(store.db, *scope)
+    end = store.clock()
+    require(
+        all(state(grant, end, restore) == "active" for grant in grants), "Subscription expired during scan."
+    )
+    return list(issues.values())
+
+
+def combined(rows: list[dict]) -> dict:
+    done = sum(row["done"] for row in rows)
+    total = sum(row["total"] for row in rows)
+    return dict(
+        schema=ROLLUP,
+        issues=len(rows),
+        without_tasks=sum(row["total"] == 0 for row in rows),
+        done=done,
+        total=total,
+        left=total - done,
+        delivery="unknown",
+    )
 
 
 def page(store, item: dict, operation: str, receipt: str | None) -> dict:
@@ -118,20 +205,26 @@ def apply(
     operation: str,
     *,
     name=None,
+    names=(),
     after=None,
     project=None,
     feature=None,
     kind=None,
     minutes=None,
     receipt=None,
+    counts=False,
 ) -> dict:
     require(not store.workspace, "Subscriptions are unavailable for protected workspaces.")
     db = store.db
-    inspecting = operation in ("list", "status")
+    inspecting = operation in INSPECT
     with db:
         db.execute("BEGIN" if inspecting else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = restore_id(db)
+        if operation == "counts":
+            return approved_counts(store, [name], now, restore)[0]
+        if operation == "rollup":
+            return combined(approved_counts(store, names, now, restore))
         paused = bool(sharing.state(db)[0])
         if operation == "list":
             rows = db.execute(
@@ -157,6 +250,9 @@ def apply(
                 len(kind) <= 32 and all(len(v) <= 128 for v in (name, project, feature or "", *kind)),
                 "Use at most 32 kinds and labels up to 128 characters.",
             )
+            if counts:
+                require(feature, "Choose one existing --feature for --counts.")
+                task_counts(db, project, feature)
             item = dict(
                 name=name,
                 project=project,
@@ -173,6 +269,8 @@ def apply(
                 last=None,
                 acknowledged=None,
             )
+            if counts:
+                item["counts"] = True
         else:
             require(row, "Unknown subscription. Check subscription list.")
             item = json.loads(row[0])
@@ -204,6 +302,15 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
     if as_json:
         print(json.dumps(result, allow_nan=False))
         return
+    if result["schema"] in (ROLLUP, COUNTS):
+        if result["schema"] == ROLLUP:
+            print(f"Issues: {result['issues']} · Without tasks: {result['without_tasks']}")
+        if not result["total"]:
+            print("No tasks · Delivery unknown")
+        else:
+            left = f" · {result['left']} left" if "left" in result else ""
+            print(f"{result['done']} of {result['total']} tasks done{left} · Delivery unknown")
+        return
     if result["publication_paused"]:
         print("Publication paused · reads and acknowledgments unavailable")
     for item in result.get("items", [result]):
@@ -218,6 +325,8 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
             "·",
             ", ".join(item["kinds"]),
         )
+        if item.get("counts"):
+            print("  Current task counts allowed")
         print(
             "  Cursor through",
             item["scanned_through"],

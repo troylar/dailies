@@ -1279,7 +1279,7 @@ def main(args):
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
         or (action == "writer" and opts["operation"] in ("list", "status", "receipts"))
-        or (action == "subscription" and opts["operation"] in ("list", "status"))
+        or (action == "subscription" and opts["operation"] in subscriptions.INSPECT)
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])
         or (
