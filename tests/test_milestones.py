@@ -91,6 +91,31 @@ class MilestoneTest(unittest.TestCase):
         self.assertIn("No tasks", output.read_text())
         self.assertNotIn("<progress", output.read_text())
 
+    def test_roadmap_change_during_render(self):
+        from dailies import roadmap_report
+
+        self.run_action("draft", document=plan())
+        self.run_action("apply", draft="v1")
+        out = self.path.with_suffix(".html")
+        original = roadmap_report.render
+        other = Store(self.path, existing=True)
+        self.addCleanup(other.db.close)
+
+        def drop(*args):
+            body = original(*args)
+            other.write("W", "drop", "builder", id=2, detail="Deferred", user="Riley", now=NOW + 1)
+            return body
+
+        with (
+            patch.object(roadmap_report, "render", side_effect=drop),
+            self.assertRaisesRegex(Error, "Selected work changed"),
+        ):
+            roadmap_report.export(self.project, ["profile"], str(out))
+        self.assertFalse(out.exists())
+        with self.assertRaisesRegex(Error, "missing or changed"):
+            roadmap_report.export(self.project, ["profile"], str(out))
+        self.assertFalse(out.exists())
+
     def test_roadmap_publication_interlocks(self):
         from dailies import roadmap_report, sharing
 
@@ -99,12 +124,20 @@ class MilestoneTest(unittest.TestCase):
         out = self.path.with_suffix(".html")
         with self.assertRaisesRegex(Error, "html"):
             roadmap_report.export(self.project, ["profile"], "a.md")
+        original = roadmap_report.render
+
+        def approve(*args):
+            doc = self.run_action("export")
+            doc["milestones"][0]["name"] = "New profile"
+            self.run_action("draft", document=doc)
+            self.run_action("apply", draft="v2")
+            return original(*args)
+
         with (
-            patch.object(self.project, "approved_version", return_value="v2"),
+            patch.object(roadmap_report, "render", side_effect=approve),
             self.assertRaisesRegex(Error, "Approved plan changed"),
         ):
             roadmap_report.export(self.project, ["profile"], str(out))
-        original = roadmap_report.render
 
         def pause_and_resume(*args):
             with self.store.db:

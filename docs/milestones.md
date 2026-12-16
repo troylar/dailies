@@ -161,7 +161,7 @@ dailies milestones show --demo --release profile --release access --html roadmap
 
 Open the file in a browser. The demo shows 6 of 8 tasks done (75%). It works offline and adapts to your display theme. The report includes project name, plan version, UTC capture time, selected names and task counts. Issue titles, task descriptions, people, notes and links stay out of the file. Add `--json` to print a receipt with `output`, `captured`, `approved` and the number of `milestones`.
 
-This is a static copy. It cannot be withdrawn by pausing publication later. Save it in a trusted folder. Use a fresh filename for each capture on a filesystem that supports hard links. No existing file is replaced. Protected workspaces and paused publication block export. Review a missing or changed milestone before retrying. If a different plan is approved while saving, confirm the selection again.
+This is a static copy. It cannot be withdrawn by pausing publication later. Save it in a trusted folder. Use a fresh filename for each capture on a filesystem that supports hard links. No existing file is replaced. Protected workspaces and paused publication block export. Review a missing or changed milestone before retrying. If the plan is reapproved or a selected issue changes while saving, review the selection again.
 
 ## Remaining task time
 

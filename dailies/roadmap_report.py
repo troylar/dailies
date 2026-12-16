@@ -79,13 +79,17 @@ def export(view: Project, releases: list[str], output: str) -> dict:
     captured = datetime.fromtimestamp(report["at"], timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     body = render(report, summary, captured)
     privacy.screen(body, "roadmap")
+    selected = set(summary["included"])
+    features = {
+        task["feature"]
+        for group in report["milestones"]
+        if group["id"] in selected
+        for task in group["tasks"]
+    }
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
         sharing.permit(store, generation)
-        require(
-            view.approved_version() == report["approved"],
-            "Approved plan changed. Review the selection again.",
-        )
+        view.verify_capture(report["approved"], features)
         private_file(path, lambda tmp: tmp.write_text(body, encoding="utf-8"))
     return dict(
         output=str(path),

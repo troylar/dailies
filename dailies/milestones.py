@@ -299,10 +299,18 @@ class Project:
                 successors=sorted(successors),
             )
 
-    def approved_version(self) -> str:
-        """Read the current approval inside a publication transaction."""
+    def verify_capture(self, approved: str, features: set[str]) -> None:
+        """Under the publication lock, reject newer approval or selected issue events."""
         revision, _ = self._latest(True)
-        return f"v{revision}"
+        require(f"v{revision}" == approved, "Approved plan changed. Review the selection again.")
+        changed = self.db.execute(
+            "SELECT feature FROM summaries WHERE project=? AND revision>?",
+            (self.project, self.scope.revision),
+        )
+        require(
+            features.isdisjoint(key for (key,) in changed),
+            "Selected work changed. Review the roadmap and try again.",
+        )
 
     def _latest(self, approved):
         condition = "AND approved IS NOT NULL" if approved else ""
