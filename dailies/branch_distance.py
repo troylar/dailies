@@ -67,7 +67,7 @@ def branch_name(root: str, remote: str, target: str | None) -> str | None:
 
 def compare(worktree: str, remote: str, target: str | None) -> dict:
     """Count commits exclusive to each side. Null counts are never a clean result."""
-    require(worktree.strip(), "Choose a Git worktree.")
+    require(policy.label(worktree), "Choose a Git worktree.")
     require(
         policy.label(remote)
         and "/" not in remote
@@ -84,6 +84,8 @@ def compare(worktree: str, remote: str, target: str | None) -> dict:
     require(branch is None or policy.label(branch), "Unreadable current branch name.")
     head = read(worktree, "show-ref", "--head", "--verify", "--hash", "HEAD")
     name = branch_name(worktree, remote, target)
+    if not is_commit(head) or read(worktree, "cat-file", "-t", head) != "commit":
+        head = None
     result = dict(
         schema="dailies.branch-distance.v1",
         observed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -103,13 +105,17 @@ def compare(worktree: str, remote: str, target: str | None) -> dict:
     def unknown(reason: str) -> dict:
         return dict(result, reason=reason)
 
-    if not is_commit(head):
+    if not head:
         return unknown("missing-head")
     if not name:
         return unknown("missing-default")
     ref = f"refs/remotes/{remote}/{name}"
     base = read(worktree, "show-ref", "--verify", "--hash", ref)
-    if not is_commit(base) or read(worktree, "symbolic-ref", "--quiet", ref):
+    if (
+        not is_commit(base)
+        or read(worktree, "cat-file", "-t", base) != "commit"
+        or read(worktree, "symbolic-ref", "--quiet", ref)
+    ):
         return unknown("missing-target")
     result["target_commit"] = base
     shallow = read(worktree, "rev-parse", "--is-shallow-repository")

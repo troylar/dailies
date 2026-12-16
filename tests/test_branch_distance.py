@@ -124,6 +124,23 @@ class BranchDistance(unittest.TestCase):
         self.git("symbolic-ref", "refs/remotes/origin/alias", "refs/heads/feature")
         self.assertIn("unavailable locally", self.run_cli("--target", "alias", code=1))
 
+    def test_exact_inputs(self):
+        with self.assertRaises(Error):
+            self.run_cli(root=str(self.repo) + " ")
+        for opt, value in [("--remote", " origin"), ("--target", "trunk ")]:
+            with self.assertRaises(Error):
+                self.run_cli(opt, value)
+        self.git("tag", "-a", "v1", "-m", "annotated")
+        oid = self.git("rev-parse", "refs/tags/v1")
+        self.git("update-ref", self.ref, oid)
+        data = json.loads(self.run_cli("--json", code=1))
+        self.assertEqual(
+            (data["reason"], data["target_commit"], data["behind"]), ("missing-target", None, None)
+        )
+        self.git("symbolic-ref", "HEAD", "refs/tags/v1")
+        data = json.loads(self.run_cli("--json", code=1))
+        self.assertEqual((data["reason"], data["head"], data["ahead"]), ("missing-head", None, None))
+
     def test_incomplete(self):
         self.git("switch", "--orphan", "fresh")
         self.assertIn("no readable HEAD", self.run_cli(code=1))
