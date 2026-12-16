@@ -56,10 +56,14 @@ def pending_projects(db):
     ]
 
 
-def command(store, actor, operation, reference, as_json):
+def command(store, actor, operation, reference, as_json, *, hook=None):
     db = store.db
     change = operation in ("pause", "resume")
     require((operation == "resume") == bool(reference), "Supply one pause ID only with sharing resume.")
+    if hook:
+        from . import hook_pauses
+
+        return hook_pauses.command(store, hook, actor, operation, reference, as_json)
     with db:
         db.execute("BEGIN IMMEDIATE" if change else "BEGIN")
         if change:

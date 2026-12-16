@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import hook_scope, privacy, sharing, withdrawals
+from . import hook_pauses, hook_scope, privacy, sharing, withdrawals
 from .storage import Store
 from .tracker import require
 
@@ -39,13 +39,20 @@ def dispatch(
         require(argv, "Supply a trusted hook command after --.")
         selection = json.dumps([project, feature, kinds])
         privacy.screen((name, project, feature, kinds), "hook selection")
+        hook_generation = hook_pauses.permit(store.db, name)
         after = store.checkpoint(name, selection)
+
+    def check_publication():
+        sharing.permit(store, generation)
+        if name:
+            hook_pauses.permit(store.db, name, hook_generation)
+
     # Bound one-shot runs even when a consumer appends a new observation.
     end = store.latest_sequence() if not follow else None
     if limit is not None and not follow:
         end = min(end, after + limit)
     while follow or after < end:
-        sharing.permit(store, generation)
+        check_publication()
         size = (limit or 250) if follow else min(250, end - after)
         page = store.event_batch(after, size)
         entries = [
@@ -62,7 +69,7 @@ def dispatch(
                 attempt = 1
                 while True:
                     hook_scope.prepare(store, name, entries)
-                    sharing.permit(store, generation)
+                    check_publication()
                     try:
                         result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
                     except subprocess.TimeoutExpired:
@@ -74,7 +81,7 @@ def dispatch(
                     require(attempt < attempts, f"Hook {name} {failure}. Checkpoint unchanged.")
                     sleep(2 ** (attempt - 1))
                     attempt += 1
-                    sharing.permit(store, generation)
+                    check_publication()
                     require(
                         store.checkpoint(name, selection) == after, "Hook checkpoint changed during retry."
                     )
@@ -84,7 +91,7 @@ def dispatch(
                     )
                     privacy.screen(entries, "outbound events")
             else:
-                sharing.permit(store, generation)
+                check_publication()
                 sys.stdout.write(payload)
                 sys.stdout.flush()
         if page:

@@ -329,6 +329,9 @@ class Vault(unittest.TestCase):
             old.write("X", "wait", "Sam", id=1, on="Sam", detail="Approve the example")
             with old.db:
                 sharing.pause(old, "incident", "Sam")
+            old.checkpoint("example", "[null, null, []]")
+            with redirect_stdout(io.StringIO()):
+                sharing.command(old, "Sam", "pause", None, True, hook="example")
             hook_scope.ensure_table(old.db)
             hook_scope.ensure_acceptances(old.db)
             live_tools.ensure_tables(old.db)
@@ -342,6 +345,8 @@ class Vault(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_DB=str(target)):
             self.command("restore", str(archive))
             self.assertIn("disabled", self.command("sharing", "status"))
+            hook = json.loads(self.command("sharing", "status", "--hook", "example", "--json"))
+            self.assertEqual((hook["publication"], hook["active"]), ("disabled", 1))
             with self.assertRaisesRegex(Error, "Protected"):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))

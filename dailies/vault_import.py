@@ -10,6 +10,7 @@ from . import (
     dashboards,
     decisions,
     discussions,
+    hook_pauses,
     hook_scope,
     inbox,
     live_tools,
@@ -37,6 +38,8 @@ def tables(db):
         sharing.ensure_table(db)
     if "hook_acceptances" in names:
         hook_scope.ensure_acceptances(db)
+    if "hook_pauses" in names:
+        hook_pauses.ensure_table(db)
     if "hook_notes" in names:
         hook_scope.ensure_table(db)
     if "file_blobs" in names:

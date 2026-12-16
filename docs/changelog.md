@@ -96,6 +96,14 @@ Preview a local image in a protected workspace. Keep initials or explicitly requ
 
 [Choose a photo](web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
 
+### Hook pauses
+
+Pause one named consumer while others keep working. Review its history and release each hold before restarting.
+
+`dailies sharing --help`
+
+[Pause a consumer](hooks.md#pause-one-named-hook) · [#287](https://github.com/troylar/dailies/issues/287)
+
 ### Hook receipts
 
 Inspect a named consumer’s scope and checkpoint. Opt into bounded retries for idempotent consumers.

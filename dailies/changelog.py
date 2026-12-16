@@ -29,6 +29,7 @@ RELEASES = [
             "Project budgets": 190,
             "Storage breakdown": 188,
             "Profile photos": 186,
+            "Hook pauses": 287,
             "Hook receipts": 182,
             "Assistant startup": 242,
             "Local kits": 180,
@@ -155,6 +156,11 @@ RELEASES = [
                 "Profile photos",
                 "Preview a local image in a protected workspace. Keep initials or explicitly request one Gravatar lookup.",
                 "dailies profile --help",
+            ),
+            (
+                "Hook pauses",
+                "Pause one named consumer while others keep working. Review its history and release each hold before restarting.",
+                "dailies sharing --help",
             ),
             (
                 "Hook receipts",

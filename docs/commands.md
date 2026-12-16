@@ -707,7 +707,7 @@ dailies workflow [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [
 Pause or review outbound publication for the local workspace.
 
 ```text
-dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] {status,history,pause,resume} [ID]
+dailies sharing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--hook NAME] {status,history,pause,resume} [ID]
 ```
 
 ### withdraw

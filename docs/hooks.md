@@ -150,3 +150,17 @@ Before retrying, Dailies checks the publication hold, cursor and source page.
 A change stops the retry. Inspect the current scope and incident status before
 restarting. A pause cannot recall data already delivered or cancel a process
 already running. Stop older workers separately.
+
+## Pause one named hook
+
+Use this when one outbound consumer needs review and the others should keep working. Check `dailies sharing --help` for `--hook` first. Stop older workers and upgrade them before relying on the pause. Older versions do not enforce it.
+
+1. Check the subscription and its filters with `dailies receipt build-log --json`.
+2. Run `dailies sharing pause --hook build-log` outside an assistant session. Save the returned pause ID. The name must already exist.
+3. Inspect `dailies sharing status --hook build-log --json`. In `dailies.hook-pauses.v1`, `active` counts open holds on this subscription and `workspace_pauses` counts global holds. Either makes publication unavailable. The protected workspace setting disables publication independently.
+4. Review the consumer and any work already sent. Run `dailies sharing history --hook build-log` for local operator labels, pause IDs and release times. Labels are self-reported.
+5. After approval, use `dailies sharing resume PAUSE_ID --hook build-log` for each relevant ID. Recheck status before manually restarting the consumer with its original filters. Releasing a pause does not run anything.
+
+The checkpoint stays in place while a subscription is stopped. A worker checks before sending each page and retrying. Even a pause released during retry backoff stops that worker. An invocation that has already passed its check may still run and acknowledge its page. Failed attempts can have downstream effects. Reconcile those effects before retrying.
+
+This control covers only that exact local subscription name. Other names, exported files, assistant callbacks and readers with direct database access are outside its scope. For a broader incident, [pause publication across the workspace](recovery.md#pause-publication). Inspect the restored holds before resuming a backup. Changes made after the backup are absent from that copy.

@@ -554,6 +554,9 @@ Start here
     a = cmd("sharing", "Pause or review outbound publication for the local workspace", False)
     a.add_argument("operation", choices=("status", "history", "pause", "resume"))
     a.add_argument("reference", nargs="?", metavar="ID", type=clean, help="specific pause to release")
+    a.add_argument(
+        "--hook", type=clean, metavar="NAME", help="limit this operation to an existing named hook"
+    )
     a = cmd("withdraw", "List note IDs or withdraw a note from local history")
     choice = a.add_mutually_exclusive_group()
     choice.add_argument(
@@ -1121,7 +1124,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
             group = rollup.watch(store, opts["keys"], store.clock())
         return rollup.display(group, as_json)
     if action == "sharing":
-        return sharing.command(store, actor, opts["operation"], opts["reference"], as_json)
+        return sharing.command(
+            store, actor, opts["operation"], opts["reference"], as_json, hook=opts["hook"]
+        )
     if action == "withdraw":
         from . import hook_scope, withdrawals
 
