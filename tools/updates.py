@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Subscription rollups": ("Combine approved issues", "hooks.md#combine-approved-issues"),
         "Scoped task counts": ("Read current task counts", "hooks.md#read-current-task-counts"),
         "Running tool visibility": (
             "Track regular assistant sessions",

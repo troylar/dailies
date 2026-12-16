@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev31 · Preview
+
+**Follow progress across approved issues** · 2026-12-16
+
+### Subscription rollups
+
+Read one task total across approved local subscriptions. Repeated issues count once. Missing permission withholds the entire result.
+
+`dailies subscription rollup --help`
+
+[Combine approved issues](docs/hooks.md#combine-approved-issues) · [#406](https://github.com/troylar/dailies/issues/406)
+
 ## 0.5.1.dev30 · Preview
 
 **Check progress without reading issue details** · 2026-12-16

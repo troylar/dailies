@@ -215,6 +215,8 @@ class Subscriptions(unittest.TestCase):
                 self.call("read", "refresh")
             with self.assertRaisesRegex(Error, "unavailable"):
                 self.call("counts", "refresh")
+            with self.assertRaisesRegex(Error, "unavailable"):
+                self.call("rollup", "refresh")
             self.create("new")
             self.assertIn("Caught up", self.cli("subscription", "read", "new"))
 
@@ -285,3 +287,92 @@ class Subscriptions(unittest.TestCase):
             self.assertEqual(filtered["through"], 4)
             self.call("ack", "reader-50", filtered["receipt"])
             self.assertEqual(self.call("read", "reader-50")["changes"][0]["seq"], 5)
+
+    def test_cross_project_rollup_deduplicates_and_keeps_pending_page(self):
+        self.create("first", "--feature", "A", "--counts")
+        self.create("alias", "--feature", "A", "--counts")
+        self.create("empty", "--feature", "C", "--counts")
+        self.call(
+            "create",
+            "other",
+            "--project",
+            "Other",
+            "--feature",
+            "B",
+            "--counts",
+            "--kind",
+            "note",
+            "--minutes",
+            "60",
+        )
+        self.note()
+        page = self.call("read", "first")
+        self.cli("add", "A", "Parent")
+        self.cli("add", "A", "Child", "--parent", "1")
+        self.cli("done", "A", "2")
+        self.cli("add", "B", "Private")
+        self.cli("add", "B", "Private again")
+        keys = ["first", "other", "empty", "alias", "first"]
+        expected = dict(
+            schema="dailies.subscription-rollup.v1",
+            issues=3,
+            without_tasks=1,
+            done=1,
+            total=3,
+            left=2,
+            delivery="unknown",
+        )
+        before = self.store.db.execute("PRAGMA data_version").fetchone()
+        self.assertEqual(self.call("rollup", *keys), expected)
+        self.assertEqual(self.call("rollup", *reversed(keys)), expected)
+        self.assertEqual(
+            self.cli("subscription", "rollup", *keys),
+            "Issues: 3 · Without tasks: 1\n1 of 3 tasks done · 2 left · Delivery unknown\n",
+        )
+        self.assertEqual(self.store.db.execute("PRAGMA data_version").fetchone(), before)
+        self.assertEqual(self.call("read", "first"), page)
+        self.assertEqual(self.call("rollup", *(["empty"] * 25))["without_tasks"], 1)
+        with self.assertRaisesRegex(Error, "1–25"):
+            self.call("rollup", *(["first"] * 26))
+
+    def test_rollup_checks_every_permission_even_overlapping_grants(self):
+        from dailies import subscriptions
+
+        earlier = self.create("early", "--feature", "A", "--counts", "--minutes", "1")
+        self.create("later", "--feature", "A", "--counts")
+        self.create("metadata", "--feature", "C")
+        with (
+            patch.object(self.store, "clock", side_effect=[earlier["expires"] - 1, earlier["expires"]]),
+            self.assertRaisesRegex(Error, "expired during"),
+        ):
+            subscriptions.apply(self.store, "Sam", "rollup", names=["early", "later"])
+        self.call("revoke", "early")
+        for denied in ("missing", "metadata", "early"):
+            with redirect_stdout(io.StringIO()) as out, self.assertRaises(Error):
+                cli.main(["subscription", "rollup", "later", denied, "--json"])
+            self.assertEqual(out.getvalue(), "")
+        self.cli("sharing", "pause")
+        with self.assertRaisesRegex(Error, "paused"):
+            self.call("rollup", "later")
+
+    def test_rollup_uses_one_snapshot_during_scope_change(self):
+        from dailies import subscriptions
+
+        self.create("a", "--feature", "A", "--counts")
+        self.create("c", "--feature", "C", "--counts")
+        original = subscriptions.task_counts
+
+        def change(db, project, key):
+            result = original(db, project, key)
+            if key == "A":
+                self.store.write("A", "add", "Sam", name="First")
+                self.store.write("C", "add", "Sam", name="Second")
+            return result
+
+        with patch.object(subscriptions, "task_counts", side_effect=change):
+            self.assertEqual(self.call("rollup", "a", "c")["total"], 0)
+        self.assertEqual(self.call("rollup", "a", "c")["total"], 2)
+        with self.store.db:
+            self.store.db.execute("UPDATE summaries SET revision=0 WHERE feature='C'")
+        with self.assertRaisesRegex(Error, "Counts unavailable"):
+            self.call("rollup", "a", "c")

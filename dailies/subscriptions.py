@@ -4,13 +4,15 @@ import hashlib
 import json
 import uuid
 
-from . import hooks, privacy, sharing
+from . import hooks, privacy, rollup, sharing
 from .display import clock
 from .tracker import require
 
 PREFIX = "subscription.v1:"
 SCHEMA = "dailies.subscription.v1"
 COUNTS = "dailies.subscription-counts.v1"
+ROLLUP = "dailies.subscription-rollup.v1"
+INSPECT = ("list", "status", "counts", "rollup")
 PAGE = 250
 
 
@@ -22,12 +24,15 @@ def register(sub, clean):
         ("list", "Inspect up to 50 local subscriptions"),
         ("status", "Inspect scope and last acknowledgment"),
         ("counts", "Read current task counts for one approved issue without advancing the page"),
+        ("rollup", "Combine task counts across approved subscriptions in one snapshot"),
         ("read", "Read the next page or repeat the pending page"),
         ("ack", "Acknowledge a page after processing it"),
         ("revoke", "Permanently close this subscription"),
     ):
         p = ops.add_parser(op, help=label, description=label)
-        if op == "list":
+        if op == "rollup":
+            p.add_argument("names", nargs="+", type=clean, help="1–25 subscriptions with count permission")
+        elif op == "list":
             p.add_argument("--after", type=clean, help="continue after this name")
         else:
             p.add_argument("name", type=clean)
@@ -119,6 +124,48 @@ def task_counts(db, project: str, feature: str) -> dict:
     return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
 
 
+def approved_counts(store, names, now, restore) -> list[dict]:
+    """Check each grant in the same read transaction, even for overlapping scopes."""
+    require(0 < len(names) <= rollup.LIMIT, f"Choose 1–{rollup.LIMIT} subscriptions.")
+    sharing.permit(store)
+    grants = []
+    issues = {}
+    for name in names:
+        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + name,)).fetchone()
+        require(row, "Unknown subscription. Check subscription list.")
+        item = json.loads(row[0])
+        require(
+            item.get("counts") is True
+            and item["name"] == name
+            and item["feature"]
+            and state(item, now, restore) == "active",
+            "Current counts are unavailable for this subscription.",
+        )
+        grants.append(item)
+        scope = item["project"], item["feature"]
+        if scope not in issues:
+            issues[scope] = task_counts(store.db, *scope)
+    end = store.clock()
+    require(
+        all(state(grant, end, restore) == "active" for grant in grants), "Subscription expired during scan."
+    )
+    return list(issues.values())
+
+
+def combined(rows: list[dict]) -> dict:
+    done = sum(row["done"] for row in rows)
+    total = sum(row["total"] for row in rows)
+    return dict(
+        schema=ROLLUP,
+        issues=len(rows),
+        without_tasks=sum(row["total"] == 0 for row in rows),
+        done=done,
+        total=total,
+        left=total - done,
+        delivery="unknown",
+    )
+
+
 def page(store, item: dict, operation: str, receipt: str | None) -> dict:
     """Pin the scan length, including filtered rows. Never cache event bodies."""
     if operation == "ack" and receipt and receipt == item["last"]:
@@ -158,6 +205,7 @@ def apply(
     operation: str,
     *,
     name=None,
+    names=(),
     after=None,
     project=None,
     feature=None,
@@ -168,11 +216,15 @@ def apply(
 ) -> dict:
     require(not store.workspace, "Subscriptions are unavailable for protected workspaces.")
     db = store.db
-    inspecting = operation in ("list", "status", "counts")
+    inspecting = operation in INSPECT
     with db:
         db.execute("BEGIN" if inspecting else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = restore_id(db)
+        if operation == "counts":
+            return approved_counts(store, [name], now, restore)[0]
+        if operation == "rollup":
+            return combined(approved_counts(store, names, now, restore))
         paused = bool(sharing.state(db)[0])
         if operation == "list":
             rows = db.execute(
@@ -231,19 +283,10 @@ def apply(
                     state(item, now, restore) == "active",
                     "Subscription unavailable. Check expiry, revocation and restore status.",
                 )
-                if operation == "counts":
-                    require(
-                        item.get("counts") is True and item["name"] == name and item["feature"],
-                        "Current counts are unavailable for this subscription.",
-                    )
-                    extra = task_counts(db, item["project"], item["feature"])
-                else:
-                    extra = page(store, item, operation, receipt)
+                extra = page(store, item, operation, receipt)
                 require(
                     state(item, store.clock(), restore) == "active", "Subscription expired during scan."
                 )
-                if operation == "counts":
-                    return extra
         result = dict(schema=SCHEMA, publication_paused=paused, **summary(item, now, restore), **extra)
         if operation in ("read", "ack"):
             del result["created_by"], result["revoked_by"]
@@ -258,6 +301,12 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
     result = apply(store, actor, **opts)
     if as_json:
         print(json.dumps(result, allow_nan=False))
+        return
+    if result["schema"] == ROLLUP:
+        print(f"Issues: {result['issues']} · Without tasks: {result['without_tasks']}")
+        print(
+            f"{result['done']} of {result['total']} tasks done · {result['left']} left · Delivery unknown"
+        )
         return
     if result["schema"] == COUNTS:
         print(f"{result['done']} of {result['total']} tasks done · Delivery unknown")

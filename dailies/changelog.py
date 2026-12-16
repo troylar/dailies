@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev31",
+        date="2026-12-16",
+        status="Preview",
+        title="Follow progress across approved issues",
+        issues={"Subscription rollups": 406},
+        changes=[
+            (
+                "Subscription rollups",
+                "Read one task total across approved local subscriptions. Repeated issues count once. Missing permission withholds the entire result.",
+                "dailies subscription rollup --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev30",
         date="2026-12-16",
         status="Preview",
