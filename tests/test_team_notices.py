@@ -144,7 +144,7 @@ class Notices(unittest.TestCase):
         preview = self.command(self.a, *args)
         self.assertEqual(preview["notice_digest"], signed["notice_digest"])
         for key in (self.authority, "mldsa65:" + "a" * 64):
-            with self.assertRaises(Error):
+            with self.assertRaisesRegex(Error, "authority type"):
                 self.command(self.a, *self.review, "--authority", key)
         original = self.path.read_bytes()
         self.path.write_bytes(original.replace(self.subject.encode(), b"0" * 64))

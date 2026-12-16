@@ -119,8 +119,11 @@ def verify(file: str, exchange: str, authority: str | None) -> dict:
         "Supply an independently trusted --authority.",
     )
     ml = authority.startswith("mldsa65:")
-    raw = team.read_regular(Path(file).expanduser(), 12288 if ml else 4096)
-    invalid = "Invalid retirement notice. Check the file, exchange and trusted authority."
+    invalid = "Invalid retirement notice. Check the file, exchange, authority type and trusted key."
+    try:
+        raw = team.read_regular(Path(file).expanduser(), 12288 if ml else 4096)
+    except Error as exc:
+        raise Error(invalid) from exc
     try:
         notice = json.loads(raw, object_pairs_hook=policy.unique_object)
         body = notice["body"]
