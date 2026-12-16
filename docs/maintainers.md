@@ -169,8 +169,25 @@ local APP-1 history must stay unchanged throughout. Check for both lines.
 - `Plan linux to darwin verified gap, pin, scoped dependency, duplicate and withdrawal.`
 - `Plan darwin to linux verified gap, pin, scoped dependency, duplicate and withdrawal.`
 
-These disposable runners exercise file exchange. Production trust, live
-sync providers and protected Windows workspaces remain outside this test.
+The plan grant explicitly allows process pipes. The publisher sends revision 1
+through stdout and replays it into a folder. Revision 2 starts in the folder
+and is replayed through stdout. Each pair must match byte for byte. The
+separate counts grant stays folder-only.
+
+After checking the dashboard below, the second vault receives the same
+plan through two routes. Revision 2 arrives first in a folder. A truncated
+revision 1 through stdin must leave the cursor at zero and the plan hidden.
+Retrying the complete batch through stdin must advance to 2 and match the
+approved pin and digest. Replaying both files must advance zero positions.
+After suspension, sending revision 2 under the old grant must fail and the
+plan must stay hidden. Check both reader logs for these additional lines.
+
+- `Mixed plan linux to darwin verified interruption, pipe retry, folder replay and withdrawal.`
+- `Mixed plan darwin to linux verified interruption, pipe retry, folder replay and withdrawal.`
+
+Each process pipe is local to its runner. GitHub Actions carries the synthetic
+files between runners. This rehearsal does not qualify a live connection between
+devices, a sync provider, production trust or protected Windows workspaces.
 
 The same readers open a second disposable vault for a saved dashboard.
 Look for **Pinned and project dashboards counted one upstream task and

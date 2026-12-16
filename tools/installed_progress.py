@@ -28,7 +28,7 @@ VECTOR_FILES = (
 )
 
 
-def invoke(workspace: Path, *args: str) -> str:
+def invoke(workspace: Path, *args: str, input_batch: bytes | None = None) -> str:
     """Reopen the installed wheel and its selected workspace in a fresh process."""
     return subprocess.run(
         [sys.executable, "-I", "-m", "dailies", *args],
@@ -37,7 +37,8 @@ def invoke(workspace: Path, *args: str) -> str:
         check=True,
         capture_output=True,
         text=True,
-        timeout=30,
+        input=None if input_batch is None else input_batch.decode("ascii"),
+        timeout=45,
     ).stdout
 
 
@@ -138,6 +139,7 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
         "Checkout",
         "--exchange",
         "pilot",
+        "--allow-pipe",
         "--plan-issue",
         "APP-1",
         *keys,
@@ -155,9 +157,17 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
             run(publisher, "add", "APP-1", "Check printed copy")
         preview = read("team-plan", "preview", *authority)
         pins.append(preview["plan"]["pin"])
-        sent = read("team-send", *authority, *keys, "--folder", str(folder), "--plan", preview["confirm"])
+        reviewed = ["--plan", preview["confirm"]]
+        replay = ["--replay", str(number)]
+        send = ["team-send", *authority, *keys]
+        if number == 1:
+            body = run(publisher, *send, "--pipe", *reviewed).encode("ascii")
+            sent = read(*send, "--folder", str(folder), *replay)
+        else:
+            sent = read(*send, "--folder", str(folder), *reviewed)
+            body = run(publisher, *send, "--pipe", *replay).encode("ascii")
         assert sent["position"] == number
-        body = Path(sent["file"]).read_bytes()
+        assert body == Path(sent["file"]).read_bytes(), "Pipe and folder bytes differ"
         assert b"Verify payment" not in body and b"Local condition" not in body
         (out / f"plan-{number}.json").write_bytes(body)
     assert pins[0] != pins[1]
@@ -165,6 +175,81 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
         platform=sys.platform, digest=prepared["digest"], pin=pins[1], plan=team.digest(preview["plan"])
     )
     (out / "plan-expect.json").write_text(json.dumps(expected), encoding="utf-8")
+
+
+def verify_interrupted(
+    root: Path, receiver: Path, vector: Path, run: Callable[..., str], platform: str
+) -> None:
+    """Read the other runner's plan on both routes without changing the local issue history."""
+    expected = json.loads((vector / "plan-expect.json").read_bytes())
+    assert expected["platform"] == platform
+    grant = vector / "plan-grant.yaml"
+    first, second = [(vector / f"plan-{n}.json").read_bytes() for n in (1, 2)]
+    disabled = root / "withdrawn-pipe.yaml"
+    disabled.write_text(
+        json.dumps(dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)), encoding="utf-8"
+    )
+
+    def history():
+        with closing(Store(receiver, read_only=True).db) as db:
+            return db.execute("SELECT seq,feature,event FROM events ORDER BY seq").fetchall()
+
+    original = history()
+    assert original
+
+    def read(*args, data=None, authority=grant):
+        result = run(
+            receiver,
+            *args,
+            "--grant",
+            str(authority),
+            "--recipient-key",
+            str(root / "reader.key"),
+            "--json",
+            input_batch=data,
+        )
+        assert history() == original
+        return json.loads(result)
+
+    def refuse(payload, reason):
+        try:
+            read("team-receive", "--pipe", data=payload)
+        except subprocess.CalledProcessError as exc:
+            assert exc.returncode == 1 and not exc.stdout and reason in exc.stderr
+        else:
+            raise AssertionError("Expected pipe refusal")
+        assert history() == original
+
+    checked = read("team-grant", "check", "--expect", expected["digest"])
+    assert checked["status"] == "matched" and checked["allow_pipe"] is True
+    folder = root / "mixed-route"
+    folder.mkdir()
+    (folder / "progress-2.json").write_bytes(second)
+    gap = read("team-receive", "--folder", str(folder))
+    assert (gap["status"], gap["cursor"], gap["missing"]) == ("gap", 0, 1)
+    refuse(first[:-1], "Unreadable progress batch")
+    partial = read("team-receive")
+    assert (partial["status"], partial["cursor"], partial["observations"]) == ("gap", 0, 0)
+    assert read("team-plan", "show") == dict(schema="dailies.team-plan.v1", status="gap")
+    accepted = read("team-receive", "--pipe", data=first)
+    assert (accepted["status"], accepted["cursor"], accepted["observations"]) == ("current", 2, 2)
+    view = read("team-plan", "show")
+    assert view["status"] == "received" and view["position"] == 2
+    assert view["plan"]["pin"] == expected["pin"] and team.digest(view["plan"]) == expected["plan"], (
+        "Mixed route plan differs from the reviewed preview"
+    )
+    (folder / "progress-1.json").write_bytes(first)
+    replay = read("team-receive", "--folder", str(folder))
+    assert (replay["verified"], replay["advanced"], replay["observations"]) == (2, 0, 2)
+    assert read("team-plan", "show") == view
+    assert read("team-receive", authority=disabled)["status"] == "suspended"
+    refuse(second, "Stale or conflicting stream grant")
+    assert read("team-plan", "show", authority=disabled) == dict(
+        schema="dailies.team-plan.v1", status="suspended"
+    )
+    print(
+        f"Mixed plan {platform} to {sys.platform} verified interruption, pipe retry, folder replay and withdrawal."
+    )
 
 
 def verify_plan(
@@ -541,6 +626,7 @@ def main() -> None:
                 (dashboard_file,) = dashboard.glob("*.cipher")
                 try:
                     verify_dashboard(root, dashboard, artifact, invoke)
+                    verify_interrupted(root, dashboard, artifact, invoke, source)
                 finally:
                     vault.backend().delete_password(vault.SERVICE, dashboard_file.stem)
                 print(
