@@ -4,12 +4,13 @@ import io
 import json
 import os
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from dailies import cli, sharing, team_checkpoints, team_compare, team_grants, vault
+from dailies.storage import Store
 from dailies.tracker import Error
 from tests import test_team_outbox
 
@@ -47,6 +48,10 @@ class Compare(unittest.TestCase):
 
     def test_publisher_without_folder_and_access_holds(self):
         self.assertEqual(self.compare()["status"], "empty")
+        empty = self.compare(text=True)
+        self.assertIn("No batches recorded", empty)
+        self.assertNotIn("dc1-", empty)
+        self.assertNotIn("Queued through", empty)
         self.source.send()
         self.source.folder.rename(self.root / "offline")
         self.assertIn("Queued through batch 1", self.compare(text=True))
@@ -122,9 +127,6 @@ class Compare(unittest.TestCase):
         with self.source.conn:
             self.source.conn.execute("DELETE FROM progress_outbox WHERE position=3")
         self.assertIn("Confirm the authoritative tracker", self.compare(expect=matched["code"], text=True))
-        from contextlib import closing
-
-        from dailies.storage import Store
 
         with closing(Store(self.receiver, existing=True).db) as db, db:
             db.execute("UPDATE progress_streams SET dispute=3")
