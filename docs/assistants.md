@@ -18,6 +18,8 @@ Check the skill and hooks separately. A ready hook can coexist with a missing or
 
 ## Match skills and plugins to the CLI
 
+When moving from `0.5.1.dev1` to `0.5.1.dev2`, check each installation separately. Several draft skills shared the earlier version number. Dailies checks file contents as well as the version.
+
 Compare `dailies --version`, `dailies init --all --check` and `dailies integrate opencode --check` in the repository. For home installations use `dailies init --all --path "$HOME" --check` and `dailies integrate opencode --user --check`. The skill heading and metadata, OpenCode plugin header and bundled versions match the package, including preview suffixes. The hook JSON version fields belong to the provider’s schema.
 
 Only exact recognized older files qualify for refresh. Compare customized files manually. Use `dailies update --skills --skill-path .` for existing project skills and `dailies integrate opencode --install` for the project plugin. Home equivalents are `dailies update --skills` and `dailies integrate opencode --user --install`. Plugin installation can create a missing file. Check again and restart the assistant to load changes.

@@ -15,6 +15,11 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Assistant versions": (
+            "Check skills and plugins",
+            "assistants.md#match-skills-and-plugins-to-the-cli",
+        ),
+        "Installed recovery": ("Rehearse a restore", "recovery.md#rehearse-on-a-new-path"),
         "Offline client board": ("Build a client board", "reports.md#export-a-client-board"),
         "Workflow preview": ("Try a scheme", "teams.md#preview-workflow-schemes"),
         "Background dashboard": ("Manage the server", "web.md#background-dashboard"),

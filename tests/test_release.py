@@ -33,6 +33,23 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.validate_version(project, preview, entries, tag)
 
+    def test_preview_history(self):
+        project = dict(name="dailies-tracker", version="1.2.3.dev10")
+        current = dict(version=project["version"], status="Preview")
+        older = dict(version="1.2.3.dev2", status="Preview")
+        self.assertEqual(
+            release.validate_version(project, current["version"], [current, older]), current["version"]
+        )
+        for invalid in (
+            current,
+            dict(older, version="1.2.3.dev11"),
+            dict(older, version="1.2.3.dev02"),
+            dict(older, status="Released"),
+            dict(older, version="1.2.3", status="Tagged"),
+        ):
+            with self.assertRaises(ValueError):
+                release.validate_version(project, current["version"], [current, invalid])
+
     def test_annotated_tag_on_main(self):
         with tempfile.TemporaryDirectory() as folder:
 
