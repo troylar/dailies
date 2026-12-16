@@ -606,7 +606,9 @@ Start here
     )
     a.add_argument("--team-trust", type=clean, metavar="FILE", help="require signed team snapshots")
     a.add_argument("--recipient-key", type=clean, metavar="FILE", help="require encrypted team snapshots")
-    a.add_argument("--offset", type=int, default=0, help="first blocked issue to show")
+    a.add_argument(
+        "--offset", type=int, default=0, help="first local dependent to show, direct issues first"
+    )
     a = cmd("hierarchy", "Show or change the parent feature and roll up descendant issues")
     placement = a.add_mutually_exclusive_group()
     placement.add_argument("--under", dest="parent", type=clean, metavar="PARENT")

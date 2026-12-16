@@ -13,6 +13,7 @@ from dailies import (
     dashboard,
     dashboards,
     decisions,
+    dependencies,
     display,
     handoff,
     hooks,
@@ -64,6 +65,34 @@ def large_portfolio(path: Path) -> None:
                 tag,
                 None,
             )
+        # A single private chain. The final page crosses ten thousand links.
+        with db:
+            db.executemany(
+                "UPDATE summaries SET body=json_set(body,'$.dependencies',json(?)) WHERE feature=?",
+                (
+                    (json.dumps({f"local:{i - 1}" if i else "local:LIVE": "Review"}), str(i))
+                    for i in range(9999)
+                ),
+            )
+            db.execute(
+                "INSERT INTO summaries(feature,project,revision,body) VALUES (?,?,?,?)",
+                (
+                    "9999",
+                    "Portal",
+                    20000,
+                    json.dumps(dict(template, key="9999", dependencies={"local:9998": "Review"})),
+                ),
+            )
+        start = time.perf_counter()
+        chain = dependencies.read(db, "LIVE", time.time(), offset=9984)
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        impact = chain["impact"]
+        assert impact["total"] == 10000 and impact["direct"] == 1 and impact["indirect"] == 9999
+        assert len(impact["items"]) == 16 and impact["items"][-1]["distance"] == 10000
+        assert impact["items"][-1]["via"] == "9998"
+        size = len(json.dumps(chain).encode())
+        assert size < 16 * 1024
+        print(f"10,000 dependency links, last page {elapsed_ms:.1f} ms, {size} bytes")
     warm = elapsed[1:]
     print(
         f"10,000 summaries, one writer: cold {elapsed[0]:.1f} ms, median {statistics.median(warm):.1f} ms, "

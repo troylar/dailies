@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev8",
+        date="2026-12-16",
+        status="Preview",
+        title="Follow a dependency across projects",
+        issues={"Dependency paths": 345},
+        changes=[
+            (
+                "Dependency paths",
+                "Open Hierarchy to see direct and indirect dependents. Follow a via link back toward the prerequisite. Issues reached by several paths count once.",
+                "dailies depends --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev7",
         date="2026-12-16",
         status="Preview",

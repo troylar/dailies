@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev8 · Preview
+
+**Follow a dependency across projects** · 2026-12-16
+
+### Dependency paths
+
+Open Hierarchy to see direct and indirect dependents. Follow a via link back toward the prerequisite. Issues reached by several paths count once.
+
+`dailies depends --help`
+
+[Trace a dependency](docs/hierarchy.md#trace-a-dependency) · [#345](https://github.com/troylar/dailies/issues/345)
+
 ## 0.5.1.dev7 · Preview
 
 **Keep a test open while checks are running** · 2026-12-16

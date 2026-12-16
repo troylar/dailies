@@ -310,6 +310,74 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(node["local"], "B")
         self.assertEqual(node["ambiguous_refs"], [REF])
 
+    def test_cross_project_diamond_matches_web(self):
+        self.add("B", "local:A")
+        self.local.write("C", "plan", "Riley", title="Mobile", project="Three")
+        self.add("C", "local:A")
+        self.local.write("D", "plan", "Riley", title="Release", project="Four")
+        self.add("D", "local:C")
+        self.add("D", "demo/test#4")
+        self.local.write("E", "plan", "Riley", title="Review")
+        self.add("E", "local:D")
+        self.add("E", "local:A")
+        revision = self.local.latest_sequence()
+        data = self.read("A")
+        self.assertEqual(data["blocks"], ["B", "C", "E"])
+        self.assertEqual(data["count"], 3)
+        impact = data["impact"]
+        self.assertEqual([impact[k] for k in ("total", "direct", "indirect")], [4, 3, 1])
+        self.assertEqual(
+            [(r["key"], r["distance"], r["via"]) for r in impact["items"]],
+            [("B", 1, "A"), ("C", 1, "A"), ("E", 1, "A"), ("D", 2, "B")],
+        )
+        self.assertIn("D · Release · Four · 2 links via B", self.show("A"))
+        query = "view=work&key=A&dependencies=0"
+        _, tag, payload = web.view(self.path, query, None, False)
+        self.assertEqual(payload["issue"]["hierarchy"]["dependencies"], data)
+        self.assertEqual(self.local.latest_sequence(), revision)
+        self.assertEqual(self.read("A", "--offset", "100")["impact"]["items"], [])
+        self.show("D", "--remove", "demo/test#4")
+        status, _, updated = web.view(self.path, query, tag, False)
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["issue"]["hierarchy"]["dependencies"]["impact"]["items"][-1]["via"], "C")
+        self.assertEqual(hierarchy.read(self.local, "A")["total"], 1)
+
+    def test_late_cycles_and_ambiguous_paths(self):
+        self.add("A", REF)
+        self.add("B", "local:A")
+        self.local.write("B", "link", "Riley", refs=[REF])
+        self.assertTrue(self.read()["impact"]["items"][0]["cycle"])
+        self.assertIn("Cycle", self.show("A"))
+        self.assertEqual(self.read()["impact"]["total"], 1)
+        self.local.write("C", "plan", "Riley", title="Ambiguous", refs=[REF])
+        self.assertFalse(self.read()["impact"]["items"][0]["cycle"])
+        self.assertEqual(self.read("B")["impact"]["total"], 0)
+        self.add("C", "demo/test#45")
+        self.local.write("C", "link", "Riley", refs=["demo/test#45"])
+        graph = self.read("C")
+        self.assertEqual(graph["needs"][0]["state"], "Cycle")
+        self.assertEqual(graph["blocks"], [])
+        self.assertEqual(graph["impact"]["total"], 0)
+
+    def test_indirect_paging(self):
+        self.add("B", "local:A")
+        for n in range(25):
+            key = f"Leaf-{n:02}"
+            self.local.write(key, "plan", "Riley", title=key)
+            self.add(key, "local:B")
+        self.assertIn("--offset 24", self.show("A"))
+        page = self.read("A", "--offset", "24")
+        self.assertEqual(page["blocks"], [])
+        self.assertEqual([r["key"] for r in page["impact"]["items"]], ["Leaf-23", "Leaf-24"])
+        self.assertEqual(page["impact"]["total"], 26)
+        self.assertEqual(
+            web.view(self.path, "key=A&dependencies=24", None, False)[2]["issue"]["hierarchy"][
+                "dependencies"
+            ],
+            page,
+        )
+        self.assertNotIn("dependencies", web.view(self.path, "key=A", None, False)[2]["issue"]["hierarchy"])
+
     def test_many_blocked_and_stale_local(self):
         self.local.write("A", "start", "Riley", id=1)
         for n in range(25):

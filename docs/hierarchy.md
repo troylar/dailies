@@ -54,3 +54,27 @@ To consult existing team reports, choose an authorized folder explicitly with `d
 - **Reported** shows one set of counts even when several reports agree. **Disputed** means reports differ. **Stale** flags reports older than 24 hours. When the folder has warnings, remote results are withheld.
 - A direct cycle is rejected. A later tracker link can reveal a cycle that was previously invisible. Review the chain and remove the incorrect edge with `dailies depends PILOT --remove local:SUPPORT`. Removal preserves the history.
 - Each issue supports 24 direct requirements. Page through downstream issues with `--offset 24`. The inverse list covers local dependents only.
+
+## Trace a dependency
+
+Which teams need an API change before they can launch? Open **Hierarchy** on the API issue and look under **Blocks**. The count covers every local project, even if the sidebar is filtered. It includes completed issues. A link records a requirement. Check its condition before assuming someone is still waiting.
+
+For example, the mobile and web apps both use the API. The release needs both apps.
+
+```sh
+dailies plan API "Publish the contract" --project Platform
+dailies plan MOBILE "Update the mobile client" --project Mobile
+dailies plan WEB "Update the web client" --project Web
+dailies plan RELEASE "Launch both clients" --project Delivery
+dailies depends MOBILE --add local:API --condition "Confirm the response format"
+dailies depends WEB --add local:API --condition "Confirm the response format"
+dailies depends RELEASE --add local:MOBILE --condition "Verify mobile"
+dailies depends RELEASE --add local:WEB --condition "Verify web"
+dailies depends API
+```
+
+Expect **2 direct** and **1 indirect**. RELEASE counts once. Select **MOBILE** beside **2 links via** to follow one shortest path back toward API. When paths tie, Dailies chooses the next issue by key. Open RELEASE to see both conditions.
+
+The list shows 24 issues per page in order of distance, then key. Use **More issues** or `dailies depends API --offset 24` for the next page. In JSON, `count` and `blocks` cover direct dependents. `impact.total` includes direct and indirect dependents. Each entry in `impact.items` includes its project, title, distance, next key toward the prerequisite (`via`) and whether it shares a cycle with the selected issue.
+
+Only references with one local match extend a path. Ambiguous references and remote reports cannot add inferred links. The selected issue never counts itself. Review a **Cycle** before using its path to plan work.

@@ -1774,7 +1774,7 @@ function hierarchyItem(item, role) {
 
 function dependencyView(graph) {
   if (!graph) return "";
-  const {needs,blocks,count,limit,offset} = graph;
+  const {needs,impact,limit,offset} = graph;
   const jump = key => `<button class="text-action" data-key="${esc(key)}" data-cross-project data-issue-project="">${esc(key)}</button>`;
   const compact = ref => ref.replace("https://github.com/","").replace("/issues/","#").replace("https://","").replace("/browse/"," / ");
   const target = row => row.local ? jump(row.local) : row.target.startsWith("https://")
@@ -1788,9 +1788,17 @@ function dependencyView(graph) {
       ${row.reports ? `<small>${esc(row.reporters.join(", "))} · ${row.reports} report${row.reports===1?"":"s"} · latest ${esc(stamp(row.published).toLocaleString())}</small>` : ""}
       </div>`).join("")}
     ${needs.length ? '<p class="quiet">Check each condition before resuming. Reports never close tasks.</p>' : ""}
-    <h2>Blocks · ${count}</h2>${blocks.map(jump).join(" ")}
-    ${count>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous blockers</button>
-      <button data-dependency-page="${offset+limit}" ${offset+limit<count?"":"disabled"}>More blockers</button></div>` : ""}
+    <h2 tabindex="-1" id="dependent-heading">Blocks · ${impact.total}</h2>
+    <small>${impact.direct} direct · ${impact.indirect} indirect across local projects</small>
+    ${impact.total ? '<p class="quiet">These links show who depends on this issue. Check each condition to see who is still waiting.</p>' : ""}
+    ${impact.items.map(item => `<div>
+      <div class="dependency-status">${jump(item.key)} <b>${esc(item.title)}</b></div>
+      <div class="dependency-status"><small>${esc(item.project)}</small>
+        ${item.distance === 1 ? "<small>Direct</small>" : `<small>${item.distance} links via ${jump(item.via)}</small>`}
+        ${item.cycle ? '<strong class="attention">Cycle</strong>' : ""}
+      </div></div>`).join("")}
+    ${impact.total>limit || offset ? `<div class="pager"><button data-dependency-page="${Math.max(0,offset-limit)}" ${offset?"":"disabled"}>Previous issues</button>
+      <button data-dependency-page="${offset+limit}" ${offset+limit<impact.total?"":"disabled"}>More issues</button></div>` : ""}
     </section>`;
 }
 
@@ -3177,7 +3185,7 @@ document.addEventListener("click", async (e) => {
     drawer(false);
     window.scrollTo(0, 0);
     await load();
-    if (fromMilestone && view === "work" && selected === d.key) {
+    if ((fromMilestone || button.closest(".dependency-list")) && view === "work" && selected === d.key) {
       const title = $("#detail h1");
       if (title) { title.tabIndex = -1; title.focus({preventScroll:true}); }
     }
@@ -3206,7 +3214,9 @@ document.addEventListener("click", async (e) => {
   }
   if (d.dependencyPage) {
     dependencyOffset = Number(d.dependencyPage);
-    load();
+    const issueKey = selected;
+    await load();
+    if (selected === issueKey && tab === "Hierarchy") $("#dependent-heading")?.focus();
   }
   if (d.tab) {
     tab = d.tab;
