@@ -2037,7 +2037,7 @@ function releaseRoadmap({plan, roadmap}) {
           <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""} · Check delivery separately.</span></div>
       </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
-      <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)} <span aria-hidden="true">→</span></button>`).join("")}</div>` : ""}
+      <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
       const on = selected.has(g.id) || missing.has(g.id);
       return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span>

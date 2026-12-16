@@ -652,9 +652,17 @@ def capture(pages, sample):
                 )
                 browser_page.locator('[data-milestone="profile"]').press("Enter")
                 browser_page.locator("#milestone-title").wait_for(state="detached")
+                original = browser_page.viewport_size
+                browser_page.set_viewport_size({"width": 375, "height": 812})
                 browser_page.locator('[data-open-blocked="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()
                 assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
+                assert browser_page.locator("#milestone-title").evaluate("""title => {
+                    const box = title.getBoundingClientRect();
+                    return box.top >= document.querySelector("header").getBoundingClientRect().bottom
+                        && box.bottom <= innerHeight;
+                }""")
+                browser_page.set_viewport_size(original)
                 assert browser_page.evaluate("""() => {
                     const node = document.createElement("div");
                     node.innerHTML = releaseRoadmap({

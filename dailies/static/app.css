@@ -1274,6 +1274,7 @@ header .views button[aria-current="page"] {
 .milestone-track progress::-moz-progress-bar { background: transparent; }
 .milestone-track .done, .milestone-track .done::-webkit-progress-bar { background: var(--progress-fill); }
 .milestone-track .blocked, .milestone-track .blocked::-webkit-progress-bar { background: var(--blocked-fill); }
+#milestone-title { scroll-margin-top: calc(var(--head) + 12px); }
 .milestone-detail:not(:empty) { margin-top: 18px; }
 .milestone-detail p { margin: 4px 0 12px; }
 .focus-list, .brief-grid, .brief-grid + .journey { margin-top: 32px; }
