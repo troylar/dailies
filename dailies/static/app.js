@@ -2017,8 +2017,99 @@ function milestoneRow(group) {
   </button>`;
 }
 
+function comparisonResults(report) {
+  function score(label, group) {
+    return `<div><b>${label}</b><strong>${group.left} left</strong>
+      <span>${group.done} of ${group.total} done${group.percent == null ? "" : " · "+group.percent+"%"}</span>
+      ${group.percent == null ? "" : `<progress aria-label="${label} task progress" value="${group.done}" max="${group.total}"></progress>`}
+      <span>${group.blocked} blocked${group.retired ? " · "+group.retired+" retired" : ""}</span></div>`;
+  }
+  function tally(name, group) {
+    if (!name) return "—";
+    return `${group.done}/${group.total}${group.percent == null ? "" : " · "+group.percent+"%"}${group.retired ? " · Scope changed" : ""}`;
+  }
+  return `<div class="compare-totals">
+    ${score(report.approved ? "Approved "+esc(report.approved) : "No approval",report.before)}
+    ${score("Proposed", report.proposed)}
+    </div>
+    <p class="compare-change"><b>${report.entered.total} added</b> (${report.entered.done} already done)
+      · ${report.exited.total} removed · ${report.moved} moved within selection</p>
+    ${report.milestones.length ? `<table><thead><tr><th scope="col">Milestone</th><th scope="col">Approved</th><th scope="col">Proposed</th></tr></thead>
+    <tbody>${report.milestones.map(item => {
+      const old = item.before_name, next = item.proposed_name;
+      const name = old && next && old !== next ? old+" → "+next : next || old;
+      return `<tr><th scope="row">${esc(name)}</th>
+        <td>${old ? tally(old,item.before) : "New"}</td>
+        <td>${next ? tally(next,item.proposed) : "Removed"}</td></tr>`;
+    }).join("")}</tbody></table>` : "<p>No named milestones in either plan.</p>"}
+    <p>Unassigned in project · ${report.unassigned.before.total} → ${report.unassigned.proposed.total}</p>
+    <p class="quiet">Both plans use the same task statuses. Check delivery separately.</p>`;
+}
+
+function comparePlan() {
+  const project = projectName, releases = [...roadmapScope()];
+  const dialog = document.createElement("dialog");
+  dialog.id = "plan-compare";
+  dialog.setAttribute("aria-labelledby","compare-title");
+  dialog.innerHTML = `<div class="ledger-title"><h2 id="compare-title">Compare plan</h2>
+      <button class="text-action">Close</button></div>
+    <p><b>${esc(project)}</b> · ${releases.length ? releases.length+" selected" : "All milestones"}</p>
+    <label class="proposal-picker"><span>Choose YAML proposal</span>
+      <input type="file" id="proposal-file" accept=".yaml,.yml" aria-describedby="proposal-help" autofocus>
+    </label>
+    <p class="quiet" id="proposal-help">Up to 1 MiB. Checked on this computer. No draft saved or applied.</p>
+    <p role="status"></p><div id="comparison-results"></div>`;
+  document.body.append(dialog);
+  const input = dialog.querySelector("input"), status = dialog.querySelector("[role=status]");
+  const results = dialog.querySelector("#comparison-results");
+  let pending;
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    pending?.abort();
+    dialog.remove();
+    if (view === "portfolio" && projectName === project) $("#compare-plan")?.focus({preventScroll:true});
+  };
+  input.onchange = async () => {
+    pending?.abort();
+    const request = pending = new AbortController();
+    const file = input.files[0];
+    input.value = "";
+    results.replaceChildren();
+    status.textContent = "";
+    dialog.querySelector(".proposal-picker span").textContent = "Choose YAML proposal";
+    if (!file) return;
+    if (!file.size || file.size > 1048576 || !/\.ya?ml$/i.test(file.name)) {
+      status.textContent = "Choose a nonempty .yaml or .yml file up to 1 MiB.";
+      return;
+    }
+    status.textContent = "Comparing task assignments…";
+    try {
+      const proposal = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
+      if (request.signal.aborted || !dialog.open) return;
+      const response = await fetch("/api/milestones/compare", {
+        method:"POST", headers:{"X-Dailies":"1","Content-Type":"application/json"},
+        signal: request.signal, body:JSON.stringify({project,releases,proposal})
+      });
+      const report = await response.json();
+      if (request.signal.aborted || !dialog.open) return;
+      if (!response.ok) {
+        status.textContent = report.error;
+        return;
+      }
+      results.innerHTML = comparisonResults(report);
+      dialog.querySelector(".proposal-picker span").textContent = "Choose another proposal";
+      status.textContent = "Snapshot · "+new Date().toLocaleTimeString()+" · Select the file again to refresh.";
+    } catch {
+      if (!request.signal.aborted) status.textContent = "Could not read the comparison. Check the UTF-8 file and local server, then try again.";
+    }
+  };
+  dialog.showModal();
+}
+
 function releaseRoadmap({plan, roadmap}) {
-  if (window.dailiesSnapshot || (!plan.approved && !roadmap)) return "";
+  if (window.dailiesSnapshot) return "";
+  const compare = data.demo ? "" : '<button id="compare-plan" class="text-action" aria-haspopup="dialog">Compare plan</button>';
+  if (!plan.approved && !roadmap) return compare;
   const available = plan.groups.filter(g => g.id);
   const selected = new Set(roadmap?.included);
   const missing = new Set(roadmap?.missing);
@@ -2026,6 +2117,7 @@ function releaseRoadmap({plan, roadmap}) {
   const review = roadmap && (roadmap.missing.length || roadmap.changed.length);
   return `<section class="release-roadmap" aria-label="Release roadmap">
     <div class="ledger-title"><h2>Release roadmap</h2>
+      ${compare}
       ${roadmap ? '<button id="reset-roadmap" class="text-action">Clear selection</button>' : ""}</div>
     <div aria-live="polite">${roadmap ? `
       ${review ? '<p class="attention">Review scope · Missing or changed milestones. Counts cover current tasks only.</p>' : ""}
@@ -3244,6 +3336,7 @@ document.addEventListener("click", async (e) => {
   if(button.id==="pick-status") return pickStatuses();
   if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
   if(d.budget) return inspectBudget(button,d.budget);
+  if (button.id === "compare-plan") return comparePlan();
   if (d.release || button.id === "reset-roadmap") {
     const scope = roadmapScope();
     if (!d.release) scope.clear();

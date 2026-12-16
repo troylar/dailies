@@ -250,6 +250,15 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            reader = Store(path, read_only=True)
+            with closing(reader.db):
+                project = Project(reader, "Portal")
+                proposal = project.run("export")
+                proposal["milestones"][2]["tasks"].pop("QA-12")
+                proposal["milestones"][1]["tasks"]["QA-12"].append(3)
+                responses["comparison"] = project.run(
+                    "compare", document=proposal, releases=["access", "profile"]
+                )
             responses["web-overlap"] = overlap_sample(Path(tmp) / "overlap.db")
             responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
@@ -484,6 +493,51 @@ def check_agent_groups(page):
         assert link.get_attribute("id")
         assert link.evaluate("el => document.getElementById(el.id) === el")
     page.locator(".live-tools").evaluate("el => el.remove()")
+
+
+def capture_comparison(browser, sample):
+    """Exercise the local-only dialog against a fixed, synthetic proposal."""
+    page = browser.new_page(
+        viewport={"width": 1366, "height": 920},
+        color_scheme="dark",
+        locale="en-US",
+        timezone_id="UTC",
+        reduced_motion="reduce",
+    )
+    page.clock.set_fixed_time(datetime.fromtimestamp(NOW, timezone.utc))
+
+    def respond(route):
+        from urllib.parse import urlsplit
+
+        path = urlsplit(route.request.url).path
+        if path in web.ASSETS:
+            route.fulfill(content_type=web.ASSETS[path][1], body=sample[path])
+        elif path == "/api/milestones/compare":
+            assert route.request.post_data_json["releases"] == ["access", "profile"]
+            route.fulfill(content_type="application/json", body=sample["comparison"])
+        elif path == "/api/work":
+            route.fulfill(json=dict(json.loads(sample["web-milestones"]), demo=False))
+        else:
+            route.abort()
+
+    page.route("**/*", respond)
+    page.goto("http://127.0.0.1/#view=portfolio&project=Portal&release=access&release=profile")
+    button = page.locator("#compare-plan")
+    button.press("Enter")
+    dialog = page.locator("#plan-compare")
+    field = dialog.locator("input[type=file]")
+    assert field.evaluate("x=>x===document.activeElement")
+    field.set_input_files({"name": "release.yaml", "mimeType": "application/yaml", "buffer": b"version: 1"})
+    dialog.locator(".compare-totals").wait_for()
+    assert "2 left" in dialog.inner_text() and "3 left" in dialog.inner_text()
+    dialog.screenshot(path=IMAGES / "web-comparison.png")
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.emulate_media(color_scheme="light")
+    assert dialog.evaluate("x=>x.scrollWidth<=x.clientWidth")
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="detached")
+    assert button.evaluate("x=>x===document.activeElement")
+    page.close()
 
 
 def capture(pages, sample):
@@ -888,6 +942,7 @@ def capture(pages, sample):
         readme.route("**/*", respond)
         check_receipt_and_note(browser_page, sample)
         capture_readme(readme)
+        capture_comparison(browser, sample)
         browser.close()
 
 
@@ -928,6 +983,7 @@ def main():
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
         sort_keys=True,
     )
+    pages["web-comparison"] = json.dumps([pages["web-milestones"], sample["comparison"]])
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     pages["web-mobile"] = json.dumps(
         {"scheme": "dark", "viewport": [390, 844], "issue": pages["web"]}, sort_keys=True

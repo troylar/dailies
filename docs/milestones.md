@@ -107,6 +107,18 @@ JSON includes `approved`, `before`, `proposed`, `entered`, `exited`, `moved`,
 completed work entering scope. The summary omits individual task notes.
 Use the draft diff below to review exact moves, order and success conditions.
 
+### Compare a plan in Portfolio
+
+Open a local project in **Portfolio** and choose **Compare plan** on the release roadmap.
+Select milestones first to narrow the comparison, or clear the selection for all milestones.
+Choose an exported YAML proposal up to 1 MiB. The local server checks its contents without saving a draft or changing assignments. This action is unavailable in demos and offline snapshots.
+
+![The same six completed tasks with two left in the approved plan and three left in the proposal](images/web-comparison.png)
+
+Read the remaining counts first. Here the proposal adds one unfinished task to Profile ready.
+The snapshot stays fixed as work changes. Select the file again to refresh, or press Escape to close.
+If the approved plan changed, export it again and reapply your proposed edits before retrying.
+
 ### Review and apply
 
 <!-- walkthrough -->

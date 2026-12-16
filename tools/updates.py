@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Portfolio comparison": (
+            "Compare a plan in Portfolio",
+            "milestones.md#compare-a-plan-in-portfolio",
+        ),
         "Compare plans": ("Compare release plans", "milestones.md#compare-release-plans"),
         "Archive review": ("Inspect an offline archive", "pilot.md#inspect-an-offline-archive"),
         "Archive holds": ("Review archive holds", "pilot.md#review-archive-holds"),

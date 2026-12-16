@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev43 · Preview
+
+**Compare a plan in Portfolio** · 2026-12-16
+
+### Portfolio comparison
+
+Select a local YAML proposal in Portfolio. Compare remaining work with the approved plan without saving changes.
+
+`dailies web`
+
+[Compare a plan in Portfolio](milestones.md#compare-a-plan-in-portfolio) · [#436](https://github.com/troylar/dailies/issues/436)
+
 ## 0.5.1.dev42 · Preview
 
 **Compare release plans** · 2026-12-16

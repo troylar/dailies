@@ -655,6 +655,30 @@ def edit_task(path, payload):
         store.write(key, action, user, user=user, **data)
 
 
+def compare_plan(path: Path, payload: dict) -> dict:
+    """Compare in one local read snapshot. Never open a client-supplied path."""
+    from . import milestones, policy
+
+    require(
+        isinstance(payload, dict) and set(payload) == {"project", "proposal", "releases"},
+        "Expected a project, release selection and proposal.",
+    )
+    project, source, releases = payload["project"], payload["proposal"], payload["releases"]
+    require(
+        policy.label(project)
+        and isinstance(source, str)
+        and len(source.encode()) <= 1024 * 1024
+        and isinstance(releases, list)
+        and len(releases) <= 1000
+        and all(policy.label(uid) for uid in releases),
+        "Invalid release comparison.",
+    )
+    document = policy.load_yaml(source)
+    store = Store(path, read_only=True)
+    with closing(store.db):
+        return milestones.Project(store, project).run("compare", document=document, releases=releases)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
 
@@ -665,9 +689,14 @@ class Handler(BaseHTTPRequestHandler):
             and not self.server.sample
             and not vault.selected(self.server.database)
         )
-        if not personal and (
-            not self.server.edit
-            or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views", "/api/photo")
+        comparison = self.path == "/api/milestones/compare" and not self.server.sample
+        if (
+            not comparison
+            and not personal
+            and (
+                not self.server.edit
+                or self.path not in ("/api/task", "/api/thread", "/api/inbox", "/api/views", "/api/photo")
+            )
         ):
             self.send_error(404)
             return
@@ -686,8 +715,18 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/photo" and vault.selected(self.server.database)
                 else 32768
             )
+            if comparison:
+                limit = 2 * 1024 * 1024 + 65536
             require(0 < length <= limit, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
+            if comparison:
+                result = compare_plan(self.server.database, payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+                return
             if self.path == "/api/photo":
                 require(
                     vault.selected(self.server.database) and not self.server.sample,
@@ -724,12 +763,15 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:
             self.send_response(409)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(
-                json.dumps(
-                    {"error": str(exc) if isinstance(exc, Error) else "Could not save the change."}
-                ).encode()
-            )
+            message = str(exc) if isinstance(exc, Error) else "Could not save the change."
+            if comparison:
+                message = (
+                    "Cannot compare this plan. Check the project and selected milestones, "
+                    "then export a fresh plan and reapply your proposed changes."
+                )
+            self.wfile.write(json.dumps({"error": message}).encode())
             return
         self.send_response(204)
         self.end_headers()
