@@ -26,6 +26,26 @@ Every Ubuntu, macOS and Windows test lane runs the installed CLI against a dispo
 
 Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on PATH. Look for **Installed backup, overwrite refusal and recovery passed**. Each runner restores its own file. Testing an encrypted workspace or transferring a backup between systems requires separate exercises.
 
+## Encrypted recovery across a policy change
+
+In the **Check native key custody** step on Ubuntu and macOS with Python 3.13,
+look for **Two publisher retirements survived recovery and signed rollback.
+Event publication remains disabled.** Each CLI command runs the installed
+wheel in a fresh process on a disposable runner.
+
+1. Back up a synthetic workspace at rollout 41 with one retired publisher.
+   Apply different rules at 42, retire a second publisher and save both decisions.
+2. Remove the original workspace key. Check that the original is locked.
+   Restoring with the new checkpoint alone must leave no published workspace.
+3. Supply the matching records too. Verify the issue is readable and the
+   restored policy is on hold. Presenting 41 against checkpoint 42 must fail.
+4. Apply signed rollout 43 with the rules from 41. The policy hold should clear,
+   both publishers should remain retired and event publication should stay disabled.
+
+This drill retains the backup key in the same native service. The runner
+simulates separate custody of the records and checkpoint. Loss of the entire
+key service and recovery on another machine remain untested here.
+
 ## Native team snapshot checks
 
 The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each reports artifact contains only two public JSON reports and expires after one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
