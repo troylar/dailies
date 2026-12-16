@@ -29,6 +29,7 @@ body{font-variant-numeric:tabular-nums}
 .md-typeset h2{font-size:1.65rem;margin:2.2rem 0 .63rem}
 .md-typeset h3{font-weight:650;letter-spacing:-.02em;margin-top:1.5rem}
 .md-typeset a:not(.headerlink){text-underline-offset:.2em;text-decoration:underline;text-decoration-thickness:1px}
+.md-typeset p:has(>.md-button){display:flex;flex-wrap:wrap;gap:.6rem}
 .md-typeset strong{font-weight:650}
 .md-typeset img{border-radius:.42rem;display:block;margin:1.1rem 0;width:100%;cursor:zoom-in}
 .md-typeset p:has(img),.md-typeset p.caption{max-width:none}
@@ -156,6 +157,7 @@ button.lookup{cursor:pointer;display:flex;align-items:center;gap:.55rem;font-siz
     --md-default-fg-color--lightest:#354c57;
     --md-typeset-a-color:#8bdcbd;
     --md-accent-fg-color:#ffb182;
+    --md-accent-bg-color:var(--md-default-bg-color);
     --md-code-bg-color:#213641;
     --md-code-fg-color:#d2eae6;
     --md-code-hl-number-color:#ffb182;
@@ -168,6 +170,12 @@ button.lookup{cursor:pointer;display:flex;align-items:center;gap:.55rem;font-siz
     --guide-panel:#192f39;
     --guide-highlight:#234839;
     scrollbar-color:#78939f var(--md-default-bg-color)
+  }
+  .md-typeset .md-button{color:var(--md-typeset-a-color)}
+  .md-typeset .md-button--primary{
+    color:var(--md-default-bg-color);
+    background:var(--md-typeset-a-color);
+    border-color:var(--md-typeset-a-color)
   }
   .md-typeset h1,.md-typeset h2,#lookup,#lookup input{color:var(--md-default-fg-color)}
   .md-typeset h1+p,.md-typeset .caption,.md-typeset .highlight .md-clipboard,

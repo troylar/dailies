@@ -16,6 +16,9 @@ def _luminance(rgb: str) -> float:
 
 def _contrast(page: Page, selector: str) -> None:
     """Check opaque guide text against its nearest painted ancestor."""
+    page.evaluate("""() => Promise.all(document.getAnimations()
+        .filter(a => a.effect.getTiming().iterations !== Infinity)
+        .map(a => a.finished.catch(() => null)))""")
     colors = page.locator(selector).first.evaluate(
         """el => {
             let bg = el;
@@ -25,6 +28,22 @@ def _contrast(page: Page, selector: str) -> None:
     )
     low, high = sorted(map(_luminance, colors))
     assert (high + 0.05) / (low + 0.05) >= 4.5, (selector, colors)
+
+
+def _buttons(page: Page, folder: Path) -> None:
+    page.goto((folder / "index.html").as_uri())
+    for mode in ("light", "dark"):
+        page.emulate_media(media="screen", color_scheme=mode)
+        for selector in (".md-button--primary", ".md-button:not(.md-button--primary)"):
+            button = page.locator(selector)
+            page.mouse.move(0, 0)
+            button.blur()
+            _contrast(page, selector)
+            button.hover()
+            _contrast(page, selector)
+            page.mouse.move(0, 0)
+            button.focus()
+            _contrast(page, selector)
 
 
 def _check(page: Page, folder: Path) -> None:
@@ -67,6 +86,7 @@ def exercise(folder: Path) -> None:
                 )
                 page.set_default_timeout(5000)
                 _check(page, folder.resolve())
+                _buttons(page, folder.resolve())
                 page.close()
                 print(f"Offline handbook passed at {width}px in light, dark and print")
         finally:

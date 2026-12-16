@@ -39,7 +39,8 @@ python -I tools/handbook.py site
 ```
 
 The check opens local files offline at 375 and 1366 pixels, switches themes
-on the same page and verifies contrast for sample text and search results.
+on the same page and verifies contrast for sample text, search results
+and home page buttons at rest, on hover and on focus.
 It checks focus after Escape and confirms print stays light.
 
 ## Installed recovery check
