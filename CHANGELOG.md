@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](docs/team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### Signed retirement notices
+
+Review a signed request to retire a publisher. Each receiver decides whether to apply it locally.
+
+`dailies team-notice --help`
+
+[Review a notice](docs/team-dashboard.md#review-a-signed-retirement-notice) · [#281](https://github.com/troylar/dailies/issues/281)
+
 ### Recover retirements
 
 Recover missing publisher retirements from a private record file and a separately trusted checkpoint when restoring an older backup.

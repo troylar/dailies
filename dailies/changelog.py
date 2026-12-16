@@ -61,6 +61,7 @@ RELEASES = [
             "Folder watcher": 230,
             "Folder receipt": 228,
             "Progress batches": 224,
+            "Signed retirement notices": 281,
             "Recover retirements": 279,
             "Check retired publishers": 277,
             "Stop retired streams": 273,
@@ -313,6 +314,11 @@ RELEASES = [
                 "Progress batches",
                 "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
                 "dailies team-receive --help",
+            ),
+            (
+                "Signed retirement notices",
+                "Review a signed request to retire a publisher. Each receiver decides whether to apply it locally.",
+                "dailies team-notice --help",
             ),
             (
                 "Recover retirements",

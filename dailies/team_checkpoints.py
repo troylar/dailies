@@ -105,10 +105,18 @@ def is_retired(db, exchange: str, public_key: str) -> bool:
     return current is not None
 
 
-def retire(path, exchange, public_key, confirm):
+def retire(path, exchange, public_key, confirm, *, notice=None, authority=None):
     from .storage import Store
     from .team import EXCHANGE
 
+    details = {}
+    if notice is not None:
+        from . import team_notices
+
+        details = team_notices.verify(notice, exchange, authority)
+        public_key = details.pop("public_key")
+    else:
+        require(authority is None, "Use --authority only with --notice.")
     require(EXCHANGE.fullmatch(exchange), "Choose a lowercase exchange name.")
     require(re.fullmatch("[0-9a-f]{64}", public_key), "Expected a lowercase publisher public key.")
     key = retirement_key(exchange, public_key)
@@ -117,7 +125,11 @@ def retire(path, exchange, public_key, confirm):
             db.execute("BEGIN IMMEDIATE")
         (source,) = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone() or (None,)
         require(isinstance(source, str) and source, "Missing workspace identity.")
-        token = hashlib.sha256(f"{source}:{key}".encode()).hexdigest()[:16]
+        approval = f"{source}:{key}"
+        if details:
+            require(details["expires"] > team_notices.today().isoformat(), "Retirement notice expired.")
+            approval += f":{authority}:{details['notice_digest']}"
+        token = hashlib.sha256(approval.encode()).hexdigest()[:16]
         require(
             confirm is None or confirm == token,
             "Preview this workspace, exchange and key again before confirming.",
@@ -132,6 +144,7 @@ def retire(path, exchange, public_key, confirm):
         retired=already or changed,
         changed=changed,
         confirmation=None if already or changed else token,
+        **details,
     )
 
 

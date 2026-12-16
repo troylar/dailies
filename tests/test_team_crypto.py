@@ -150,6 +150,56 @@ class EncryptedTeam(unittest.TestCase):
             )
         return json.loads(output.getvalue()) if as_json else output.getvalue()
 
+    def test_signed_notice_is_a_local_decision(self):
+        first = self.publish()
+        self.authorize(first)
+        signer = self.root / "authority.key"
+        authority = rollouts.generate(signer)["public_key"]
+        notice = self.root / "retirement.json"
+        with redirect_stdout(io.StringIO()):
+            cli.main(
+                [
+                    "team-notice",
+                    "--exchange",
+                    "portal",
+                    "--public-key",
+                    self.public,
+                    "--signing-key",
+                    str(signer),
+                    "--expires",
+                    "2099-01-01",
+                    "--output",
+                    str(notice),
+                ]
+            )
+        workspace = self.receiver_workspace()
+        reader = team.Folder(self.folder, self.trust, self.sam, workspace)
+        peer = self.root / "other.db"
+        with closing(Store(peer).db):
+            pass
+        other = team.Folder(self.folder, self.trust, self.maya, peer)
+        args = [
+            "team-retire",
+            "--exchange",
+            "portal",
+            "--notice",
+            str(notice),
+            "--authority",
+            authority,
+            "--json",
+        ]
+        with patch.dict(os.environ, DAILIES_DB=str(workspace)), redirect_stdout(io.StringIO()) as out:
+            cli.main(args)
+            token = json.loads(out.getvalue())["confirmation"]
+            self.assertTrue(reader.read(1780000000)[0])
+            cli.main([*args[:-1], "--confirm", token])
+            self.assertIn("2099-01-01", out.getvalue())
+        self.assertFalse(reader.read(1780000000)[0])
+        self.assertTrue(other.read(1780000000)[0])
+        self.publish()
+        self.assertFalse(team.Folder(self.folder, self.trust, self.sam, workspace).read(1780000000)[0])
+        self.assertEqual(other.read(1780000000)[0][0]["revision"], 2)
+
     def test_retirement_survives_cached_reports_restart_and_trust_rollback(self):
         workspace = self.receiver_workspace()
         first = self.publish()

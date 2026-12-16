@@ -129,6 +129,6 @@ def show(result, as_json):
     else:
         for name, value in result.items():
             if value is not None:
-                if name == "expires":
+                if name == "expires" and isinstance(value, (int, float)):
                     value = datetime.fromtimestamp(value, timezone.utc).isoformat()
                 print(f"{name.replace('_', ' ').capitalize():<14} {value}")

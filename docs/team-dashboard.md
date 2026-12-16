@@ -209,6 +209,68 @@ procedure wherever needed. This does not recall copies, rotate recipient keys,
 change other exchanges or govern unsigned reports. The same local retirement
 also stops [encrypted batch receipt](#publish-and-receive) in this workspace.
 
+## Review a signed retirement notice
+
+A publisher loses a laptop. An authorized operator sends one proposal to
+the team. Each receiving workspace can verify the same file offline. The
+operator must still contact every receiver. Copying the file changes nothing.
+
+### Prepare a notice
+
+Agree on a dedicated retirement authority for this exchange through your
+organization’s independent approval process. Distribute the **public** key
+through that trusted channel. Never select the authority from the notice or
+the folder containing it. Use a separate key from the publisher, policies
+and other exchanges. Dailies cannot determine your organization’s approvers.
+
+On an authorized POSIX signing machine, use an existing owner-only Ed25519
+key file. For a disposable exercise, `dailies policy keygen ./retirement.key`
+creates a fresh signing key and prints its public key. Keep the private key
+outside the exchange. Set `PUBLISHER` to the verified old signing public key
+and `EXPIRY` to the first invalid UTC day, in YYYY-MM-DD form.
+
+```sh
+dailies team-notice --exchange portal --public-key "$PUBLISHER" \
+  --expires "$EXPIRY" --signing-key ./retirement.key \
+  --output ./portal-retirement.json --json
+```
+
+The new file is signed and **unencrypted**. It discloses the exchange,
+publisher public key and expiry. Send only that file through an approved
+channel. Keep its bytes unchanged. The command does not retire anyone.
+
+### Review on each receiver
+
+Check `dailies info` and the current UTC date. Set `AUTHORITY` to the
+independently verified current public key. Preview the decision.
+
+```sh
+dailies team-retire --exchange portal --notice ./portal-retirement.json \
+  --authority "$AUTHORITY" --json
+```
+
+Verify `exchange`, `public_key`, `authority`, `expires` and `notice_digest`
+against the approved decision. If the result already says `retired: true`,
+no confirmation is needed. Otherwise, after explicit approval, set `TOKEN`
+to this workspace’s `confirmation` and repeat the command.
+
+```sh
+dailies team-retire --exchange portal --notice ./portal-retirement.json \
+  --authority "$AUTHORITY" --confirm "$TOKEN" --json
+```
+
+The receiver rechecks the file and expiry. Changed notices need a fresh
+preview. An invalid signature, wrong exchange or expired proposal stops
+the operation. Keep the receiver offline if a decision is disputed. Confirm
+`retired: true`, save the [recovery records](recovery.md#recover-missing-retirements-on-a-replacement-device)
+and back up the receiver. Tell the team which receivers still need action.
+
+Expiry limits acceptance. It never undoes a confirmed retirement. A confirmation
+helps prevent mistakes and is scoped to the workspace identity, which restored
+copies share. It does not authenticate the operator. This preview uses Ed25519
+and provides no post-quantum protection, authority rotation, automatic delivery
+or proof that all receivers applied a decision.
+
 ## Keep a checkpoint across restarts
 
 From the existing receiving workspace, record verified snapshots in the local

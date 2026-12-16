@@ -61,6 +61,10 @@ def updates(handbook):
         "Folder watcher": ("Follow a folder", "team-dashboard.md#follow-a-progress-folder"),
         "Folder receipt": ("Scan a folder", "team-dashboard.md#receive-a-folder-in-one-pass"),
         "Progress batches": ("Exchange progress", "team-dashboard.md#exchange-progress-batches"),
+        "Signed retirement notices": (
+            "Review a notice",
+            "team-dashboard.md#review-a-signed-retirement-notice",
+        ),
         "Recover retirements": (
             "Recover missing decisions",
             "recovery.md#recover-missing-retirements-on-a-replacement-device",
