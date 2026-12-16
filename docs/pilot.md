@@ -145,3 +145,33 @@ This exercise cannot establish independent custody, network delivery,
 issuer identity, protected storage or deletion from backups.
 Before any enterprise pilot, obtain tenant and records-owner approval for
 the exact data, destinations, roles, retention schedule and recovery process.
+
+### Rebuild records on a fresh runner
+
+The native CI exercise follows one fictional story from draft through review
+to withdrawal. Each Linux, macOS and Windows publisher removes its scratch
+workspace first. It then reads its surviving archive and writes one small JSON
+file containing the publisher label, three ordered records and the names of
+two holds. CI retains these public fixtures for one day. No database, notes or
+attachment contents travel with them.
+
+Open **Read all native reports** in GitHub Actions and expand **Rebuild three
+synthetic archives and check retention decisions**. Each of the three reader
+jobs should report a result for each publisher, nine combinations in all.
+A reader checks the exact fixture before replaying each event twice in reverse
+order. It closes and reopens the reconstructed database before testing holds.
+
+| If you see | What to check |
+| --- | --- |
+| A missing or unexpected fixture | Check all three publishing jobs and the artifact set from the same package build. |
+| An incomplete history or missing hold | Keep the exercise failed. The final withdrawal and both holds must be present. |
+| A changed review decision | One remaining hold must still block review. Releasing both permits owner review only. A late conflict requires retention. |
+
+To repeat the reader check from the same source revision, put only the three
+public test files in a new directory named `records` and run
+`python -m tools.native_records read records`. The reader accepts the exact
+synthetic examples only. Keep real data out of this directory.
+
+The exercise demonstrates reconstruction in fresh jobs. It cannot establish
+custodian identity, signed receipt validity or compliance with a tenant's
+retention policy. No record is approved for deletion.

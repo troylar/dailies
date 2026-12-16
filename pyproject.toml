@@ -41,6 +41,7 @@ branch = true
 source = ["dailies"]
 source_pkgs = [
     "tools.issues",
+    "tools.native_records",
     "tools.release",
     "tools.soak",
     "tools.updates",
