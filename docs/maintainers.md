@@ -40,6 +40,31 @@ python -I tools/installed_exchange.py receive /path/to/reports
 
 Each publisher also runs `python -I tools/installed_publish.py` in the installed environment. The drill ends a disposable child process immediately before and after replacing a snapshot. It opens the same tracker again, records another task, publishes and checks both generations. A process exit leaves the operating system running.
 
+### Protected folder rehearsal
+
+The macOS and Ubuntu Python 3.13 jobs run `python -I tools/installed_progress.py` inside
+the disposable runner’s native key service session. A regular publisher and a
+SQLCipher receiver each track their own issue with the same key. The installed
+CLI opens a new process for every command. Only encrypted batches enter the
+temporary folder. No files from this rehearsal are uploaded.
+
+| Delivery | Accepted through | Expected observation |
+| --- | --- | --- |
+| 3 | 0 | Wait for 1 and withhold comparison |
+| 1 | 1 | One open task, waiting for 2 |
+| 2 | 3 | One completed task and a matching comparison |
+| 2 again | 3 | Identical progress, three distinct observations |
+| Conflicting 2, then 3 | 1 | Hold both later positions and preserve the local issue |
+
+The publisher then confirms a higher disabled epoch. Sending new work and
+replaying a queued batch with the old grant must both fail without changing
+the folder. The check runs separately on each host. It does not establish
+cross-host encrypted delivery, protection of the publisher database at rest,
+or revocation on a disconnected machine. Windows currently exercises only the
+public report exchange.
+
+### Public report scope
+
 These checks cover public team summaries. They do not qualify a cloud sync client, power-loss recovery, protected file receipt, key custody or operating system isolation. Keep those release checks separate.
 
 ## Windows CLI check
