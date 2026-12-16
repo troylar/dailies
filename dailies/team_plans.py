@@ -89,10 +89,16 @@ def review(store: Store, grant: dict) -> dict:
     draft = snapshot["draft"]
     events = issue.events
     bindings = dependencies.bindings(events)
+    # Parents precede children. Keep only branches with an in-scope leaf.
+    # Do not rewrite the local handoff or silently drop a stale dependency.
+    included = set()
+    for task in reversed(draft["tasks"]):
+        if task["status"] != "group" or task["id"] in included:
+            included.update((task["id"], task["parent"]))
     plan = dict(
         pin=snapshot["pin"],
         title=draft["title"],
-        tasks=draft["tasks"],
+        tasks=[task for task in draft["tasks"] if task["id"] in included],
         requirements=[
             dict(ref=ref, tasks=bindings.get(ref, [])) for ref in sorted(dependencies.current(events))
         ],

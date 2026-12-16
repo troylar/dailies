@@ -9,7 +9,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, policy, team, team_batches, team_plans
+from dailies import cli, handoff, policy, team, team_batches, team_plans
 from dailies.storage import Store
 from dailies.tracker import Error
 from tests import test_team_grants
@@ -74,6 +74,23 @@ class Plans(unittest.TestCase):
         with self.assertRaisesRegex(Error, "recipient-key"):
             self.run_plan(extra=["--recipient-key", "x"])
         self.assertEqual(list(self.t.folder.iterdir()), [])
+
+    def test_drop_last_child_preserves_pin_and_rejects_obsolete_binding(self):
+        self.write("add", name="Check receipt")
+        self.write("drop", id=2)
+        with self.assertRaisesRegex(Error, "Invalid shared"):
+            self.run_plan()
+        self.write("depends", set_tasks="dailies:invoice", tasks=[3])
+        result = self.run_plan()
+        self.assertEqual([t["id"] for t in result["plan"]["tasks"]], [3])
+        self.assertEqual(result["plan"]["pin"], handoff.preview(self.store, "P-1")["pin"])
+        self.assertEqual(result["plan"]["requirements"][0]["tasks"], [3])
+
+    def test_drop_nested_group(self):
+        self.write("add", name="Nested", parent=1)
+        self.write("add", name="Child", parent=3)
+        self.write("drop", id=4)
+        self.assertEqual([task["id"] for task in self.run_plan()["plan"]["tasks"]], [1, 2])
 
     def test_grant_separation_and_conflict(self):
         t = self.t
