@@ -1,19 +1,62 @@
 """Exchange synthetic public reports between installed wheels on native CI runners."""
 
 import argparse
+import base64
+import hashlib
+import io
+import json
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
-from dailies import team, team_view
+from dailies import artifacts, team, team_view
 from dailies.storage import Store
+from dailies.tracker import Error
 
 PLATFORMS = {"linux": "Linux", "darwin": "macOS", "win32": "Windows"}
 NOW = 1_780_000_000
 TITLE = "Résumé · Manila 東京"
 PROJECT = "Portal"
 PRIVATE = "private journal entry"
+
+
+def private_revisions(root, store, owner):
+    """Exercise explicit local exports. Only report JSON may leave this runner."""
+    source = root / "private-evidence-東京.bin"
+    original = b"private-original\r\n\x00\x1a\xff"
+    changed = b"private-update\n\x00\xff"
+    source.write_bytes(original)
+    store.write("APP-1", "attach", owner, add=source)
+    (first,) = artifacts.listing(store.db, "APP-1")
+    source.write_bytes(changed)
+    store.write("APP-1", "attach", owner, add=source, base=first["id"])
+    items = artifacts.listing(store.db, "APP-1")
+    assert len(items) == 2
+    current = next(item for item in items if item["status"] == "current")
+    assert current["parents"] == [first["id"]]
+    return {first["id"]: original, current["id"]: changed}
+
+
+def check_exports(root, revisions):
+    with closing(Store(root / "día.db", read_only=True).db) as db, redirect_stdout(io.StringIO()):
+        for uid, content in revisions.items():
+            target = root / f"{uid}.bin"
+            try:
+                artifacts.read(db, "LOCAL", uid, target, True)
+            except Error:
+                assert not target.exists()
+            else:
+                raise AssertionError("Exported an attachment from a different issue")
+            artifacts.read(db, "APP-1", uid, target, True)
+            assert target.read_bytes() == content
+            target.write_bytes(b"local edit")
+            try:
+                artifacts.read(db, "APP-1", uid, target, True)
+            except FileExistsError:
+                assert target.read_bytes() == b"local edit"
+            else:
+                raise AssertionError("Reused an existing export destination")
 
 
 def publish(destination, owner):
@@ -27,6 +70,7 @@ def publish(destination, owner):
             store.write("APP-1", "note", owner, detail=PRIVATE)
             store.write("APP-1", "add", owner, name="Check the release")
             store.write("APP-1", "start", owner, id=1)
+            revisions = private_revisions(root, store, owner)
             for revision in (1, 2):
                 if revision == 2:
                     store.write("APP-1", "done", owner, id=1)
@@ -34,7 +78,15 @@ def publish(destination, owner):
                 assert result["revision"] == revision and result["issues"] == 1
                 data = Path(result["file"]).read_bytes()
                 assert PRIVATE.encode() not in data and b"Excluded" not in data
+                report = json.dumps(json.loads(data), ensure_ascii=False)
+                assert "private-evidence" not in report
+                for uid, content in revisions.items():
+                    assert uid not in report
+                    assert content.splitlines()[0].decode() not in report
+                    assert hashlib.sha256(content).hexdigest() not in report
+                    assert base64.b64encode(content).decode() not in report
                 (destination / Path(result["file"]).name).write_bytes(data)
+        check_exports(root, revisions)
 
 
 def check(reader, revision, incomplete=False):

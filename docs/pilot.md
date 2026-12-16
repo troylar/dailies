@@ -13,6 +13,7 @@ All three steps use one temporary workspace.
 | Dashboard | Local browser with synthetic work | Your browser, device policy and accessibility requirements |
 | Shift verification | A pinned plan and receipts in one local database | Identity verification and communication between devices |
 | Shared folder | Read-only views of published summaries | Transport permissions, freshness and authenticity |
+| Local attachment revisions | Linux, macOS and Windows CI publishers reopen two local revisions, export each to a new file and check that edits survive a repeat export. The shared summaries exclude the local attachment names and IDs. | Receiving team attachments remains disabled. These checks cover local files only. |
 | Recovery | SQLite backup and restore to a new path | Protected storage, key loss and device replacement on your fleet |
 
 These rows describe test scope. Check CI for the actual candidate commit.
