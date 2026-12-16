@@ -781,6 +781,72 @@ contributing upstream issues. The fields
 this output private because it includes local conditions and references.
 The command does not write records, refresh a folder or send any data.
 
+### Compare multiple publishers
+
+Two teammates can call the same work P-9 and SUP-1. When both report
+two of ten tasks complete, how much is left? **Eight tasks**, as long
+as you have confirmed that both reports describe the same work and
+both counts are current.
+
+1. In one receiving vault, receive each publisher's batches. Use
+   separate grants for the same exchange and recipient. Independently
+   verify the source, project, signing identity and stream with each team.
+2. [Save each confirmed match](#reuse-a-confirmed-match) with its own
+   grant. For example, match the same WEB-1 requirement on
+   `demo/api#42` to P-9 under the portal grant and SUP-1 under support.
+3. Choose the local issues and repeat `--grant` for each selected stream.
+
+```sh
+dailies team-dependency combined WEB-1 \
+  --grant portal.yaml --grant support.yaml --recipient-key reader.key
+```
+
+With both reports received and fresh, the summary begins like this.
+
+```text
+pilot · Streams 2 · Local issues 1 · Requirements 1
+Fresh upstream groups · 1 of 1
+Fresh reports · 2/10 tasks complete · 8 left
+Delivery unknown · Review each condition separately
+```
+
+**What counts together?** A confirmed qualified reference can connect
+different publisher issues. Multiple references to one source, project
+and issue key connect too. Follow those links within the selected set
+and count each resulting group once. Identical short labels from unrelated
+sources never establish a match. Only confirmed selections participate.
+An enrolled stream with no matching selections supplies no observations.
+
+| What you see | What to do |
+| --- | --- |
+| Reported | Compare the individual reports and review the private requirements. Even 10/10 cannot establish delivery. |
+| Disputed counts | Check with both publishers. The newest report never wins by timestamp. |
+| Disputed identity | Check for different signing keys on one source or multiple issues from that source in a group. Verify the grants and saved matches. |
+| Review | Reconfirm changed selections. A current report stays visible alongside an obsolete choice, but that group cannot contribute until reviewed. |
+| Stale, future, unplanned or missing | Request fresh evidence, check the publisher clock or confirm the plan. Each of these excludes the group from totals. |
+| Gap, conflict, suspended or retired | The entire comparison is withheld. Resolve the indicated stream before reading totals again. |
+
+Choose 1–50 distinct local issues and 2–16 distinct streams. Duplicate
+local keys count once. Duplicate streams or different exchanges fail.
+Each read uses a single local database snapshot. No command here
+refreshes a folder, changes a match or sends a message.
+
+**For a quick check**, add `--summary`. With a current comparison this
+omits names, identifiers, conditions and individual reports. Use
+`--summary --json` for assistant updates. Read `group_status`,
+`separate_status`, `pending_reviews` and `empty` alongside `counts`.
+A stream refusal still identifies the affected stream for troubleshooting.
+Omit `--summary` to inspect details locally.
+
+For automation, add `--json` and verify `dailies.team-combined.v1`.
+A top-level `current` describes the received batch sequences.
+Inspect `streams` for grant digests, epochs and cursors. Use
+`groups[].reports` to trace the observations behind each decision.
+Only `reported` groups contribute to `counts.done`, `counts.total`
+and `counts.left`. Look at `separate` and `empty` for other work.
+Totals cover only the confirmed portion of your selection. Keep
+the output local because it includes private conditions and references.
+
 ### Receive a folder in one pass
 
 Use the receiving vault and the same local grant and key as above. Choose

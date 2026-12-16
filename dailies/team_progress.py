@@ -270,22 +270,33 @@ def snapshot(
 
 
 def receiver(path, grant: str, recipient_key: str, inspect: Callable, *, write: bool = False) -> dict:
-    """Keep the validated file and the SQLite transaction together through the final check."""
-    require(vault.selected(path), "Select an existing protected receiving workspace.")
-    authority = Path(grant).expanduser()
+    return with_grants(
+        path, [grant], recipient_key, lambda db, grants, key: inspect(db, grants[0], key), write=write
+    )
+
+
+def with_grants(
+    path, files: list[str], recipient_key: str, inspect: Callable, *, write: bool = False
+) -> dict:
+    """Keep every selected grant and one SQLite snapshot together through the final check."""
     from .team_grants import load_grant, read_grant
 
-    raw, local = load_grant(authority)
-    recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
+    require(vault.selected(path), "Select an existing protected receiving workspace.")
+    inputs = [(file, *load_grant(file)) for file in (Path(name).expanduser() for name in files)]
+    grants = [grant for _, _, grant in inputs]
+    try:
+        recipient = team_crypto.recipient_key(Path(recipient_key).expanduser())
+    except (OSError, ValueError):
+        raise Error("Check the recipient key and encrypted-team installation.") from None
     with closing(Store(Path(path).expanduser(), read_only=not write, existing=True).db) as db, db:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        result = inspect(db, local, recipient[2])
+        result = inspect(db, grants, recipient[2])
         require(
-            read_grant(authority) == raw,
+            all(read_grant(file) == raw for file, raw, _ in inputs),
             "Grant changed. Check membership and start again.",
         )
         if "groups" in result or "items" in result or "condition" in result or result["status"] == "review":
-            require(local["expires"] > time.time(), "Expired progress grant.")
+            require(min(g["expires"] for g in grants) > time.time(), "Expired progress grant.")
         return result
 
 

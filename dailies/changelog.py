@@ -64,6 +64,7 @@ RELEASES = [
             "Interrupted timers": 226,
             "Withdrawal checkpoint": 234,
             "Publisher migration": 232,
+            "Publisher agreement": 316,
             "Shared requirements": 314,
             "Saved matches": 312,
             "Dependency check": 310,
@@ -343,6 +344,11 @@ RELEASES = [
                 "Publisher migration",
                 "Convert an offline publisher backup without losing queued progress batches. The restored protected workspace keeps publication disabled.",
                 "dailies vault-import --help",
+            ),
+            (
+                "Publisher agreement",
+                "Compare reports from different teammates. See shared work once and find disagreements before relying on a task total.",
+                "dailies team-dependency combined --help",
             ),
             (
                 "Shared requirements",

@@ -58,6 +58,9 @@ def reference():
                 lines.extend(["[Check queued files](team-dashboard.md#check-queued-files)", ""])
             if name == "team-dependency":
                 lines.extend(
+                    ["[Compare multiple publishers](team-dashboard.md#compare-multiple-publishers)", ""]
+                )
+                lines.extend(
                     ["[Group shared dependencies](team-dashboard.md#group-shared-dependencies)", ""]
                 )
                 lines.extend(["[Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)", ""])

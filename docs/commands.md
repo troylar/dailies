@@ -955,12 +955,22 @@ dailies team-progress [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--after 
 Reuse a confirmed dependency in a receiving vault.
 
 ```text
-dailies team-dependency [-h] {overview,save,show,forget} ...
+dailies team-dependency [-h] {combined,overview,save,show,forget} ...
 ```
+
+[Compare multiple publishers](team-dashboard.md#compare-multiple-publishers)
 
 [Group shared dependencies](team-dashboard.md#group-shared-dependencies)
 
 [Reuse a confirmed match](team-dashboard.md#reuse-a-confirmed-match)
+
+#### dailies team-dependency combined
+
+Check 1–50 local issues across 2–16 streams of one exchange. Each shared upstream issue counts once..
+
+```text
+dailies team-dependency combined [-h] --grant FILE --recipient-key FILE [--summary] [--json] LOCAL [LOCAL ...]
+```
 
 #### dailies team-dependency overview
 

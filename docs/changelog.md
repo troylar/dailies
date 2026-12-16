@@ -376,6 +376,14 @@ Convert an offline publisher backup without losing queued progress batches. The 
 
 [Convert a backup](recovery.md#offline-conversion) · [#232](https://github.com/troylar/dailies/issues/232)
 
+### Publisher agreement
+
+Compare reports from different teammates. See shared work once and find disagreements before relying on a task total.
+
+`dailies team-dependency combined --help`
+
+[Compare multiple publishers](team-dashboard.md#compare-multiple-publishers) · [#316](https://github.com/troylar/dailies/issues/316)
+
 ### Shared requirements
 
 See which issues depend on the same work. Count each upstream report once and keep disputed or outdated counts out of the total.

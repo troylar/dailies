@@ -12,7 +12,7 @@ SCHEMA = "dailies.team-overview.v1"
 LIMIT = 50
 
 
-def _requirements(db, selected):
+def requirements(db, selected: list[str]) -> tuple[dict, list[str]]:
     """Seek the latest dependency revision once per selected issue in one statement."""
     rows = db.execute(
         """SELECT k.value, (
@@ -41,7 +41,7 @@ def _requirements(db, selected):
     return slots, empty
 
 
-def _matches(db, scope, identity, slots):
+def selections(db, scope: str, identity: str, slots: dict) -> dict:
     if not team_matches.exists(db):
         return {}
     rows = db.execute(
@@ -77,7 +77,9 @@ def _group(slots, matches):
     return grouped, disputed, separate
 
 
-def _reports(db, state, grant, keys):
+def observations(
+    db, state: team_progress.Stream, grant: dict, keys: set[str], *, now: float | None = None
+) -> dict:
     """Read accepted event bodies only. Skip keys involved in competing mappings."""
     rows = db.execute(
         """SELECT k.value,e.seq,e.body FROM json_each(?) k
@@ -87,7 +89,7 @@ def _reports(db, state, grant, keys):
                ORDER BY seq DESC LIMIT 1)""",
         (json.dumps(sorted(keys)), state.scope, state.scope, state.cursor),
     )
-    now = time.time()
+    now = time.time() if now is None else now
     return {
         key: team_progress.observation(grant, key, seq, raw, now) if raw else dict(status="missing")
         for key, seq, raw in rows
@@ -106,10 +108,10 @@ def command(path, local_keys: list[str], grant: str, recipient_key: str) -> dict
         if state.status != "current":
             return dict(schema=SCHEMA, status=state.status, batch=state.dispute or state.cursor + 1)
         team_progress.require_dependency_indexes(db)
-        slots, empty = _requirements(db, selected)
+        slots, empty = requirements(db, selected)
         identity = team.digest(authority)
-        grouped, disputed, separate = _group(slots, _matches(db, state.scope, identity, slots))
-        reports = _reports(db, state, authority, grouped.keys() - disputed)
+        grouped, disputed, separate = _group(slots, selections(db, state.scope, identity, slots))
+        reports = observations(db, state, authority, grouped.keys() - disputed)
         groups = []
         done = total = fresh = 0
         for key, entries in sorted(grouped.items()):
@@ -145,7 +147,7 @@ def command(path, local_keys: list[str], grant: str, recipient_key: str) -> dict
     return team_progress.receiver(path, grant, recipient_key, inspect)
 
 
-def _condition(entry):
+def show_condition(entry: dict) -> None:
     print("  ", entry["local"], "·", entry["condition"])
     print("    ", entry["target"])
 
@@ -173,15 +175,19 @@ def display(result: dict, as_json: bool) -> None:
                 stamp,
             )
         for entry in group["requirements"]:
-            _condition(entry)
+            show_condition(entry)
+    show_separate(result, "No match on this stream")
+
+
+def show_separate(result: dict, unmatched: str) -> None:
     for entry in result["separate"]:
         print(
             {
                 "local": "Local dependency",
-                "unmatched": "No match on this stream",
+                "unmatched": unmatched,
                 "review": "Confirm match again",
             }[entry["status"]]
         )
-        _condition(entry)
+        show_condition(entry)
     for key in result["empty"]:
         print(key, "· No dependencies")

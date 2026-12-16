@@ -236,6 +236,25 @@ Start here
     progress.add_argument("--json", action="store_true")
     matches = sub.add_parser("team-dependency", help="Reuse a confirmed dependency in a receiving vault")
     match_ops = matches.add_subparsers(dest="operation", required=True)
+    combined = match_ops.add_parser(
+        "combined",
+        help="Compare confirmed dependencies across publisher streams",
+        description="Check 1–50 local issues across 2–16 streams of one exchange. Each shared upstream issue counts once.",
+    )
+    combined.add_argument("locals", nargs="+", type=clean, metavar="LOCAL")
+    combined.add_argument(
+        "--grant",
+        type=clean,
+        action="append",
+        required=True,
+        metavar="FILE",
+        help="repeat for each selected stream",
+    )
+    combined.add_argument("--recipient-key", type=clean, required=True, metavar="FILE")
+    combined.add_argument(
+        "--summary", action="store_true", help="only counts and status breakdowns for a current comparison"
+    )
+    combined.add_argument("--json", action="store_true")
     overview = match_ops.add_parser(
         "overview",
         help="Count shared upstream work once across selected issues",
@@ -989,6 +1008,14 @@ def main(args):
 
         return team_outbox.display(team_outbox.command(path, **opts), as_json)
     if action == "team-dependency":
+        if opts["operation"] == "combined":
+            from . import team_combined
+
+            return team_combined.display(
+                team_combined.command(path, opts["locals"], opts["grant"], opts["recipient_key"]),
+                as_json,
+                summary=opts["summary"],
+            )
         if opts["operation"] == "overview":
             from . import team_overview
 

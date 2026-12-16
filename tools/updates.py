@@ -64,6 +64,10 @@ def updates(handbook):
             "recovery.md#check-withdrawal-receipts-before-restoring",
         ),
         "Publisher migration": ("Convert a backup", "recovery.md#offline-conversion"),
+        "Publisher agreement": (
+            "Compare multiple publishers",
+            "team-dashboard.md#compare-multiple-publishers",
+        ),
         "Shared requirements": ("Group shared dependencies", "team-dashboard.md#group-shared-dependencies"),
         "Saved matches": ("Reuse a confirmed match", "team-dashboard.md#reuse-a-confirmed-match"),
         "Dependency check": ("Compare a team dependency", "team-dashboard.md#compare-a-team-dependency"),
