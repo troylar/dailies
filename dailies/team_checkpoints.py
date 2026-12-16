@@ -96,6 +96,14 @@ def retired(db, exchange, publishers):
     return {source for source, key in keys.items() if key in rows}
 
 
+def is_retired(db, exchange: str, public_key: str) -> bool:
+    """Check a previously validated publisher in the caller's transaction."""
+    key = retirement_key(exchange, public_key)
+    current = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    require(current in (None, ("1",)), "Invalid local publisher retirement record.")
+    return current is not None
+
+
 def retire(path, exchange, public_key, confirm):
     from .storage import Store
     from .team import EXCHANGE
@@ -113,9 +121,7 @@ def retire(path, exchange, public_key, confirm):
             confirm is None or confirm == token,
             "Preview this workspace, exchange and key again before confirming.",
         )
-        current = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
-        require(current in (None, ("1",)), "Invalid local publisher retirement record.")
-        already = current is not None
+        already = is_retired(db, exchange, public_key)
         changed = bool(confirm and not already)
         if changed:
             db.execute("INSERT INTO metadata VALUES (?, '1')", (key,))

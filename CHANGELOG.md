@@ -352,6 +352,14 @@ Send selected issue counts to one protected receiver. Inspect missing batches, r
 
 [Exchange progress](docs/team-dashboard.md#exchange-progress-batches) · [#224](https://github.com/troylar/dailies/issues/224)
 
+### Stop retired streams
+
+Retiring a publisher now stops encrypted progress imports on this receiver, even when the watched folder is offline.
+
+`dailies team-receive --help`
+
+[Review stream status](docs/team-dashboard.md#publish-and-receive) · [#273](https://github.com/troylar/dailies/issues/273)
+
 ### Retire a publisher
 
 Keep a lost publisher’s signing key blocked on this receiver even if an older trust file returns.

@@ -48,6 +48,7 @@
       "Folder watcher": 230,
       "Folder receipt": 228,
       "Progress batches": 224,
+      "Stop retired streams": 273,
       "Retire a publisher": 271,
       "Team checkpoints": 222,
       "Encrypted team summaries": 220,
@@ -296,6 +297,11 @@
       [
         "Progress batches",
         "Send selected issue counts to one protected receiver. Inspect missing batches, retry a local write and withhold disputed progress.",
+        "dailies team-receive --help"
+      ],
+      [
+        "Stop retired streams",
+        "Retiring a publisher now stops encrypted progress imports on this receiver, even when the watched folder is offline.",
         "dailies team-receive --help"
       ],
       [

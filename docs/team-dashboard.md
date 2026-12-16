@@ -205,7 +205,8 @@ Back up the receiver after retirement. Check the decision again before using
 a restored workspace. A backup from before retirement, an absent workspace,
 an older client or a disconnected receiver may lack this decision. Repeat the
 procedure wherever needed. This does not recall copies, rotate recipient keys,
-change other exchanges or govern unsigned reports and separate batch imports.
+change other exchanges or govern unsigned reports. The same local retirement
+also stops [encrypted batch receipt](#publish-and-receive) in this workspace.
 
 ## Keep a checkpoint across restarts
 
@@ -321,6 +322,7 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 - **Current** means all observed positions are contiguous. The receiver cannot tell whether the publisher has newer work offline.
 - **Gap** means delivery is out of order. Request the position immediately after the cursor. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
 - **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
+- **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
 
 ### Receive a folder in one pass
@@ -374,7 +376,11 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --folder ./ex
 The first line is a receipt. Each subsequent JSON line reports a change.
 Omit `--json` for readable output. Press **Ctrl+C** to stop. A missing folder
 reports **offline** once. Restore the folder at the same path to resume.
-A late batch can close a gap without restarting the command.
+A late batch can close a gap without restarting the command. Every poll also
+checks the local retirement decision, even when the folder is offline or
+unchanged. A retired signer ends the watch. If retirement occurs during a
+scan, the receiver checks again before saving observations. It cannot undo
+an earlier committed delivery or stop a sender on another device.
 
 Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
 It verifies the whole folder on changes and at the first poll after five
