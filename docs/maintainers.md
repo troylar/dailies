@@ -28,7 +28,7 @@ Run `python -I tools/installed_cli.py` with the installed wheel’s `dailies` on
 
 ## Native team snapshot checks
 
-The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each job uploads only the two public JSON reports for one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
+The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each reports artifact contains only two public JSON reports and expires after one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
 
 Each reader should show one shared task, three contributors and one completion. An interrupted copy must leave revision one readable after reopening. Retrying with duplicate copies must count the task once. A late first revision must raise a warning and keep revision two in the running reader. The check also compares local file contents before and after reading.
 
@@ -63,14 +63,31 @@ local issue and event history intact.
 
 The original publisher then confirms a higher disabled epoch. Sending new work and
 replaying a queued batch with the old grant must both fail without changing
-the folder. The check runs separately on each host. It does not establish
-cross-host encrypted delivery, protection of the publisher database at rest,
-or revocation on a disconnected machine. Windows currently exercises only the
-public report exchange.
+the folder. Suspension is exercised separately on each host.
 
-### Public report scope
+### Cross-platform progress checks
 
-These checks cover public team summaries. They do not qualify a cloud sync client, power-loss recovery, protected file receipt, key custody or operating system isolation. Keep those release checks separate.
+Two separate jobs exchange **public test data** in the encrypted format.
+On macOS and Linux, `python -I tools/installed_progress.py publish` signs a
+new synthetic stream with a fresh disposable publisher key. The one-day
+`progress-<wheel artifact ID>-<OS>` artifact contains four encrypted batches,
+a synthetic grant and the expected comparison and platform. The signing key,
+vault, databases and key files stay on the originating runner.
+
+Each fresh reader downloads the **other** platform’s vector and runs
+`python -I tools/installed_progress.py receive` using the verified wheel,
+SQLCipher and its native key service. Check both reader logs for
+`passed replay and conflict checks`. Each must reproduce the table above,
+including the conflicting second position and unchanged local history.
+Rerun all jobs if the artifacts or grants expire.
+
+Anyone can decrypt these examples. The recipient bytes are deliberately public,
+and the comparison and grant travel together for reproducibility. Never reuse
+this setup for private work. It tests interoperability only. Real teams must
+generate private recipient keys and verify the grant independently. Cloud
+sync, confidential delivery between devices, protection of publisher storage,
+offline revocation and power-loss recovery remain separate qualifications.
+Windows currently exercises only the public report exchange.
 
 ## Windows CLI check
 
