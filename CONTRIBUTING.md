@@ -18,6 +18,8 @@ The Commit references workflow checks pushed branches and PR commit ranges using
 
 See [Release Dailies](docs/releases.md) for the required checks, version policy, annotated tags, trusted publisher setup and recovery steps. Only the tag workflow can publish. Keep the distribution, runtime and changelog versions in sync.
 
+The Ubuntu 24.04 native tests use `tools/ci-keyring.sh` to install a missing GNOME keyring daemon from the runner's Ubuntu sources only. If that file is missing or an Ubuntu update fails, the job stops. Run `bash tests/ci-keyring.sh` to check setup and failure handling locally without installing packages.
+
 ## Run the project
 
 Use Python 3.11 or later on macOS or Linux. Run the following commands from the repository root.
