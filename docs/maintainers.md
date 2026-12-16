@@ -122,7 +122,23 @@ Each fresh reader downloads the **other** platform’s vector and runs
 SQLCipher and its native key service. Check both reader logs for
 `passed replay and conflict checks`. Each must reproduce the table above,
 including the conflicting second position and unchanged local history.
-Rerun all jobs if the artifacts or grants expire.
+The same readers open a second disposable vault for a saved dashboard.
+Look for **Pinned and project dashboards counted one upstream task and
+withheld disputed progress.** Revision 1 pins WEB-1. Revision 2 selects
+the project, including WEB-2 and WEB-3 added after the layout was saved.
+WEB-1 and WEB-2 have different conditions on the same upstream issue.
+WEB-3 depends on WEB-2.
+
+| Arrival | Expected result on both platforms |
+| --- | --- |
+| 1 | One open upstream task. The pin covers one issue and the project covers three. |
+| 3 before 2 | Both views withhold counts. The terminal withholds local conditions. |
+| 2 and a retry | One completion, unchanged on replay. The project shows two direct dependents and one indirect dependent. Delivery remains unknown. |
+| A different 2, then another 3 | Both views withhold counts again. No local issue event changes. |
+
+The dashboard check compares the current report with the saved selection,
+never a remote dependency graph. Rerun all jobs if the one-day test data
+has gone stale or the grants have expired.
 
 Anyone can decrypt these examples. The recipient bytes are deliberately public,
 and the comparison and grant travel together for reproducibility. Never reuse

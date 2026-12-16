@@ -227,6 +227,97 @@ def exchange(root: Path, publisher: Path, receiver: Path, run: Callable[..., str
     assert before == {f: f.read_bytes() for f in folder.iterdir()}
 
 
+def _dashboard_plan(root: Path, receiver: Path, run: Callable[..., str]) -> None:
+    """Pin a single issue, then add two more to the project after saving both layouts."""
+    run(receiver, "plan", "WEB-1", "Checkout", "--project", "Local")
+    layout = root / "launch.yaml"
+    for base, scope in enumerate(({"issues": ["WEB-1"]}, {"projects": ["Local"]})):
+        doc = dict(version=1, title="Launch", scope=scope, order="priority", widgets=["progress", "issues"])
+        layout.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        run(receiver, "views", "launch", "--save", str(layout), "--base", str(base))
+    run(receiver, "views", "launch", "--pin", "1", "--base", "2")
+    run(receiver, "plan", "WEB-2", "Support", "--project", "Local")
+    run(receiver, "plan", "WEB-3", "Launch", "--project", "Local")
+    for key, target, condition in (
+        ("WEB-1", "demo/api#42", "Confirm contract"),
+        ("WEB-2", "demo/api#42", "Confirm retry"),
+        ("WEB-3", "local:WEB-2", "Review support"),
+    ):
+        run(receiver, "depends", key, "--add", target, "--condition", condition)
+
+
+def verify_dashboard(root: Path, receiver: Path, vector: Path, run: Callable[..., str]) -> None:
+    """Read the same public stream in a second vault with a saved dependency watchlist."""
+    grant = root / "dashboard.yaml"
+    grant.write_bytes((vector / "grant.yaml").read_bytes())
+    stream = yaml.safe_load(grant.read_bytes())["stream"]
+    receive = ["--grant", str(grant), "--recipient-key", str(root / "reader.key")]
+    overview = ["team-dependency", "overview", "--dashboard", "launch", "--impact"]
+
+    def read(*args):
+        return json.loads(run(receiver, *args, *receive, "--json"))
+
+    def history():
+        with closing(Store(receiver, read_only=True).db) as db:
+            return db.execute("SELECT seq,feature,event FROM events ORDER BY seq").fetchall()
+
+    _dashboard_plan(root, receiver, run)
+    original = history()
+    digest = json.loads((vector / "reference.json").read_bytes())["digest"]
+    assert read("team-grant", "check", "--expect", digest)["status"] == "matched"
+    previous = None
+    for number, expected in (
+        (1, "current"),
+        (3, "gap"),
+        (2, "current"),
+        (2, "current"),
+        (4, "conflict"),
+        (3, "conflict"),
+    ):
+        incoming = read("team-receive", "--file", str(vector / f"batch-{number}.json"))
+        assert incoming["status"] == expected
+        if number == 1:
+            for key in ("WEB-1", "WEB-2"):
+                saved = read("team-dependency", "save", key, "demo/api#42", stream, "APP-1")
+                assert saved["association"] == "saved"
+        project = read(*overview, "--revision", "2")
+        pinned = read(*overview)
+        terminal = run(receiver, *overview, "--revision", "2", *receive)
+        assert history() == original
+        if expected != "current":
+            assert "Progress withheld" in terminal
+            assert all(text not in terminal for text in ("WEB-", "Confirm contract", "tasks complete"))
+            assert pinned == project == dict(schema="dailies.team-overview.v1", status=expected, batch=2)
+            continue
+        done = int(number == 2)
+        assert "Dashboard launch · Revision 2" in terminal
+        assert f"Fresh reports · {done}/1 tasks complete · {1 - done} left" in terminal
+        assert "Delivery unknown" in terminal
+        assert "Confirm contract" in terminal and "Confirm retry" in terminal
+        for revision, view in enumerate((pinned, project), 1):
+            assert view["dashboard"] == dict(id="launch", revision=revision)
+            assert view["status"] == "current"
+            selected = ["WEB-1"] if revision == 1 else ["WEB-1", "WEB-2", "WEB-3"]
+            assert view["selected"] == selected
+            assert view["counts"] == dict(
+                selected=len(selected),
+                requirements=len(selected),
+                upstream=1,
+                fresh=1,
+                done=done,
+                total=1,
+                left=1 - done,
+            )
+            assert view["impact"]["ranking"][0] == dict(
+                group=1, status="reported", direct=selected[:2], affected=selected
+            )
+        if number == 2:
+            if previous is not None:
+                assert (project, pinned) == previous
+            previous = (project, pinned)
+    print("Pinned and project dashboards counted one upstream task and withheld disputed progress.")
+
+
 def public_vector(root: Path) -> str:
     """Public example bytes for codec interoperability ONLY. Anyone can decrypt."""
     raw = hashlib.shake_256(b"dailies public CI example v1").digest(team_crypto.KEY_BYTES)
@@ -263,6 +354,13 @@ def main() -> None:
                 source = {"darwin": "linux", "linux": "darwin"}[sys.platform]
                 public_vector(root)
                 verify(root, receiver, artifact, invoke, source)
+                dashboard = root / "launch.vault"
+                invoke(dashboard, "vault-create", str(dashboard))
+                (dashboard_file,) = dashboard.glob("*.cipher")
+                try:
+                    verify_dashboard(root, dashboard, artifact, invoke)
+                finally:
+                    vault.backend().delete_password(vault.SERVICE, dashboard_file.stem)
                 print(
                     f"Public encrypted vector {source} to {sys.platform} passed replay and conflict checks."
                 )
