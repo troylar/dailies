@@ -226,7 +226,14 @@ jobs:
           path: |
             ${{ runner.temp }}/progress-vector/grant.yaml
             ${{ runner.temp }}/progress-vector/reference.json
-            ${{ runner.temp }}/progress-vector/batch-*.json
+            ${{ runner.temp }}/progress-vector/batch-1.json
+            ${{ runner.temp }}/progress-vector/batch-2.json
+            ${{ runner.temp }}/progress-vector/batch-3.json
+            ${{ runner.temp }}/progress-vector/batch-4.json
+            ${{ runner.temp }}/progress-vector/plan-grant.yaml
+            ${{ runner.temp }}/progress-vector/plan-expect.json
+            ${{ runner.temp }}/progress-vector/plan-1.json
+            ${{ runner.temp }}/progress-vector/plan-2.json
           if-no-files-found: error
           overwrite: true
           retention-days: 1

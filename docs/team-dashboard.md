@@ -494,6 +494,9 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 
 ### Share a reviewed issue plan
 
+The [Linux and macOS handoff exercise](maintainers.md) shows how to verify
+a missing revision, a repeated delivery and a withdrawn plan using synthetic data.
+
 **What does the next shift need to pick up?** Use a fresh, dedicated stream
 for one synthetic issue. Both devices need a build with `team-plan`. A normal
 counts grant cannot send or accept plan details. Keep the local grant and

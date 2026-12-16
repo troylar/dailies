@@ -14,9 +14,10 @@ from typing import Callable
 
 import yaml
 
-from dailies import rollouts, team_crypto, vault
+from dailies import rollouts, team, team_crypto, vault
 from dailies.storage import Store
 
+PLAN_FILES = ("plan-grant.yaml", "plan-expect.json", "plan-1.json", "plan-2.json")
 VECTOR_FILES = (
     "grant.yaml",
     "reference.json",
@@ -92,7 +93,7 @@ def publish(root: Path, publisher: Path, public: str, run: Callable[..., str]) -
     run(branch, "add", "APP-1", "Different task")
     alternate = read(branch, "team-send", *authority, *keys, "--folder", str(other), "--issue", "APP-1")
 
-    # Only these six files may leave scratch space for the public vector.
+    # The counts fixture contributes six public files.
     output = root / "vector"
     output.mkdir()
     (output / "grant.yaml").write_bytes(grant.read_bytes())
@@ -103,11 +104,138 @@ def publish(root: Path, publisher: Path, public: str, run: Callable[..., str]) -
     )
 
 
+def publish_plan(root: Path, run: Callable[..., str]) -> None:
+    """Use the disposable fixture's public recipient and publisher signing key."""
+    publisher = root / "plan-publisher.db"
+    out = root / "vector"
+    grant = root / "plan-grant.yaml"
+    folder = root / "plans"
+    folder.mkdir()
+    keys = ["--signing-key", str(root / "publisher.key"), "--recipients", str(root / "recipients.yaml")]
+
+    def read(*args):
+        return json.loads(run(publisher, *args, "--json"))
+
+    run(publisher, "plan", "APP-1", "Issue a receipt", "--project", "Checkout")
+    run(publisher, "add", "APP-1", "Receipt delivery")
+    run(publisher, "add", "APP-1", "Build receipt", "--parent", "1")
+    run(publisher, "add", "APP-1", "Verify payment", "--parent", "1", "--test")
+    run(
+        publisher,
+        "depends",
+        "APP-1",
+        "--add",
+        "dailies:payment",
+        "--task",
+        "3",
+        "--condition",
+        "Local condition",
+    )
+    prepared = read(
+        "team-grant",
+        "prepare",
+        "--project",
+        "Checkout",
+        "--exchange",
+        "pilot",
+        "--plan-issue",
+        "APP-1",
+        *keys,
+        "--expires",
+        (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat(),
+        "--output",
+        str(grant),
+    )
+    (out / "plan-grant.yaml").write_bytes(grant.read_bytes())
+    authority = ["--grant", str(grant)]
+    pins = []
+    for number in (1, 2):
+        if number == 2:
+            run(publisher, "done", "APP-1", "2")
+            run(publisher, "add", "APP-1", "Check printed copy")
+        preview = read("team-plan", "preview", *authority)
+        pins.append(preview["plan"]["pin"])
+        sent = read("team-send", *authority, *keys, "--folder", str(folder), "--plan", preview["confirm"])
+        assert sent["position"] == number
+        body = Path(sent["file"]).read_bytes()
+        assert b"Verify payment" not in body and b"Local condition" not in body
+        (out / f"plan-{number}.json").write_bytes(body)
+    assert pins[0] != pins[1]
+    expected = dict(
+        platform=sys.platform, digest=prepared["digest"], pin=pins[1], plan=team.digest(preview["plan"])
+    )
+    (out / "plan-expect.json").write_text(json.dumps(expected), encoding="utf-8")
+
+
+def verify_plan(
+    root: Path,
+    receiver: Path,
+    vector: Path,
+    run: Callable[..., str],
+    platform: str,
+    check_history: Callable[[], None],
+) -> None:
+    """Reopen the other host's plan at each step. No publisher paths or private keys travel."""
+    expected = json.loads((vector / "plan-expect.json").read_text(encoding="utf-8"))
+    assert expected["platform"] == platform, "Wrong plan publisher platform"
+    grant = root / "reviewed-plan.yaml"
+    grant.write_bytes((vector / "plan-grant.yaml").read_bytes())
+    keys = ["--grant", str(grant), "--recipient-key", str(root / "reader.key")]
+
+    def read(*args):
+        return json.loads(run(receiver, *args, *keys, "--json"))
+
+    matched = read("team-grant", "check", "--expect", expected["digest"])
+    assert matched["status"] == "matched" and matched["plan_issue"] == "APP-1"
+    folder = root / "incoming-plans"
+    folder.mkdir()
+    for step, number in enumerate((2, 1, 1), 1):
+        (folder / f"progress-{step}.json").write_bytes((vector / f"plan-{number}.json").read_bytes())
+        receipt = read("team-receive", "--folder", str(folder))
+        assert (receipt["verified"], receipt["advanced"]) == (step, 2 if step == 2 else 0)
+        view = read("team-plan", "show")
+        check_history()
+        if step == 1:
+            assert view == dict(schema="dailies.team-plan.v1", status="gap")
+            continue
+        assert (view["status"], view["position"], view["epoch"]) == ("received", 2, 1)
+        event, plan = view["event"], view["plan"]
+        assert (event["project"], event["key"], event["done"], event["total"]) == (
+            "Checkout",
+            "APP-1",
+            1,
+            3,
+        )
+        assert plan["pin"] == expected["pin"] and team.digest(plan) == expected["plan"], (
+            "Plan differs from publisher preview"
+        )
+        assert set(plan) == {"title", "pin", "tasks", "requirements"} and plan["title"] == "Issue a receipt"
+        assert plan["requirements"] == [dict(ref="dailies:payment", tasks=[3])]
+        assert plan["tasks"] == [
+            dict(id=1, name="Receipt delivery", parent=0, test=False, status="group", milestone=None),
+            dict(id=2, name="Build receipt", parent=1, test=False, status="done", milestone=None),
+            dict(id=3, name="Verify payment", parent=1, test=True, status="todo", milestone=None),
+            dict(id=4, name="Check printed copy", parent=0, test=False, status="todo", milestone=None),
+        ]
+        assert "Local condition" not in json.dumps(view)
+    # Simulate the operator applying a newer disabled grant locally.
+    disabled = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
+    grant.write_text(json.dumps(disabled), encoding="utf-8")
+    assert read("team-receive", "--folder", str(folder))["status"] == "suspended"
+    assert read("team-plan", "show") == dict(schema="dailies.team-plan.v1", status="suspended")
+    check_history()
+    print(
+        f"Plan {platform} to {sys.platform} verified gap, pin, scoped dependency, duplicate and withdrawal."
+    )
+
+
 def verify(
-    root: Path, receiver: Path, vector: Path, run: Callable[..., str], platform: str
+    root: Path, receiver: Path, vector: Path, run: Callable[..., str], platform: str, *, plans: bool = False
 ) -> Callable[[], None]:
     """Compare the projection after each delivery with an independent expected prefix."""
-    assert {p.name for p in vector.iterdir()} == set(VECTOR_FILES), "Unexpected vector contents"
+    assert {p.name for p in vector.iterdir()} == set(VECTOR_FILES + (PLAN_FILES if plans else ())), (
+        "Unexpected vector contents"
+    )
     prepared = json.loads((vector / "reference.json").read_text(encoding="utf-8"))
     assert prepared["platform"] == platform
     code = prepared["code"]
@@ -340,8 +468,9 @@ def main() -> None:
         artifact = Path(os.environ["RUNNER_TEMP"]) / "progress-vector"
         if sys.argv[1:] == ["publish"]:
             publish(root, root / "publisher.db", public_vector(root), invoke)
+            publish_plan(root, invoke)
             artifact.mkdir()
-            for name in VECTOR_FILES:
+            for name in VECTOR_FILES + PLAN_FILES:
                 (artifact / name).write_bytes((root / "vector" / name).read_bytes())
             return
         assert sys.argv[1:] in ([], ["receive"])
@@ -352,7 +481,8 @@ def main() -> None:
             if sys.argv[1:]:
                 source = {"darwin": "linux", "linux": "darwin"}[sys.platform]
                 public_vector(root)
-                verify(root, receiver, artifact, invoke, source)
+                history = verify(root, receiver, artifact, invoke, source, plans=True)
+                verify_plan(root, receiver, artifact, invoke, source, history)
                 dashboard = root / "launch.vault"
                 invoke(dashboard, "vault-create", str(dashboard))
                 (dashboard_file,) = dashboard.glob("*.cipher")

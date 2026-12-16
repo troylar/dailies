@@ -147,8 +147,10 @@ the folder. Suspension is exercised separately on each host.
 Two separate jobs exchange **public test data** in the encrypted format.
 On macOS and Linux, `python -I tools/installed_progress.py publish` signs a
 new synthetic stream with a fresh disposable publisher key. The one-day
-`progress-<wheel artifact ID>-<OS>` artifact contains four encrypted batches,
-a synthetic grant and the expected comparison and platform. The signing key,
+`progress-<wheel artifact ID>-<OS>` artifact contains ten named files. Four
+count batches travel with a synthetic grant and reference. Two plan batches
+travel with `plan-grant.yaml` and `plan-expect.json`. Anyone can reconstruct
+the test recipient key. Use only public synthetic data. The signing key,
 vault, databases and key files stay on the originating runner.
 
 Each fresh reader downloads the **other** platform’s vector and runs
@@ -156,6 +158,20 @@ Each fresh reader downloads the **other** platform’s vector and runs
 SQLCipher and its native key service. Check both reader logs for
 `passed replay and conflict checks`. Each must reproduce the table above,
 including the conflicting second position and unchanged local history.
+
+In that same vault, each reader receives plan revisions **2, 1, 1**. The
+visible position advances from a gap to 2 and stays at 2 on replay. The
+reader compares the pin and full plan digest with the publisher preview,
+checks the nested tasks and scoped dependency, and excludes the private
+condition. Applying a disabled grant at epoch 2 withdraws the view. The
+local APP-1 history must stay unchanged throughout. Check for both lines.
+
+- `Plan linux to darwin verified gap, pin, scoped dependency, duplicate and withdrawal.`
+- `Plan darwin to linux verified gap, pin, scoped dependency, duplicate and withdrawal.`
+
+These disposable runners exercise file exchange. Production trust, live
+sync providers and protected Windows workspaces remain outside this test.
+
 The same readers open a second disposable vault for a saved dashboard.
 Look for **Pinned and project dashboards counted one upstream task and
 withheld disputed progress.** Revision 1 pins WEB-1. Revision 2 selects
