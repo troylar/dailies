@@ -2,7 +2,7 @@
 
 Use these 111 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev41 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev42 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -209,7 +209,7 @@ dailies users [-h] [--json] [--project PROJECT]
 Plan and track project milestones across features.
 
 ```text
-dailies milestones [-h] {show,watch,export,draft,diff,apply,history} ...
+dailies milestones [-h] {show,watch,export,compare,draft,diff,apply,history} ...
 ```
 
 See [project milestones](milestones.md) for a working YAML example.
@@ -236,6 +236,14 @@ Print editable YAML for the current plan or a specific draft.
 
 ```text
 dailies milestones export [-h] [--demo] [--draft vN] [--json] [PROJECT]
+```
+
+#### dailies milestones compare
+
+Compare task progress with a YAML proposal without saving it.
+
+```text
+dailies milestones compare [-h] [--release ID] --from FILE [--json] PROJECT
 ```
 
 #### dailies milestones draft

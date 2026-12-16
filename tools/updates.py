@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Compare plans": ("Compare release plans", "milestones.md#compare-release-plans"),
         "Archive review": ("Inspect an offline archive", "pilot.md#inspect-an-offline-archive"),
         "Archive holds": ("Review archive holds", "pilot.md#review-archive-holds"),
         "Archive receipts": ("Verify an archive receipt", "pilot.md#verify-an-archive-receipt"),

@@ -495,6 +495,7 @@ Start here
         "show": "Show approved milestones, task IDs and unassigned work",
         "watch": "Follow live project totals and browse milestones",
         "export": "Print editable YAML for the current plan or a specific draft",
+        "compare": "Compare task progress with a YAML proposal without saving it",
         "draft": "Validate and save a proposal without changing the approved plan",
         "diff": "Inspect a proposed revision and task moves",
         "apply": "Approve an exact draft after review",
@@ -525,7 +526,15 @@ Start here
             )
         if operation in ("apply", "diff", "export"):
             op.add_argument("--draft", type=clean, required=operation == "apply", metavar="vN")
-        if operation == "draft":
+        if operation == "compare":
+            op.add_argument(
+                "--release",
+                action="append",
+                type=clean,
+                metavar="ID",
+                help="limit both plans to selected milestone IDs (repeatable)",
+            )
+        if operation in ("draft", "compare"):
             op.add_argument("--from", dest="source", type=clean, required=True, metavar="FILE")
         if operation in ("draft", "apply"):
             op.add_argument(
@@ -1345,7 +1354,7 @@ def main(args):
             and not (opts["source"] or opts["github"] or opts["bitbucket_dc"] or opts["bitbucket_cloud"])
         )
         or (action == "preflight" and not opts.get("source"))
-        or (action == "milestones" and opts["operation"] in ("history", "show"))
+        or (action == "milestones" and opts["operation"] in ("history", "show", "compare"))
         or (action == "policy" and opts["operation"] == "status")
     )
     # An empty installation can still show the onboarding hints. Never create
@@ -1554,6 +1563,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
         operation = opts.pop("operation")
         if operation == "watch":
             return milestone_view.watch(view)
+        if operation == "compare":
+            comparison = view.run("compare", document=load_plan(opts["source"]), releases=opts["release"])
+            milestone_view.comparison(comparison, as_json)
+            return 0
         if operation == "draft":
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""

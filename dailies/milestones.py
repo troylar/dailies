@@ -144,6 +144,62 @@ def totals(items):
     )
 
 
+def compare(
+    project: str, active: int, old: list, proposed: list, leaves: dict, releases: list[str] | None
+) -> dict:
+    """Hold task status fixed while comparing two sets of milestone assignments."""
+    names = [{g["id"]: g["name"] for g in plan} for plan in (old, proposed)]
+    order = list(names[1] | names[0])
+    selected = set(releases or order)
+    require(selected.issubset(order), "Unknown milestone. Choose an ID in the approved or proposed plan.")
+    before, after = assignments(old), assignments(proposed)
+    retired = Counter(before[key] for key in before.keys() - leaves.keys())
+    groups = [defaultdict(list), defaultdict(list)]
+    assigned = [[], []]
+    entered, exited = [], []
+    moved = 0
+    for key, task in leaves.items():
+        source, target = before.get(key), after.get(key)
+        for index, uid in enumerate((source, target)):
+            groups[index][uid].append(task)
+            if uid in selected:
+                assigned[index].append(task)
+        if source in selected and target in selected:
+            moved += int(source != target)
+        elif target in selected:
+            entered.append(task)
+        elif source in selected:
+            exited.append(task)
+
+    def counts(tasks, changed=0):
+        summary = totals(tasks)
+        if changed:
+            summary["percent"] = None
+        return dict(summary, retired=changed)
+
+    return dict(
+        project=project,
+        approved=f"v{active}" if active else None,
+        before=counts(assigned[0], sum(retired[k] for k in selected)),
+        proposed=counts(assigned[1]),
+        entered=counts(entered),
+        exited=counts(exited),
+        moved=moved,
+        unassigned=dict(before=counts(groups[0][None]), proposed=counts(groups[1][None])),
+        milestones=[
+            dict(
+                id=uid,
+                before_name=names[0].get(uid),
+                proposed_name=names[1].get(uid),
+                before=counts(groups[0][uid], retired[uid]),
+                proposed=counts(groups[1][uid]),
+            )
+            for uid in order
+            if uid in selected
+        ],
+    )
+
+
 class FeatureScope(NamedTuple):
     tasks: dict
     today: Counter
@@ -342,7 +398,9 @@ class Project:
             for rev, base, created, author, agent, approved, approver in rows
         ]
 
-    def run(self, operation="show", *, document=None, draft=None, user="", agent="", now=None):
+    def run(
+        self, operation="show", *, document=None, draft=None, user="", agent="", now=None, releases=None
+    ):
         """Pin each proposal to both the approved plan and the project event cursor."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
@@ -380,7 +438,7 @@ class Project:
                     }
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
             latest, _ = self._latest(False)
-            if operation == "draft":
+            if operation in ("draft", "compare"):
                 privacy.screen((self.project, user, agent, document), "milestone draft")
                 goals = validate(document, self.project, leaves)
                 # A handwritten first plan may omit both fields. Exported plans
@@ -394,6 +452,8 @@ class Project:
                         document.get("base") == base,
                         "Missing or stale base. Export the current plan before editing.",
                     )
+                if operation == "compare":
+                    return compare(self.project, active, old, goals, leaves, releases)
                 revision = latest + 1
                 self.db.execute(
                     """INSERT INTO milestone_plans(project,revision,base,plan,created,author,agent)

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev42 · Preview
+
+**Compare release plans** · 2026-12-16
+
+### Compare plans
+
+See approved and proposed progress side by side. Find completed tasks entering scope before you save a draft.
+
+`dailies milestones compare --help`
+
+[Compare release plans](docs/milestones.md#compare-release-plans) · [#434](https://github.com/troylar/dailies/issues/434)
+
 ## 0.5.1.dev41 · Preview
 
 **Review an offline archive** · 2026-12-16

@@ -77,6 +77,36 @@ milestones:
 
 Use a stable lowercase ID starting with a letter. Use letters, digits, underscores and hyphens, up to 64 characters. Give each milestone a unique name. List goals in the order you want to see them. Use `tasks: {}` to outline a future milestone with no tasks.
 
+### Compare release plans
+
+Preview the YAML against the approved assignments before saving anything.
+
+<!-- walkthrough -->
+```sh
+dailies milestones compare Portal --from examples/milestones.yaml
+dailies milestones compare Portal --from examples/milestones.yaml --release profile --json
+```
+
+Before the first approval, the example moves three unassigned tasks into
+two milestones. Filter to **Profile ready** to see just the two tasks entering
+that milestone. The unassigned line always covers the entire project.
+
+**Why did progress change?** Say one of two tasks is done. Adding two tasks
+that were already finished changes the display from 50% to 75%. One task
+remains in either plan. Both columns use the same current task statuses.
+
+Repeat `--release ID` to combine milestones. Without a filter the comparison
+includes every named milestone, including planning buckets. New and removed
+milestones stay visible. Tasks moved between selected milestones count once.
+An empty group or an approved group with retired task references shows a
+dash instead of a percentage. If a task changed since export, refresh the
+plan and review again. Comparison creates no draft and grants no approval.
+
+JSON includes `approved`, `before`, `proposed`, `entered`, `exited`, `moved`,
+`milestones` and project-wide `unassigned` totals. Use `entered.done` to explain
+completed work entering scope. The summary omits individual task notes.
+Use the draft diff below to review exact moves, order and success conditions.
+
 ### Review and apply
 
 <!-- walkthrough -->
