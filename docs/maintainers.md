@@ -20,6 +20,28 @@ The walkthroughs run the installed CLI from temporary directories. Local stand-i
 
 Open `site/index.html` in a browser or use `mkdocs serve` for live previews. The generated site is disposable. Edit Markdown in `docs/` and keep screenshots in `docs/images/`. Register each page in `mkdocs.yml`.
 
+### Check the handbook theme
+
+The offline guide follows the system’s light or dark preference and prints
+on a light background. [Issue #338](https://github.com/troylar/dailies/issues/338)
+covers the handbook, including search results and the compact phone header.
+Screenshots keep their original colors.
+
+After building the site, run the same keyboard and color checks as the
+Windows Edge job. On macOS and Linux install Chromium for Playwright first.
+
+```sh
+python -m pip install playwright==1.57.0
+# On macOS or Linux
+python -m playwright install chromium
+# On all platforms, from the repository root
+python -I tools/handbook.py site
+```
+
+The check opens local files offline at 375 and 1366 pixels, switches themes
+on the same page and verifies contrast for sample text and search results.
+It checks focus after Escape and confirms print stays light.
+
 ## Installed recovery check
 
 Every Ubuntu, macOS and Windows test lane runs the installed CLI against a disposable local SQLite database. After a pause and resume, the check backs up a running task and completes it in the original. It checks that neither the snapshot nor the live database can be overwritten. An empty backup must leave the restore destination unused. Retrying there with the valid backup must show the earlier running task and its five original events with publication paused. The original must still show the completed task with publication available.

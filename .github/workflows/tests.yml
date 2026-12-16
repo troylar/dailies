@@ -270,6 +270,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I "$env:GITHUB_WORKSPACE/tools/installed_dashboard.py"
 
+      - name: Verify offline handbook themes and search in Edge
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -m pip install -r docs-requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m mkdocs build --strict
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I tools/handbook.py site
+
   exchange:
     name: Read all native reports (${{ matrix.os }})
     needs: [package, test, windows]
