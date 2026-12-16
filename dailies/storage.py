@@ -101,6 +101,10 @@ class Store:
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS by_feature ON events(feature,seq)")
 
+        # Keep the latest shift lookup sparse even on large activity histories.
+        self.db.execute("""CREATE INDEX IF NOT EXISTS shift_events ON events(feature,seq)
+                        WHERE instr(event,'"shift"')>0""")
+
         if schema < SCHEMA_VERSION:
             # Upgrade under the writer lock. Keep existing v3 feature projections intact.
             self._upgrade()

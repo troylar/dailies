@@ -52,6 +52,8 @@ Read local discussions with `dailies thread KEY --json`. When asked to post, use
 
 For a title error, read the current event_count with `dailies show KEY --json`. Use `dailies correct KEY --title TITLE --reason WHY --revision N` with optional `--task ID`. Recheck competing changes before retrying. Earlier text remains in history. Never use corrections to remove sensitive data.
 
+Check `dailies inbox --filter needs-you --json` for local handoffs marked `shift: true`. Reading or snoozing never accepts work. Recheck the latest receipt and compare the requested or returned plan before acting.
+
 For an explicit local shift rehearsal, read `shift KEY --json` and preview `handoff KEY` first. Distinguish verification from ownership transfer. Use only the supplied participant label, latest receipt and reviewed plan pin. Stop on drift. Never claim a remote delivery, approval or another person’s acceptance.
 
 Use `permissions FILE PROJECT CHANGE --proposer ID --reviewer ID --json` only for explicit workflow simulations. A match never grants permission to publish, install or activate a file. Treat membership and reviewer names as unverified.

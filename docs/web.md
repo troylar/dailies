@@ -445,6 +445,12 @@ By default keep up to 50 file copies per issue, including earlier revisions, eac
 
 ## Shift receipts
 
+**Inbox → Needs you** shows who needs to act on a local handoff. For example, if Sam asks Maya to verify a fix, Maya sees the request. If Maya asks a question or returns a result, Sam sees the next action. Reassigning replaces the request. Declining, cancelling or acknowledging closes it. Participant labels must match exactly, including case. They are self-reported.
+
+Run `dailies inbox --filter needs-you --user Maya` to check Maya’s local view. In JSON, a handoff has `shift: true` and no task number. Run `dailies shift APP-7` for the current receipt. Reading or snoozing an alert only changes the inbox. It never accepts work, transfers ownership or snoozes a subsequent step.
+
+With the handoff preview enabled, open the alert to compare the sent plan with the current one. **Use current plan** shows the latest scope. **Review sent plan** returns to the latest request or returned result. If the plan changed, ask for a refreshed request or result before proceeding. Without the preview the link opens the issue. Old links always resolve against current local history. The link contains only the view, issue key and handoff flag.
+
 Rehearse handing work from one shift to the next on **one local database**. With `DAILIES_CONTINUITY=1 dailies web`, open **Preview handoff → Current local shift history** after the first request. The history shows the latest 20 receipts. The shareable plan text omits the local journal.
 
 Suppose Sam needs Maya to verify a fix. Use a disposable issue created with `--user Sam`. Review the plan first. Replace PIN with the reviewed pin and R1, R2 and so on with the latest receipt printed by the previous command.

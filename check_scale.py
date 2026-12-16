@@ -14,6 +14,7 @@ from dailies import (
     decisions,
     display,
     handoff,
+    inbox,
     readiness,
     recovery,
     web,
@@ -134,6 +135,10 @@ def exercise():
             assert len(all_rows) == 1000 and sum(r["total"] for r in all_rows.values()) == 100000
             assert sum(r["done"] for r in all_rows.values()) == 90000
             print("Read 1000 summaries", round((time.perf_counter() - start) * 1000, 2), "ms")
+            start = time.perf_counter()
+            page = inbox.query(store.db, "Scale", int(time.time()), "needs-you")
+            assert not page["items"]
+            print("Check personal inbox", round((time.perf_counter() - start) * 1000, 2), "ms")
             limited = {}
             store.refresh(limited, projects=["Project-0"])
             assert len(limited) == 50

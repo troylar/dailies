@@ -62,6 +62,96 @@ class Shift(unittest.TestCase):
             self.pin(),
         )
 
+    def alerts(self, viewer):
+        with patch.dict(os.environ, DAILIES_USER=viewer), redirect_stdout(io.StringIO()) as output:
+            cli.main(["inbox", "--filter", "needs-you", "--json"])
+            items = json.loads(output.getvalue())["items"]
+            self.assertEqual(
+                items, web.view(self.path, "view=inbox&filter=needs-you", None, False)[2]["items"]
+            )
+            return items
+
+    def test_inbox_routes_current_action_only(self):
+        from dailies import inbox
+
+        first = self.request()
+        (request,) = self.alerts("Maya")
+        self.assertEqual(request["link"], "#view=work&issue=A&shift=1")
+        self.assertIn("verification", request["subject"])
+        self.assertEqual(request["author"], "Sam")
+        self.assertIsNone(request["task"])
+        for hidden in ("Check cart", first["pin"], first["receipt"]):
+            self.assertNotIn(hidden, str(request))
+        self.assertFalse(self.alerts("Sam"))
+        self.assertFalse(self.alerts("maya"))
+        read = dict(op="read", id=request["id"])
+        inbox.update(self.store.db, "Maya", 10, read)
+        self.assertTrue(self.alerts("Maya")[0]["read"])
+        seen = self.step("receive", "Maya", first)
+        self.assertFalse(self.alerts("Maya")[0]["read"])
+        with self.assertRaisesRegex(Error, "no longer current"):
+            inbox.update(self.store.db, "Maya", 11, read)
+        question = self.step("clarify", "Maya", seen, "--message", "Which commit?")
+        self.assertFalse(self.alerts("Maya"))
+        self.assertIn("question", self.alerts("Sam")[0]["subject"])
+        other = self.step(
+            "reassign",
+            "Sam",
+            question,
+            "--to",
+            "Ren",
+            "--pin",
+            self.pin(),
+            "--message",
+            "Check the release",
+        )
+        self.assertFalse(self.alerts("Sam"))
+        self.assertEqual(self.alerts("Ren")[0]["author"], "Sam")
+        seen = self.step("receive", "Ren", other)
+        accepted = self.step("accept", "Ren", seen, "--pin", self.pin())
+        self.assertIn("Return", self.alerts("Ren")[0]["subject"])
+        self.write("add", name="Release notes")
+        back = self.step("return", "Ren", accepted, "--pin", self.pin(), "--message", "Review complete")
+        self.assertFalse(self.alerts("Ren"))
+        report = web.view(self.path, "view=handoff&key=A&shift=1", None, False)[2]
+        self.assertEqual(report["pin"], back["return_pin"])
+        self.assertEqual(report["shift_next"], "Sam")
+        self.assertEqual(self.alerts("Sam")[0]["author"], "Ren")
+        self.step("ack", "Sam", back, "--pin", self.pin())
+        self.assertFalse(self.alerts("Sam"))
+        self.assertFalse(self.alerts("Ren"))
+
+    def test_snooze_does_not_receive_or_hide_an_unrelated_wait(self):
+        from dailies import inbox
+
+        self.write("add", name="Review")
+        self.write("wait", id=1, on="Maya", detail="Read the docs")
+        first = self.request()
+        with redirect_stdout(io.StringIO()) as out:
+            cli.main(["inbox", "--user", "Maya", "--filter", "needs-you"])
+        self.assertIn("dailies shift A", out.getvalue())
+        items = self.alerts("Maya")
+        self.assertEqual(len(items), 2)
+        uid = next(item["id"] for item in items if item.get("shift"))
+        inbox.update(self.store.db, "Maya", 10, dict(op="snooze", id=uid))
+        self.assertEqual(inbox.query(self.store.db, "Maya", 11, "snoozed")["items"][0]["id"], uid)
+        self.step("decline", "Maya", first)
+        (wait,) = self.alerts("Maya")
+        self.assertEqual(wait["task"], 1)
+        self.assertIsNone(web.view(self.path, "view=handoff&key=A&shift=1", None, False)[2]["shift_next"])
+
+    def test_transfer_alert_and_review_drift(self):
+        first = self.request("transfer")
+        self.store.db.execute("DROP INDEX IF EXISTS shift_events")
+        self.assertIn("transfer", self.alerts("Maya")[0]["subject"])
+        self.write("add", name="New work")
+        report = web.view(self.path, "view=handoff&key=A&shift=1", None, False)[2]
+        self.assertTrue(report["outdated"])
+        self.assertEqual(report["pin"], first["pin"])
+        self.step("cancel", "Sam", first)
+        self.assertFalse(self.alerts("Maya"))
+        self.assertFalse(web.view(self.path, "view=handoff&key=A&shift=1", None, False)[2]["outdated"])
+
     def test_verification(self):
         self.assertIn("No shift", self.command())
         first = self.request()

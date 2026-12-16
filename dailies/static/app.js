@@ -725,7 +725,7 @@ function openInbox() {
         ${report.items.map(item=>`<article>
           <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
           <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
-          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.message?"Open reply":"Task #"+item.task}</small>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
           ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
         </article>`).join("")||"<p>No items in this view.</p>"}
         <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
@@ -1129,16 +1129,19 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
-function previewPlan(key) {
+function previewPlan(key, fromShift=false) {
   const dialog = document.createElement("dialog");
   dialog.id = "plan-draft";
   dialog.setAttribute("aria-labelledby", "draft-title");
   dialog.innerHTML = `<button class="text-action" id="close-plan">Close</button>
-    <h2 id="draft-title">Local handoff draft</h2>
-    <p>Review names before sharing. Notes, session text and custom fields are omitted. No message is sent.</p>
+    <h2 id="draft-title">${fromShift ? "Handoff review" : "Local handoff draft"}</h2>
+    <p>${fromShift ? esc(key) + " · Local only. Reviewing this plan leaves ownership unchanged." :
+      "Review names before sharing. Notes, session text and custom fields are omitted. No message is sent."}</p>
+    <section id="shift-action" hidden></section>
     <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
     <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
     <div><button class="text-action" id="compare-plan">Compare pin</button>
+    ${fromShift ? '<button class="text-action" id="sent-plan">Review sent plan</button>' : ''}
     <button class="text-action" id="latest-plan">Use current plan</button></div>
     <p role="status"></p><pre></pre>`;
   document.body.append(dialog);
@@ -1146,15 +1149,17 @@ function previewPlan(key) {
   const message = dialog.querySelector("[role=status]");
   const plan = dialog.querySelector("#plan-draft > pre");
   const shift = dialog.querySelector("#local-shift");
+  const action = dialog.querySelector("#shift-action");
   let job;
-  async function read(value) {
+  async function read(value, reviewShift=false) {
     job?.abort();
     const request = new AbortController();
     job = request;
-    shift.hidden=true;
+    action.hidden=shift.hidden=true;
     shift.querySelector("pre").textContent="";
     const params = new URLSearchParams({view:"handoff",key});
     if (value) params.set("pin",value);
+    if (reviewShift) params.set("shift","1");
     plan.textContent = "";
     message.textContent = "Reading local plan…";
     try {
@@ -1165,6 +1170,13 @@ function previewPlan(key) {
       const state = preview.shift?.current;
       shift.hidden = !state;
       if (state) {
+        if (fromShift) {
+          const text = state.message || state.next_action;
+          action.innerHTML=`<strong>${esc(preview.shift_action)}</strong>
+            ${preview.shift_next ? `<p>${esc(text)}</p><small>Next · ${esc(preview.shift_next)} · </small>` : " "}
+            <small>Owner · ${esc(state.owner)}</small>`;
+          action.hidden=false;
+        }
         shift.querySelector("pre").textContent = [
           "Local labels · no message sent",
           "Accountable owner · " + state.owner,
@@ -1181,18 +1193,23 @@ function previewPlan(key) {
       if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
     }
   }
-  dialog.onclose = () => { job?.abort(); dialog.remove(); };
+  dialog.onclose = () => {
+    job?.abort();
+    dialog.remove();
+    if (fromShift) document.querySelector("#preview-plan")?.focus();
+  };
   dialog.querySelector("#close-plan").onclick = () => dialog.close();
   dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  if (fromShift) dialog.querySelector("#sent-plan").onclick = () => read("",true);
   dialog.querySelector("#latest-plan").onclick = () => read("");
   pin.oninput = () => {
     job?.abort();
     plan.textContent = "";
-    shift.hidden=true;
+    action.hidden=shift.hidden=true;
     message.textContent = "Compare this pin to load its plan.";
   };
   dialog.showModal();
-  read("");
+  read("",fromShift);
 }
 function resumeBrief(r) {
   if (!r) return "";
@@ -3223,7 +3240,8 @@ load().then(()=>{
     row?.focus();
     row?.scrollIntoView({block:"center"});
   }
-  if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
+  if(route.get("shift")==="1" && data?.issue?.handoffPreview && route.get("issue")===data.issue.key) previewPlan(data.issue.key,true);
+  else if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
   setInterval(checkInbox, 30000);

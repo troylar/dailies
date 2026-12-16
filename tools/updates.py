@@ -41,6 +41,7 @@ def updates(handbook):
         "Approval simulation": ("Try team rules", "rollouts.md#simulate-permissions"),
         "Local attachments": ("Attach evidence", "web.md#local-attachments"),
         "Issue context": ("Explain an issue", "web.md#issue-context"),
+        "Shift inbox": ("Review a handoff", "web.md#shift-receipts"),
         "Shift receipts": ("Record a local handoff", "web.md#shift-receipts"),
         "Issue dependencies": ("Track dependencies", "hierarchy.md#dependencies"),
         "Storage trends": ("Track daily growth", "recovery.md#daily-growth"),

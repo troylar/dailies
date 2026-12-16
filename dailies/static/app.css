@@ -2014,6 +2014,8 @@ body:has(#releases[open]) { overflow: hidden; }
 .request-preview { display:block; margin:5px 0; overflow-wrap:anywhere; }
 
 #plan-draft { width:min(640px,94vw); max-height:85dvh; }
+#shift-action { overflow-wrap:anywhere; margin:16px 0; padding:12px 16px; background:var(--surface); border-left:3px solid currentColor; }
+#shift-action p { margin:4px 0; }
 #plan-draft input { display:block; background:var(--field); border:1px solid var(--field-border); border-radius:6px; padding:10px; width:100%; font:13px monospace; margin-block:6px; }
 #plan-draft pre, #plan-draft [role="status"] { white-space:pre-wrap; overflow-wrap:anywhere; }
 #plan-draft pre { background:var(--surface); padding:16px; line-height:1.7; }

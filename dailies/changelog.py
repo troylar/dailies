@@ -44,6 +44,7 @@ RELEASES = [
             "Approval simulation": 155,
             "Local attachments": 154,
             "Issue context": 153,
+            "Shift inbox": 289,
             "Shift receipts": 152,
             "Issue dependencies": 150,
             "Storage trends": 148,
@@ -231,6 +232,11 @@ RELEASES = [
                 "Issue context",
                 "Explain why an issue matters above its chart. Description edits and routine check-ins preserve recent work order and idle reminders in the CLI and dashboard.",
                 "dailies describe APP-7 'Let the next shift verify a fix while the sender keeps ownership.'",
+            ),
+            (
+                "Shift inbox",
+                "Find local handoffs in Needs you. Review the requested plan and see who acts next without changing ownership.",
+                "dailies inbox --filter needs-you",
             ),
             (
                 "Shift receipts",

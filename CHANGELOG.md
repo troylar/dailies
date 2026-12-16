@@ -216,6 +216,14 @@ Explain why an issue matters above its chart. Description edits and routine chec
 
 [Explain an issue](docs/web.md#issue-context) · [#153](https://github.com/troylar/dailies/issues/153)
 
+### Shift inbox
+
+Find local handoffs in Needs you. Review the requested plan and see who acts next without changing ownership.
+
+`dailies inbox --filter needs-you`
+
+[Review a handoff](docs/web.md#shift-receipts) · [#289](https://github.com/troylar/dailies/issues/289)
+
 ### Shift receipts
 
 Record a verification request or ownership transfer on one device. Check the reviewed plan before accepting work and keep a receipt for each step.
