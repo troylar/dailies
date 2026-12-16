@@ -16,6 +16,10 @@ Choose a coding assistant. Give it one small task. Watch the task appear in Dail
 
 Check the skill and hooks separately. A ready hook can coexist with a missing or outdated skill. A passing file check does not establish that a client loaded the file. Claude Code setup does not configure Claude Desktop Projects.
 
+For [local handoffs](web.md#shift-receipts), use `dailies shift KEY --json` to check
+who acts next. A receipt starts a new action even when the person stays the same.
+Report elapsed time separately from work time and never infer acceptance from a read.
+
 ## Match skills and plugins to the CLI
 
 Check home and project installations separately. A project copy can take precedence over the one in your home directory. Several early previews shared a version number, so Dailies checks file contents too.

@@ -473,6 +473,21 @@ By default keep up to 50 file copies per issue, including earlier revisions, eac
 
 ## Shift receipts
 
+**Action open** in the inbox starts at the latest receipt. **Handoff elapsed** in
+the local shift history starts at the original request. For example, if Sam asks
+at noon and Maya records receipt at 1 pm, at 1:15 pm Maya has had 15 minutes to
+decide and the handoff has taken 1 hour 15 minutes. Reassignment starts a new
+action. Reading and snoozing leave both clocks alone.
+
+Reopen the view for a fresh snapshot. These are elapsed times, never measured
+effort. After acknowledgment, decline or cancellation only the final total
+remains. A future start shows as unknown until the clock catches up.
+`dailies shift APP-7 --json` adds `elapsed_seconds`, `action_seconds`,
+`next_actor` and `prompt` when a receipt exists. A closed shift has a null actor
+and action age. Inbox handoff rows include only the action age in whole seconds
+alongside the existing metadata.
+
+
 **Inbox → Needs you** shows who needs to act on a local handoff. For example, if Sam asks Maya to verify a fix, Maya sees the request. If Maya asks a question or returns a result, Sam sees the next action. Reassigning replaces the request. Declining, cancelling or acknowledging closes it. Participant labels must match exactly, including case. They are self-reported.
 
 Run `dailies inbox --filter needs-you --user Maya` to check Maya’s local view. In JSON, a handoff has `shift: true` and no task number. Run `dailies shift APP-7` for the current receipt. Reading or snoozing an alert only changes the inbox. It never accepts work, transfers ownership or snoozes a subsequent step.

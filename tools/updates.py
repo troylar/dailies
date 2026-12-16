@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Handoff timing": ("Shift receipts", "web.md#shift-receipts"),
         "Downstream requirements": ("Trace a dependency", "hierarchy.md#trace-a-dependency"),
         "Bitbucket Cloud refresh": (
             "Refresh one Bitbucket Cloud pull request",

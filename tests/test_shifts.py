@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -62,7 +63,41 @@ class Shift(unittest.TestCase):
             self.pin(),
         )
 
+    def test_handoff_clocks(self):
+        now = time.time() + 60
+        with patch("time.time", return_value=now) as clock:
+            first = self.request()
+            self.assertEqual(self.alerts("Maya")[0]["action_seconds"], 0)
+            clock.return_value -= 1
+            self.assertIsNone(self.alerts("Maya")[0]["action_seconds"])
+            self.assertIn("Action open unknown", self.command())
+            clock.return_value = now + 3600
+            seen = self.step("receive", "Maya", first)
+            clock.return_value += 900
+            status = json.loads(self.command("--json"))
+            self.assertEqual(status, web.view(self.path, "view=handoff&key=A", None, False)[2]["shift"])
+            self.assertEqual(status["elapsed_seconds"], 4500)
+            self.assertEqual(status["action_seconds"], 900)
+            self.assertEqual(status["next_actor"], "Maya")
+            self.assertEqual(self.alerts("Maya")[0]["action_seconds"], 900)
+            with patch.dict(os.environ, DAILIES_USER="Maya"), redirect_stdout(io.StringIO()) as out:
+                cli.main(["inbox"])
+            self.assertIn("Action open 15m", out.getvalue())
+            clock.return_value += 900
+            self.step("decline", "Maya", seen)
+            clock.return_value += 86400
+            closed = json.loads(self.command("--json"))
+            self.assertEqual(closed["elapsed_seconds"], 5400)
+            self.assertIsNone(closed["next_actor"])
+            self.assertIsNone(closed["action_seconds"])
+            self.assertNotIn("Action open", self.command())
+            self.assertNotIn("elapsed_seconds", closed["current"])
+
     def alerts(self, viewer):
+        with patch("time.time", return_value=time.time()):
+            return self.read_alerts(viewer)
+
+    def read_alerts(self, viewer):
         with patch.dict(os.environ, DAILIES_USER=viewer), redirect_stdout(io.StringIO()) as output:
             cli.main(["inbox", "--filter", "needs-you", "--json"])
             items = json.loads(output.getvalue())["items"]

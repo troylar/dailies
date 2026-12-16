@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev15",
+        date="2026-12-16",
+        status="Preview",
+        title="See how long a handoff has taken",
+        issues={"Handoff timing": 368},
+        changes=[
+            (
+                "Handoff timing",
+                "See how long the current action has been open and when the whole handoff finished.",
+                "dailies shift --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev14",
         date="2026-12-16",
         status="Preview",

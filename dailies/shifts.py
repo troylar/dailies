@@ -1,10 +1,11 @@
 """Local shift journal. Names record claims, not authenticated identities."""
 
 import json
+import time
 import uuid
 
 from . import handoff
-from .display import clock
+from .display import clock, duration
 from .tracker import require
 
 TOPIC = "dailies.shift.v1"
@@ -63,6 +64,27 @@ def status(feature):
     require(feature.key, "Unknown issue.")
     history = journal(feature)
     return dict(current=history[-1] if history else None, history=history[-20:], total=len(history))
+
+
+def elapsed(start, end):
+    return int(end - start) if end >= start else None
+
+
+def timing(state, now):
+    """Return a snapshot without adding moving fields to the receipt journal."""
+    if not state:
+        return {}
+    closed = state["operation"] in ENDING
+    return dict(
+        elapsed_seconds=elapsed(state["requested"], state["at"] if closed else now),
+        action_seconds=None if closed else elapsed(state["at"], now),
+        next_actor=next_actor(state["operation"], state["sender"], state["recipient"]),
+        prompt=prompt(state["operation"], state["mode"]),
+    )
+
+
+def age(seconds):
+    return duration(seconds) if seconds is not None else "unknown"
 
 
 def transition(
@@ -134,6 +156,7 @@ def command(store, key, actor, user, as_json, **opts):
     else:
         entry = store.write(key, "shift", actor, user=user, operation=operation, **opts)[0]["payload"]
         result = {"current": entry}
+    result.update(timing(result["current"], time.time()))
     if as_json:
         print(json.dumps(result))
         return
@@ -142,11 +165,15 @@ def command(store, key, actor, user, as_json, **opts):
         print("No shift recorded.")
         return
     print(f"Local {state['mode']} · {state['operation']} · accountable owner {state['owner']}")
-    print(f"{state['sender']} → {state['recipient']} · {state['next_action']}")
+    print(f"{state['sender']} → {state['recipient']} · Handoff elapsed {age(result['elapsed_seconds'])}")
+    print(result["prompt"])
+    if result["next_actor"]:
+        print(f"Next · {result['next_actor']} · Action open {age(result['action_seconds'])}")
+        print(state["message"] or state["next_action"])
     if operation == "status":
         for item in result["history"]:
             print(
-                clock(item["at"], "%Y-%m-%d %H:%M:%S"),
+                clock(item["at"], "%Y-%m-%d %H:%M:%S %z"),
                 item["by"],
                 item["operation"],
                 item["message"] or "",

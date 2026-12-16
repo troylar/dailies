@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev15 · Preview
+
+**See how long a handoff has taken** · 2026-12-16
+
+### Handoff timing
+
+See how long the current action has been open and when the whole handoff finished.
+
+`dailies shift --help`
+
+[Shift receipts](web.md#shift-receipts) · [#368](https://github.com/troylar/dailies/issues/368)
+
 ## 0.5.1.dev14 · Preview
 
 **See what downstream teams need** · 2026-12-16

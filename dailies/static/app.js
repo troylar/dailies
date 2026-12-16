@@ -725,7 +725,7 @@ function openInbox() {
         ${report.items.map(item=>`<article>
           <small><b>${item.category==="needs-you"?"Needs you":"Following"}</b> · ${esc(item.key)} · ${item.until?"Snoozed until "+esc(item.local_until):item.read?"Read":"Unread"}</small>
           <a href="${esc(item.link)}">${esc(item.subject||"Open request")}</a>
-          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
+          <small>${esc(item.author)} · ${esc(item.local_at)} · ${item.shift?"Action open "+esc(shiftAge(item.action_seconds))+" · "+(report.handoffPreview?"Local handoff":"Open issue · dailies shift "+esc(item.key)):item.message?"Open reply":"Task #"+item.task}</small>
           ${data.editable?control(item.read?"unread":"read",item.id,item.read?"Mark unread":"Mark read")+control(item.until?"unread":"snooze",item.id,item.until?"Wake now":"Snooze 1 hour"):""}
         </article>`).join("")||"<p>No items in this view.</p>"}
         <div class="pager">${page>1?'<button data-move="-1">Previous</button>':""}
@@ -1170,19 +1170,22 @@ function previewPlan(key, fromShift=false) {
       const state = preview.shift?.current;
       shift.hidden = !state;
       if (state) {
+        const elapsed = "Handoff elapsed " + shiftAge(preview.shift.elapsed_seconds);
+        const pending = preview.shift_next
+          ? "Next · " + preview.shift_next + " · Action open " + shiftAge(preview.shift.action_seconds) : "";
         if (fromShift) {
           const text = state.message || state.next_action;
           action.innerHTML=`<strong>${esc(preview.shift_action)}</strong>
-            ${preview.shift_next ? `<p>${esc(text)}</p><small>Next · ${esc(preview.shift_next)} · </small>` : " "}
-            <small>Owner · ${esc(state.owner)}</small>`;
+            ${preview.shift_next ? `<p>${esc(text)}</p><small>${esc(pending)}</small><br>` : " "}
+            <small>Owner · ${esc(state.owner)} · ${esc(elapsed)}</small>`;
           action.hidden=false;
         }
         shift.querySelector("pre").textContent = [
           "Local labels · no message sent",
           "Accountable owner · " + state.owner,
           state.sender + " → " + state.recipient + " · " + state.mode,
-          "Next action · " + state.next_action,
-          ...preview.shift.history.map(item => stamp(item.at).toLocaleString() + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
+          elapsed, preview.shift_action, ...(pending ? [pending] : []),
+          ...preview.shift.history.map(item => stamp(item.at).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"long"}) + " · " + item.by + " · " + item.operation + (item.message ? " · " + item.message : "") + "\nReceipt " + item.receipt)
         ].join("\n");
       }
       pin.value = preview.pin;
@@ -1337,6 +1340,9 @@ function statusMark(status) {
 const when = (at) => stamp(at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit"});
 const instant = (at) => '<time title="'+esc(stamp(at).toLocaleString())+'">'+esc(when(at))+'</time>';
 const liveMark = '<i class="live-ring" role="img" aria-label="Running"></i>';
+function shiftAge(seconds) {
+  return Number.isFinite(seconds) ? timerText(seconds) : "unknown";
+}
 function timerText(n) {
   if (n > 0 && n < 1) return "<1s";
   const sec = Math.max(0, Math.floor(n));

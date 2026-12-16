@@ -366,6 +366,7 @@ def view(
             shift = shifts.status(store.read(key))
             pin = params.get("pin")
             state = shift["current"]
+            shift.update(shifts.timing(state, now))
             if params.get("shift") == "1" and state and state["operation"] not in shifts.ENDING:
                 pin = state.get("return_pin", state["request_pin"])
             report = handoff.preview(store, key, pin)
@@ -374,10 +375,8 @@ def view(
                 "",
                 dict(
                     shift=shift,
-                    shift_next=shifts.next_actor(state["operation"], state["sender"], state["recipient"])
-                    if state
-                    else None,
-                    shift_action=shifts.prompt(state["operation"], state["mode"]) if state else None,
+                    shift_next=shift.get("next_actor"),
+                    shift_action=shift.get("prompt"),
                     pin=report["pin"],
                     text=handoff.render(report),
                     comparison=handoff.comparison(report),
