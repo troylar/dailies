@@ -161,7 +161,13 @@ def check_work_browser(page):
     expect(heading).to_be_focused()
     page.evaluate("() => load(true)")
     expect(heading).to_be_focused()
-    for opener in (heading, page.locator("#copy")):
+    for opener in (
+        heading,
+        page.locator("#copy"),
+        page.locator('[data-tab="Tasks"]'),
+        page.locator('[data-action="start"][data-task="1"]'),
+        page.locator('[data-action="start"][data-task="2"]'),
+    ):
         opener.press("/")
         expect(search).to_be_focused()
         page.evaluate("() => load(true)")

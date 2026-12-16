@@ -2847,6 +2847,19 @@ document.addEventListener("change", async (event) => {
 const compactBrowser = matchMedia("(max-width: 970px)");
 const workBrowser = $("#sidebar");
 let browserOpener = null;
+// The detail pane is replaced during polling. Only restore a unique match
+// in the original scope, never a different task at the same list position.
+function refreshedOpener(element) {
+  if (element.id) return document.getElementById(element.id);
+  const identity = Object.entries(element.dataset);
+  const href = element.getAttribute("href");
+  if (!identity.length && !href) return null;
+  const matches = [...$("#detail").querySelectorAll("button,a[href],summary,input,select")]
+    .filter(candidate => candidate.tagName === element.tagName &&
+      candidate.getAttribute("href") === href &&
+      identity.every(([key, value]) => candidate.dataset[key] === value));
+  return matches.length === 1 ? matches[0] : null;
+}
 function drawer(open) {
   const menu = $("#menu");
   const wasOpen = document.body.classList.contains("browse");
@@ -2872,7 +2885,7 @@ function drawer(open) {
       const {element, scope, heading} = browserOpener;
       let opener = element;
       if (!element.isConnected && scope && scope === taskViewKey()) {
-        opener = heading ? $("#detail h1") : document.getElementById(element.id);
+        opener = heading ? $("#detail h1") : refreshedOpener(element);
         if (heading && opener) opener.tabIndex = -1;
       }
       opener?.focus({preventScroll:true});
