@@ -6,7 +6,8 @@ import sys
 from dataclasses import dataclass
 
 from . import privacy, sharing, subscriptions, withdrawals
-from .tracker import require
+from .display import clock
+from .tracker import Error, require
 
 SCHEMA = "dailies.writer.v1"
 PREFIX = "writer.v1:"
@@ -19,6 +20,12 @@ def register(sub, clean):
     listing = commands.add_parser("list", help="Inspect 50 writers in name order")
     listing.add_argument("--after", type=clean, help="continue after this writer")
     listing.add_argument("--json", action="store_true")
+    audit = commands.add_parser("receipts", help="Check local notes without resending their text")
+    audit.add_argument("name", type=clean)
+    select = audit.add_mutually_exclusive_group()
+    select.add_argument("--request", type=clean, help="look up one request ID")
+    select.add_argument("--after", type=int, help="continue after a recorded revision")
+    audit.add_argument("--json", action="store_true")
     for op, label in (
         ("create", "Allow one local writer for 1–1440 minutes"),
         ("status", "Read scope, revision and remaining allowance"),
@@ -123,6 +130,116 @@ def summary(db, item: dict, now: float, restore: str | None) -> dict:
     )
 
 
+RECEIPTS = "dailies.writer-receipts.v1"
+INVALID = "Writer receipts do not match local history. Stop and review the workspace."
+PAGE = 25
+
+
+def history_keys(db, item: dict) -> list:
+    """One indexed range for a writer. A grant never accepts more than 120 notes."""
+    prefix = f"writer-receipt.v1:{item['name']}:"
+    rows = db.execute(
+        "SELECT key FROM metadata WHERE key>? AND key<? LIMIT ?", (prefix, prefix[:-1] + ";", MAX_NOTES + 1)
+    ).fetchall()
+    require(len(rows) == item["count"] and len(rows) <= MAX_NOTES, INVALID)
+    return [key[len(prefix) :] for (key,) in rows]
+
+
+def verified(db, item: dict, request: str) -> tuple[dict, dict]:
+    """Verify the stored receipt and its original note without returning arbitrary metadata."""
+    identifier(request)
+    key = f"writer-receipt.v1:{item['name']}:{request}"
+    try:
+        receipt = json.loads(db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0])
+        seq = receipt["revision"]
+        require(type(seq) is int and 0 < seq < 2**63, INVALID)
+        row = db.execute(
+            "SELECT event FROM events WHERE seq=? AND feature=?", (seq, item["feature"])
+        ).fetchone()
+        require(row, INVALID)
+        event = json.loads(row[0])
+        require(
+            event["kind"] == "note"
+            and event["actor"] == "writer/" + item["name"]
+            and type(event["at"]) in (float, int)
+            and item["created"] <= event["at"] < item["expires"],
+            INVALID,
+        )
+        previous = db.execute(
+            "SELECT max(seq) FROM events WHERE feature=? AND seq<?", (item["feature"], seq)
+        ).fetchone()[0]
+        expected = dict(
+            schema=SCHEMA,
+            name=item["name"],
+            project=item["project"],
+            feature=item["feature"],
+            request=request,
+            previous=previous,
+            revision=seq,
+            note=withdrawals.identity(withdrawals.source(db), seq, item["feature"], event),
+            at=event["at"],
+        )
+        require(previous is not None and type(receipt["previous"]) is int and receipt == expected, INVALID)
+        return expected, event
+    except (KeyError, TypeError, json.JSONDecodeError, RecursionError):
+        raise Error(INVALID) from None
+
+
+def checked_history(db, item: dict) -> dict[str, tuple[dict, dict]]:
+    """Use the same bounded evidence for inspection, retries and new writes."""
+    history = {rid: verified(db, item, rid) for rid in history_keys(db, item)}
+    require(len({receipt["revision"] for receipt, _ in history.values()}) == len(history), INVALID)
+    return history
+
+
+def receipts(store, name: str, request: str | None, after: int | None) -> dict:
+    """Read one consistent local snapshot. Inspection never renews a grant."""
+    if request is not None:
+        identifier(request)
+    require(after is None or after >= 0, "Use a non-negative revision.")
+    with store.db as db:
+        db.execute("BEGIN")
+        item = load(db, name)
+        require(item, "Unknown writer.")
+        require(
+            item["name"] == name and revision(db, item["project"], item["feature"]) is not None, INVALID
+        )
+        status = summary(db, item, store.clock(), subscriptions.restore_id(db))
+        entries = []
+        for record, event in checked_history(db, item).values():
+            entries.append(dict(record, state="withdrawn" if event.get("withdrawn") else "recorded"))
+        entries.sort(key=lambda r: r["revision"])
+        matches = [
+            r
+            for r in entries
+            if (request is None or r["request"] == request) and r["revision"] > (after or 0)
+        ]
+        return dict(
+            schema=RECEIPTS,
+            name=name,
+            feature=item["feature"],
+            project=item["project"],
+            status=status["status"],
+            paused=status["paused"],
+            items=matches[:PAGE],
+            next_after=matches[PAGE - 1]["revision"] if len(matches) > PAGE else None,
+        )
+
+
+def display_receipts(result: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result))
+        return
+    print(result["name"], "·", result["status"], "·", result["project"], "·", result["feature"])
+    if not result["items"]:
+        print("No matching receipt in this local history.")
+    for row in result["items"]:
+        print(row["request"], "·", row["state"], "· revision", row["revision"])
+        print("  ", clock(row["at"], "%Y-%m-%d %H:%M:%S"), "· Note", row["note"])
+    if result["next_after"] is not None:
+        print("Continue with --after", result["next_after"])
+
+
 @dataclass(frozen=True)
 class Request:
     name: str
@@ -150,24 +267,15 @@ class Request:
         )
         latest = revision(db, self.project, self.feature)
         require(latest is not None, "Writer target unavailable.")
-        row = db.execute("SELECT value FROM metadata WHERE key=?", (self.key,)).fetchone()
-        if row:
-            receipt = json.loads(row[0])
-            # Compare the original event rather than retaining note text or a digest after withdrawal.
-            event = db.execute(
-                "SELECT event FROM events WHERE seq=? AND feature=?", (receipt["revision"], self.feature)
-            ).fetchone()
-            original = json.loads(event[0]) if event else {}
+        require(item["name"] == self.name, INVALID)
+        history = checked_history(db, item)
+        if self.request in history:
+            receipt, original = history[self.request]
             require(
-                original
-                and not original.get("withdrawn")
+                not original.get("withdrawn")
                 and receipt["previous"] == self.revision
-                and original["detail"] == data["detail"]
-                and bool(original.get("check_in")) == data["check_in"]
-                and withdrawals.identity(
-                    withdrawals.source(db), receipt["revision"], self.feature, original
-                )
-                == receipt["note"],
+                and original.get("detail") == data["detail"]
+                and bool(original.get("check_in")) == data["check_in"],
                 "Request ID already used or note withdrawn.",
             )
             return receipt
@@ -219,6 +327,8 @@ def command(store, operator: str, as_json: bool, operation: str, name: str = "",
     identifier(name)
     require(operator.isprintable() and len(operator) <= 128, "Use a short operator label.")
     privacy.screen((operator, name, opts), "writer")
+    if operation == "receipts":
+        return display_receipts(receipts(store, name, **opts), as_json)
     if operation == "note":
         identifier(opts["request"])
         detail = sys.stdin.read(2002).removesuffix("\n")

@@ -195,3 +195,105 @@ class Writers(unittest.TestCase):
         self.assertTrue(all(value == results[0] for value in results))
         self.assertEqual(self.store.latest_sequence(), 3)
         self.assertEqual(self.status()["count"], 1)
+
+    def test_inspect_without_resubmission(self):
+        audit = ("writer", "receipts", "build")
+        with self.assertRaisesRegex(Error, "Unknown"):
+            self.call(*audit)
+        self.create()
+        self.assertIn("No matching", self.cli(*audit))
+        with self.assertRaisesRegex(Error, "non-negative"):
+            self.cli(*audit, "--after", "-1")
+        first = self.call(*self.args, text="Private handoff")
+        self.call("writer", "create", "builder", *self.scope, "--minutes", "10")
+        self.call(
+            "writer",
+            "note",
+            "builder",
+            *self.scope,
+            "--request",
+            "run-1",
+            "--revision",
+            "3",
+            text="Some other update",
+        )
+        before = self.status()
+        result = self.call(*audit, "--request", "run-1")
+        self.assertEqual(result["schema"], "dailies.writer-receipts.v1")
+        self.assertEqual(result["items"], [dict(first, state="recorded")])
+        self.assertIsNone(result["next_after"])
+        self.assertEqual(self.call(*audit, "--request", "absent")["items"], [])
+        self.assertEqual(before, self.status())
+        self.assertNotIn("Private", json.dumps(result))
+        self.assertEqual(self.store.latest_sequence(), 4)
+        self.cli("withdraw", "A", "--note", first["note"])
+        self.call("writer", "revoke", "build")
+        self.assertIn("withdrawn", self.cli(*audit))
+        self.assertEqual(self.call(*audit)["status"], "revoked")
+        with self.assertRaisesRegex(Error, "inactive"):
+            self.call(*self.args)
+
+    def test_receipt_pages(self):
+        grant = self.create()
+        self.store.clock = lambda: grant["created"] + self.store.latest_sequence() * 6
+        for index in range(26):
+            request = writers.Request("build", "Shop", "A", f"r{25 - index}", 1 if not index else index + 2)
+            self.store.write(
+                "A", "note", "writer/build", writer_request=request, detail="Progress", check_in=False
+            )
+        args = ("writer", "receipts", "build")
+        first = self.call(*args)
+        self.assertEqual(len(first["items"]), 25)
+        self.assertEqual(first["next_after"], 27)
+        self.assertIn("Continue with --after 27", self.cli(*args))
+        second = self.call(*args, "--after", "27")
+        self.assertIsNone(second["next_after"])
+        self.assertEqual([r["revision"] for r in first["items"] + second["items"]], list(range(3, 29)))
+        self.assertEqual(second["items"][0]["request"], "r0")
+
+    def test_inconsistent_receipts(self):
+        self.create()
+        receipt = self.call(*self.args)
+        db = self.store.db
+        for changed in [
+            dict(receipt, project="Other"),
+            dict(receipt, previous=0),
+            dict(receipt, request="new"),
+            dict(receipt, detail="Private"),
+            dict(receipt, revision=88),
+            dict(receipt, revision=True),
+            {},
+            None,
+        ]:
+            with db:
+                db.execute(
+                    "UPDATE metadata SET value=? WHERE key='writer-receipt.v1:build:run-1'",
+                    (json.dumps(changed),),
+                )
+            for args in [self.args, ("writer", "receipts", "build")]:
+                with self.assertRaisesRegex(Error, "do not match"):
+                    self.call(*args)
+        with db:
+            db.execute("DELETE FROM metadata WHERE key='writer-receipt.v1:build:run-1'")
+        with self.assertRaisesRegex(Error, "do not match"):
+            self.call("writer", "receipts", "build")
+        with self.assertRaisesRegex(Error, "do not match"):
+            self.call(*self.args, "--revision", "3")
+        self.assertEqual(self.store.latest_sequence(), 3)
+        self.assertEqual(self.call("writer", "revoke", "build")["status"], "revoked")
+
+    def test_duplicate_revision_blocks_lookup_and_retry(self):
+        start = self.create()["created"]
+        with patch("dailies.storage.time.time", return_value=start + 1):
+            first = self.call(*self.args)
+        with patch("dailies.storage.time.time", return_value=start + 7):
+            self.call(*self.args, "--request", "run-2", "--revision", "3", text="Another result")
+        with self.store.db as db:
+            db.execute(
+                "UPDATE metadata SET value=? WHERE key='writer-receipt.v1:build:run-2'",
+                (json.dumps(dict(first, request="run-2")),),
+            )
+        for args in [("writer", "receipts", "build"), self.args]:
+            with self.assertRaisesRegex(Error, "do not match"):
+                self.call(*args, "--request", "run-2")
+        self.assertEqual(self.store.latest_sequence(), 4)

@@ -106,6 +106,28 @@ dailies writer revoke build
 
 **Local boundaries.** The grant, operator labels and receipts remain in the local database. A note follows ordinary timeline, withdrawal and publication rules. Revocation stops future submissions through this interface and leaves prior notes intact. Restoring a backup invalidates its grants. Check the local clock and issue a new grant deliberately. Protected workspaces and bound assistant sessions cannot use writers. A writer name identifies a source but cannot authenticate a person. Anyone with shell or database access may have other ways to change work. Do not give an untrusted process access to your workspace.
 
+### Did the note arrive?
+
+If a runner loses its response, check the request ID before sending any text again. The practice writer above has already been revoked. Its local history remains available for review.
+
+<!-- walkthrough -->
+```sh
+dailies writer receipts build --request run-1
+dailies writer receipts build --request run-1 --json > audit.json
+python -c 'import json; a=json.load(open("audit.json")); assert a["schema"]=="dailies.writer-receipts.v1" and a["status"]=="revoked" and a["items"]==[dict(json.load(open("first.json")),state="recorded")]'
+```
+
+| Result | What to do |
+| --- | --- |
+| `recorded` | Match the writer, project, feature and request. Keep the note ID. No resend is needed. |
+| `withdrawn` | Respect the withdrawal. Do not recreate the note. |
+| Empty `items` | No matching record exists in this local history. Check the workspace and restore history before deciding whether a retry is appropriate. |
+| Error | Stop. Verify the name and review inconsistent data with the workspace owner. |
+
+For a chronological review, omit `--request`. Each page contains up to 25 entries ordered by revision. Pass a non-null `next_after` as `--after REVISION` on the next call. Each call reads a fresh snapshot. Later notes can appear on later pages.
+
+The response separates the writer's current `status` and workspace `paused` flag from each note's `state`. Each entry carries the original receipt fields including Unix seconds in `at`. No title or note body is returned. Names, request IDs, timestamps and revision gaps can still reveal activity. Treat this as private operator data. The command cross-checks local event identities and receipt metadata. It cannot prove the original text, remote delivery or who controlled the process.
+
 ## Test a named consumer
 
 <!-- walkthrough -->

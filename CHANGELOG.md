@@ -96,6 +96,14 @@ Preview a photo in the dashboard or use profile --preview in a protected workspa
 
 [Choose a photo](docs/web.md#profile-photos) · [#186](https://github.com/troylar/dailies/issues/186)
 
+### Writer receipts
+
+Check whether a progress note arrived without sending it again. See when it landed and whether it was withdrawn.
+
+`dailies writer receipts --help`
+
+[Check a request](docs/hooks.md#did-the-note-arrive) · [#298](https://github.com/troylar/dailies/issues/298)
+
 ### Local writers
 
 Give a trusted local tool a time limit and one issue. Retry a progress note without posting it twice.
