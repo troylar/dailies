@@ -276,13 +276,26 @@ def exercise():
         else:
             raise AssertionError("Unexpected access after synthetic key removal.")
         (archive,) = backup.glob("*.snapshot")
+        inspect = ("storage-check", "--backup-id", scenario.backup_id, "--json")
         try:
+            before = archive.read_bytes()
+            report = json.loads(run(*inspect, workspace=backup))
+            assert report["backup_id_matches"] is True and report["ready"] is False
+            assert archive.read_bytes() == before and list(backup.iterdir()) == [archive]
             interruption_drill(backup, run)
             _restore_backup(backup, target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)
         (restored,) = target.glob("*.cipher")
         try:
+            try:
+                run(*inspect, workspace=backup)
+            except subprocess.CalledProcessError as error:
+                assert "Protected backup check failed" in error.stderr and not error.stdout
+            else:
+                raise AssertionError("Unexpected verification after removing the synthetic backup key.")
+            assert archive.read_bytes() == before
+            print("Offline inspection passed with the backup key and refused after key removal.")
             _verify_recovery(target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE, restored.stem)
