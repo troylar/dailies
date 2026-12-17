@@ -404,6 +404,8 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
                 advanced=max(0, cursor - before),
                 missing=cursor + 1 if result["status"] == "gap" else None,
             )
+            if result["status"] == "gap":
+                result.update(team_progress.gap_details(db, scope, cursor, ahead, skipped))
         check_authority()
         require(grant["expires"] > time.time(), "Expired progress grant.")
         return result

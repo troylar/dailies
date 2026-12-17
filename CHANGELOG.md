@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev59 · Preview
+
+**Find missing updates after reconnecting** · 2026-12-17
+
+### Sync gaps
+
+Review missing batch ranges together. When files were skipped or deferred, finish downloading and rescan before asking for a replay.
+
+`dailies team-receive --help`
+
+[Find missing updates](docs/team-dashboard.md#read-the-scan-result) · [#482](https://github.com/troylar/dailies/issues/482)
+
 ## 0.5.1.dev58 · Preview
 
 **See which issues still need delivery evidence** · 2026-12-17

@@ -1257,7 +1257,12 @@ def main(args):
             if as_json:
                 print(json.dumps(result))
             else:
-                policy_cli.show({k: v for k, v in result.items() if k != "recent"}, False)
+                hidden = {"recent", "missing_ranges", "rescan_first"}
+                policy_cli.show({k: v for k, v in result.items() if k not in hidden}, False)
+                if "missing_ranges" in result:
+                    from . import team_progress
+
+                    print("Gap ·", team_progress.gap_message(result))
                 for item in result.get("recent", []):
                     print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
             sys.stdout.flush()

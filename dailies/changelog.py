@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev59",
+        date="2026-12-17",
+        status="Preview",
+        title="Find missing updates after reconnecting",
+        issues={"Sync gaps": 482},
+        changes=[
+            (
+                "Sync gaps",
+                "Review missing batch ranges together. When files were skipped or deferred, finish downloading and rescan before asking for a replay.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev58",
         date="2026-12-17",
         status="Preview",

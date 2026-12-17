@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Sync gaps": ("Find missing updates", "team-dashboard.md#read-the-scan-result"),
         "Release issues": ("Check issue delivery", "milestones.md#check-issue-delivery"),
         "Delivery filters": ("Filter issues by delivery", "web.md#filter-issues-by-delivery"),
         "Publisher history": (
