@@ -120,6 +120,26 @@ cycling through task creation, start and completion. Collect the hourly JSON
 and final result. A ten-second scheduling tolerance allows brief jitter.
 Discard interrupted runs. Short runs cannot qualify a release.
 
+### If a drill stops
+
+Keep at least 1 GiB free beyond the temporary data. The drill checks free
+space before creating its database and before every event. After the
+checkpoint it budgets two database copies for backup and restore, then
+checks again for one copy before restoring. These checks sample free space.
+Other processes can still consume it, and SQLite may need extra scratch space.
+
+Capture standard error alongside the hourly output. A handled failure exits
+with code 1, or 130 for a keyboard interrupt. The error JSON includes
+`stage`, `observed_events`, `error`, and the most recent `free_bytes` and
+`required_bytes` when available. A fixed drill diagnostic may also include
+`reason`. For example, if the backup stage needs more bytes than are free,
+make space or choose a larger local temporary volume and restart from zero.
+
+The count shows the last revision seen by the second connection. It cannot
+be used to resume or certify a partial run. A hard kill or power loss may
+leave no error report. Require a successful exit and the final 72-hour
+result with the replay digest before accepting endurance evidence.
+
 Compare read and write p95, final bytes per event, sampled WAL peak,
 checkpoint time and backup plus restore time across comparable runners.
 The growth figure includes the initial schema. A summary lookup measures
