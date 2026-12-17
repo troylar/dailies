@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev61",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Review hook trust after setup",
+    "issues": {
+      "Hook setup": 491
+    },
+    "changes": [
+      [
+        "Hook setup",
+        "Setup now distinguishes configured files from runtime trust. Open /hooks in Codex CLI to review the Dailies commands.",
+        "dailies integrate --user --check"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev60",
     "date": "2026-12-17",
     "status": "Preview",

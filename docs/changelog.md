@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev61 · Preview
+
+**Review hook trust after setup** · 2026-12-17
+
+### Hook setup
+
+Setup now distinguishes configured files from runtime trust. Open /hooks in Codex CLI to review the Dailies commands.
+
+`dailies integrate --user --check`
+
+[Verify hook trust](assistants.md#verify-hook-trust) · [#491](https://github.com/troylar/dailies/issues/491)
+
 ## 0.5.1.dev60 · Preview
 
 **Find streams affected by a lost device** · 2026-12-17

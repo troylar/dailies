@@ -16,6 +16,7 @@ from .tracker import require
 
 # Trust only known complete files, never a plugin's editable version comment.
 PLUGIN_VERSIONS = {
+    "6891cb709351fb1c80ce8d8875780187f0f35eeaec5fc3ee2c20b89cb39bcf41": "0.5.1.dev61",
     "3c3043207a9a1fcaf0c05d2f76234cfcc50facc8e4530be98a4044f0f1d5b3bc": "0.5.1.dev60",
     "76b18dcc6b4a06989b78b3f1f1ad85794ea678cd1313027c999ba71168feca0d": "0.5.1.dev59",
     "a97823cca56d60155c9629114af2f4c39be1eecd88054fe262ca42058cecbd37": "0.5.1.dev58",
@@ -285,7 +286,11 @@ def setup(providers, path, user, install, check, snippet, merge=False):
         if name == "opencode":
             installed = __version__ if state in ("ready", "installed", "upgraded") else plugin_version
             detail = f" · installed {installed or '—'} · bundled {__version__}"
-        print(f"  {PROVIDERS[name].name:<16} {state:<10} {relative}{detail}")
+        label = "configured" if state == "ready" else state
+        print(f"  {PROVIDERS[name].name:<16} {label:<12} {relative}{detail}")
+    print("File check only. Client trust and hook execution are unverified.")
+    if "codex" in names:
+        print("In Codex CLI, open /hooks to review the Dailies commands. Untrusted hooks are skipped.")
     if conflict:
         print("No files written. Review one snippet with dailies integrate ASSISTANT --print.")
     elif updates and not merge:

@@ -196,6 +196,12 @@ Before replacing a shared file, Dailies saves a private, byte-for-byte backup al
 | [Codex](https://developers.openai.com/codex/hooks/) | `.codex/hooks.json` | Same relative path | PreToolUse and PostToolUse |
 | [OpenCode](https://opencode.ai/docs/build/plugins/server/) | `.opencode/plugins/dailies/index.ts` | `.config/opencode/plugins/dailies/index.ts` | Server plugin with V2 tool hooks and a V1 object entry point |
 
+### Verify hook trust
+
+`configured` means the expected entries are present. A successful `--check` verifies files only. The client may still skip hooks.
+
+In [Codex CLI](https://developers.openai.com/codex/hooks/), open `/hooks`. Compare the source, matcher and commands for **PreToolUse** and **PostToolUse** with `dailies integrate codex --print`. Review each definition before deciding whether to trust it. Changed definitions can require a fresh review. Leave unexpected commands disabled. After setup, check **Agent activity** for a new event from a harmless local command in a practice project.
+
 Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
 
 ### Connect a feature branch
