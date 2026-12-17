@@ -172,6 +172,21 @@ The backup reads a consistent transaction, creates a separately keyed copy, reop
 
 Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.
 
+### Check an offline archive
+
+Before restoring, stop all writers and sync clients. Use only a trusted, closed local archive with its original OS key service. Get the ID from the separate recovery record you saved at backup time. Do not copy it from the archive you are checking.
+
+In a separate shell, use the following one-command selection. It leaves your regular workspace selection alone.
+
+```sh
+DAILIES_DB="$HOME/Day1.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently recorded ID}" --json
+```
+
+The explicit ID selects a full read-only check. Allow time for the whole archive to be read. The command checks local key access, schema, core tables, SQLCipher integrity and SQLite integrity without creating a destination. Success reports `backup_id_matches: true` and `ready: false`. The latter means automatic cutover is unavailable. Omit `--json` for the text report.
+
+A failed check exits with an error. Preserve the archive, key service and any SQLite sidecar files. Check the independent record and confirm the snapshot is offline before retrying. Never remove sidecars to force a pass. A passing check cannot establish freshness, policy approval or recovery on a different machine. Rehearse a separate restore and verify the resulting history and holds.
+
 ### Confirm a protected backup
 
 When handing a recovery plan to another operator, record the date, project and **Backup ID** from the successful protected `backup` or `vault-import` command. The JSON field is `backup_id`. Keep this record separate from the folder. Each archive gets its own 32-character lowercase hexadecimal ID, even when the contents match.

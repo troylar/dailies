@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev50",
+        date="2026-12-17",
+        status="Preview",
+        title="Check a protected backup before restoring",
+        issues={"Backup inspection": 458},
+        changes=[
+            (
+                "Backup inspection",
+                "Check an offline archive against its saved ID using the original OS key. Verify local integrity without creating a workspace. Rehearse recovery separately.",
+                "dailies storage-check --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev49",
         date="2026-12-17",
         status="Preview",

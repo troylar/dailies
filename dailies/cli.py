@@ -491,6 +491,11 @@ Start here
     archive.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
+    storage.add_argument(
+        "--backup-id",
+        metavar="ID",
+        help="Check an offline .backup.vault selected by DAILIES_DB against its saved ID",
+    )
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -1308,7 +1313,7 @@ def main(args):
     if action == "storage-check":
         from . import readiness
 
-        return readiness.show(path, as_json)
+        return readiness.show(path, as_json, backup_id=opts["backup_id"])
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):

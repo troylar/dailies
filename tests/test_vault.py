@@ -204,6 +204,54 @@ class Vault(unittest.TestCase):
             )
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
+    def test_offline_archive_check(self):
+        from dailies import readiness
+
+        backup = self.root.with_name("offline.backup.vault")
+        self.command("plan", "A", "Private marker")
+        saved = json.loads(self.command("backup", str(backup), "--json"))["backup_id"]
+        args = ("storage-check", "--backup-id", saved)
+        with self.assertRaisesRegex(Error, "offline"):
+            self.command(*args)
+        (file,) = backup.glob("*.snapshot")
+        original = file.read_bytes()
+        keys = self.keys.copy()
+        with patch.dict(os.environ, DAILIES_DB=str(backup)):
+            text = self.command(*args)
+            self.assertIn("ID matched", text)
+            self.assertIn("independent recovery remain unverified", text)
+            output = self.command(*args, "--json")
+            result = json.loads(output)
+            self.assertTrue(result["backup_id_matches"])
+            self.assertFalse(result["ready"])
+            for value in (saved, keys[saved], str(backup), "Private marker"):
+                self.assertNotIn(value, text + output)
+            self.assertEqual(list(backup.iterdir()), [file])
+            self.assertEqual(file.read_bytes(), original)
+            self.assertEqual(self.keys, keys)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command("storage-check", "--backup-id", "different")
+            side = Path(str(file) + "-wal")
+            side.touch()
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            side.unlink()
+            self.keys.pop(saved)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            self.keys.update(keys)
+            with patch.object(
+                readiness, "inventory", side_effect=[(file.stat(), {}), (file.stat(), {"-shm": 1})]
+            ):
+                with self.assertRaisesRegex(Error, "check failed"):
+                    self.command(*args)
+            damaged = bytearray(original)
+            damaged[-1] ^= 1
+            file.write_bytes(damaged)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            self.assertEqual(file.read_bytes(), damaged)
+
     def test_backup_identity_before_restore(self):
         first = self.root.with_name("first.backup.vault")
         latest = self.root.with_name("latest.backup.vault")
