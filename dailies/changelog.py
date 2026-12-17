@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev64",
+        date="2026-12-17",
+        status="Preview",
+        title="Check who can send a file",
+        issues={"Sender permissions": 195},
+        changes=[
+            (
+                "Sender permissions",
+                "The offline rehearsal checks signed permissions and rejects delayed files after a sender loses access. Team file receipt remains disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev63",
         date="2026-12-17",
         status="Preview",

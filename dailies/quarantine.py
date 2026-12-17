@@ -7,12 +7,14 @@ random key and a locally verified scope. Never open a sender's database.
 import hashlib
 import os
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import file_grants as grants
 from .file_limits import BOUNDS, MIB
 from .tracker import Error, require
 
@@ -51,29 +53,62 @@ def _open(key: bytes, context: bytes, sealed: bytes) -> bytes:
         raise Error(INVALID) from None
 
 
-def initialize(db: sqlite3.Connection, key: bytes, scope: bytes) -> None:
+def initialize(db: sqlite3.Connection, key: bytes, scope: bytes, authority: bytes) -> None:
     """Provision once in an empty database. Never initialize on a failed read."""
     _identity(key)
     _identity(scope)
+    initial = grants.fingerprint(authority) + bytes(40)
     with _transaction(db, True):
         require(
             not db.execute("SELECT 1 FROM main.sqlite_schema LIMIT 1").fetchone(),
             "Choose an empty quarantine database.",
         )
         db.execute("CREATE TABLE main.custodian(proof BLOB NOT NULL)")
-        db.execute("INSERT INTO main.custodian VALUES (?)", (_seal(key, scope, b""),))
+        db.execute("INSERT INTO main.custodian VALUES (?)", (_seal(key, scope, initial),))
         db.execute("""CREATE TABLE main.held(
             revision BLOB PRIMARY KEY, sealed BLOB NOT NULL
         ) WITHOUT ROWID""")
 
 
+def _decision(db: sqlite3.Connection, key: bytes, scope: bytes) -> bytes:
+    """Read the encrypted authority fingerprint, 8-byte epoch and grant digest."""
+    _identity(key)
+    _identity(scope)
+    proof = db.execute("SELECT substr(proof,1,?) FROM main.custodian LIMIT 2", (OVERHEAD + 73,)).fetchall()
+    require(len(proof) == 1, INVALID)
+    state = _open(key, scope, proof[0][0])
+    # The earlier offline test store had an empty proof. It is verify-only.
+    require(len(state) in (0, 72), INVALID)
+    return state
+
+
+def authorize(
+    db: sqlite3.Connection,
+    key: bytes,
+    scope: bytes,
+    authority: bytes,
+    grant: grants.Grant,
+    signature: bytes,
+) -> bool:
+    """Apply a signed decision under the same writer lock as admission."""
+    message = grant.message(scope)
+    grants.verify(authority, signature, message, grants.GRANT)
+    require(grant.sender != authority, grants.INVALID)
+    issuer = grants.fingerprint(authority)
+    updated = issuer + grant.epoch.to_bytes(8, "big") + grant.pin(scope)
+    with _transaction(db, True):
+        current = _decision(db, key, scope)
+        require(current[:32] == issuer, grants.INVALID)
+        if current == updated:
+            return False
+        require(grant.epoch > int.from_bytes(current[32:40], "big"), "Stale or conflicting file grant.")
+        db.execute("UPDATE main.custodian SET proof=?", (_seal(key, scope, updated),))
+    return True
+
+
 def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> bool:
-    for value in (key, scope, revision, digest):
-        _identity(value)
-    # Limit reads even when a local record was damaged. Never treat an
-    # oversized existing record as an absent revision.
-    proof = db.execute("SELECT substr(proof,1,?) FROM main.custodian LIMIT 2", (OVERHEAD + 1,)).fetchall()
-    require(len(proof) == 1 and _open(key, scope, proof[0][0]) == b"", INVALID)
+    _identity(revision)
+    _identity(digest)
     row = db.execute(
         "SELECT CASE WHEN length(sealed)<=? THEN sealed END FROM main.held WHERE revision=?",
         (MAX_BYTES + OVERHEAD, revision),
@@ -88,6 +123,7 @@ def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, d
 def verify(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> None:
     """Check an independently pinned revision without returning its contents."""
     with _transaction(db, False):
+        _decision(db, key, scope)
         require(_lookup(db, key, scope, revision, digest), INVALID)
 
 
@@ -99,6 +135,8 @@ def hold(
     digest: bytes,
     body: bytes,
     *,
+    grant: grants.Grant,
+    signature: bytes,
     max_bytes: int,
     byte_budget: int,
     slots: int,
@@ -114,7 +152,11 @@ def hold(
         type(body) is bytes and 0 < len(body) <= max_bytes and hashlib.sha256(body).digest() == digest,
         "Check the expected digest and file size.",
     )
+    require(grant.sender is not None, grants.INVALID)
+    grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
     with _transaction(db, True):
+        current = _decision(db, key, scope)
+        require(current[40:] == grant.pin(scope) and time.time() < grant.expires, grants.INVALID)
         if _lookup(db, key, scope, revision, digest):
             return False
         count, used, malformed = db.execute(
@@ -129,4 +171,5 @@ def hold(
             "Quarantine limit reached.",
         )
         db.execute("INSERT INTO main.held VALUES (?,?)", (revision, _seal(key, scope + revision, body)))
+        require(time.time() < grant.expires, grants.INVALID)
     return True

@@ -9,7 +9,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 
+from cryptography.hazmat.primitives.asymmetric import mldsa
+
+from dailies import file_grants as grants
 from dailies import quarantine as q
 from dailies.tracker import Error
 
@@ -22,7 +26,29 @@ class Quarantine(unittest.TestCase):
         self.body = b"opaque local fixture: example.txt"
         self.digest = hashlib.sha256(self.body).digest()
         self.limits = dict(max_bytes=128, byte_budget=2 * len(self.body), slots=2)
-        q.initialize(self.db, self.key, self.scope)
+        self.issuer = mldsa.MLDSA65PrivateKey.generate()
+        self.sender = mldsa.MLDSA65PrivateKey.generate()
+        self.pin = self.issuer.public_key().public_bytes_raw()
+        self.grant = grants.Grant(1, 4102444800, self.sender.public_key().public_bytes_raw())
+        q.initialize(self.db, self.key, self.scope, self.pin)
+        self.assertTrue(self.apply(self.grant))
+
+    def apply(self, grant, issuer=None):
+        signer = issuer or self.issuer
+        return q.authorize(
+            self.db,
+            self.key,
+            self.scope,
+            signer.public_key().public_bytes_raw(),
+            grant,
+            signer.sign(grant.message(self.scope), grants.GRANT),
+        )
+
+    def proof(self, rev, digest):
+        return dict(
+            grant=self.grant,
+            signature=self.sender.sign(self.grant.revision(self.scope, rev, digest), grants.REVISION),
+        )
 
     def stage(self, rev=None, body=None, **limits):
         blob = self.body if body is None else body
@@ -33,6 +59,7 @@ class Quarantine(unittest.TestCase):
             self.rev if rev is None else rev,
             hashlib.sha256(blob).digest(),
             blob,
+            **self.proof(self.rev if rev is None else rev, hashlib.sha256(blob).digest()),
             **(self.limits | limits),
         )
 
@@ -64,7 +91,16 @@ class Quarantine(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(Error):
                 self.stage(**options)
         with self.assertRaises(Error):
-            q.hold(self.db, self.key, self.scope, self.rev, self.digest, b"changed", **self.limits)
+            q.hold(
+                self.db,
+                self.key,
+                self.scope,
+                self.rev,
+                self.digest,
+                b"changed",
+                **self.proof(self.rev, self.digest),
+                **self.limits,
+            )
         self.assertTrue(self.stage(max_bytes=len(self.body)))
         self.assertTrue(self.stage(os.urandom(32)))
         with self.assertRaisesRegex(Error, "limit"):
@@ -72,7 +108,7 @@ class Quarantine(unittest.TestCase):
 
     def test_fail_closed(self):
         with self.assertRaises(Error):
-            q.initialize(self.db, self.key, self.scope)
+            q.initialize(self.db, self.key, self.scope, self.pin)
         self.db.execute("BEGIN")
         with self.assertRaises(Error):
             self.stage()
@@ -80,7 +116,16 @@ class Quarantine(unittest.TestCase):
         self.db.rollback()
         for key, scope in [(os.urandom(32), self.scope), (self.key, os.urandom(32))]:
             with self.assertRaises(Error):
-                q.hold(self.db, key, scope, self.rev, self.digest, self.body, **self.limits)
+                q.hold(
+                    self.db,
+                    key,
+                    scope,
+                    self.rev,
+                    self.digest,
+                    self.body,
+                    **self.proof(self.rev, self.digest),
+                    **self.limits,
+                )
         self.assertTrue(self.stage())
         with self.db:
             self.db.execute("UPDATE held SET revision=?", (self.scope,))
@@ -105,6 +150,7 @@ class Quarantine(unittest.TestCase):
                         rev,
                         self.digest,
                         self.body,
+                        **self.proof(rev, self.digest),
                         **(self.limits | dict(slots=1)),
                     )
                 except Error as error:
@@ -120,3 +166,147 @@ class Quarantine(unittest.TestCase):
             self.db.execute("UPDATE held SET sealed=X'00'")
         with self.assertRaisesRegex(Error, "Cannot verify"):
             self.stage(os.urandom(32))
+
+    def test_revocation_and_rotation(self):
+        self.assertFalse(self.apply(self.grant))
+        self.assertTrue(self.stage())
+        revoked = grants.Grant(2, 0, None)
+        self.assertTrue(self.apply(revoked))
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.apply(self.grant)
+        with self.assertRaisesRegex(Error, "conflicting"):
+            self.apply(grants.Grant(2, self.grant.expires, self.grant.sender))
+        with self.assertRaises(Error):
+            self.stage()
+        with self.assertRaises(Error):
+            self.stage(os.urandom(32))
+        q.verify(self.db, self.key, self.scope, self.rev, self.digest)
+        new = mldsa.MLDSA65PrivateKey.generate()
+        replacement = grants.Grant(3, self.grant.expires, new.public_key().public_bytes_raw())
+        self.assertTrue(self.apply(replacement))
+        with self.assertRaises(Error):
+            self.stage()
+        self.grant = replacement
+        with self.assertRaises(Error):
+            self.stage()
+        self.sender = new
+        self.assertTrue(self.stage(os.urandom(32)))
+
+    def test_authority_and_scope(self):
+        with self.assertRaises(Error):
+            self.apply(grants.Grant(2, 0, None), self.sender)
+        with self.assertRaises(Error):
+            self.apply(grants.Grant(2, 4102444800, self.pin))
+        for grant in (
+            grants.Grant(True, 0, None),
+            grants.Grant(2, 1, None),
+            grants.Grant(2, 0, b""),
+            grants.Grant(2, -1, None),
+            grants.Grant(2, 1, b"invalid"),
+        ):
+            with self.assertRaises(Error):
+                self.apply(grant)
+        revoked = grants.Grant(2, 0, None)
+        for signature in [
+            b"",
+            self.issuer.sign(revoked.message(self.scope), grants.REVISION),
+            self.issuer.sign(revoked.message(os.urandom(32)), grants.GRANT),
+        ]:
+            with self.assertRaises(Error):
+                q.authorize(self.db, self.key, self.scope, self.pin, revoked, signature)
+        with patch("dailies.team_notices._provider", side_effect=ImportError), self.assertRaises(Error):
+            self.stage()
+        self.assertTrue(self.stage())
+
+    def test_signature_binds_revision_and_bytes(self):
+        proof = self.proof(self.rev, self.digest)
+        for rev, body in [(os.urandom(32), self.body), (self.rev, b"another")]:
+            with self.assertRaises(Error):
+                q.hold(
+                    self.db,
+                    self.key,
+                    self.scope,
+                    rev,
+                    hashlib.sha256(body).digest(),
+                    body,
+                    **proof,
+                    **self.limits,
+                )
+        self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+
+    def test_expiry_during_write(self):
+        with (
+            patch("dailies.quarantine.time.time", side_effect=[self.grant.expires - 1, self.grant.expires]),
+            self.assertRaises(Error),
+        ):
+            self.stage()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+        with (
+            patch("dailies.quarantine.time.time", return_value=self.grant.expires),
+            self.assertRaises(Error),
+        ):
+            self.stage()
+
+    def test_legacy_verify_only(self):
+        self.assertTrue(self.stage())
+        with self.db:
+            self.db.execute("UPDATE custodian SET proof=?", (q._seal(self.key, self.scope, b""),))
+        q.verify(self.db, self.key, self.scope, self.rev, self.digest)
+        with self.assertRaises(Error):
+            self.stage(os.urandom(32))
+        with self.assertRaises(Error):
+            self.apply(self.grant)
+
+    def test_revoke_before_writer_lock(self):
+        original = grants.verify
+
+        def revoke_after_check(*args):
+            original(*args)
+            if args[-1] == grants.REVISION:
+                self.apply(grants.Grant(2, 0, None))
+
+        with patch.object(grants, "verify", revoke_after_check), self.assertRaises(Error):
+            self.stage()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+
+    def test_unconfigured_store_and_revoked_sender(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            q.initialize(db, self.key, self.scope, self.pin)
+            with self.assertRaises(Error):
+                q.hold(
+                    db,
+                    self.key,
+                    self.scope,
+                    self.rev,
+                    self.digest,
+                    self.body,
+                    **self.proof(self.rev, self.digest),
+                    **self.limits,
+                )
+            self.assertEqual(db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+        revoked = grants.Grant(2, 0, None)
+        self.apply(revoked)
+        with self.assertRaises(Error):
+            q.hold(
+                self.db,
+                self.key,
+                self.scope,
+                self.rev,
+                self.digest,
+                self.body,
+                grant=revoked,
+                signature=bytes(3309),
+                **self.limits,
+            )
+
+    def test_interrupted_revocation_can_retry(self):
+        revoked = grants.Grant(2, 0, None)
+        self.db.execute("""CREATE TRIGGER interrupt AFTER UPDATE ON custodian
+                           BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.apply(revoked)
+        self.db.execute("DROP TRIGGER interrupt")
+        self.assertTrue(self.apply(revoked))
+        self.assertFalse(self.apply(revoked))
+        with self.assertRaises(Error):
+            self.stage()

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev64 · Preview
+
+**Check who can send a file** · 2026-12-17
+
+### Sender permissions
+
+The offline rehearsal checks signed permissions and rejects delayed files after a sender loses access. Team file receipt remains disabled.
+
+`dailies attach --help`
+
+[Check sender permissions](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev63 · Preview
 
 **Test file isolation before team use** · 2026-12-17

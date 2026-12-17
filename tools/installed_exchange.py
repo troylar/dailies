@@ -14,7 +14,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import artifacts, quarantine, team, team_view
+from dailies import artifacts, file_grants, quarantine, team, team_view
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -213,7 +213,7 @@ def check(reader, revision, incomplete=False):
     assert board["totals"] == dict(total=1, done=revision - 1, blocked=0, disputed=0)
 
 
-def interrupt_hold(path, key, scope, revision, body):
+def interrupt_hold(path, key, scope, revision, body, grant, signature):
     """Stop between insertion and commit, using a disposable test database."""
     with closing(sqlite3.connect(path)) as db:
         db.create_function("stop_here", 0, lambda: os._exit(53))
@@ -226,6 +226,8 @@ def interrupt_hold(path, key, scope, revision, body):
             revision,
             hashlib.sha256(body).digest(),
             body,
+            grant=grant,
+            signature=signature,
             max_bytes=1048576,
             byte_budget=10485760,
             slots=10,
@@ -233,7 +235,13 @@ def interrupt_hold(path, key, scope, revision, body):
 
 
 def check_quarantine(reports):
-    # CI supplies public synthetic vectors. These local pins exercise storage only.
+    # Public cross-platform fixtures, signed locally with independent synthetic keys.
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    issuer = mldsa.MLDSA65PrivateKey.generate()
+    sender = mldsa.MLDSA65PrivateKey.generate()
+    pin = issuer.public_key().public_bytes_raw()
+    grant = file_grants.Grant(1, 4102444800, sender.public_key().public_bytes_raw())
     key, scope = os.urandom(32), os.urandom(32)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -241,13 +249,18 @@ def check_quarantine(reports):
         local = root / "Local edits.txt"
         local.write_bytes(b"preserve")
         with closing(sqlite3.connect(path)) as db:
-            quarantine.initialize(db, key, scope)
+            quarantine.initialize(db, key, scope, pin)
+            signed = issuer.sign(grant.message(scope), file_grants.GRANT)
+            assert quarantine.authorize(db, key, scope, pin, grant, signed)
         payloads = [b"synthetic marker: Local edits.txt"] + reports
         pins = [(os.urandom(32), hashlib.sha256(body).digest()) for body in payloads]
-        check_exit(interrupt_hold, (path, key, scope, pins[0][0], payloads[0]), 53)
+        signatures = [
+            sender.sign(grant.revision(scope, rev, digest), file_grants.REVISION) for rev, digest in pins
+        ]
+        check_exit(interrupt_hold, (path, key, scope, pins[0][0], payloads[0], grant, signatures[0]), 53)
         with closing(sqlite3.connect(path)) as db:
             assert db.execute("SELECT count(*) FROM held").fetchone() == (0,)
-            for (rev, digest), body in zip(pins, payloads, strict=True):
+            for (rev, digest), body, signature in zip(pins, payloads, signatures, strict=True):
                 for expected in (True, False):
                     assert (
                         quarantine.hold(
@@ -257,6 +270,8 @@ def check_quarantine(reports):
                             rev,
                             digest,
                             body,
+                            grant=grant,
+                            signature=signature,
                             max_bytes=1048576,
                             byte_budget=10485760,
                             slots=10,
@@ -264,6 +279,28 @@ def check_quarantine(reports):
                         is expected
                     )
         with closing(sqlite3.connect(path)) as db:
+            revoked = file_grants.Grant(2, 0, None)
+            decision = issuer.sign(revoked.message(scope), file_grants.GRANT)
+            assert quarantine.authorize(db, key, scope, pin, revoked, decision)
+        with closing(sqlite3.connect(path)) as db:
+            try:
+                quarantine.hold(
+                    db,
+                    key,
+                    scope,
+                    *pins[0],
+                    payloads[0],
+                    grant=grant,
+                    signature=signatures[0],
+                    max_bytes=1048576,
+                    byte_budget=10485760,
+                    slots=10,
+                )
+            except Error as exc:
+                assert str(exc) == file_grants.INVALID
+            else:
+                raise AssertionError("Accepted a replay after sender revocation")
+            print("Verified signed quarantine admission and revocation after reopen")
             for rev, digest in pins:
                 quarantine.verify(db, key, scope, rev, digest)
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]

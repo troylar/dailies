@@ -87,22 +87,30 @@ Reports and issue plans do not authorize attachment delivery.
 
 The installed exchange drill runs on macOS, Windows and Linux. It stages
 the same six public synthetic report bodies as opaque bytes, using locally
-generated test identities. It stops a child process after insertion and
+generated test identities. The receiver signs the synthetic fixtures locally
+to exercise admission. It stops a child process after insertion and
 before commit, checks that no partial row survived, retries, verifies
 every revision after reopening and checks that a nearby edit is intact.
-Run `python -m unittest tests.test_quarantine` for the storage checks.
+It then revokes the sender, reopens the store and rejects a delayed duplicate.
+Run `python -m unittest tests.test_quarantine` with the `encrypted-team` extra
+for the storage and permission checks.
 
 | Boundary | What the internal storage code does |
 | --- | --- |
 | Input | Accepts bytes, a local scope, an opaque revision ID and an expected SHA-256 digest. No sender filename, output path, URL or renderer enters the interface. |
+| Authority | A trusted local caller pins a separate ML-DSA-65 authority at creation. Its signed decision selects one sender for a locally assigned scope and epoch. Without a decision, writes fail. |
+| Sender | The sender signs the scoped decision digest, immutable revision ID and content digest. The writer checks that the same decision is current under the database lock and checks expiry against the local clock. |
+| Revocation | A higher signed epoch with no sender stops new deliveries and retries. Older or conflicting decisions fail. Previously held revisions remain verifiable. Earlier unsigned test stores support verification only. |
 | Storage | Requires a dedicated, trusted local SQLite database and a separate random 32-byte key supplied by the caller. AES-GCM binds the encrypted body to its scope and revision. IDs, sizes and row counts stay visible. |
 | Capacity | Applies explicit local limits for individual bytes, total payload bytes and revision slots inside the write transaction. Physical space for journals and database overhead is additional. |
 | Retry | Verifies the held content before accepting a duplicate. A conflicting digest, incorrect key or failed verification stops the operation. Verification returns no file contents. |
 
-These tests cover storage only. The synthetic pins do not authenticate
-a sender. The store cannot detect replacement of the entire database with
-an older copy. Before enabling receipt, independently verify signed transfer
-authority, key custody, rollback protection, native process and filesystem
+The synthetic keys demonstrate local authorization, not human identity.
+The caller must bind a unique scope to the intended workspace and recipient.
+An offline machine cannot know about a revocation until it receives the
+decision. The store cannot detect replacement of the entire database with
+an older copy. Before enabling receipt, independently verify identity and
+decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision
 and destination. No viewer or export path connects to the holding area.
 
