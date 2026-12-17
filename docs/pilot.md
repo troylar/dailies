@@ -79,6 +79,33 @@ a real sync provider and independently managed backup custody. This local
 test cannot verify cloud behavior, identify the human behind a key or recover
 an archive after every copy of its key is lost.
 
+## Team file isolation
+
+**Team file receipt remains disabled on every platform.** The existing
+`attach` command manages local evidence. Never use it as a sync importer.
+Reports and issue plans do not authorize attachment delivery.
+
+The installed exchange drill runs on macOS, Windows and Linux. It stages
+the same six public synthetic report bodies as opaque bytes, using locally
+generated test identities. It stops a child process after insertion and
+before commit, checks that no partial row survived, retries, verifies
+every revision after reopening and checks that a nearby edit is intact.
+Run `python -m unittest tests.test_quarantine` for the storage checks.
+
+| Boundary | What the internal storage code does |
+| --- | --- |
+| Input | Accepts bytes, a local scope, an opaque revision ID and an expected SHA-256 digest. No sender filename, output path, URL or renderer enters the interface. |
+| Storage | Requires a dedicated, trusted local SQLite database and a separate random 32-byte key supplied by the caller. AES-GCM binds the encrypted body to its scope and revision. IDs, sizes and row counts stay visible. |
+| Capacity | Applies explicit local limits for individual bytes, total payload bytes and revision slots inside the write transaction. Physical space for journals and database overhead is additional. |
+| Retry | Verifies the held content before accepting a duplicate. A conflicting digest, incorrect key or failed verification stops the operation. Verification returns no file contents. |
+
+These tests cover storage only. The synthetic pins do not authenticate
+a sender. The store cannot detect replacement of the entire database with
+an older copy. Before enabling receipt, independently verify signed transfer
+authority, key custody, rollback protection, native process and filesystem
+isolation, retention, and explicit approval bound to an immutable revision
+and destination. No viewer or export path connects to the holding area.
+
 ## Support matrix
 
 | Area | Evidence available | Still requires validation |

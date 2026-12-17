@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev63 · Preview
+
+**Test file isolation before team use** · 2026-12-17
+
+### File quarantine
+
+Native tests now stage synthetic revisions in a separate encrypted holding area and verify recovery after interruption. Team file receipt stays disabled.
+
+`dailies attach --help`
+
+[Check isolation limits](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev62 · Preview
 
 **Stop a grant before the first update** · 2026-12-17

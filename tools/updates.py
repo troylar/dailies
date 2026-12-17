@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "File quarantine": ("Check isolation limits", "pilot.md#team-file-isolation"),
         "Prepared grants": ("Suspend before sending", "team-dashboard.md#before-the-first-send"),
         "Hook setup": ("Verify hook trust", "assistants.md#verify-hook-trust"),
         "Grant inventory": ("Find affected streams", "team-dashboard.md#find-affected-streams"),

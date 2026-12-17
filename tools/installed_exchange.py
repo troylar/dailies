@@ -7,13 +7,14 @@ import io
 import json
 import multiprocessing
 import os
+import sqlite3
 import sys
 import tempfile
 from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import artifacts, team, team_view
+from dailies import artifacts, quarantine, team, team_view
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -212,6 +213,66 @@ def check(reader, revision, incomplete=False):
     assert board["totals"] == dict(total=1, done=revision - 1, blocked=0, disputed=0)
 
 
+def interrupt_hold(path, key, scope, revision, body):
+    """Stop between insertion and commit, using a disposable test database."""
+    with closing(sqlite3.connect(path)) as db:
+        db.create_function("stop_here", 0, lambda: os._exit(53))
+        db.execute("""CREATE TEMP TRIGGER stop_hold AFTER INSERT ON held
+            BEGIN SELECT stop_here(); END""")
+        quarantine.hold(
+            db,
+            key,
+            scope,
+            revision,
+            hashlib.sha256(body).digest(),
+            body,
+            max_bytes=1048576,
+            byte_budget=10485760,
+            slots=10,
+        )
+
+
+def check_quarantine(reports):
+    # CI supplies public synthetic vectors. These local pins exercise storage only.
+    key, scope = os.urandom(32), os.urandom(32)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        path = root / "held.db"
+        local = root / "Local edits.txt"
+        local.write_bytes(b"preserve")
+        with closing(sqlite3.connect(path)) as db:
+            quarantine.initialize(db, key, scope)
+        payloads = [b"synthetic marker: Local edits.txt"] + reports
+        pins = [(os.urandom(32), hashlib.sha256(body).digest()) for body in payloads]
+        check_exit(interrupt_hold, (path, key, scope, pins[0][0], payloads[0]), 53)
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("SELECT count(*) FROM held").fetchone() == (0,)
+            for (rev, digest), body in zip(pins, payloads, strict=True):
+                for expected in (True, False):
+                    assert (
+                        quarantine.hold(
+                            db,
+                            key,
+                            scope,
+                            rev,
+                            digest,
+                            body,
+                            max_bytes=1048576,
+                            byte_budget=10485760,
+                            slots=10,
+                        )
+                        is expected
+                    )
+        with closing(sqlite3.connect(path)) as db:
+            for rev, digest in pins:
+                quarantine.verify(db, key, scope, rev, digest)
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert local.read_bytes() == b"preserve" and set(root.iterdir()) == {local, path}
+        raw = path.read_bytes()
+        assert key not in raw and all(body not in raw for body in payloads)
+        print("Verified quarantine recovery and six cross-platform reports")
+
+
 def receive(source, root):
     folder = root / "Données 東京"
     folder.mkdir()
@@ -233,6 +294,7 @@ def receive(source, root):
         files = first if revision == 1 else second
         files[publisher] = path.read_bytes()
     assert len(first) == len(PLATFORMS) and first.keys() == second.keys()
+    check_quarantine([*first.values(), *second.values()])
     expected = {}
     for publisher, data in first.items():
         target = folder / f"dailies-{publisher}-1.json"

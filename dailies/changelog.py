@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev63",
+        date="2026-12-17",
+        status="Preview",
+        title="Test file isolation before team use",
+        issues={"File quarantine": 195},
+        changes=[
+            (
+                "File quarantine",
+                "Native tests now stage synthetic revisions in a separate encrypted holding area and verify recovery after interruption. Team file receipt stays disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev62",
         date="2026-12-17",
         status="Preview",
