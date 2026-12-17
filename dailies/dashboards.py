@@ -192,12 +192,13 @@ def render(db, viewer, doc, now, page=1, *, members=None):
     states = Counter()
     requests = []
     found = set()
-    count = 0
+    count = without_stages = 0
     for (raw,) in results:
         require(len(rows) < LIMIT, "Dashboard exceeds 10,000 issues. Narrow the scope.")
         row = json.loads(raw)
         found.add(row["project" if column == "project" else "key"])
         state = row["status"]
+        without_stages += rollup.lacks_stages(row, state)
         if state != "paused" and any(r["expires"] < now for r in row["running"] + row["steps"]):
             state = "stale"
         states[state] += 1
@@ -222,7 +223,7 @@ def render(db, viewer, doc, now, page=1, *, members=None):
         members.extend(rows)
     offset = (page - 1) * PAGE
     values = dict(
-        progress=rollup.progress(rows),
+        progress=rollup.progress(rows, without_stages=without_stages),
         states=dict(sorted(states.items())),
         requests=dict(total=count, items=requests),
         issues=dict(
@@ -233,6 +234,7 @@ def render(db, viewer, doc, now, page=1, *, members=None):
     )
     return dict(
         captured=now,
+        **({"totals": values["progress"]} if members is not None else {}),
         unmatched=len(keys) - len(found),
         widgets=[dict(type=w, value=values[w]) for w in doc["widgets"]],
     )
@@ -320,12 +322,10 @@ def display(report):
                 "of",
                 v["total"],
                 "tasks ·",
-                v["delivered"],
-                "of",
-                v["issues"],
-                "delivered ·",
+                rollup.delivery_text(v),
+                "·",
                 v["unplanned"],
-                "unplanned",
+                "without tasks",
             )
         elif kind == "states":
             print("Status ·", json.dumps(v))

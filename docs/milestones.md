@@ -195,6 +195,11 @@ Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 
 
 ### Check issue delivery
 
+Portfolio, Briefing, watched groups and saved dashboards show delivery separately from task progress. For example, three issues can have all tasks done while only one has finished its final stage, one still has a stage pending and one has no stages recorded. Check the issue before reporting it as shipped.
+
+In these summaries, `delivered`, `pending_delivery` and `without_stages` add up to `issues`. The last count means delivery is unknown. In task progress, `unplanned` counts issues without tasks. Saved dashboard reports include the delivery counts without adding individual stage names or notes.
+
+
 In Portfolio, select milestones under **Release roadmap**. The percentage measures tasks. The delivery line counts each issue with a current task in the selection once, even across milestones. It uses the stages for the whole issue. When none of the issues have stages, the roadmap shows **Delivery unknown**. An empty selection of current tasks has no issues to evaluate.
 
 For example, finish all three tasks on two issues. Record the last stage on one and leave the other without stages. The roadmap shows **100% tasks done** and **1 of 2 issues delivered**. Reopen that stage and the delivery count drops to zero. Task progress stays at 100%.

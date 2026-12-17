@@ -63,6 +63,8 @@ class DashboardReports(unittest.TestCase):
             return reports.capture(store, "Sam", "team", 1)[1]
 
         r = capture()
+        self.assertEqual(r["totals"], r["widgets"][0]["value"])
+        self.assertEqual(r["totals"]["without_stages"], r["totals"]["issues"])
         self.assertEqual(
             r["timing"],
             dict(timed=4, missing=1, omitted_issues=0, median_seconds=25, predictions=1, mae_seconds=20),

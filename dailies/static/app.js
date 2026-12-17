@@ -349,6 +349,13 @@ document.addEventListener("keydown",e=>{
   }
 });
 const dashboardLabels={progress:"Task progress",states:"Issue status",requests:"Needs you",issues:"Work list"};
+function deliveryText(group) {
+  if (!group.issues) return "No issues in scope";
+  if (group.without_stages == null) return "Delivery breakdown unavailable";
+  if (group.without_stages === group.issues) return "Delivery unknown · " + group.issues + " without stages";
+  return group.delivered + " of " + group.issues + " delivered · " + group.pending_delivery +
+    " pending · " + group.without_stages + " unknown (no stages)";
+}
 function dashboardWidgets(report) {
   const link=item=>"#"+new URLSearchParams({view:"work",issue:item.key,...(item.task?{task:item.task}:{})});
   const sections=report.widgets.map(({type,value:v})=>{
@@ -357,7 +364,7 @@ function dashboardWidgets(report) {
       html=`<div class="journey-score"><div><strong>${rateText(v)}</strong><span>Tasks done</span></div>
         <div><b>${v.done} of ${v.total} done · ${v.total-v.done} left</b>
         <progress value="${v.done}" max="${v.total||1}" aria-label="Tasks completed"></progress>
-        <small>${v.delivered} of ${v.issues} delivered · ${v.unplanned} without tasks</small></div></div>`;
+        <small>${esc(deliveryText(v))} · ${v.unplanned} without tasks</small></div></div>`;
     } else if(type==="states") {
       html=Object.entries(v).map(([state,count])=>`<span class="state-count">${esc(state)} <b>${count}</b></span>`).join("")||"No matching issues";
     } else if(type==="issues"||type==="requests") {
@@ -374,7 +381,7 @@ function dashboardWidgets(report) {
 function remainingSnapshot(group) {
   const source = group.dashboard, left = group.total-group.done;
   return `<small>Snapshot · layout v${source.revision} · ${instant(source.captured)}</small>
-    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${group.delivered} of ${group.issues} ${group.issues===1?"issue":"issues"} delivered</p>
+    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${esc(deliveryText(group))}</p>
     <div class="journey-time">${watchOrder(group.order, "dashboard-order")}${watchTiming(group)}</div>
     ${group.missing.length ? `<p class="partial">Missing · ${esc(group.missing.join(", "))}</p>` : ""}
     <details class="estimate-items" ${document.querySelector("#dashboards .estimate-items")?.open ? "open" : ""}>
@@ -2158,7 +2165,7 @@ function portfolioView(overview) {
     ${current ? '<button class="text-action" data-project="">All projects</button>' : ""}
     <h1>${esc(current ? current.name : "Portfolio")}</h1>
     <p class="quiet">${current
-      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${current.delivered} of ${current.issues} issues delivered`
+      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${esc(deliveryText(current))}`
       : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
     </div>
     ${plan
@@ -2173,7 +2180,7 @@ function portfolioView(overview) {
       : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
         <button class="project-line" data-project="${esc(project.name)}">
           <span><strong>${esc(project.name || "Unassigned")}</strong>
-            <small>${project.issues} issues · ${project.delivered} delivered${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
+            <small>${esc(deliveryText(project))}${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
           <progress aria-label="Task progress" max="${project.total || 1}" value="${project.done}"></progress>
           <span><strong>${project.done} / ${project.total}</strong><small>${project.total - project.done} left</small></span>
           ${icon("right")}
@@ -2262,7 +2269,7 @@ function progressView(brief) {
     <div><strong>${rateText(group)}</strong><span>Tasks done</span></div>
     <div><b>${group.done} of ${group.total} done · ${group.total-group.done} left</b>
       <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
-      <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
+      <small>${esc(deliveryText(group))}${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
   return `<section class="journey" aria-label="Combined progress">
     <div class="ledger-title"><h2>${esc(label)}</h2>

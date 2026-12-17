@@ -22,12 +22,38 @@ REASONS = {
 }
 
 
-def progress(rows):
+def lacks_stages(row, status):
+    return status != "delivered" and not row.get("delivery", {}).get("total")
+
+
+def delivery_counts(issues, delivered, without_stages):
+    return dict(
+        issues=issues,
+        delivered=delivered,
+        without_stages=without_stages,
+        pending_delivery=issues - delivered - without_stages,
+    )
+
+
+def delivery_text(group):
+    if not group["issues"]:
+        return "No issues in scope"
+    if group["without_stages"] == group["issues"]:
+        return f"Delivery unknown · {group['without_stages']} without stages"
+    return (
+        f"{group['delivered']} of {group['issues']} delivered · "
+        f"{group['pending_delivery']} pending · {group['without_stages']} unknown (no stages)"
+    )
+
+
+def progress(rows, *, without_stages=None):
+    """Slim projections supply the count before dropping stage metadata."""
+    if without_stages is None:
+        without_stages = sum(lacks_stages(row, row["status"]) for row in rows)
     return {
         "done": sum(row["done"] for row in rows),
         "total": sum(row["total"] for row in rows),
-        "delivered": sum(row["status"] == "delivered" for row in rows),
-        "issues": len(rows),
+        **delivery_counts(len(rows), sum(row["status"] == "delivered" for row in rows), without_stages),
         "unplanned": sum(not row["total"] for row in rows),
     }
 
@@ -152,12 +178,14 @@ def watch(store, keys, now):
     estimates = []
     requirements = {}
     missing = []
+    without_stages = 0
     for key in unique:
         feature = store.read(key)
         if not feature.key:
             missing.append(key)
             continue
         row = reports.overview(feature, now)
+        without_stages += lacks_stages(row, row["status"])
         reason, estimate = task_eta(feature, now)
         if row["status"] in ("paused", "stale", "blocked", "waiting"):
             reason, estimate = row["status"], None
@@ -180,7 +208,7 @@ def watch(store, keys, now):
                 eta=estimate,
             )
         )
-    result = progress(members)
+    result = progress(members, without_stages=without_stages)
     needed = sum(m["done"] < m["total"] for m in members)
     timing = combine_estimates(estimates, needed, missing or result["unplanned"])
     return dict(
@@ -200,9 +228,7 @@ def display(group, as_json):
         print(f"{source['id']} · layout v{source['revision']} · current task snapshot")
     done, total = group["done"], group["total"]
     percent = f"{100 * done // total}%" if total else "No tasks"
-    print(
-        f"{percent} · {done}/{total} tasks · {total - done} left · {group['delivered']}/{group['issues']} delivered"
-    )
+    print(f"{percent} · {done}/{total} tasks · {total - done} left · {delivery_text(group)}")
     if order := group["order"]:
         if order["problems"]:
             print("Check dependencies before estimating the order")

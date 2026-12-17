@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev49 · Preview
+
+**See which issues have delivery evidence** · 2026-12-17
+
+### Delivery evidence
+
+Compare finished, pending and unknown delivery in Portfolio, Briefing, watched groups and saved dashboards. Completing every task can still leave delivery unknown.
+
+`dailies web --demo`
+
+[Check issue delivery](milestones.md#check-issue-delivery) · [#454](https://github.com/troylar/dailies/issues/454)
+
 ## 0.5.1.dev48 · Preview
 
 **Keep your place in a milestone** · 2026-12-17

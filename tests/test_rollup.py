@@ -35,6 +35,22 @@ class Rollups(unittest.TestCase):
                     self.store.write(key, "start", "Riley", id=num, now=start + 1)
                     self.store.write(key, "done", "Riley", id=num, now=start + 61)
 
+    def test_delivery_evidence(self):
+        for key in "ABC":
+            self.store.write(key, "done", "Riley", id=4, now=600)
+        self.assertIn("Delivery unknown", self.run_cli("C"))
+        self.assertIn("No issues in scope", self.run_cli("MISSING"))
+        for key in "AB":
+            self.store.write(key, "stages", "Riley", names=["Deploy"], now=610)
+        self.store.write("A", "stage", "Riley", name="Deploy", detail="Confirmed", now=620)
+        self.assertIn("1 of 3 delivered · 1 pending · 1 unknown", self.run_cli("A", "B", "C", "C"))
+        self.store.write("A", "stage", "Riley", name="Deploy", detail="Retry", reopen=True, now=630)
+        group = json.loads(self.run_cli("A", "B", "C", "--json"))
+        self.assertEqual(
+            (group["done"], group["delivered"], group["pending_delivery"], group["without_stages"]),
+            (12, 0, 2, 1),
+        )
+
     def run_cli(self, *args):
         with redirect_stdout(io.StringIO()) as out:
             cli.main(["rollup", *args])

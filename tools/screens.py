@@ -703,6 +703,10 @@ def capture(pages, sample):
                 )
                 browser_page.keyboard.press("Escape")
             if name == "web-milestones":
+                assert (
+                    "0 of 4 delivered · 1 pending · 3 unknown (no stages)"
+                    in browser_page.locator(".overview-heading").first.inner_text()
+                )
                 delivery = browser_page.locator(".release-delivery")
                 assert delivery.locator("b").inner_text() == "Delivery unknown"
                 assert delivery.locator("span").inner_text() == "3 without stages"

@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev49",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "See which issues have delivery evidence",
+    "issues": {
+      "Delivery evidence": 454
+    },
+    "changes": [
+      [
+        "Delivery evidence",
+        "Compare finished, pending and unknown delivery in Portfolio, Briefing, watched groups and saved dashboards. Completing every task can still leave delivery unknown.",
+        "dailies web --demo"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev48",
     "date": "2026-12-17",
     "status": "Preview",

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Delivery evidence": ("Check issue delivery", "milestones.md#check-issue-delivery"),
         "Milestone focus": ("Keep your place in a milestone", "milestones.md#catch-up-on-a-release"),
         "Protected backup ID": (
             "Confirm the backup before restoring",
