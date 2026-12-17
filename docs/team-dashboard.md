@@ -913,6 +913,30 @@ you verify the latest membership and reconcile the restored state. If
 the previous grant is unavailable, keep the publisher paused and recover
 the approved files with your team.
 
+#### Before the first send
+
+A device can go missing after a grant is prepared but before the publisher
+registers its stream. First verify the workspace, recipient, exchange, stream
+and both approved grant files independently. Check your record of prepared
+grants as well as the inventory. An unknown stream could also mean you
+selected the wrong database or restored an older backup.
+
+```sh
+dailies team-suspend --previous prepared.yaml --grant disabled.yaml --before-first-send --json
+```
+
+Expect `status=preview`, `before_first_send=true`, `previous_epoch=null`
+and zero retained batches. Only after authorization, repeat the same command
+with `--confirm TOKEN`, keeping `--before-first-send`. Confirmation records
+the disabled epoch and fingerprint even while sharing is paused. Save the
+new checkpoint and backup. Repeating the same confirmation is safe.
+
+If a send registers the stream first, stop and review the recorded grant
+using the standard procedure. Never automatically retry an unknown stream
+with this option. This decision covers one stream on this publisher.
+Check every other prepared grant separately, including issue plans.
+A newer authorized epoch can still resume publication.
+
 ### Inspect received issues
 
 With DAILIES_DB still set to the receiving vault, read the latest stored

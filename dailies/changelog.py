@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev62",
+        date="2026-12-17",
+        status="Preview",
+        title="Stop a grant before the first update",
+        issues={"Prepared grants": 493},
+        changes=[
+            (
+                "Prepared grants",
+                "If a device goes missing before delivery, review and suspend its prepared grant on the offline publisher.",
+                "dailies team-suspend --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev61",
         date="2026-12-17",
         status="Preview",

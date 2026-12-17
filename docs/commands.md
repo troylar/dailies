@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev61 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev62 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -1005,7 +1005,7 @@ dailies team-compare [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expec
 Preview or apply a disabled grant on one offline publisher.
 
 ```text
-dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--confirm CONFIRM] [--json]
+dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--before-first-send] [--confirm CONFIRM] [--json]
 ```
 
 [Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)

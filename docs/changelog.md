@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev62 · Preview
+
+**Stop a grant before the first update** · 2026-12-17
+
+### Prepared grants
+
+If a device goes missing before delivery, review and suspend its prepared grant on the offline publisher.
+
+`dailies team-suspend --help`
+
+[Suspend before sending](team-dashboard.md#before-the-first-send) · [#493](https://github.com/troylar/dailies/issues/493)
+
 ## 0.5.1.dev61 · Preview
 
 **Review hook trust after setup** · 2026-12-17

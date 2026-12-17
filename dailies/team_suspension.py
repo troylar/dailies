@@ -22,7 +22,9 @@ def _load(file: Path) -> dict:
     return grant
 
 
-def command(path: str, previous: str, grant: str, confirm: str | None) -> dict:
+def command(
+    path: str, previous: str, grant: str, confirm: str | None, *, before_first_send: bool = False
+) -> dict:
     """Confirm a single stream transition. Preserve private events and queued ciphertext."""
     workspace, before, after = (Path(value).expanduser() for value in (path, previous, grant))
     require(not vault.selected(workspace), "Select the publishing workspace.")
@@ -44,28 +46,38 @@ def command(path: str, previous: str, grant: str, confirm: str | None) -> dict:
             db.execute("SELECT value FROM metadata WHERE key='source'").fetchone() == (new["source"],),
             UNKNOWN,
         )
-        require(
-            db.execute(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_grants','progress_outbox')"
-            ).fetchone()[0]
-            == 2,
-            UNKNOWN,
-        )
-        current = db.execute("SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()
-        require(current in (prior, target), UNKNOWN)
-        # Positions are append-only within one grant epoch. The head digest covers the chain.
-        count = db.execute("SELECT count(*) FROM progress_outbox WHERE scope=?", (scope,)).fetchone()[0]
-        head = db.execute(
-            "SELECT position,digest FROM progress_outbox WHERE scope=? ORDER BY position DESC LIMIT 1",
-            (scope,),
-        ).fetchone()
-        token = team.digest([SCHEMA, str(workspace.resolve()), prior, target, count, head])
+        tables = db.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_grants','progress_outbox')"
+        ).fetchone()[0]
+        require(tables == 2 or (before_first_send and tables == 0), UNKNOWN)
+        current, count, head = None, 0, None
+        if tables:
+            current = db.execute(
+                "SELECT epoch,digest FROM progress_grants WHERE scope=?", (scope,)
+            ).fetchone()
+            count = db.execute("SELECT count(*) FROM progress_outbox WHERE scope=?", (scope,)).fetchone()[0]
+            head = db.execute(
+                "SELECT position,digest FROM progress_outbox WHERE scope=? ORDER BY position DESC LIMIT 1",
+                (scope,),
+            ).fetchone()
+        if before_first_send:
+            require(current in (None, target) and not count, CHANGED)
+        else:
+            require(current in (prior, target), UNKNOWN)
+        # Bind the mode so an unused-stream preview cannot authorize an existing stream.
+        context = [SCHEMA, str(workspace.resolve()), prior, target, count, head]
+        if before_first_send:
+            context.append("before-first-send")
+        token = team.digest(context)
         require(confirm is None or token == confirm, CHANGED)
         require(_load(before) == old and _load(after) == new, CHANGED)
-        changed = confirm is not None and current == prior
-        if changed:
+        changed = confirm is not None and current != target
+        if changed and current is None:
+            team_batches.publisher_tables(db)
+            db.execute("INSERT INTO progress_grants(scope,epoch,digest) VALUES (?,?,?)", (scope, *target))
+        elif changed:
             db.execute("UPDATE progress_grants SET epoch=?,digest=? WHERE scope=?", (*target, scope))
-    preview = confirm is None and current == prior
+    preview = confirm is None and current != target
     return dict(
         schema=SCHEMA,
         status="preview" if preview else "suspended",
@@ -77,6 +89,7 @@ def command(path: str, previous: str, grant: str, confirm: str | None) -> dict:
         epoch=new["epoch"],
         retained=count,
         confirmation=token if preview else None,
+        before_first_send=before_first_send,
     )
 
 
@@ -92,5 +105,7 @@ def display(result: dict, as_json: bool) -> None:
         epoch = f"{result['previous_epoch']} → {epoch}"
     print(f"Epoch {epoch} · Queued batches retained · {result['retained']}")
     print("This publisher only · Existing folder copies remain")
+    if result["before_first_send"] and result["confirmation"]:
+        print("No registered stream. Confirm only for a verified unused grant. Keep --before-first-send.")
     if result["confirmation"]:
         print("Review both grants, then repeat with --confirm", result["confirmation"])

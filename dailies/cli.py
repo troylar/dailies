@@ -269,6 +269,11 @@ Start here
     )
     suspend.add_argument("--previous", type=clean, required=True, help="previous enabled grant file")
     suspend.add_argument("--grant", type=clean, required=True, help="newer disabled grant file")
+    suspend.add_argument(
+        "--before-first-send",
+        action="store_true",
+        help="record a suspension only for a prepared, unregistered stream",
+    )
     suspend.add_argument("--confirm", type=clean, help="token from the reviewed preview")
     suspend.add_argument("--json", action="store_true")
     outbox = sub.add_parser(

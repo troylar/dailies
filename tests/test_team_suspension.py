@@ -25,8 +25,10 @@ class Suspension(unittest.TestCase):
     def propose(self, **changes):
         self.disabled.write_text(json.dumps({**self.t.local, "epoch": 2, "enabled": False, **changes}))
 
-    def run_command(self, confirm=None, *, text=False):
+    def run_command(self, confirm=None, *, text=False, unused=False):
         args = ["team-suspend", "--previous", str(self.t.grant), "--grant", str(self.disabled)]
+        if unused:
+            args.append("--before-first-send")
         if confirm:
             args.extend(["--confirm", confirm])
         if not text:
@@ -207,3 +209,100 @@ class Suspension(unittest.TestCase):
         t.authorize(stream=other)
         with self.assertRaisesRegex(Error, "paused"):
             t.send()
+
+    def test_before_first_send(self):
+        t = self.t
+        original = t.db.read_bytes()
+        self.assertIn("No registered stream", self.run_command(text=True, unused=True))
+        preview = self.run_command(unused=True)
+        self.assertEqual(t.db.read_bytes(), original)
+        self.assertEqual(preview["status"], "preview")
+        self.assertTrue(preview["before_first_send"])
+        self.assertIsNone(preview["previous_epoch"])
+        self.assertEqual(preview["retained"], 0)
+        token = preview["confirmation"]
+        with self.assertRaisesRegex(Error, "changed"):
+            self.run_command("wrong", unused=True)
+        self.assertTrue(self.run_command(token, unused=True)["changed"])
+        self.assertFalse(self.run_command(token, unused=True)["changed"])
+        self.assertEqual(self.run_command()["status"], "suspended")
+        with self.assertRaisesRegex(Error, "Stale"):
+            t.send()
+        self.assertFalse(list(t.folder.iterdir()))
+        self.assertEqual(self.stored(), 2)
+        t.authorize(epoch=3)
+        self.assertEqual(t.send()["position"], 1)
+
+    def test_unused_plan(self):
+        t = self.t
+        t.authorize(plan_issue="P-1")
+        self.propose(plan_issue="P-1")
+        with redirect_stdout(io.StringIO()) as output:
+            cli.main(["team-plan", "preview", "--grant", str(t.grant), "--json"])
+        selection = json.loads(output.getvalue())["confirm"]
+        self.run_command(self.run_command(unused=True)["confirmation"], unused=True)
+        with self.assertRaisesRegex(Error, "Stale"):
+            t.send("--plan", selection)
+        self.assertFalse(list(t.folder.iterdir()))
+
+    def test_registration_during_review(self):
+        from dailies import team, team_batches
+
+        t = self.t
+        token = self.run_command(unused=True)["confirmation"]
+        scope = team_batches.contract(t.local)
+        with t.conn:
+            team_batches.publisher_tables(t.conn)
+            t.conn.execute("INSERT INTO progress_grants VALUES (?,?,?)", (scope, 1, team.digest(t.local)))
+        for unused in (False, True):
+            with self.assertRaisesRegex(Error, "changed"):
+                self.run_command(token, unused=unused)
+        self.assertEqual(self.stored(), 1)
+        self.assertEqual(t.send()["position"], 1)
+        with t.conn:
+            t.conn.execute("DELETE FROM progress_grants")
+        with self.assertRaisesRegex(Error, "changed"):
+            self.run_command(token, unused=True)
+        t.conn.execute("DROP TABLE progress_grants")
+        with self.assertRaisesRegex(Error, "No matching"):
+            self.run_command(token, unused=True)
+
+    def test_prepared_suspension_rollback_and_checkpoint(self):
+        from dailies import team_batches
+
+        t = self.t
+
+        def checkpoint():
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main(["grant-checkpoint", "--json"])
+            return json.loads(output.getvalue())
+
+        with closing((store := Store(t.db)).db), store.db:
+            sharing.pause(store, "incident", "Morgan")
+        before = checkpoint()
+        token = self.run_command(unused=True)["confirmation"]
+        with t.conn:
+            team_batches.publisher_tables(t.conn)
+            t.conn.execute("""CREATE TRIGGER interrupt AFTER INSERT ON progress_grants
+                BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "interrupted"):
+            self.run_command(token, unused=True)
+        self.assertEqual(checkpoint(), before)
+        t.conn.execute("DROP TRIGGER interrupt")
+        self.assertTrue(self.run_command(token, unused=True)["changed"])
+        self.assertEqual(checkpoint()["publishers"], 1)
+        with self.assertRaisesRegex(Error, "paused"):
+            t.send()
+
+    def test_other_stream_keeps_its_queue_before_first_send(self):
+        t = self.t
+        t.authorize(stream="aaaaaaaa-2222-3333-4444-555555555555")
+        t.send()
+        queue = t.conn.execute("SELECT * FROM progress_outbox").fetchall()
+        t.authorize()
+        token = self.run_command(unused=True)["confirmation"]
+        self.run_command(token, unused=True)
+        self.assertEqual(t.conn.execute("SELECT * FROM progress_outbox").fetchall(), queue)
+        self.assertEqual(
+            t.conn.execute("SELECT epoch FROM progress_grants ORDER BY epoch").fetchall(), [(1,), (2,)]
+        )

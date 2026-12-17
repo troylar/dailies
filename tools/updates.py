@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Prepared grants": ("Suspend before sending", "team-dashboard.md#before-the-first-send"),
         "Hook setup": ("Verify hook trust", "assistants.md#verify-hook-trust"),
         "Grant inventory": ("Find affected streams", "team-dashboard.md#find-affected-streams"),
         "Sync gaps": ("Find missing updates", "team-dashboard.md#read-the-scan-result"),
