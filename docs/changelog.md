@@ -8,6 +8,14 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Find streams affected by a lost device** · 2026-12-17
 
+### Delivery filters
+
+Reopen the status filter immediately after closing it. Cancel discards edits and Apply keeps your delivery selection.
+
+`dailies web --help`
+
+[Filter issues by delivery](web.md#filter-issues-by-delivery) · [#488](https://github.com/troylar/dailies/issues/488)
+
 ### Grant inventory
 
 Compare current local grants with the publisher’s records. See which streams match a recipient and where evidence is missing before deciding what to suspend.

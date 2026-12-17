@@ -5,9 +5,15 @@
     "status": "Preview",
     "title": "Find streams affected by a lost device",
     "issues": {
-      "Grant inventory": 486
+      "Grant inventory": 486,
+      "Delivery filters": 488
     },
     "changes": [
+      [
+        "Delivery filters",
+        "Reopen the status filter immediately after closing it. Cancel discards edits and Apply keeps your delivery selection.",
+        "dailies web --help"
+      ],
       [
         "Grant inventory",
         "Compare current local grants with the publisher’s records. See which streams match a recipient and where evidence is missing before deciding what to suspend.",
