@@ -145,6 +145,11 @@ the folder. Suspension is exercised separately on each host.
 ### Cross-platform progress checks
 
 Two separate jobs exchange **public test data** in the encrypted format.
+The installed reader checks the received plan against the synthetic
+publisher's second comparison code and rejects the earlier code without
+printing tasks. Look for “Verified publisher history at pickup and refused
+an outdated code.” on both platforms.
+
 The installed reader also checks a truncated delivery, replacement with
 the complete file and duplicate replay. Look for “Verified incomplete
 delivery, repair and duplicate replay.” on both hosts. This uses synthetic

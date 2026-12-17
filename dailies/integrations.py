@@ -16,6 +16,7 @@ from .tracker import require
 
 # Trust only known complete files, never a plugin's editable version comment.
 PLUGIN_VERSIONS = {
+    "f4910e2d685c919def5aa2a60a17220e8558f06ec7d97888c0eb0cecbee7ad3d": "0.5.1.dev56",
     "fe8f84e4ceac4cb0c819b3a4d34f9fd684736f0cfe6c0ed794dc37565f56a2ce": "0.5.1.dev55",
     "71556112f4c101a5f6b1aa083be715ce9d0ae5e152e9c9e836e1711ce597f855": "0.5.1.dev54",
     "6b9a8e70dc795f823464de0683e4924633e7dc7f09423639e23111a82249f2d0": "0.5.1.dev53",

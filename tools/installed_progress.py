@@ -151,6 +151,7 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
     (out / "plan-grant.yaml").write_bytes(grant.read_bytes())
     authority = ["--grant", str(grant)]
     pins = []
+    codes = []
     for number in (1, 2):
         if number == 2:
             run(publisher, "done", "APP-1", "2")
@@ -169,10 +170,15 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
         assert sent["position"] == number
         assert body == Path(sent["file"]).read_bytes(), "Pipe and folder bytes differ"
         assert b"Verify payment" not in body and b"Local condition" not in body
+        codes.append(read("team-compare", "publisher", *authority)["code"])
         (out / f"plan-{number}.json").write_bytes(body)
     assert pins[0] != pins[1]
     expected = dict(
-        platform=sys.platform, digest=prepared["digest"], pin=pins[1], plan=team.digest(preview["plan"])
+        platform=sys.platform,
+        digest=prepared["digest"],
+        codes=codes,
+        pin=pins[1],
+        plan=team.digest(preview["plan"]),
     )
     (out / "plan-expect.json").write_text(json.dumps(expected), encoding="utf-8")
 
@@ -312,12 +318,22 @@ def verify_plan(
             dict(id=4, name="Check printed copy", parent=0, test=False, status="todo", milestone=None),
         ]
         assert "Local condition" not in json.dumps(view)
-        pickup = read("team-plan", "pickup", "--expect-pin", expected["pin"])
+        try:
+            read("team-plan", "pickup", "--expect-stream", expected["codes"][0])
+        except subprocess.CalledProcessError as exc:
+            assert exc.returncode == 1 and not exc.stdout and "comparison failed (ahead)" in exc.stderr
+        else:
+            raise AssertionError("Accepted outdated publisher comparison")
+        pickup = read(
+            "team-plan", "pickup", "--expect-pin", expected["pin"], "--expect-stream", expected["codes"][1]
+        )
+        assert pickup["stream_checked"]
         assert pickup["pin_checked"] and pickup["position"] == 2 and pickup["remaining"] == 2
         assert pickup["items"] == plan["tasks"][2:] and pickup["groups"] == plan["tasks"][:1]
         assert pickup["requirements"] == plan["requirements"]
         assert "Build receipt" not in json.dumps(pickup)
         check_history()
+    print("Verified publisher history at pickup and refused an outdated code.")
     print("Verified incomplete delivery, repair and duplicate replay.")
     verify_suspended_recovery(receiver, vector, folder, grant, keys, run)
     check_history()

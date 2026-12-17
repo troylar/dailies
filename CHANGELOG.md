@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev56 · Preview
+
+**Check for missing updates before a handoff** · 2026-12-17
+
+### Publisher history
+
+Use the sender’s comparison code to verify the batch position and history before reading remaining tasks. A mismatch withholds the plan.
+
+`dailies team-plan --help`
+
+[Check the publisher history](docs/team-dashboard.md#check-for-an-update-still-on-the-other-computer) · [#472](https://github.com/troylar/dailies/issues/472)
+
 ## 0.5.1.dev55 · Preview
 
 **Read repeated copies faster in shared folders** · 2026-12-17

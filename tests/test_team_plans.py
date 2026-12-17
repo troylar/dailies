@@ -9,7 +9,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, handoff, policy, team, team_batches, team_plans
+from dailies import cli, handoff, policy, team, team_batches, team_compare, team_plans
 from dailies.storage import Store
 from dailies.tracker import Error
 from tests import test_team_grants
@@ -255,6 +255,57 @@ class Plans(unittest.TestCase):
                 dict(event, total=140),
                 self.local,
             )
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
+    def test_pickup_requires_publisher_history_in_same_snapshot(self):
+        self.g.receiver()
+        first = self.publish()
+        grant = str(self.t.grant)
+        keys = ["--recipient-key", str(self.g.reader)]
+        old = team_compare.command(str(self.t.db), "publisher", grant, None, None)["code"]
+        self.write("add", name="Fresh work")
+        second = self.publish()
+        code = team_compare.command(str(self.t.db), "publisher", grant, None, None)["code"]
+
+        def receive(file):
+            with redirect_stdout(io.StringIO()):
+                cli.main(["team-receive", "--grant", grant, *keys, "--file", str(file)])
+
+        def checked(value, text=False):
+            return self.run_plan("pickup", extra=[*keys, "--expect-stream", value], text=text)
+
+        with patch.dict(os.environ, DAILIES_DB=str(self.g.w)):
+            receive(first)
+            with self.assertRaisesRegex(Error, "behind"):
+                checked(code)
+            self.assertTrue(checked(old)["stream_checked"])
+            receive(second)
+            self.assertNotIn("stream_checked", self.run_plan("pickup", extra=keys))
+            self.assertIn("Publisher position and history matched", checked(code, True))
+            result = checked(code)
+            self.assertTrue(result["stream_checked"])
+            self.assertFalse(result["pin_checked"])
+            self.assertEqual(result["items"][-1]["name"], "Fresh work")
+            self.assertNotIn(code, json.dumps(result))
+            prefix, tag, digest = code.rsplit("-", 2)
+            for bad, reason in [
+                (old, "ahead"),
+                ("bad", "opposite side"),
+                (code.replace("dc1-p-", "dc1-r-"), "opposite side"),
+                (f"{prefix}-{'0' * 32}-{digest}", "wrong-grant"),
+                (f"{prefix}-{tag}-{'0' * 64}", "different"),
+            ]:
+                with self.subTest(reason=reason), self.assertRaisesRegex(Error, reason):
+                    checked(bad)
+            with self.assertRaisesRegex(Error, "only with pickup"):
+                self.run_plan("show", extra=[*keys, "--expect-stream", code])
+            with (
+                patch(
+                    "dailies.team_grants.read_grant", side_effect=[self.t.grant.read_bytes(), b"changed"]
+                ),
+                self.assertRaises(Error),
+            ):
+                checked(code)
 
     @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
     def test_protected_receipt_and_withdrawal(self):

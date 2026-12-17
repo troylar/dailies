@@ -220,6 +220,9 @@ Start here
         "--expect-pin", metavar="PIN", help="Require an independently confirmed plan pin for pickup"
     )
     shared_plan.add_argument(
+        "--expect-stream", metavar="CODE", help="Require the publisher's comparison code to match at pickup"
+    )
+    shared_plan.add_argument(
         "--baseline", type=clean, metavar="FILE", help="Compare with an accepted encrypted batch"
     )
     shared_plan.add_argument("--json", action="store_true")

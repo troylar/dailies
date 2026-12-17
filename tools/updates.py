@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Publisher history": (
+            "Check the publisher history",
+            "team-dashboard.md#check-for-an-update-still-on-the-other-computer",
+        ),
         "Folder replay": ("Read the scan result", "team-dashboard.md#read-the-scan-result"),
         "Offline grant check": ("Inspect grant decisions", "recovery.md#check-an-offline-archive"),
         "Stream recovery": ("Check stream grants", "recovery.md#check-stream-grants-before-restoring"),

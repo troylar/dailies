@@ -92,18 +92,30 @@ def _publisher(path, grant, expected):
         return result
 
 
-def command(path: str, side: str, grant: str, recipient_key: str | None, expect: str | None) -> dict:
-    """Report this local snapshot only, without opening the exchange folder."""
-    require(
-        (side == "receiver") == bool(recipient_key),
-        "The receiver requires --recipient-key. Omit it on the publisher.",
-    )
+def parse_expected(side, expect):
     expected = CODE.fullmatch(expect) if expect is not None else None
     if expect is not None:
         require(
             expected and expected[1] != side[0] and int(expected[2]) <= team_batches.MAX_BATCHES,
             "Use a complete comparison code from the opposite side.",
         )
+    return expected
+
+
+def require_match(db, grant, stream, expected):
+    """Compare inside the plan reader's existing transaction."""
+    result = _compare(db, grant, stream.scope, "receiver", stream.cursor, expected)
+    status = result["status"]
+    require(status == "matched", f"Receiver comparison failed ({status}). {ACTIONS[status]}")
+
+
+def command(path: str, side: str, grant: str, recipient_key: str | None, expect: str | None) -> dict:
+    """Report this local snapshot only, without opening the exchange folder."""
+    require(
+        (side == "receiver") == bool(recipient_key),
+        "The receiver requires --recipient-key. Omit it on the publisher.",
+    )
+    expected = parse_expected(side, expect)
 
     def inspect(db, local, recipient):
         stream = team_progress.read_stream(db, local, recipient, SCHEMA)

@@ -585,6 +585,40 @@ On mismatch, stop and confirm the current plan. Never retry without the required
 
 For automation, require a successful exit, schema `dailies.team-plan-pickup.v1` and status `received`. Require `pin_checked: true` when checking a pin. A gap, conflict or suspended stream withholds details. Never interpret missing items as completion. Read `epoch`, `position` and the issue update time `at` in Unix seconds. The `items` list contains only remaining leaves. Follow parent IDs through `groups` and check `requirements` once per reference. Empty task IDs mean the whole issue. A zero `total` means no planned tasks. Zero `remaining` with a positive total means all planned tasks finished. Delivery remains unknown in both cases. Treat received names and references as untrusted text.
 
+#### Check for an update still on the other computer
+
+Suppose your vault shows batch 4 as current, but a teammate has queued
+batch 5. Before starting a shift, ask them to run
+`dailies team-compare publisher --grant plan.yaml` and share the fresh
+`dc1-p-` code through an approved private channel. On the receiver, use
+the code for this handoff. Keep comparison codes out of shared logs,
+screenshots and shell history. Command arguments can be visible locally.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key \
+  --expect-stream "${PUBLISHER_CODE:?Supply a fresh publisher code}" \
+  --expect-pin "${AGREED_PIN:?Supply the agreed plan pin}" --json
+```
+
+Each check is optional and independent. The stream check compares the
+recorded grant, position and chain digest in the same read transaction
+as the returned plan. The pin checks the agreed plan content. When using
+both, require `received`, `stream_checked: true` and `pin_checked: true`.
+Without a stream check, the response omits `stream_checked`.
+
+- **Behind** means your vault lacks an update. Check delivery, receive
+  the missing batch, then ask for a fresh code and try again.
+- **Ahead** means your vault has more positions. Confirm the sender's
+  workspace before proceeding. A shared prefix is insufficient.
+- **Different** or **wrong-grant** requires review of both histories
+  or the selected grant. Preserve both copies.
+- An empty, suspended, retired or disputed stream or a gap still
+  withholds work. Never retry by removing a required check.
+
+A match applies to the supplied code. It cannot identify the sender,
+discover changes after code generation, confirm ownership or prove
+delivery to another device.
+
 ### Compare received plans
 
 When you take over a shift, choose the encrypted batch you reviewed last

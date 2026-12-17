@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import dependencies, handoff, privacy, sharing, team, team_grants, team_progress
+from . import dependencies, handoff, privacy, sharing, team, team_compare, team_grants, team_progress
 from .storage import Store
 from .tracker import Error, require
 
@@ -138,7 +138,7 @@ def preview(path: str, grant: str) -> dict:
         return result
 
 
-def snapshot(db, grant: dict, recipient: str) -> dict:
+def snapshot(db, grant: dict, recipient: str, *, expected=None) -> dict:
     from .team_batches import validate as validate_batch
 
     require(isinstance(grant, dict) and "plan_issue" in grant, SCOPE)
@@ -155,6 +155,8 @@ def snapshot(db, grant: dict, recipient: str) -> dict:
     doc = json.loads(row[0])
     require(team.digest(doc) == row[1] and doc["revision"] == stream.cursor, team_progress.RECONCILE)
     validate_batch(doc, grant)
+    if expected is not None:
+        team_compare.require_match(db, grant, stream, expected)
     return dict(
         schema=SCHEMA,
         status="received",
@@ -279,8 +281,16 @@ def pickup(view: dict, expect_pin: str | None) -> dict:
 
 
 def command(
-    path: str, operation: str, grant: str, recipient_key: str | None, baseline=None, expect_pin=None
+    path: str,
+    operation: str,
+    grant: str,
+    recipient_key: str | None,
+    baseline=None,
+    expect_pin=None,
+    expect_stream=None,
 ) -> dict:
+    require(expect_stream is None or operation == "pickup", "Use --expect-stream only with pickup.")
+    expected = team_compare.parse_expected("receiver", expect_stream)
     require(
         expect_pin is None or (operation == "pickup" and handoff.PIN.fullmatch(expect_pin)),
         "Use --expect-pin only with pickup and a complete plan pin.",
@@ -294,9 +304,14 @@ def command(
         return preview(path, grant)
     require(recipient_key, "Use --recipient-key for show, compare and pickup.")
     if operation == "pickup":
-        return team_progress.receiver(
-            path, grant, recipient_key, lambda db, local, key: pickup(snapshot(db, local, key), expect_pin)
-        )
+
+        def inspect(db, local, key):
+            result = pickup(snapshot(db, local, key, expected=expected), expect_pin)
+            if expected is not None and result["status"] == "received":
+                result["stream_checked"] = True
+            return result
+
+        return team_progress.receiver(path, grant, recipient_key, inspect)
     if operation == "compare":
         file = Path(baseline).expanduser()
         for private in (path, grant, recipient_key):
@@ -350,6 +365,8 @@ def display_pickup(result):
     print("Received snapshot", result["project"], result["key"], result["title"], sep=" · ")
     print(f"Epoch {result['epoch']} · Batch {result['position']} · Read only")
     print("Issue update", datetime.fromtimestamp(int(result["at"]), timezone.utc).isoformat())
+    if result.get("stream_checked"):
+        print("Publisher position and history matched")
     print("Pin matched" if result["pin_checked"] else "Confirm pin with sender", result["pin"])
     progress = (
         f"{result['remaining']} left · {result['done']}/{result['total']} tasks done"
