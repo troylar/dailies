@@ -21,6 +21,8 @@ The aggregate check fails if any dependency fails, is cancelled or is skipped. A
 
 On Linux and macOS, the Python 3.13 jobs install the public 0.5.0 wheel in a fresh virtual environment, create two issues and back up their history. The check replaces that installation with the candidate and verifies the active task, the original events and backup, and a new pause. It refreshes managed skills and hooks twice in a temporary home to catch unexpected changes on retry. This checks configuration files. Verify discovery inside each assistant separately.
 
+The same job reinstalls the pinned 0.5.0 wheel in the disposable environment and uses a separate home with the original assistant files. It restores the pre-upgrade backup, finishes the previously active task, checks that restoring over those edits fails, and retries in a fresh database. Both the candidate pause and the recovered edits must survive. A rollback recovers only the backup point. Keep the newer database and its matching CLI separately for later reconciliation. Never point an older CLI at a newer store. For local instructions see [Back up and restore](recovery.md).
+
 To repeat locally, start with one candidate wheel in `dist/` and an empty baseline directory. This needs access to PyPI for the public wheel and dependencies.
 
 ```sh
