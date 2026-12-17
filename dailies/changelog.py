@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev73",
+        date="2026-12-17",
+        status="Preview",
+        title="See when a Copilot command fails",
+        issues={"Copilot shell activity": 512},
+        changes=[
+            (
+                "Copilot shell activity",
+                "A completed Copilot tool call can contain a failed shell command. Dailies now recognizes the command’s exit status without saving the output.",
+                "dailies activity APP-42 --json",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev72",
         date="2026-12-17",
         status="Preview",

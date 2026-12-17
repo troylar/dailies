@@ -276,6 +276,19 @@ An assistant must report a session identifier. With a call identifier, Dailies c
 
 Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
 
+#### Read Copilot shell activity
+
+Copilot CLI can report a successful Bash tool call when the command itself
+exits with a nonzero status. If no structured exit is available, Dailies checks
+the final line of the Copilot result for a completion marker such as
+`<shellId: 1 completed with exit code 1>`. Exit codes 1 through 255 there
+mark the call **Failed**. Earlier lines are ignored. Dailies discards the
+output. Existing observations are unchanged.
+
+This hint comes from text and can be misleading. **Finished** means the tool
+returned without a recognized failure. Always verify the test runner’s result
+before recording a verdict. Activity alone cannot pass or fail a gate.
+
 ### Follow a run
 
 Use the existing APP-42 example or substitute an issue from `dailies list`. Confirm the shared store with `dailies info`. Open **Agent activity** in `dailies web` and launch one assistant in the same environment.

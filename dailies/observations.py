@@ -65,7 +65,20 @@ def native_call(data):
     return data.get("tool_use_id") or data.get("toolUseId") or data.get("toolCallId")
 
 
-def normalize(session, phase, data):
+def copilot_shell_failed(result):
+    """Only a terminal Copilot shell trailer can supply this advisory failure hint."""
+    text = result.get("textResultForLlm")
+    if result.get("resultType") != "success" or not isinstance(text, str):
+        return False
+    # Search the original string so the start of a suffix cannot mimic a line break.
+    start = max(0, len(text) - 96)
+    marker = re.compile(
+        r"(?:\A|\n)<shellId: [0-9]{1,20} completed with exit code ([1-9][0-9]{0,2})>\Z"
+    ).search(text, start)
+    return bool(marker and int(marker[1]) <= 255)
+
+
+def normalize(session, phase, data, *, provider):
     tool = data.get("tool_name") or data.get("toolName")
     group = next((k for k, names in TOOLS.items() if str(tool).lower() in names), None)
     if not group:
@@ -84,11 +97,27 @@ def normalize(session, phase, data):
     result = data.get("toolResult") or data.get("tool_response") or data.get("tool_result")
     result = result if isinstance(result, dict) else {}
     code = data.get("exit_code", result.get("exit_code", result.get("exitCode")))
+    if provider == "copilot":
+        codes = (
+            data.get("exit_code"),
+            data.get("exitCode"),
+            result.get("exit_code"),
+            result.get("exitCode"),
+        )
+        code = next((value for value in codes if type(value) is int), None)
     failed = (
         phase == "failure"
         or result.get("resultType") in ("failure", "denied", "error")
         or result.get("is_error") is True
         or (type(code) is int and code != 0)
+        or (
+            provider == "copilot"
+            and phase == "after"
+            and tool == "bash"
+            and result is data.get("toolResult")
+            and code is None
+            and copilot_shell_failed(result)
+        )
     )
     outcome = "running" if phase == "before" else "failed" if failed else "finished"
     stamp = data.get("timestamp")
@@ -199,7 +228,7 @@ def receive(provider, phase):
         payload = json.loads(raw)
         if not session and not native_session(payload):
             return 0
-        item = normalize(session or provider, phase, payload)
+        item = normalize(session or provider, phase, payload, provider=provider)
         if not item:
             return 0
         from . import live_tools

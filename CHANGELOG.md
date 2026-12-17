@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev73 · Preview
+
+**See when a Copilot command fails** · 2026-12-17
+
+### Copilot shell activity
+
+A completed Copilot tool call can contain a failed shell command. Dailies now recognizes the command’s exit status without saving the output.
+
+`dailies activity APP-42 --json`
+
+[Read Copilot activity](docs/assistants.md#read-copilot-shell-activity) · [#512](https://github.com/troylar/dailies/issues/512)
+
 ## 0.5.1.dev72 · Preview
 
 **Start work with the right issue** · 2026-12-17

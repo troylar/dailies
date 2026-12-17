@@ -880,6 +880,83 @@ class NativeHooks(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in rows], ["stopped", "stopped", "finished"])
         self.assertEqual((rows[-1]["name"], rows[-1]["seconds"]), ("Build", 3))
 
+    def test_copilot_exit_hint_in_session(self):
+        self.session("copilot-test")
+        trailer = "<shellId: 1 completed with exit code 1>"
+
+        def body(text, **fields):
+            return dict(resultType="success", textResultForLlm=text, **fields)
+
+        cases = [
+            (body("private-test-output\n" + trailer), "failed"),
+            (body(trailer.replace("code 1", "code 0")), "finished"),
+            (body("x" * 4096 + "\r\n" + trailer.replace("code 1", "code 127")), "failed"),
+            (body(trailer + "\n<shellId: 2 completed with exit code 0>"), "finished"),
+            (body("prefix" + trailer), "finished"),
+            (body("x" * 128 + trailer), "finished"),
+            (body(trailer + "more"), "finished"),
+            (body(trailer.replace("code 1", "code 99999999999999")), "finished"),
+            (body(trailer, exitCode=0), "finished"),
+            (body(trailer, exit_code=None, exitCode=0), "finished"),
+            (body(trailer.replace("code 1", "code 255")), "failed"),
+            (body(trailer.replace("code 1", "code 256")), "finished"),
+            (body(None), "finished"),
+            (body("unknown", exit_code=2), "failed"),
+            (dict(resultType="error", textResultForLlm=""), "failed"),
+        ]
+        for i, (result, expected) in enumerate(cases):
+            with self.subTest(i=i):
+                payload = dict(
+                    toolName="bash", toolArgs=dict(command="private-test-command"), toolCallId=str(i)
+                )
+                self.send("before", payload)
+                self.now += 1
+                self.send("after", dict(payload, toolResult=result))
+                self.send("after", dict(payload, toolResult=result))
+                row = self.view()["lanes"][0]["attempts"][-1]
+                self.assertEqual(row["outcome"], expected)
+        events = self.store.read("UI-126").events
+        self.assertEqual(sum(bool(e.get("native")) for e in events), 2 * len(cases))
+        self.assertNotIn("private-test", json.dumps(events))
+        self.assertNotIn("shellId", json.dumps(events))
+
+    def test_copilot_exit_hint_is_scoped(self):
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("dailies.web.time.time", return_value=self.now),
+            patch("dailies.storage.time.time", return_value=self.now),
+        ):
+            self.cmd("link", "UI-126", "https://github.com/sample/demo/tree/demo", "--kind", "branch")
+            with patch(
+                "dailies.live_tools.branch_refs", return_value=["https://github.com/sample/demo/tree/demo"]
+            ):
+                for i, (provider, tool) in enumerate(
+                    [("copilot", "bash"), ("copilot", "edit"), ("claude", "bash")]
+                ):
+                    entry = dict(
+                        toolName=tool,
+                        sessionId="local",
+                        toolCallId=str(i),
+                        toolArgs=dict(command="printf test"),
+                    )
+                    self.send("before", entry, provider)
+                    self.now += 1
+                    self.send(
+                        "after",
+                        dict(
+                            entry,
+                            toolResult=dict(
+                                resultType="success",
+                                textResultForLlm="\n<shellId: 2 completed with exit code 1>",
+                            ),
+                        ),
+                        provider,
+                    )
+            rows = json.loads(self.cmd("activity", "UI-126", "--json"))["live"]
+            self.assertEqual([r["outcome"] for r in rows], ["finished", "finished", "failed"])
+            self.assertEqual(rows, self.view()["live"])
+            self.assertNotIn("shellId", json.dumps(rows))
+
     def test_lifecycle(self):
         for provider, tool in [
             ("codex", "Bash"),

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Copilot shell activity": ("Read Copilot activity", "assistants.md#read-copilot-shell-activity"),
         "Branch at task start": ("Link a task at start", "assistants.md#start-on-a-dedicated-branch"),
         "Handoff wait": ("Wait for a handoff", "team-dashboard.md#wait-for-a-specific-handoff"),
         "Receiver recovery": ("Verify received work", "recovery.md#verify-received-work"),
