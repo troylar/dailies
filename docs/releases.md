@@ -17,6 +17,22 @@ Linux jobs install that same wheel on Python 3.11 through 3.15. macOS runs Pytho
 
 The aggregate check fails if any dependency fails, is cancelled or is skipped. After the workflow first runs, make **Dailies CI** a required check for main in the repository rules. Keep the issue reference in the final squash or merge message.
 
+## Rehearse an upgrade
+
+On Linux and macOS, the Python 3.13 jobs install the public 0.5.0 wheel in a fresh virtual environment, create two issues and back up their history. The check replaces that installation with the candidate and verifies the active task, the original events and backup, and a new pause. It refreshes managed skills and hooks twice in a temporary home to catch unexpected changes on retry. This checks configuration files. Verify discovery inside each assistant separately.
+
+The same job reinstalls the pinned 0.5.0 wheel in the disposable environment and uses a separate home with the original assistant files. It restores the pre-upgrade backup, finishes the previously active task, checks that restoring over those edits fails, and retries in a fresh database. Both the candidate pause and the recovered edits must survive. A rollback recovers only the backup point. Keep the newer database and its matching CLI separately for later reconciliation. Never point an older CLI at a newer store. For local instructions see [Back up and restore](recovery.md).
+
+To repeat locally, start with one candidate wheel in `dist/` and an empty baseline directory. This needs access to PyPI for the public wheel and dependencies.
+
+```sh
+python -m pip download --only-binary=:all: --no-deps -d baseline dailies-tracker==0.5.0
+version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+python -I tools/installed_upgrade.py baseline/*.whl dist/*.whl "$version"
+```
+
+If the public wheel digest differs, stop and verify its provenance. When adopting a new baseline, review the pinned digest in `tools/installed_upgrade.py`, the workflow download, and these instructions together.
+
 ## Configure once
 
 1. In GitHub, restrict the `pypi` environment to tags matching `v*`. Require a reviewer and disable administrator bypass. Restrict release tag creation to maintainers and block tag updates and deletions in repository rules.
