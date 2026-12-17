@@ -695,6 +695,9 @@ def capture(pages, sample):
                 )
                 browser_page.keyboard.press("Escape")
             if name == "web-milestones":
+                delivery = browser_page.locator(".release-delivery")
+                assert delivery.locator("b").inner_text() == "Delivery unknown"
+                assert delivery.locator("span").inner_text() == "3 without stages"
                 assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
                 assert (
                     browser_page.locator(".release-activity").inner_text()
@@ -708,6 +711,9 @@ def capture(pages, sample):
                 browser_page.locator("#milestone-title").wait_for(state="detached")
                 original = browser_page.viewport_size
                 browser_page.set_viewport_size({"width": 375, "height": 812})
+                assert delivery.evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth"
+                )
                 browser_page.locator('[data-open-blocked="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()
                 assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
@@ -722,10 +728,13 @@ def capture(pages, sample):
                     node.innerHTML = releaseRoadmap({
                         plan: {approved:"v1",groups:[{id:"pilot",name:"Pilot",done:0,total:2}]},
                         roadmap: {included:["pilot"], missing:["retired"], changed:[],
+                                  delivery:{issues:2,delivered:1,pending:0,unplanned:1},
                                   percent:null,done:0,total:2,left:2,blocked:0,finished_today:0,active:0,stale:0}
                     });
                     return node.querySelectorAll('[data-release][aria-pressed="true"]').length === 2
                         && node.textContent.includes("2 selected · 1 missing")
+                        && node.textContent.includes("1 of 2 issues delivered")
+                        && node.textContent.includes("1 unknown (no stages)")
                         && !node.querySelector("progress");
                 }""")
             if name == "web-briefing":

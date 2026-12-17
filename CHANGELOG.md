@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev46 · Preview
+
+**Check issue delivery** · 2026-12-17
+
+### Release delivery
+
+Compare task progress with recorded deliveries in Portfolio. An issue counts once even when its tasks span several selected milestones.
+
+`dailies milestones show --demo --release profile --release access`
+
+[Check issue delivery](docs/milestones.md#check-issue-delivery) · [#448](https://github.com/troylar/dailies/issues/448)
+
 ## 0.5.1.dev45 · Preview
 
 **Find remaining work** · 2026-12-17

@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev46",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check issue delivery",
+    "issues": {
+      "Release delivery": 448
+    },
+    "changes": [
+      [
+        "Release delivery",
+        "Compare task progress with recorded deliveries in Portfolio. An issue counts once even when its tasks span several selected milestones.",
+        "dailies milestones show --demo --release profile --release access"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev45",
     "date": "2026-12-17",
     "status": "Preview",

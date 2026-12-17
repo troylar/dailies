@@ -191,7 +191,15 @@ dailies milestones show --demo --release profile
 dailies milestones show Portal --release profile --release pilot --json
 ```
 
-Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
+Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check release approval separately.
+
+### Check issue delivery
+
+In Portfolio, select milestones under **Release roadmap**. The percentage measures tasks. The delivery line counts each issue with a current task in the selection once, even across milestones. It uses the stages for the whole issue. When none of the issues have stages, the roadmap shows **Delivery unknown**. An empty selection of current tasks has no issues to evaluate.
+
+For example, finish all three tasks on two issues. Record the last stage on one and leave the other without stages. The roadmap shows **100% tasks done** and **1 of 2 issues delivered**. Reopen that stage and the delivery count drops to zero. Task progress stays at 100%.
+
+Run `dailies milestones show --demo --release profile --release access --json`. Under `roadmap.delivery`, `issues` is the sum of `delivered` (final stage recorded), `pending` (stages left) and `unplanned` (no stages, delivery unknown). Review missing or changed scope before relying on counts. Recorded stages alone cannot confirm a deployment or release approval. Offline HTML keeps task counts only.
 
 ### Catch up on a release
 

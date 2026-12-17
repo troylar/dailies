@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.5.1.dev45 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.5.1.dev46 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 
@@ -8,7 +8,7 @@ If you installed 0.5.0, start with [the 0.5 features](#added-in-05). The options
 
 | Your question | Where to look |
 | --- | --- |
-| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to see the issues and tasks counted. |
+| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
 | What can I start now? | [Watch five issues](#five-issues-one-launch). Check prerequisites, then look for an owner or outstanding decision. |
 | Can I keep this view? | [Save a dashboard](web.md#saved-dashboards) with local edits enabled. Choose **Remaining work** to capture an estimate for that layout. |
 | What changed while I was away? | [Review your inbox](web.md#personal-inbox), [see concurrent work](web.md#check-parallel-work) or [resume a handoff](web.md#local-handoff-drafts). |

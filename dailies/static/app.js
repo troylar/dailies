@@ -2111,6 +2111,7 @@ function releaseRoadmap({plan, roadmap}) {
   const compare = data.demo ? "" : '<button id="compare-plan" class="text-action" aria-haspopup="dialog">Compare plan</button>';
   if (!plan.approved && !roadmap) return compare;
   const available = plan.groups.filter(g => g.id);
+  const delivery = roadmap?.delivery;
   const selected = new Set(roadmap?.included);
   const missing = new Set(roadmap?.missing);
   const blocked = available.filter(g => selected.has(g.id) && g.blocked);
@@ -2126,8 +2127,15 @@ function releaseRoadmap({plan, roadmap}) {
         <div><b>${roadmap.done} of ${roadmap.total} tasks · <span class="release-count">${roadmap.left} left</span> · <span class="release-count">${roadmap.blocked} blocked</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
           <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} active · ${roadmap.stale} stale</span>
-          <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""} · Check delivery separately.</span></div>
-      </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
+          <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""}</span></div>
+      </div>
+      ${delivery ? `<div class="release-delivery">
+        ${!delivery.issues ? "No issues in current scope" : delivery.issues === delivery.unplanned
+          ? `<b>Delivery unknown</b><span>${delivery.issues} without stages</span>`
+          : `<b>${delivery.delivered} of ${delivery.issues} issues delivered</b>
+          <span>${delivery.pending} with stages left · ${delivery.unplanned} unknown (no stages)</span>
+          <small>Based on recorded stages. Verify release approval separately.</small>`}
+      </div>` : ""}` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
       <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
