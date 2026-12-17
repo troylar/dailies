@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev57 · Preview
+
+**Find finished work with no delivery record** · 2026-12-17
+
+### Delivery filters
+
+In Issues, open More and choose No stages under Delivery. Combine it with Tasks done to see where shipment is still unknown.
+
+`dailies list --delivery unknown --status tasks-done`
+
+[Filter issues by delivery](web.md#filter-issues-by-delivery) · [#476](https://github.com/troylar/dailies/issues/476)
+
 ## 0.5.1.dev56 · Preview
 
 **Check for missing updates before a handoff** · 2026-12-17

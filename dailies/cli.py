@@ -855,10 +855,15 @@ Start here
     a.add_argument("--page", type=int, default=1)
     a = cmd("list", "Show all features", False)
     filters(a)
-    from .reports import STATUS_FILTERS
+    from .reports import DELIVERY_FILTERS, STATUS_FILTERS
 
     a.add_argument(
         "--status", choices=STATUS_FILTERS, action="append", help="repeat to include any selected status"
+    )
+    a.add_argument(
+        "--delivery",
+        choices=DELIVERY_FILTERS,
+        help="narrow by delivery evidence, independently of task status",
     )
     a.add_argument("--sort", choices=roadmap.SORTS)
     workflow.register(cmd("workflow", "Inspect or sign an issue workflow transition"))
@@ -1746,6 +1751,10 @@ def execute(store, action, key, actor, opts, as_json, argv):
 
             statuses = status_selection(opts["status"])
             projects = [row for row in projects if row["status"] in statuses]
+        if action == "list" and opts["delivery"]:
+            from .reports import delivery_bucket
+
+            projects = [row for row in projects if delivery_bucket(row) == opts["delivery"]]
         if opts.get("sort"):
             projects.sort(key=lambda row: roadmap.order(row.get("roadmap", {}), opts["sort"], row["key"]))
         if action == "attention":

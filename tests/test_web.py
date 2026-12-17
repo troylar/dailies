@@ -3,7 +3,9 @@
 import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -74,6 +76,49 @@ class WebTests(unittest.TestCase):
             with patch.object(web.time, "time", return_value=store.clock() + 86400):
                 self.assertEqual(visible("stale"), 1)
                 self.assertEqual(visible("in-progress"), 0)
+
+    def test_delivery_filters_intersect_status_before_paging(self):
+        store = Store(self.path)
+        with closing(store.db), patch.dict(os.environ, DAILIES_DB=str(self.path)):
+            for key in ("A", "B", "C", "D"):
+                store.write(
+                    key, "plan", "Sam", title="Send receipt", project="Portal" if key != "B" else "Checkout"
+                )
+                store.write(key, "add", "Sam", name="Review")
+                if key in ("C", "D"):
+                    store.write(key, "stages", "Sam", names=["ship"])
+                if key != "B":
+                    store.write(key, "done", "Sam", id=1)
+            store.write("D", "stage", "Sam", name="ship")
+
+            def read(query):
+                return web.view(self.path, query, None, False)[2]
+
+            for delivery, status, expected in [
+                ("unknown", None, {"A", "B"}),
+                ("pending", None, {"C"}),
+                ("delivered", None, {"D"}),
+                ("unknown", "tasks-done", {"A"}),
+                ("pending", "done", set()),
+                ("delivered", "open", set()),
+            ]:
+                args = ["list", "--delivery", delivery, "--json"]
+                query = "delivery=" + delivery
+                if status:
+                    args.extend(["--status", status])
+                    query += "&status=" + status
+                with redirect_stdout(io.StringIO()) as out:
+                    cli.main(args)
+                self.assertEqual({row["key"] for row in json.loads(out.getvalue())}, expected)
+                self.assertEqual({row["key"] for row in read(query)["rows"]}, expected)
+            with patch.object(web, "PAGE_SIZE", 1):
+                result = read("delivery=unknown&page=1&key=D&sort=oldest")
+                self.assertEqual((result["count"], result["page"], result["issue"]["key"]), (2, 1, "B"))
+                self.assertEqual(read("delivery=unknown&project=Portal&q=receipt")["count"], 1)
+                store.write("A", "stages", "Sam", names=["ship"])
+                self.assertEqual(read("delivery=unknown&page=1&key=A")["page"], 0)
+            with self.assertRaisesRegex(Error, "Unknown delivery"):
+                read("delivery=other")
 
     def test_status_filter_before_paging_and_live_expiry(self):
         store = Store(self.path)
@@ -776,6 +821,42 @@ class WebTests(unittest.TestCase):
             self.assertIn("0 open at start · 0 finished · 0 left", output.getvalue())
             self.assertNotIn("Needs attention", output.getvalue())
             self.assertFalse(empty.exists())
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the offline viewer")
+    def test_offline_delivery_matches_live_sidebar(self):
+        from tools import demo_html
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = demo_html.snapshot(Path(folder))
+            queries = [
+                f"view=work&key=UI-92&delivery={state}{scope}"
+                for state in ("unknown", "pending", "delivered")
+                for scope in ("", "&project=Portal", "&status=tasks-done")
+            ]
+            expected = []
+            for query in queries:
+                live = web.view(
+                    Path(folder) / "sample.db", query, None, True, sample_time=demo_html.SAMPLE_TIME
+                )[2]
+                expected.append(
+                    [[r["key"] for r in live["rows"]], live.get("issue", {}).get("key"), live["count"]]
+                )
+        script = """
+        global.window = global;
+        global.location = {hash:"#view=work"};
+        const [data, queries] = JSON.parse(require("fs").readFileSync(0,"utf8"));
+        global.document = {querySelector:()=>({textContent:JSON.stringify(data)})};
+        require("./tools/demo_offline.js");
+        Promise.all(queries.map(async q => {
+          const response = await dailiesSnapshot("/api/work?"+q,{headers:{}});
+          const body = await response.json();
+          return [body.rows.map(row => row.key), body.issue?.key, body.count];
+        })).then(results=>console.log(JSON.stringify(results)));
+        """
+        result = subprocess.check_output(
+            ["node", "-e", script], input=json.dumps([data, queries]), text=True, cwd=demo_html.ROOT
+        )
+        self.assertEqual(json.loads(result), expected)
 
     def test_offline_demo_has_real_calendar_windows(self):
         from tools.demo_html import snapshot

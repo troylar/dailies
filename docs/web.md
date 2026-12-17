@@ -139,7 +139,7 @@ A quiet planning or ready issue becomes idle after 24 hours without a substantiv
 
 In **Issues**, choose **In progress** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.
 
-Choose **More** to combine statuses, such as Blocked and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. **All** removes the status filter alone. Switching views clears the selection. The Issues link retains applied status choices on reload.
+Choose **More** to combine statuses, such as Blocked and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. **All** clears status and delivery together. Switching views clears the selection. The Issues link retains applied status choices on reload.
 
 ```sh
 dailies list --status in-progress
@@ -148,6 +148,36 @@ dailies list --status open
 ```
 
 A status filter changes only what you see. It cannot finish a task or approve a release. The existing `--active` switch specifically selects running work.
+
+### Filter issues by delivery
+
+A release can show all tasks done while shipment remains unknown. In
+**Issues → More**, choose **Tasks done** and set **Delivery** to **No stages**.
+Select **Apply filters**. Leave the status boxes empty to check every issue.
+The result includes only issues matching both filters.
+
+![Delivery filter with Tasks done and No stages selected](images/web-delivery-filter.png)
+
+| Delivery | What appears | CLI |
+| --- | --- | --- |
+| Any delivery | All matching statuses | Omit the delivery option |
+| No stages | Delivery is unknown | `--delivery unknown` |
+| Pending | Stages exist and the issue has yet to reach Delivered | `--delivery pending` |
+| Delivered | Issues recorded as delivered | `--delivery delivered` |
+
+```sh
+dailies list --project Portal --status tasks-done --delivery unknown --json
+dailies list --project Portal --delivery pending
+```
+
+**Pending** includes issues still being built. The **Delivery pending**
+status is narrower. It describes work waiting on delivery after other
+work has finished. Selecting **Done** and **No stages** together returns
+no matches. Clear the filters to start over.
+
+Use the issue's Delivery tab to check its history. For issues without
+stages, review [the team's delivery plan](teams.md) first. Filtering
+does not adopt defaults or confirm any stage.
 
 ## Find recent work
 

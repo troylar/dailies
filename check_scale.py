@@ -265,6 +265,7 @@ def exercise():
             view_latencies = {
                 "view=work&sort=roadmap": [],
                 "view=work&status=ready,blocked&page=4": [],
+                "view=work&status=ready,blocked&delivery=unknown&page=4": [],
                 "view=work&key=A-999&dependencies=0": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],

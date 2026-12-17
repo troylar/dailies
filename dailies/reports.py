@@ -329,6 +329,15 @@ ISSUE_STATES = (
     "tasks done",
     "delivered",
 )
+DELIVERY_FILTERS = ("unknown", "pending", "delivered")
+
+
+def delivery_bucket(row):
+    if row["status"] == "delivered":
+        return "delivered"
+    return "pending" if row.get("delivery", {}).get("total") else "unknown"
+
+
 STATUS_FILTERS = {
     "open": ISSUE_STATES[:-1],
     "in-progress": ("active", "workflow pending", "delivery pending"),

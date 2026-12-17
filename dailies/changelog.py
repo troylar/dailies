@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev57",
+        date="2026-12-17",
+        status="Preview",
+        title="Find finished work with no delivery record",
+        issues={"Delivery filters": 476},
+        changes=[
+            (
+                "Delivery filters",
+                "In Issues, open More and choose No stages under Delivery. Combine it with Tasks done to see where shipment is still unknown.",
+                "dailies list --delivery unknown --status tasks-done",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev56",
         date="2026-12-17",
         status="Preview",

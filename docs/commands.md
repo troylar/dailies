@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev56 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev57 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -97,7 +97,7 @@ dailies web [-h] [--edit] [--json] [--demo] [--port PORT] [--no-open] [--team-fo
 Show all features.
 
 ```text
-dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--status {open,in-progress,done,planning,ready,active,blocked,waiting,paused,stale,workflow-pending,delivery-pending,tasks-done,delivered}] [--sort {roadmap,priority,start,due}]
+dailies list [-h] [--json] [--project PROJECT] [--user USER] [--active] [--status {open,in-progress,done,planning,ready,active,blocked,waiting,paused,stale,workflow-pending,delivery-pending,tasks-done,delivered}] [--delivery {unknown,pending,delivered}] [--sort {roadmap,priority,start,due}]
 ```
 
 ### rollup
