@@ -95,11 +95,14 @@
       return states.some(s=>s==="open"?state!=="delivered":s==="done"?state==="delivered":
         s==="in-progress"?["active","workflow-pending","delivery-pending"].includes(state):state===s);
     }
-    const matches = matchingRows(project, q).filter(row => (!mine || row.mine) && (!states.length || included(row)));
+    const delivery = mode === "work" && params.get("delivery");
+    const matches = matchingRows(project, q).filter(row =>
+      (!mine || row.mine) && (!states.length || included(row)) &&
+      (!delivery || demo.delivery[row.key] === delivery));
     if (params.get("sort") === "oldest") matches.reverse();
     if (params.get("sort") === "project") matches.sort((a,b) => a.project.localeCompare(b.project));
     const rows = matches.slice(page * 60, (page + 1) * 60);
-    const key = (mine || states.length ? rows.find(row => row.key === params.get("key"))?.key : params.get("key")) || rows[0]?.key;
+    const key = (mine || delivery || states.length ? rows.find(row => row.key === params.get("key"))?.key : params.get("key")) || rows[0]?.key;
     const issue = demo.issues[key];
     const response = {rows, now:demo.now, count: matches.length, pageSize: 60, projects: demo.projects, viewer:"Riley", waitingCount: demo.rows.filter(row => row.mine).length, demo: true};
     if (mode === "work" && rows.length && issue) {
