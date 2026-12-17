@@ -227,6 +227,8 @@ echo "Recovery verified. Synthetic files remain in $pilot"
 
 ## If something goes wrong
 
+If a publisher backup predates a device loss, [restore missing publisher restrictions](recovery.md#restore-missing-publisher-restrictions) before considering any further sends.
+
 1. Stop affected writers and publishers. Confirm the path with `dailies info`.
    Run `dailies sharing pause` outside assistant sessions and retain its ID.
    Already shared copies need separate handling by their custodians.

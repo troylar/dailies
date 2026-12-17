@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev68 · Preview
+
+**Recover work after a device loss** · 2026-12-17
+
+### Publisher recovery
+
+Recover an older publisher backup with missing key blocks and suspended grants. Verify the latest independent checkpoint and keep sharing paused while you check the queue.
+
+`dailies restore --help`
+
+[Restore restrictions](recovery.md#restore-missing-publisher-restrictions) · [#502](https://github.com/troylar/dailies/issues/502)
+
 ## 0.5.1.dev67 · Preview
 
 **Stop sending to a lost device** · 2026-12-17

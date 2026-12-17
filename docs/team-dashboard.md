@@ -822,6 +822,8 @@ treat them as data. Comparing never authorizes or triggers a replay.
 
 ### Block a lost recipient key
 
+After blocking a key, [save the recovery records](recovery.md#restore-missing-publisher-restrictions) so an older regular publisher backup can retain the restriction.
+
 If a receiving device is lost, follow your incident process and remove its
 shared-folder access. Stop all older publishers. Use the updated CLI on
 **each publishing workspace**. Verify the full lowercase 64-character

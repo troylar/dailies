@@ -168,8 +168,9 @@ def _receiver_digest(db, domain="retirements-v1"):
     return hashlib.sha256(json.dumps([domain, row[0]]).encode())
 
 
-def grant_checkpoint(db) -> dict:
+def grant_checkpoint(db, *, save_blocks=None) -> dict:
     """Bind local exchange decisions to one workspace, independent of traffic."""
+    from . import publisher_recovery, rollouts
     from .team_batches import fingerprint, positive
 
     digest = _receiver_digest(db, "stream-grants-v1")
@@ -191,6 +192,7 @@ def grant_checkpoint(db) -> dict:
             )
             digest.update(json.dumps([role, scope, epoch, identity], separators=(",", ":")).encode("ascii"))
             counts[role] += 1
+    records = bytearray()
     # Keep previous checkpoints identical in workspaces with no recipient blocks.
     from .team_blocks import PREFIX
 
@@ -200,6 +202,16 @@ def grant_checkpoint(db) -> dict:
         require(fingerprint(key[len(PREFIX) :]) and value == "1", "Invalid local recipient block.")
         digest.update(key.encode("ascii"))
         counts["blocked_recipients"] = counts.get("blocked_recipients", 0) + 1
+        if save_blocks is not None:
+            require(
+                counts["blocked_recipients"] <= publisher_recovery.MAX_BLOCKS,
+                "Too many recipient blocks to export.",
+            )
+            records.extend(key[len(PREFIX) :].encode("ascii") + b"\n")
+    if save_blocks is not None:
+        source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+        payload = publisher_recovery.header(source) + records
+        rollouts.private_file(save_blocks, lambda file: file.write_bytes(payload))
     return dict(checkpoint=digest.hexdigest(), **counts)
 
 

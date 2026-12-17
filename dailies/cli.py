@@ -512,6 +512,12 @@ Start here
     grants = sub.add_parser(
         "grant-checkpoint", help="Print a recovery digest for local team grants and blocked recipients"
     )
+    grants.add_argument(
+        "--save-blocks",
+        type=clean,
+        metavar="FILE",
+        help="Save recipient fingerprints from a regular publisher to a new private file",
+    )
     grants.add_argument("--json", action="store_true")
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
@@ -1388,12 +1394,18 @@ def main(args):
             details=opts["breakdown"],
         )
     if action in ("retirement-checkpoint", "grant-checkpoint"):
+        require(
+            not opts.get("save_blocks") or not vault.selected(path),
+            "Export recipient blocks only from a regular publisher.",
+        )
         from . import team_checkpoints
 
         with closing(Store(path, read_only=True, existing=True).db) as db:
             db.execute("BEGIN")
             if action == "grant-checkpoint":
-                return policy_cli.show(team_checkpoints.grant_checkpoint(db), as_json)
+                return policy_cli.show(
+                    team_checkpoints.grant_checkpoint(db, save_blocks=opts["save_blocks"]), as_json
+                )
             return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals

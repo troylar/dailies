@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev68",
+        date="2026-12-17",
+        status="Preview",
+        title="Recover work after a device loss",
+        issues={"Publisher recovery": 502},
+        changes=[
+            (
+                "Publisher recovery",
+                "Recover an older publisher backup with missing key blocks and suspended grants. Verify the latest independent checkpoint and keep sharing paused while you check the queue.",
+                "dailies restore --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev67",
         date="2026-12-17",
         status="Preview",

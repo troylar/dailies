@@ -202,6 +202,8 @@ class FolderPilot(unittest.TestCase):
             self.assertEqual(
                 [(row["stream"], row["state"]) for row in active["items"]], [(prior["stream"], "enabled")]
             )
+            before_loss = sender / "before-loss.db"
+            read(db, "backup", before_loss)
             suspend = ["team-suspend", "--previous", old_grant, "--grant", disabled]
             token = read(db, *suspend)["confirmation"]
             self.assertTrue(read(db, *suspend, "--confirm", token)["changed"])
@@ -229,6 +231,18 @@ class FolderPilot(unittest.TestCase):
             confirmation = read(db, *deny)["confirmation"]
             self.assertTrue(read(db, *deny, "--confirm", confirmation)["changed"])
             self.assertTrue(read(db, *inventory, "--grant", disabled)["recipient_blocked"])
+            records = sender / "blocks.txt"
+            pin = read(db, "grant-checkpoint", "--save-blocks", records)["checkpoint"]
+            recovered = sender / "recovered.db"
+            repair = ["restore", before_loss, "--grant-checkpoint", pin, "--disabled-grant", disabled]
+            with self.assertRaises(subprocess.CalledProcessError):
+                read(recovered, *repair)
+            self.assertFalse(recovered.exists())
+            read(recovered, *repair, "--recipient-blocks", records)
+            self.assertTrue(read(recovered, "sharing", "status")["pauses"])
+            decisions = read(recovered, *inventory, "--grant", disabled)
+            self.assertTrue(decisions["recipient_blocked"])
+            self.assertEqual(decisions["items"], read(db, *inventory, "--grant", disabled)["items"])
             later = sender / "later.yaml"
             later.write_text(yaml.safe_dump(dict(prior, epoch=prior["epoch"] + 2)), encoding="utf-8")
             with self.assertRaises(subprocess.CalledProcessError) as error:

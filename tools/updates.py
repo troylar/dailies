@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Publisher recovery": (
+            "Restore restrictions",
+            "recovery.md#restore-missing-publisher-restrictions",
+        ),
         "Recipient block": ("Block a lost key", "team-dashboard.md#block-a-lost-recipient-key"),
         "Remaining tasks": ("Inspect remaining tasks", "milestones.md#inspect-remaining-tasks"),
         "Quarantine recovery": ("Restore a holding database", "pilot.md#team-file-isolation"),

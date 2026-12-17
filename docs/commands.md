@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev67 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev68 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -769,7 +769,7 @@ dailies retirement-checkpoint [-h] [--save FILE] [--json]
 Print a recovery digest for local team grants and blocked recipients.
 
 ```text
-dailies grant-checkpoint [-h] [--json]
+dailies grant-checkpoint [-h] [--save-blocks FILE] [--json]
 ```
 
 ### backup
@@ -787,7 +787,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--backup-id ID] [--grant-checkpoint DIGEST] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--backup-id ID] [--grant-checkpoint DIGEST] [--recipient-blocks FILE] [--disabled-grant FILE] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).

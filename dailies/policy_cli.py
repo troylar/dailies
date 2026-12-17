@@ -75,6 +75,19 @@ def register(sub, clean):
                 help="Require the independently saved team stream grant checkpoint",
             )
             cmd.add_argument(
+                "--recipient-blocks",
+                type=clean,
+                metavar="FILE",
+                help="Recover local blocks with --grant-checkpoint on a regular publisher",
+            )
+            cmd.add_argument(
+                "--disabled-grant",
+                type=clean,
+                action="append",
+                metavar="FILE",
+                help="Reapply a disabled publisher grant with --grant-checkpoint (repeatable)",
+            )
+            cmd.add_argument(
                 "--retirement-records",
                 type=clean,
                 metavar="FILE",
@@ -106,6 +119,8 @@ def admin(action, path, opts):
             restore=True,
             backup_id=opts["backup_id"],
             grant_checkpoint=opts["grant_checkpoint"],
+            recipient_blocks=opts["recipient_blocks"],
+            disabled_grants=opts["disabled_grant"],
             withdrawal_checkpoint=opts["withdrawal_checkpoint"],
             retirement_records=opts["retirement_records"],
             retirement_checkpoint=opts["retirement_checkpoint"],

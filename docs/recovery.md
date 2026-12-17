@@ -429,6 +429,51 @@ A mismatch stops publication of the restored workspace. A failed encrypted copy 
 
 This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
 
+### Restore missing publisher restrictions
+
+If Monday’s backup is your only copy and you blocked a lost laptop on Tuesday,
+you can recover Monday’s work while keeping Tuesday’s restrictions. This
+applies to regular publishers only. Protected workspaces use the encrypted
+backup procedure above.
+
+**Prepare while the publisher is available.** After each restriction change,
+stop concurrent edits. Save a new private file in a trusted directory and
+make a fresh backup. Retain the reviewed disabled grant YAML for each
+suspended stream. Keep the latest checkpoint separately under independent
+control, with the publisher identity and date.
+
+```sh
+dailies grant-checkpoint --save-blocks "$HOME/Tuesday.blocks" --json
+```
+
+The file contains a publisher identifier digest and blocked fingerprints.
+Keep it private. The header helps detect mistakes. Only the independently
+trusted checkpoint verifies the resulting decisions. Existing files stay intact.
+
+**Recover offline.** Isolate the original publisher. Set `SAVED_GRANTS`
+from the latest independent record. Include any required withdrawal and
+retirement checks in the same restore. Use a new destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Monday.db" \
+  --grant-checkpoint "${SAVED_GRANTS:?Verify the latest publisher checkpoint}" \
+  --recipient-blocks "$HOME/Tuesday.blocks" \
+  --disabled-grant "$HOME/Tuesday-disabled.yaml"
+DAILIES_DB="$HOME/Recovered.db" dailies sharing status
+```
+
+Supply only the missing types of restrictions. Repeat `--disabled-grant`
+once per affected stream (up to 1,024). Supply the complete block file
+(up to 100,000 fingerprints) when restoring blocks. A conflict, an enabled
+grant or any remaining checkpoint mismatch stops the restore. Find the
+correct records or a current backup. Never remove the checkpoint to proceed.
+
+**Leave sharing paused.** Recovery preserves the backup’s event history
+and encrypted queue. It cannot reconstruct later work or prove the last
+sent sequence. Verify each position against independent records before
+resuming. If uncertain, retire the old stream and provision a new one
+with verified recipients. Keep old clients and duplicate publishers offline.
+
 ## Check publisher retirements before restoring
 
 A backup can pass all database checks and still predate the decision to stop
