@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 
@@ -168,8 +169,61 @@ def _receiver_digest(db, domain="retirements-v1"):
     return hashlib.sha256(json.dumps([domain, row[0]]).encode())
 
 
-def grant_checkpoint(db, *, save_blocks=None) -> dict:
-    """Bind local exchange decisions to one workspace, independent of traffic."""
+OUTBOX_PREFIX = "outbox-v1:"
+
+
+def _outbox_digest(db: sqlite3.Connection, grants: str) -> tuple[str, int]:
+    """Bind ordered, length-delimited ciphertext to grants in the same read transaction."""
+    from .team_batches import MAX_BATCH, MAX_BATCHES, fingerprint, positive
+
+    digest = hashlib.sha256(OUTBOX_PREFIX.encode("ascii") + bytes.fromhex(grants))
+    tables = db.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_grants','progress_outbox')"
+    ).fetchone()[0]
+    require(tables != 1, "Incomplete publisher storage. Check the backup.")
+    if not tables:
+        return OUTBOX_PREFIX + digest.hexdigest(), 0
+
+    previous = None
+    last = count = 0
+    # Do not load an oversized or non-binary batch into Python.
+    rows = db.execute(
+        """SELECT g.scope, q.position, q.digest,
+                  CASE WHEN typeof(q.payload)='blob' AND length(q.payload) BETWEEN 1 AND ?
+                       THEN q.payload END
+           FROM progress_outbox q LEFT JOIN progress_grants g ON g.scope=q.scope
+           ORDER BY q.scope,q.position""",
+        (MAX_BATCH,),
+    )
+    for scope, position, identity, payload in rows:
+        if previous != scope:
+            last = 0
+        require(
+            fingerprint(scope)
+            and positive(position)
+            and position == last + 1
+            and position <= MAX_BATCHES
+            and fingerprint(identity)
+            and payload is not None,
+            "Invalid local publisher queue. Check the original workspace and backup.",
+        )
+        digest.update(bytes.fromhex(scope))
+        digest.update(position.to_bytes(8, "big"))
+        digest.update(bytes.fromhex(identity))
+        digest.update(len(payload).to_bytes(8, "big"))
+        digest.update(payload)
+        previous, last = scope, position
+        count += 1
+    return OUTBOX_PREFIX + digest.hexdigest(), count
+
+
+def matches_grants(db: sqlite3.Connection, expected: str) -> bool:
+    """Select the saved checkpoint format without falling back on mismatch."""
+    return grant_checkpoint(db, include_outbox=expected.startswith(OUTBOX_PREFIX))["checkpoint"] == expected
+
+
+def grant_checkpoint(db, *, save_blocks=None, include_outbox: bool = False) -> dict:
+    """Bind workspace decisions and optionally every queued publisher batch."""
     from . import publisher_recovery, rollouts
     from .team_batches import fingerprint, positive
 
@@ -208,11 +262,14 @@ def grant_checkpoint(db, *, save_blocks=None) -> dict:
                 "Too many recipient blocks to export.",
             )
             records.extend(key[len(PREFIX) :].encode("ascii") + b"\n")
+    checkpoint = digest.hexdigest()
+    if include_outbox:
+        checkpoint, counts["queued_batches"] = _outbox_digest(db, checkpoint)
     if save_blocks is not None:
         source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         payload = publisher_recovery.header(source) + records
         rollouts.private_file(save_blocks, lambda file: file.write_bytes(payload))
-    return dict(checkpoint=digest.hexdigest(), **counts)
+    return dict(checkpoint=checkpoint, **counts)
 
 
 def retirement_checkpoint(db, *, save=None) -> dict:

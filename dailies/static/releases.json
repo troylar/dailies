@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev69",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Catch missing sends before restoring",
+    "issues": {
+      "Publisher queue": 504
+    },
+    "changes": [
+      [
+        "Publisher queue",
+        "Include the encrypted outbox in your recovery checkpoint. Detect a backup with missing or changed batches even when permissions stayed the same.",
+        "dailies grant-checkpoint --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev68",
     "date": "2026-12-17",
     "status": "Preview",

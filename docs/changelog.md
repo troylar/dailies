@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev69 · Preview
+
+**Catch missing sends before restoring** · 2026-12-17
+
+### Publisher queue
+
+Include the encrypted outbox in your recovery checkpoint. Detect a backup with missing or changed batches even when permissions stayed the same.
+
+`dailies grant-checkpoint --help`
+
+[Verify the outbox](recovery.md#verify-the-encrypted-publisher-queue) · [#504](https://github.com/troylar/dailies/issues/504)
+
 ## 0.5.1.dev68 · Preview
 
 **Recover work after a device loss** · 2026-12-17

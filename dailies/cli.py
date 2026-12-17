@@ -513,6 +513,11 @@ Start here
         "grant-checkpoint", help="Print a recovery digest for local team grants and blocked recipients"
     )
     grants.add_argument(
+        "--include-outbox",
+        action="store_true",
+        help="Include every local encrypted publisher batch in the checkpoint for restore or storage-check",
+    )
+    grants.add_argument(
         "--save-blocks",
         type=clean,
         metavar="FILE",
@@ -1404,7 +1409,10 @@ def main(args):
             db.execute("BEGIN")
             if action == "grant-checkpoint":
                 return policy_cli.show(
-                    team_checkpoints.grant_checkpoint(db, save_blocks=opts["save_blocks"]), as_json
+                    team_checkpoints.grant_checkpoint(
+                        db, save_blocks=opts["save_blocks"], include_outbox=opts["include_outbox"]
+                    ),
+                    as_json,
                 )
             return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":

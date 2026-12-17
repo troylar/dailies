@@ -844,10 +844,10 @@ dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lo
 
 ```sh
 dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lost key}" --confirm "${TOKEN:?Review the preview}"
-dailies grant-checkpoint --json
+dailies grant-checkpoint --include-outbox --json
 ```
 
-4. Save the [checkpoint independently](recovery.md#check-stream-grants-before-restoring)
+4. Keep the complete [encrypted queue checkpoint](recovery.md#verify-the-encrypted-publisher-queue), including its prefix. Save the [checkpoint independently](recovery.md#check-stream-grants-before-restoring)
    and make a new backup. Repeat on every publisher. Review the inventory
    below, including plan grants, and suspend affected grants individually.
    Verify a new key and prepare new grants for a replacement device.

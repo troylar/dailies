@@ -429,6 +429,51 @@ A mismatch stops publication of the restored workspace. A failed encrypted copy 
 
 This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
 
+### Verify the encrypted publisher queue
+
+A backup from 9 AM and one from noon can have identical permissions even
+if you sent ten updates in between. To catch a missing or altered batch,
+**pause publisher writes** and run the following on the current workspace
+before making a fresh backup.
+
+```sh
+dailies grant-checkpoint --include-outbox --json
+```
+
+Save the entire `checkpoint` value including `outbox-v1:` in a separate trusted
+location. Pair it with this backup and its workspace identity. Refresh it
+after queue or permission changes. The command reads each local encrypted
+batch in order, without opening shared folders or printing messages.
+`queued_batches` counts stored batches across all streams. It cannot tell
+you which reached a colleague. Without this flag the existing checkpoint
+continues to cover grant decisions and blocked recipients only.
+
+Set `SAVED_QUEUE` from the independent record. Keep any required withdrawal
+and retirement checks on the same command. For a regular workspace use a
+fresh destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Noon.db" \
+  --grant-checkpoint "${SAVED_QUEUE:?Supply the complete outbox checkpoint}"
+```
+
+For an encrypted backup, check the archive before restoring. Supply the
+same two values to `restore` with a new protected destination.
+
+```sh
+DAILIES_DB="$HOME/Noon.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently saved ID}" \
+  --grant-checkpoint "${SAVED_QUEUE:?Supply the complete outbox checkpoint}"
+```
+
+A mismatch stops recovery. Preserve the original. Find the matching backup
+and independent record. Never retry with a weaker checkpoint. An encrypted
+failure can leave a private staging directory. Choose a fresh destination.
+Restoring missing restrictions can still succeed if every queued batch
+matches. It cannot fill a gap in the queue. Verify remote positions
+separately before resuming. A matching checkpoint cannot establish whether
+another publisher has sent more recent work.
+
 ### Restore missing publisher restrictions
 
 If Monday’s backup is your only copy and you blocked a lost laptop on Tuesday,

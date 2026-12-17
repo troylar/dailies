@@ -122,3 +122,75 @@ class PublisherRecovery(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_DB=str(self.target)):
             with self.assertRaisesRegex(Error, "regular publisher"):
                 command(*self.export)
+
+    def test_queue_position_changes_without_a_grant_change(self):
+        args = ("grant-checkpoint", "--include-outbox")
+        empty = command(*args)
+        self.assertEqual(empty["queued_batches"], 0)
+        self.assertRegex(empty["checkpoint"], "^outbox-v1:[a-f0-9]{64}$")
+        self.t.send()
+        self.backup()
+        first = command(*args)
+        grants = command("grant-checkpoint")
+        self.assertNotIn("queued_batches", grants)
+        self.t.send()
+        latest = command(*args)
+        self.assertEqual((first["queued_batches"], latest["queued_batches"]), (1, 2))
+        self.assertEqual(command("grant-checkpoint"), grants)
+        self.assertNotEqual(first["checkpoint"], latest["checkpoint"])
+        for pin in [latest["checkpoint"], first["checkpoint"][10:], "outbox-v1:", "outbox-v2:bad"]:
+            self.refuse("checkpoint mismatch", "--grant-checkpoint", pin)
+        self.restore("--grant-checkpoint", first["checkpoint"])
+        with patch.dict(os.environ, DAILIES_DB=str(self.target)):
+            self.assertTrue(command("sharing", "status")["pauses"])
+            self.assertEqual(command(*args), first)
+
+    def test_ordered_queue_changes(self):
+        from dailies import team_batches
+
+        args = ("grant-checkpoint", "--include-outbox")
+        self.t.send()
+        self.t.send()
+        db = self.t.conn
+        with db:
+            db.execute("INSERT INTO progress_grants VALUES (?,?,?)", ("e" * 64, 1, "f" * 64))
+            db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", ("e" * 64, 1, "1" * 64, b"other"))
+        saved = command(*args)
+        self.assertEqual(saved["queued_batches"], 3)
+        self.assertNotIn("other", command(*args, text=True))
+        with db:
+            db.execute("UPDATE progress_outbox SET payload=? WHERE position=2", (b"changed",))
+        self.assertNotEqual(command(*args), saved)
+        self.backup()
+        self.refuse("checkpoint mismatch", "--grant-checkpoint", saved["checkpoint"])
+        changed = command(*args)
+        with db:
+            db.execute("UPDATE progress_outbox SET digest=? WHERE position=2", ("0" * 64,))
+        self.assertNotEqual(command(*args), changed)
+        for column, value in [
+            ("scope", "orphan"),
+            ("position", 4),
+            ("position", 2.5),
+            ("digest", "bad"),
+            ("payload", "text"),
+            ("payload", b""),
+            ("payload", bytes(team_batches.MAX_BATCH + 1)),
+        ]:
+            with self.subTest(column=column, value_type=type(value)):
+                with db:
+                    db.execute(f"UPDATE progress_outbox SET {column}=? WHERE position=2", (value,))
+                with self.assertRaisesRegex(Error, "Invalid local publisher queue"):
+                    command(*args, "--save-blocks", str(self.records))
+                self.assertFalse(self.records.exists())
+                with db:
+                    db.execute("DELETE FROM progress_outbox WHERE position!=1")
+                    db.execute(
+                        "INSERT INTO progress_outbox SELECT scope,2,digest,payload FROM progress_outbox WHERE scope!=?",
+                        ("e" * 64,),
+                    )
+        with patch.object(team_batches, "MAX_BATCHES", 1):
+            with self.assertRaisesRegex(Error, "Invalid local publisher queue"):
+                command(*args)
+        db.execute("DROP TABLE progress_grants")
+        with self.assertRaisesRegex(Error, "Incomplete publisher"):
+            command(*args)

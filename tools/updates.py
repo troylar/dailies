@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Publisher queue": ("Verify the outbox", "recovery.md#verify-the-encrypted-publisher-queue"),
         "Publisher recovery": (
             "Restore restrictions",
             "recovery.md#restore-missing-publisher-restrictions",

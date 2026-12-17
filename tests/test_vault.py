@@ -248,6 +248,39 @@ class Vault(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Invalid local stream grant record"):
             checkpoint()
 
+    def test_queue_checkpoint(self):
+        from dailies import team_batches
+
+        archive = self.root.with_name("queue.backup.vault")
+        args = ("grant-checkpoint", "--include-outbox", "--json")
+        scope = "a" * 64
+        with closing(Store(self.root).db) as db, db:
+            team_batches.publisher_tables(db)
+            db.execute("INSERT INTO progress_grants VALUES (?,?,?)", (scope, 1, "b" * 64))
+            db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", (scope, 1, "c" * 64, b"one"))
+        saved = json.loads(self.command(*args))["checkpoint"]
+        backup_id = json.loads(self.command("backup", str(archive), "--json"))["backup_id"]
+        with closing(Store(self.root).db) as db, db:
+            db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", (scope, 2, "d" * 64, b"two"))
+        later = json.loads(self.command(*args))["checkpoint"]
+        (snapshot,) = archive.glob("*.snapshot")
+        original = snapshot.read_bytes()
+        flags = ("--backup-id", backup_id, "--grant-checkpoint")
+        with patch.dict(os.environ, DAILIES_DB=str(archive)):
+            with self.assertRaisesRegex(Error, "independent grant checkpoint"):
+                self.command("storage-check", *flags, later)
+            checked = self.command("storage-check", *flags, saved, "--json")
+            self.assertTrue(json.loads(checked)["grant_checkpoint_matches"])
+            self.assertNotIn(saved, checked)
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("wrong.vault"))):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(archive), *flags, later)
+            self.assertFalse(list(self.root.with_name("wrong.vault").glob("*.cipher")))
+            self.assertEqual(snapshot.read_bytes(), original)
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("match.vault"))):
+            self.command("restore", str(archive), *flags, saved)
+            self.assertEqual(json.loads(self.command(*args))["checkpoint"], saved)
+
     def test_offline_archive_check(self):
         from dailies import readiness
 

@@ -115,9 +115,9 @@ def check_archive(path, backup_id, *, grant_checkpoint=None):
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             require({"events", "summaries", "metadata"} <= names, failure)
             if grant_checkpoint is not None:
-                from .team_checkpoints import grant_checkpoint as current_grants
+                from .team_checkpoints import matches_grants
 
-                require(current_grants(db)["checkpoint"] == grant_checkpoint, failure)
+                require(matches_grants(db, grant_checkpoint), failure)
         after, current = inventory(file)
         require(
             not current

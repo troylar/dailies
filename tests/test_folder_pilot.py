@@ -232,7 +232,7 @@ class FolderPilot(unittest.TestCase):
             self.assertTrue(read(db, *deny, "--confirm", confirmation)["changed"])
             self.assertTrue(read(db, *inventory, "--grant", disabled)["recipient_blocked"])
             records = sender / "blocks.txt"
-            pin = read(db, "grant-checkpoint", "--save-blocks", records)["checkpoint"]
+            pin = read(db, "grant-checkpoint", "--include-outbox", "--save-blocks", records)["checkpoint"]
             recovered = sender / "recovered.db"
             repair = ["restore", before_loss, "--grant-checkpoint", pin, "--disabled-grant", disabled]
             with self.assertRaises(subprocess.CalledProcessError):

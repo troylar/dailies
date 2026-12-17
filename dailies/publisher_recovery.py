@@ -67,7 +67,7 @@ def reconcile(
     db: sqlite3.Connection, blocks: str | None, disabled: list[str] | None, expected: str
 ) -> None:
     """Require the exact resulting workspace decision set before the restore can commit."""
-    from .team_checkpoints import grant_checkpoint
+    from .team_checkpoints import matches_grants
 
     source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
     require(source and source[0], "Missing workspace identity.")
@@ -76,6 +76,6 @@ def reconcile(
     if disabled:
         _suspensions(db, source[0], disabled)
     require(
-        grant_checkpoint(db)["checkpoint"] == expected,
-        "Stream grant checkpoint mismatch. Verify the approved backup and grant decisions.",
+        matches_grants(db, expected),
+        "Stream grant checkpoint mismatch. Verify the backup, grant decisions and any saved outbox state.",
     )
