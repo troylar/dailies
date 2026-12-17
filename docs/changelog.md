@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev72 · Preview
+
+**Start work with the right issue** · 2026-12-17
+
+### Branch at task start
+
+Start a task and link its dedicated Git branch in one command. If another issue owns the branch, the timer stays off.
+
+`dailies start --help`
+
+[Link a task at start](assistants.md#start-on-a-dedicated-branch) · [#510](https://github.com/troylar/dailies/issues/510)
+
 ## 0.5.1.dev71 · Preview
 
 **Know when the next shift can start** · 2026-12-17

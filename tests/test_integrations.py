@@ -322,6 +322,94 @@ class NativeHooks(unittest.TestCase):
                 "activity"
             ]
 
+    def test_start_on_dedicated_branch(self):
+        def git(*args):
+            subprocess.run(["git", *args], capture_output=True, check=True)
+
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            chdir(self.path),
+            patch("dailies.storage.time.time", return_value=self.now),
+            patch("dailies.web.time.time", return_value=self.now),
+        ):
+            for key in ("UI-126", "UI-127"):
+                if key == "UI-127":
+                    self.cmd("plan", key, "Next", "--project", "Portal")
+                self.cmd("add", key, "Check")
+            args = ("--current-branch", "--json")
+
+            def start(key="UI-126", task="1"):
+                return json.loads(self.cmd("start", key, task, *args))
+
+            original = self.store.read("UI-126").events
+            with self.assertRaisesRegex(Error, "dedicated"):
+                start()
+            git("init", "--initial-branch=main")
+            git("remote", "add", "origin", "https://github.com/sample/demo.git")
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            with self.assertRaisesRegex(Error, "dedicated"):
+                start()
+            git("symbolic-ref", "HEAD", "refs/heads/demo/one")
+            body = dict(tool_name="bash", session_id="same", tool_use_id="first", cwd=str(self.path))
+            self.send("before", body, "claude")
+            self.assertIsNone(self.view()["live"][0]["issue"])
+            with self.assertRaises(Error):
+                start(task="99")
+            with patch.dict(os.environ, DAILIES_SESSION="kiro-bad", DAILIES_FEATURE="UI-126"):
+                with self.assertRaisesRegex(Error, "session"):
+                    start()
+            self.assertEqual(self.store.read("UI-126").events, original)
+            self.assertEqual(start()["kind"], "start")
+            events = self.store.read("UI-126").events
+            self.assertEqual([e["kind"] for e in events[-2:]], ["link", "start"])
+            self.assertEqual(
+                events[-2]["attachment"]["url"], "https://github.com/sample/demo/tree/demo/one"
+            )
+            self.assertEqual(self.view()["live"][0]["issue"], "UI-126")
+            self.assertEqual(len(json.loads(self.cmd("activity", "UI-126", "--json"))["live"]), 1)
+            with self.assertRaisesRegex(Error, "another issue"):
+                start("UI-127")
+            self.assertEqual(len(self.store.read("UI-127").events), 2)
+            self.cmd("pause", "UI-126", "1")
+            start()
+            self.assertEqual(len(self.store.read("UI-126").events), len(events) + 2)
+            git("symbolic-ref", "HEAD", "refs/heads/demo/two")
+            with self.assertRaisesRegex(Error, "Already running"):
+                start()
+            start("UI-127")
+            self.send("before", dict(body, tool_use_id="second"), "claude")
+            self.assertEqual([r["issue"] for r in self.view()["live"]], ["UI-127", "UI-126"])
+
+    def test_competing_branch_starts(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.store.write("UI-127", "plan", "Sam", title="Next")
+        keys = ["UI-126", "UI-127"]
+        for key in keys:
+            self.store.write(key, "add", "Sam", name="Check")
+        barrier = threading.Barrier(2)
+
+        def claim(key):
+            store = Store(self.db)
+            with closing(store.db):
+                barrier.wait(timeout=10)
+                try:
+                    store.write(
+                        key,
+                        "start",
+                        "Sam",
+                        id=1,
+                        branch_candidates=["https://github.com/sample/demo/tree/claim"],
+                    )
+                except Error as error:
+                    self.assertIn("another issue", str(error))
+                    return 0
+                return 1
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(claim, keys)), 1)
+        self.assertEqual(sorted(len(self.store.read(k).events) for k in keys), [2, 4])
+
     def test_dedicated_branch_link(self):
         def git(*args):
             subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, check=True)

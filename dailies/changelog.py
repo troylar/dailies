@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev72",
+        date="2026-12-17",
+        status="Preview",
+        title="Start work with the right issue",
+        issues={"Branch at task start": 510},
+        changes=[
+            (
+                "Branch at task start",
+                "Start a task and link its dedicated Git branch in one command. If another issue owns the branch, the timer stays off.",
+                "dailies start --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev71",
         date="2026-12-17",
         status="Preview",

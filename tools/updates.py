@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Branch at task start": ("Link a task at start", "assistants.md#start-on-a-dedicated-branch"),
         "Handoff wait": ("Wait for a handoff", "team-dashboard.md#wait-for-a-specific-handoff"),
         "Receiver recovery": ("Verify received work", "recovery.md#verify-received-work"),
         "Publisher queue": ("Verify the outbox", "recovery.md#verify-the-encrypted-publisher-queue"),

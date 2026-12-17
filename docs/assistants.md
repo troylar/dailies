@@ -207,8 +207,28 @@ Review the client’s hook list and trust prompts, then restart its local proces
 ### Connect a feature branch
 
 If **Agent activity** shows calls but the issue is empty, check whether the
-issue has a branch link. From the checkout dedicated to that issue, confirm
-the repository and issue, then run
+issue has a branch link.
+
+#### Start on a dedicated branch
+
+When the issue, repository and dedicated branch are confirmed, start the task
+from that checkout. For example, to start task 1 of APP-42, run
+
+```sh
+dailies start APP-42 1 --current-branch
+dailies activity APP-42 --json
+```
+
+Dailies reads the current checkout at invocation. Keep the checkout on that
+branch while the command runs. The link and start are saved together. JSON
+returns the usual start event. A previously linked branch on this issue is
+reused. A rejected start or conflicting owner leaves both unchanged. Check
+the issue and checkout before retrying. For a planning session without a
+dedicated branch, use plain `dailies start APP-42 1`.
+
+#### Link a task already in progress
+
+From the confirmed checkout, link the issue without restarting the timer.
 
 ```sh
 dailies link APP-42 --current-branch

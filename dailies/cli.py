@@ -852,7 +852,13 @@ Start here
                 action="store_true",
                 help="save a task note without changing status or timers. Include what ran and what remains",
             )
-        if verb != "start":
+        if verb == "start":
+            a.add_argument(
+                "--current-branch",
+                action="store_true",
+                help="link this dedicated Git branch and start the task together",
+            )
+        else:
             if verb in ("note", "wait", "drop"):
                 a.add_argument("detail", type=clean)
             else:
@@ -1527,10 +1533,11 @@ def main(args):
         action not in ("sharing", "subscription", "writer") or not memory,
         "Choose an existing workspace. Check dailies info.",
     )
-    current_branch = action == "link" and opts.pop("current_branch")
+    current_branch = action in ("link", "start") and opts.pop("current_branch")
     if current_branch:
         require(
-            not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category")),
+            action == "start"
+            or (not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category"))),
             "Use --current-branch alone with the issue key.",
         )
         refs = live_tools.branch_refs(os.getcwd(), for_link=True)
@@ -1538,7 +1545,9 @@ def main(args):
             refs,
             "Use a dedicated branch with a known origin and origin/HEAD, or link a verified URL explicitly.",
         )
-        opts.update(refs=[refs[0]], category="branch", branch_candidates=refs)
+        opts["branch_candidates"] = refs
+        if action == "link":
+            opts.update(refs=[refs[0]], category="branch")
     elif action == "link":
         require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
