@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev70",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Keep a dispute visible after recovery",
+    "issues": {
+      "Receiver recovery": 506
+    },
+    "changes": [
+      [
+        "Receiver recovery",
+        "Check sent and received progress together before restoring. Detect a backup from before a missing batch, a disputed update or a newer plan.",
+        "dailies grant-checkpoint --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev69",
     "date": "2026-12-17",
     "status": "Preview",

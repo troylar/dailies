@@ -785,6 +785,9 @@ There is no browser view of these files.
 
 ### Compare offline positions
 
+Before moving a receiver to another device, [save a stream checkpoint](recovery.md#verify-received-work)
+so recovery can detect missing local history, pending batches and disputes.
+
 **Did the last update arrive?** A receiver can show **Current** after four
 batches while a fifth is still on the publisher’s laptop. Compare the two
 local records without opening the exchange folder.

@@ -219,11 +219,24 @@ def _outbox_digest(db: sqlite3.Connection, grants: str) -> tuple[str, int]:
 
 def matches_grants(db: sqlite3.Connection, expected: str) -> bool:
     """Select the saved checkpoint format without falling back on mismatch."""
-    return grant_checkpoint(db, include_outbox=expected.startswith(OUTBOX_PREFIX))["checkpoint"] == expected
+    from . import received_checkpoint
+
+    actual = grant_checkpoint(
+        db,
+        include_outbox=expected.startswith(OUTBOX_PREFIX),
+        include_streams=expected.startswith(received_checkpoint.PREFIX),
+    )
+    return actual["checkpoint"] == expected
 
 
-def grant_checkpoint(db, *, save_blocks=None, include_outbox: bool = False) -> dict:
-    """Bind workspace decisions and optionally every queued publisher batch."""
+def grant_checkpoint(
+    db: sqlite3.Connection,
+    *,
+    save_blocks: str | None = None,
+    include_outbox: bool = False,
+    include_streams: bool = False,
+) -> dict:
+    """Bind workspace decisions and the selected local stream state in one transaction."""
     from . import publisher_recovery, rollouts
     from .team_batches import fingerprint, positive
 
@@ -263,8 +276,12 @@ def grant_checkpoint(db, *, save_blocks=None, include_outbox: bool = False) -> d
             )
             records.extend(key[len(PREFIX) :].encode("ascii") + b"\n")
     checkpoint = digest.hexdigest()
-    if include_outbox:
+    if include_outbox or include_streams:
         checkpoint, counts["queued_batches"] = _outbox_digest(db, checkpoint)
+    if include_streams:
+        from . import received_checkpoint
+
+        checkpoint, counts["received_batches"] = received_checkpoint.capture(db, checkpoint)
     if save_blocks is not None:
         source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
         payload = publisher_recovery.header(source) + records

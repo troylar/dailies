@@ -512,7 +512,13 @@ Start here
     grants = sub.add_parser(
         "grant-checkpoint", help="Print a recovery digest for local team grants and blocked recipients"
     )
-    grants.add_argument(
+    coverage = grants.add_mutually_exclusive_group()
+    coverage.add_argument(
+        "--include-streams",
+        action="store_true",
+        help="Check publisher batches and received progress, including gaps, plans and conflicts",
+    )
+    coverage.add_argument(
         "--include-outbox",
         action="store_true",
         help="Include every local encrypted publisher batch in the checkpoint for restore or storage-check",
@@ -1410,7 +1416,10 @@ def main(args):
             if action == "grant-checkpoint":
                 return policy_cli.show(
                     team_checkpoints.grant_checkpoint(
-                        db, save_blocks=opts["save_blocks"], include_outbox=opts["include_outbox"]
+                        db,
+                        save_blocks=opts["save_blocks"],
+                        include_outbox=opts["include_outbox"],
+                        include_streams=opts["include_streams"],
                     ),
                     as_json,
                 )

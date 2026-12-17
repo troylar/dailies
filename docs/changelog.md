@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev70 · Preview
+
+**Keep a dispute visible after recovery** · 2026-12-17
+
+### Receiver recovery
+
+Check sent and received progress together before restoring. Detect a backup from before a missing batch, a disputed update or a newer plan.
+
+`dailies grant-checkpoint --help`
+
+[Verify received work](recovery.md#verify-received-work) · [#506](https://github.com/troylar/dailies/issues/506)
+
 ## 0.5.1.dev69 · Preview
 
 **Catch missing sends before restoring** · 2026-12-17

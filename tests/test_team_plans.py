@@ -147,6 +147,19 @@ class Plans(unittest.TestCase):
         self.write("drop", id=4)
         self.assertEqual([task["id"] for task in self.run_plan()["plan"]["tasks"]], [1, 2])
 
+    def test_stream_checkpoint_covers_the_retained_plan(self):
+        from dailies import team_checkpoints
+
+        db = self.t.receiver.db
+        raw = self.publish().read_bytes()
+        team_batches.receive(db, self.local, self.t.receiver.receiver, raw)
+        before = team_checkpoints.grant_checkpoint(db, include_streams=True)
+        self.assertEqual(before["received_batches"], 1)
+        db.execute("UPDATE progress_batches SET body=json_set(body,'$.plan.title','Revised plan')")
+        self.assertNotEqual(team_checkpoints.grant_checkpoint(db, include_streams=True), before)
+        db.rollback()
+        self.assertEqual(team_checkpoints.grant_checkpoint(db, include_streams=True), before)
+
     def test_grant_separation_and_conflict(self):
         t = self.t
         raw = self.publish().read_bytes()

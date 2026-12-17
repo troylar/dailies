@@ -87,7 +87,9 @@ class FolderPilot(unittest.TestCase):
             self.assertFalse((reader / "publisher.key").exists())
             unchanged = progress.verify(reader, workspace, inbox, invoke, sys.platform, plans=True)
             progress.verify_plan(reader, workspace, inbox, invoke, sys.platform, unchanged)
-            checkpoint = json.loads(invoke(workspace, "grant-checkpoint", "--json"))["checkpoint"]
+            checkpoint = json.loads(invoke(workspace, "grant-checkpoint", "--include-streams", "--json"))[
+                "checkpoint"
+            ]
             backup = reader / "latest.backup.vault"
             identity = json.loads(invoke(workspace, "backup", str(backup), "--json"))["backup_id"]
 
@@ -121,7 +123,8 @@ class FolderPilot(unittest.TestCase):
         with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
             self.assertEqual(json.loads(invoke(fresh, *restore))["backup_id"], identity)
             self.assertEqual(
-                json.loads(invoke(fresh, "grant-checkpoint", "--json"))["checkpoint"], checkpoint
+                json.loads(invoke(fresh, "grant-checkpoint", "--include-streams", "--json"))["checkpoint"],
+                checkpoint,
             )
             self.assertEqual(
                 json.loads(invoke(fresh, "show", "APP-1", "--json"))["title"], "Receiver owns this"

@@ -429,6 +429,56 @@ A mismatch stops publication of the restored workspace. A failed encrypted copy 
 
 This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
 
+### Verify received work
+
+Suppose a teammate sends two versions of batch 2. Dailies marks the
+conflict and shows the agreed progress through batch 1. A backup from
+before the conflict may still match the grant. To detect that older copy,
+pause sends, receives and folder watchers on the current workspace.
+Run the following before making a fresh backup.
+
+```sh
+dailies grant-checkpoint --include-streams --json
+```
+
+Keep the whole `streams-v1:` value in an independent trusted record with
+the workspace, date and backup ID. Refresh it when local stream state
+changes. Select one scope per command.
+
+| Option | What the checkpoint covers |
+| --- | --- |
+| None | Workspace identity, stream permissions and blocked recipient keys |
+| `--include-outbox` | All of the above plus encrypted queued publisher messages |
+| `--include-streams` | All of the above plus received positions, known gaps and disputes, stored batch digests, pending data, retained plans, observations and progress summaries |
+
+`received_batches` counts stored positions, including out-of-order batches
+awaiting a gap. It excludes deferred messages beyond the receive window.
+The furthest known deferred position is still covered. `queued_batches`
+counts local outbound batches. A duplicate delivery adds no new position.
+
+Set `SAVED_STREAMS` and `SAVED_BACKUP_ID` from the trusted record.
+Verify the archive offline, then restore to a fresh destination with
+the same checks. Include the required retirement and withdrawal checks
+for your team.
+
+```sh
+DAILIES_DB="$HOME/Team.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Verify the saved archive ID}" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the complete streams checkpoint}"
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Team.backup.vault" \
+  --backup-id "${SAVED_BACKUP_ID:?Verify the saved archive ID}" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the complete streams checkpoint}"
+```
+
+Stop on any failure. Preserve the original and locate the matching archive
+and trusted record. Never remove the prefix or downgrade the comparison.
+An encrypted failure may leave a private staging directory. A successful
+restore retains known gaps and conflicts. Reconfirm local dependency matches,
+which recovery deliberately clears. Verify policy and retirement records
+separately. The comparison proves agreement with the recorded local state
+only. [Compare positions with your teammate](team-dashboard.md#compare-offline-positions)
+before relying on the recovered view.
+
 ### Verify the encrypted publisher queue
 
 A backup from 9 AM and one from noon can have identical permissions even

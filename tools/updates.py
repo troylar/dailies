@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Receiver recovery": ("Verify received work", "recovery.md#verify-received-work"),
         "Publisher queue": ("Verify the outbox", "recovery.md#verify-the-encrypted-publisher-queue"),
         "Publisher recovery": (
             "Restore restrictions",
