@@ -15,6 +15,10 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Protected backup ID": (
+            "Confirm the backup before restoring",
+            "recovery.md#confirm-a-protected-backup",
+        ),
         "Release delivery": ("Check issue delivery", "milestones.md#check-issue-delivery"),
         "Subscription breakdown": ("Find remaining work", "hooks.md#find-remaining-work"),
         "Archive sequences": ("Locate missing submissions", "pilot.md#locate-missing-submissions"),

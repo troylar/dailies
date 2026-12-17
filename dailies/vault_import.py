@@ -121,9 +121,9 @@ def convert(snapshot, directory):
             and before.st_size == after.st_size,
             INVALID,
         )
-        protected_copy.finish(destination, expected, False)
+        archive_id = protected_copy.finish(destination, expected, False)
     except Exception:
         raise Error(
             "Conversion stopped. Check schema, key access, writers and destination space. Keep the original."
         ) from None
-    return {"file": str(destination), "result": "converted", "protected": True}
+    return {"file": str(destination), "result": "converted", "protected": True, "backup_id": archive_id}

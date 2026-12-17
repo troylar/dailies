@@ -204,6 +204,36 @@ class Vault(unittest.TestCase):
             )
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
+    def test_backup_identity_before_restore(self):
+        first = self.root.with_name("first.backup.vault")
+        latest = self.root.with_name("latest.backup.vault")
+        target = self.root.with_name("recovered.vault")
+        self.command("plan", "A", "Original")
+        first_id = json.loads(self.command("backup", str(first), "--json"))["backup_id"]
+        self.command("plan", "B", "Later work")
+        latest_id = json.loads(self.command("backup", str(latest), "--json"))["backup_id"]
+        self.assertNotEqual(first_id, latest_id)
+        self.assertRegex(latest_id, "^[0-9a-f]{32}$")
+        keys = dict(self.keys)
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            for incorrect in (first_id, "malformed"):
+                with self.assertRaisesRegex(Error, "backup ID"):
+                    self.command("restore", str(latest), "--backup-id", incorrect)
+                self.assertFalse(target.exists())
+                self.assertEqual(self.keys, keys)
+            del self.keys[latest_id]
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(latest), "--backup-id", latest_id)
+            self.assertFalse(target.exists())
+            self.keys.update(keys)
+            receipt = self.command("restore", str(latest), "--backup-id", latest_id, "--json")
+            self.assertEqual(json.loads(receipt)["backup_id"], latest_id)
+            self.assertIn("Later work", self.command("list"))
+        with patch.dict(os.environ, DAILIES_DB=str(target.with_suffix(".db"))):
+            with self.assertRaisesRegex(Error, "protected"):
+                self.command("restore", "plain.db", "--backup-id", latest_id)
+            self.assertFalse(target.with_suffix(".db").exists())
+
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")
@@ -343,7 +373,8 @@ class Vault(unittest.TestCase):
         result = json.loads(self.command("vault-import", str(source), str(archive), "--json"))
         self.assertTrue(result["protected"])
         with patch.dict(os.environ, DAILIES_DB=str(target)):
-            self.command("restore", str(archive))
+            receipt = self.command("restore", str(archive), "--backup-id", result["backup_id"])
+            self.assertIn(result["backup_id"], receipt)
             self.assertIn("disabled", self.command("sharing", "status"))
             hook = json.loads(self.command("sharing", "status", "--hook", "example", "--json"))
             self.assertEqual((hook["publication"], hook["active"]), ("disabled", 1))

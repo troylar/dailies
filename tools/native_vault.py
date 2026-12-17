@@ -114,6 +114,7 @@ class _Recovery:
     records: str
     checkpoint: str
     withdrawal: dict
+    backup_id: str
 
 
 def _prepare_backup(backup, run) -> _Recovery:
@@ -163,20 +164,22 @@ def _prepare_backup(backup, run) -> _Recovery:
         run(*flags, "--confirm", token)
         if index == 1:
             assert json.loads(run("retirement-checkpoint", "--json"))["retirements"] == 1
-            run("backup", str(backup))
+            backup_id = invoke("backup", str(backup))["backup_id"]
             withdrawal = work.withdraw_after_backup(invoke, "TEST-1")
             run("policy", "apply", "Portal", packages[42])
     assert policies[0] != policies[1]
     records = str(folder / "retirements")
     pin = json.loads(run("retirement-checkpoint", "--save", records, "--json"))
     assert pin["retirements"] == 2
-    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"], withdrawal)
+    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"], withdrawal, backup_id)
 
 
 def _restore_backup(backup, target, run, scenario):
     args = (
         "restore",
         str(backup),
+        "--backup-id",
+        scenario.backup_id,
         "--retirement-checkpoint",
         scenario.checkpoint,
         "--withdrawal-checkpoint",
@@ -185,7 +188,8 @@ def _restore_backup(backup, target, run, scenario):
     records = ("--retirement-records", scenario.records)
     _reject_restore(target.parent / "incomplete.vault", run, *args, pin)
     _reject_restore(target.parent / "mismatch.vault", run, *args, "0" * 64, *records)
-    run(*args, pin, *records, workspace=target)
+    receipt = json.loads(run(*args, pin, *records, "--json", workspace=target))
+    assert receipt["backup_id"] == scenario.backup_id
 
 
 def _reject_restore(rejected, run, *args):

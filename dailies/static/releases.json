@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev47",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Confirm the backup before restoring",
+    "issues": {
+      "Protected backup ID": 450
+    },
+    "changes": [
+      [
+        "Protected backup ID",
+        "Save the ID when creating a protected backup. Supply it on restore to stop a mix-up before a new workspace is created.",
+        "dailies restore --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev46",
     "date": "2026-12-17",
     "status": "Preview",

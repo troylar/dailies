@@ -17,7 +17,12 @@ def snapshot(
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
+    backup_id=None,
 ):
+    require(
+        backup_id is None or (restore and vault.archive(source)),
+        "A backup ID applies only to a protected archive restore.",
+    )
     require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
     require(retirement_checkpoint is None or restore, "Retirement checkpoints apply only to restores.")
     require(
@@ -34,6 +39,7 @@ def snapshot(
             withdrawal_checkpoint,
             retirement_checkpoint,
             retirement_records,
+            backup_id=backup_id,
         )
     source = Path(source).expanduser().resolve()
     require(source.is_file(), "Choose an existing Dailies database.")

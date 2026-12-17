@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev47 · Preview
+
+**Confirm the backup before restoring** · 2026-12-17
+
+### Protected backup ID
+
+Save the ID when creating a protected backup. Supply it on restore to stop a mix-up before a new workspace is created.
+
+`dailies restore --help`
+
+[Confirm the backup before restoring](recovery.md#confirm-a-protected-backup) · [#450](https://github.com/troylar/dailies/issues/450)
+
 ## 0.5.1.dev46 · Preview
 
 **Check issue delivery** · 2026-12-17

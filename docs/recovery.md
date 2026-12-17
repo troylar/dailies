@@ -172,6 +172,20 @@ The backup reads a consistent transaction, creates a separately keyed copy, reop
 
 Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.
 
+### Confirm a protected backup
+
+When handing a recovery plan to another operator, record the date, project and **Backup ID** from the successful protected `backup` or `vault-import` command. The JSON field is `backup_id`. Keep this record separate from the folder. Each archive gets its own 32-character lowercase hexadecimal ID, even when the contents match.
+
+For example, if Monday and Tuesday both have valid backups and you need Tuesday’s copy, use the ID saved on Tuesday. Set `SAVED_BACKUP_ID` from the separate record and choose a new destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Tuesday.backup.vault" --backup-id "${SAVED_BACKUP_ID:?Set the saved backup ID}" --json
+```
+
+A mismatch stops before Dailies creates a destination or a new key. Check the record and selected archive, then retry with the approved pair. The restore receipt reports the source backup ID. Never copy an ID from the file you are trying to confirm. Older backups without an independent record cannot be confirmed this way. Omitting the option retains the previous restore behavior. Ordinary SQLite restores reject this option.
+
+The ID identifies a copy. It cannot establish who created it, prove it is current or replace access to the original OS key service. Include any required withdrawal and publisher retirement checkpoints on the same restore command. Verify the resulting history and sharing holds before resuming work.
+
 ## Offline conversion
 
 Conversion compares each index name, table and stored definition with a fresh Dailies schema. An unknown or changed index stops conversion before a finished archive appears. Older snapshots may omit an index that the current application creates. If conversion stops, preserve the original, verify which application produced the backup and retry with a fresh supported snapshot and an unused destination. Avoid editing the original to force a match.
