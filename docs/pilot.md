@@ -40,7 +40,8 @@ restore. The private recipient key is never copied into the replacement.
 
 ### Resume updates after losing a receiving device
 
-The second test starts with three accepted batches. The publisher stays
+The second test receives batches 3, 1 and 2. It checks the shrinking gaps
+and waits for all three batches before taking a backup. The publisher stays
 available. The replacement restores the local issue, creates a fresh key
 and receives one new batch twice. The count stays at **1 of 2 tasks done**.
 The local issue with the same ID stays separate and publication stays disabled.
@@ -50,6 +51,8 @@ The rehearsal models these operator decisions for **one counts stream**.
 
 1. Remove the lost device’s access to the shared folder. Identify every
    publisher and stream that used the key, including separate plan grants.
+   [Check the local grant inventory](team-dashboard.md#find-affected-streams)
+   on each publisher and investigate every unaccounted stream.
    [Suspend each affected grant](team-dashboard.md#suspend-an-offline-publisher)
    and save updated publisher checkpoints. Confirm the old grant can no
    longer send or replay. Account for offline publishers before resuming.

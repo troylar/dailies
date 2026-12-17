@@ -159,12 +159,7 @@ class FolderPilot(unittest.TestCase):
             incoming.mkdir()
             old_reviewed = lost / "reviewed.yaml"
             shutil.copyfile(sender / "grant.yaml", old_reviewed)
-            for number in range(1, 4):
-                shutil.copyfile(
-                    sender / "vector" / f"batch-{number}.json", incoming / f"progress-{number}.json"
-                )
-            initial = read(
-                original,
+            receive_old = [
                 "team-receive",
                 "--grant",
                 old_reviewed,
@@ -172,8 +167,19 @@ class FolderPilot(unittest.TestCase):
                 old_key,
                 "--folder",
                 incoming,
-            )
-            self.assertEqual((initial["status"], initial["cursor"]), ("current", 3))
+            ]
+            for number, expected in ((3, [[1, 2]]), (1, [[2, 2]]), (2, [])):
+                shutil.copyfile(
+                    sender / "vector" / f"batch-{number}.json", incoming / f"progress-{number}.json"
+                )
+                receipt = read(original, *receive_old)
+                if expected:
+                    self.assertEqual(receipt["status"], "gap")
+                    self.assertEqual(receipt["missing_ranges"], expected)
+                    self.assertFalse(receipt["rescan_first"])
+                else:
+                    self.assertEqual((receipt["status"], receipt["cursor"]), ("current", 3))
+                    self.assertNotIn("missing_ranges", receipt)
             checkpoint = read(original, "grant-checkpoint")["checkpoint"]
             archive = lost / "snapshot.backup.vault"
             backup = read(original, "backup", archive)["backup_id"]
@@ -190,9 +196,19 @@ class FolderPilot(unittest.TestCase):
         out = sender / "fresh"
         out.mkdir()
         with patch.object(vault, "backend", return_value=publisher):
+            inventory = ["team-grant", "inventory", "--recipient-id", prior["recipient"]]
+            active = read(db, *inventory, "--grant", old_grant)
+            self.assertEqual(active["status"], "accounted")
+            self.assertEqual(
+                [(row["stream"], row["state"]) for row in active["items"]], [(prior["stream"], "enabled")]
+            )
             suspend = ["team-suspend", "--previous", old_grant, "--grant", disabled]
             token = read(db, *suspend)["confirmation"]
             self.assertTrue(read(db, *suspend, "--confirm", token)["changed"])
+            outdated = read(db, *inventory, "--grant", old_grant)
+            self.assertEqual(
+                (outdated["status"], outdated["unaccounted"], outdated["items"]), ("review", 1, [])
+            )
             stale = [
                 "team-send",
                 "--grant",
@@ -243,6 +259,17 @@ class FolderPilot(unittest.TestCase):
             with patch.object(vault, "backend", return_value=publisher):
                 invoke(db, "add", "APP-1", "Fresh work")
                 sent = read(db, "team-send", "--grant", grant, *keys, "--folder", out, "--issue", "APP-1")
+                partial = read(db, *inventory, "--grant", disabled)
+                self.assertEqual((partial["status"], partial["unaccounted"]), ("review", 1))
+                complete = read(db, *inventory, "--grant", disabled, "--grant", grant)
+                self.assertEqual(
+                    (complete["status"], complete["recorded"], complete["other_streams"]),
+                    ("accounted", 2, 1),
+                )
+                self.assertEqual(
+                    [(row["stream"], row["state"]) for row in complete["items"]],
+                    [(prior["stream"], "suspended")],
+                )
                 with self.assertRaises(subprocess.CalledProcessError) as replay:
                     read(db, *stale, "--replay", "1")
                 self.assertIn("Stale", replay.exception.stderr)
