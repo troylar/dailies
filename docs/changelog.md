@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev52 · Preview
+
+**See what was left at handoff** · 2026-12-17
+
+### Local pickup
+
+Switch between the full local plan and unfinished tasks at the same pin. Compare a saved pin without opening the Portfolio dialog.
+
+`dailies handoff --help`
+
+[Review local handoffs](web.md#local-handoff-drafts) · [#462](https://github.com/troylar/dailies/issues/462)
+
 ## 0.5.1.dev51 · Preview
 
 **Pick up unfinished work on the next shift** · 2026-12-17

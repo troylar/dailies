@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev52",
+        date="2026-12-17",
+        status="Preview",
+        title="See what was left at handoff",
+        issues={"Local pickup": 462},
+        changes=[
+            (
+                "Local pickup",
+                "Switch between the full local plan and unfinished tasks at the same pin. Compare a saved pin without opening the Portfolio dialog.",
+                "dailies handoff --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev51",
         date="2026-12-17",
         status="Preview",

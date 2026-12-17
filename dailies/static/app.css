@@ -2432,3 +2432,13 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #plan-compare th, #plan-compare td { padding: 10px 4px; text-align: right; vertical-align: top; border-bottom: 1px solid var(--line); }
 #plan-compare th:first-child { width: 38%; text-align: left; }
 #plan-compare thead { color: var(--muted); }
+
+#plan-views { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:16px; border-bottom:1px solid var(--line); }
+#plan-views button { margin:0; padding:8px 2px; border-bottom:2px solid transparent; color:var(--muted); }
+#plan-views button[aria-pressed="true"] { color:var(--tone-live); border-color:currentColor; font-weight:700; }
+#remaining-plan { overflow-wrap:anywhere; }
+#remaining-plan small { display:block; color:var(--muted); }
+#remaining-plan ul { padding:0; list-style:none; }
+#remaining-plan li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:12px 0; border-top:1px solid var(--line); }
+#remaining-plan li small { grid-column:1/-1; }
+#remaining-plan li span { color:var(--muted); font-size:.9em; }

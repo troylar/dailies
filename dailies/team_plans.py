@@ -11,8 +11,6 @@ from .storage import Store
 from .tracker import Error, require
 
 PICKUP = "dailies.team-plan-pickup.v1"
-# Review order only. The publisher does not send task readiness or ownership.
-REVIEW_ORDER = ("failed", "waiting", "active", "suspended", "todo")
 COMPARISON = "dailies.team-plan-comparison.v1"
 SCHEMA = "dailies.team-plan.v1"
 INVALID = "Invalid shared task plan."
@@ -251,20 +249,7 @@ def pickup(view: dict, expect_pin: str | None) -> dict:
         expect_pin is None or plan["pin"] == expect_pin,
         "Plan pin mismatch. Confirm the current plan with the sender before continuing.",
     )
-    buckets = {state: [] for state in REVIEW_ORDER}
-    groups = []
-    needed = set()
-    for task in plan["tasks"]:
-        if task["status"] == "group":
-            groups.append(task)
-        elif task["status"] != "done":
-            buckets[task["status"]].append(task)
-            needed.add(task["parent"])
-    # Parents precede children. Include each relevant ancestor only once.
-    for group in reversed(groups):
-        if group["id"] in needed:
-            needed.add(group["parent"])
-    items = [task for batch in buckets.values() for task in batch]
+    groups, items = handoff.pickup_tasks(plan["tasks"])
     remaining = {task["id"] for task in items}
     requirements = []
     for edge in plan["requirements"]:
@@ -288,7 +273,7 @@ def pickup(view: dict, expect_pin: str | None) -> dict:
         remaining=len(items),
         delivery="unknown",
         items=items,
-        groups=[g for g in groups if g["id"] in needed],
+        groups=groups,
         requirements=requirements,
     )
 

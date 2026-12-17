@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Local pickup": ("Review local handoffs", "web.md#local-handoff-drafts"),
         "Shift pickup": ("Pick up remaining work", "team-dashboard.md#pick-up-remaining-work"),
         "Backup inspection": ("Check an offline archive", "recovery.md#check-an-offline-archive"),
         "Delivery evidence": ("Check issue delivery", "milestones.md#check-issue-delivery"),

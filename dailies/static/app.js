@@ -1144,6 +1144,20 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
+function remainingPlan(doc) {
+  const count = doc.total ? doc.remaining + " left · " + doc.done + " of " + doc.total + " done" : "No tasks planned";
+  const rows = doc.tasks.map(task => {
+    const labels = ["#" + task.id, task.parent && "Under #" + task.parent,
+      task.test && "Test", task.milestone].filter(Boolean);
+    const status = {todo:"To do", active:"In progress", suspended:"Paused", failed:"Failed",
+      waiting:"Waiting", group:"Group"}[task.status];
+    return `<li><small>${esc(labels.join(" · "))}</small>
+      <strong>${esc(task.name)}</strong><span>${esc(status)}</span></li>`;
+  });
+  return `<strong>${esc(count)}</strong>
+    <small>${doc.delivery ? "Delivery recorded" : "Delivery unconfirmed"}</small>
+    <p>${esc(doc.title)}</p>${rows.length ? "<ul>" + rows.join("") + "</ul>" : ""}`;
+}
 function previewPlan(key, fromShift=false) {
   const dialog = document.createElement("dialog");
   dialog.id = "plan-draft";
@@ -1155,27 +1169,46 @@ function previewPlan(key, fromShift=false) {
     <section id="shift-action" hidden></section>
     <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
     <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
-    <div><button class="text-action" id="compare-plan">Compare pin</button>
+    <div><button class="text-action" id="compare-handoff-pin">Compare pin</button>
     ${fromShift ? '<button class="text-action" id="sent-plan">Review sent plan</button>' : ''}
     <button class="text-action" id="latest-plan">Use current plan</button></div>
-    <p role="status"></p><pre></pre>`;
+    <div id="plan-views" role="group" aria-label="Plan view">
+      <button class="text-action" aria-pressed="true" disabled>Full plan</button>
+      <button class="text-action" aria-pressed="false" disabled>Remaining work</button>
+    </div>
+    <p role="status"></p><pre></pre><section id="remaining-plan" hidden></section>`;
   document.body.append(dialog);
   const pin = dialog.querySelector("input");
   const message = dialog.querySelector("[role=status]");
   const plan = dialog.querySelector("#plan-draft > pre");
   const shift = dialog.querySelector("#local-shift");
   const action = dialog.querySelector("#shift-action");
+  const remaining = dialog.querySelector("#remaining-plan");
+  const views = dialog.querySelectorAll("#plan-views button");
+  let focused = false;
   let job;
+  function clearPlan() {
+    plan.textContent = remaining.textContent = action.textContent = "";
+    plan.hidden = remaining.hidden = action.hidden = shift.hidden = true;
+    shift.querySelector("pre").textContent = "";
+    message.classList.remove("attention");
+  }
+  views.forEach((button, index) => {
+    button.onclick = () => {
+      focused = index === 1;
+      views.forEach(view => view.setAttribute("aria-pressed",String(view === button)));
+      read(pin.value.trim());
+    };
+  });
   async function read(value, reviewShift=false) {
     job?.abort();
     const request = new AbortController();
     job = request;
-    action.hidden=shift.hidden=true;
-    shift.querySelector("pre").textContent="";
+    clearPlan();
     const params = new URLSearchParams({view:"handoff",key});
     if (value) params.set("pin",value);
     if (reviewShift) params.set("shift","1");
-    plan.textContent = "";
+    if (focused) params.set("remaining","1");
     message.textContent = "Reading local plan…";
     try {
       const response = await fetch("/api/work?" + params, {headers:{"X-Dailies":"1"},signal:request.signal});
@@ -1206,9 +1239,19 @@ function previewPlan(key, fromShift=false) {
       pin.value = preview.pin;
       message.textContent = preview.comparison;
       message.classList.toggle("attention",preview.outdated);
-      plan.textContent = preview.text;
+      if (focused) {
+        remaining.innerHTML = remainingPlan(preview.remaining);
+        remaining.hidden = false;
+      } else {
+        plan.textContent = preview.text;
+        plan.hidden = false;
+      }
+      views.forEach(button => button.disabled = false);
     } catch {
-      if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
+      if (job !== request || request.signal.aborted) return;
+      clearPlan();
+      views.forEach(button => button.disabled = true);
+      message.textContent = "Cannot open this pin. Check the issue and local database.";
     }
   }
   dialog.onclose = () => {
@@ -1217,13 +1260,14 @@ function previewPlan(key, fromShift=false) {
     if (fromShift) document.querySelector("#preview-plan")?.focus();
   };
   dialog.querySelector("#close-plan").onclick = () => dialog.close();
-  dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  dialog.querySelector("#compare-handoff-pin").onclick = () => read(pin.value.trim());
   if (fromShift) dialog.querySelector("#sent-plan").onclick = () => read("",true);
   dialog.querySelector("#latest-plan").onclick = () => read("");
   pin.oninput = () => {
     job?.abort();
-    plan.textContent = "";
-    action.hidden=shift.hidden=true;
+    job = null;
+    clearPlan();
+    views.forEach(button => button.disabled = true);
     message.textContent = "Compare this pin to load its plan.";
   };
   dialog.showModal();

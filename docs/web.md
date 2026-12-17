@@ -209,9 +209,16 @@ Set `DAILIES_CONTINUITY=0` before launching the CLI or dashboard for the earlier
 
 With [Resume summary](#resume-summary) enabled, select **Preview handoff** on an issue. Save its local pin. After work changes, paste that pin into the same issue and choose **Compare pin**. The plan below the comparison remains the old version. **Use current plan** starts a fresh preview.
 
+Choose **Remaining work** to see unfinished tasks at that pin. Switch to **Full plan** to check completed tasks without losing your place. For example, a test that passed after the handoff still appears unfinished on the saved plan. Check the change warning and compare with the current plan before resuming.
+
+![Remaining work at the saved pin with the changed test under its parent group](images/handoff-remaining.png)
+
+Only unfinished tasks count toward the number left. Groups explain where they belong. Failed tests and waits appear first for review. A task can still have dependencies. Zero left does not confirm delivery. With no planned tasks the view says **No tasks planned**. These views read local drafts only. They do not receive protected team plans, send messages or change ownership.
+
 ```sh
 dailies handoff APP-7
 dailies handoff APP-7 --pin "$SAVED_PIN" --json
+dailies handoff APP-7 --pin "$SAVED_PIN" --remaining --json
 ```
 
 The CLI works without the preview flag. A pin identifies the local issue, event count, approved milestone revision and a digest of the selected content. The same history must still exist. The pin cannot restore deleted data or grant access. Other devices with independent trackers cannot resolve it.

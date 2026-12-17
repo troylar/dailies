@@ -906,8 +906,12 @@ Start here
     group.add_argument("--reopen", action="store_true", help="reset this stage and every later one")
     a.add_argument("--note", type=clean, dest="detail")
     cmd("delivery", "Delivery stages, evidence and elapsed times")
-    cmd("handoff", "Preview a local plan without notes or session details").add_argument(
-        "--pin", type=clean
+    a = cmd("handoff", "Preview a local plan without notes or session details")
+    a.add_argument("--pin", type=clean)
+    a.add_argument(
+        "--remaining",
+        action="store_true",
+        help="Show unfinished tasks and their groups at the selected pin",
     )
     shifts.register(cmd("shift", "Record a local shift request, response or acknowledgment"))
     cmd("sessions", "Agent session history and handoffs")
@@ -1549,6 +1553,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
 
         store.db.execute("BEGIN")
         draft = handoff.preview(store, key, opts["pin"])
+        if opts["remaining"]:
+            draft = handoff.remaining(draft)
         if as_json:
             print(json.dumps(draft, ensure_ascii=False))
         else:

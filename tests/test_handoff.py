@@ -51,6 +51,37 @@ class Handoff(unittest.TestCase):
         draft = project.run("draft", document=plan, user="Dev", agent="Tool")
         project.run("apply", draft=draft["draft"], user="Dev", agent="Tool")
 
+    def test_remaining_at_selected_pin(self):
+        def check(*args):
+            report = self.draft("--remaining", *args)
+            query = "view=handoff&key=A&remaining=1&pin=" + report["pin"]
+            view = web.view(self.path, query, None, False)[2]
+            self.assertEqual(view["pin"], report["pin"])
+            self.assertEqual(view["outdated"], report["outdated"])
+            for field in ("tasks", "title", "done", "total", "delivery", "remaining"):
+                self.assertEqual(view["remaining"][field], report["draft"][field])
+            return report["draft"]
+
+        self.assertEqual(check()["total"], 0)
+        self.assertIn("No tasks planned", self.command("--remaining"))
+        self.write("add", name="Release")
+        self.write("add", name="Checks", parent=1)
+        self.write("add", name="Verify", parent=2, test=True)
+        self.write("add", name="Publish")
+        self.write("note", detail="private note")
+        pin = self.draft()["pin"]
+        self.write("result", id=3, outcome="pass")
+        self.assertEqual([t["id"] for t in check("--pin", pin)["tasks"]], [1, 2, 3, 4])
+        self.assertIn(" · Test", self.command("--remaining", "--pin", pin))
+        self.assertEqual([t["id"] for t in check()["tasks"]], [4])
+        self.assertEqual(len(self.draft()["draft"]["tasks"]), 4)
+        self.write("done", id=4)
+        self.assertEqual(check()["remaining"], 0)
+        self.assertIn("0 left", self.command("--remaining"))
+        self.assertIn("Delivery unconfirmed", self.command("--remaining"))
+        with self.assertRaises(Error):
+            web.view(self.path, "view=handoff&key=A&remaining=1&pin=bad", None, False)
+
     def test_planning(self):
         self.write("session", operation="start", session="private session")
         self.write("note", detail="private context")
