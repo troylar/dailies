@@ -3,7 +3,9 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
+import textwrap
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -107,8 +109,31 @@ def _demo(today: date) -> retention.Review:
         return stream.review(db, current, today)
 
 
-def show(archive: str | None, checkpoint: str | None, demo: bool, as_json: bool) -> int:
-    """Render only counts and non-identifying review information."""
+def _ranges(numbers: tuple[int, ...]) -> list[tuple[int, int]]:
+    """Group the ordered sequence numbers from one verified review."""
+    pairs: list[tuple[int, int]] = []
+    for number in numbers:
+        if pairs and pairs[-1][1] + 1 == number:
+            pairs[-1] = (pairs[-1][0], number)
+        else:
+            pairs.append((number, number))
+    return pairs
+
+
+def _sequence_text(label: str, pairs: list[tuple[int, int]], width: int) -> str:
+    values = ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in pairs)
+    return textwrap.fill(
+        f"{label} sequences · {values or 'none'}",
+        width=width,
+        subsequent_indent="  ",
+        break_long_words=False,
+    )
+
+
+def show(
+    archive: str | None, checkpoint: str | None, demo: bool, as_json: bool, sequences: bool = False
+) -> int:
+    """Show sequence positions only on explicit request. Never print record contents."""
     today = datetime.now(timezone.utc).date()
     if demo:
         require(not archive and not checkpoint, "Use --demo alone without archive files.")
@@ -129,6 +154,8 @@ def show(archive: str | None, checkpoint: str | None, demo: bool, as_json: bool)
         next=NEXT[result.reason],
         deletion_authorized=False,
     )
+    if sequences:
+        report["sequences"] = dict(missing=_ranges(result.missing), conflicts=_ranges(result.conflicts))
     if as_json:
         print(json.dumps(report))
     else:
@@ -138,6 +165,10 @@ def show(archive: str | None, checkpoint: str | None, demo: bool, as_json: bool)
         print(
             f"Active holds {report['holds']}  ·  Missing records {report['missing']}  ·  Conflicts {report['conflicts']}"
         )
+        if sequences:
+            width = max(24, min(88, shutil.get_terminal_size().columns))
+            print(_sequence_text("Missing", report["sequences"]["missing"], width))
+            print(_sequence_text("Conflicting", report["sequences"]["conflicts"], width))
         print(f"Next · {report['next']}")
         print("No deletion authorized.")
     return 0
