@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev58 · Preview
+
+**See which issues still need delivery evidence** · 2026-12-17
+
+### Release issues
+
+Select milestones in Portfolio and choose No stages, Pending or Delivered. Open an issue to inspect its delivery evidence.
+
+`dailies milestones show --demo --release profile --delivery unknown`
+
+[Check issue delivery](milestones.md#check-issue-delivery) · [#478](https://github.com/troylar/dailies/issues/478)
+
 ## 0.5.1.dev57 · Preview
 
 **Find finished work with no delivery record** · 2026-12-17

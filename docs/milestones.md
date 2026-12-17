@@ -2,6 +2,20 @@
 
 Organize work across issues by the outcomes you want to demonstrate. Keep your original task trees, timers and delivery history intact.
 
+## Check issue delivery
+
+In **Portfolio**, choose a project and select one or more milestones. Choose **No stages** to find issues whose delivery is unknown, **Pending** for unfinished stages or **Delivered** for completed stages. Open a row to see Delivery. Browser Back restores your selection.
+
+```sh
+dailies milestones show --demo --release profile --delivery unknown
+```
+
+![Three issues with no delivery stages in the selected milestones](images/web-release-issues.png)
+
+Repeat `--release ID` to combine milestones. Use `--delivery pending` or `--delivery delivered` for the other lists. Add `--page 2` to move through 20 issues at a time. An empty list can mean a selected ID is missing, so check the scope first. If results shrink, the last available page opens.
+
+Each issue appears once. Task counts include only the selected milestones, while stages cover the entire issue. Confirm release approval separately.
+
 ## Try the live view
 
 ```sh
@@ -94,6 +108,8 @@ that milestone. The unassigned line always covers the entire project.
 **Why did progress change?** Say one of two tasks is done. Adding two tasks
 that were already finished changes the display from 50% to 75%. One task
 remains in either plan. Both columns use the same current task statuses.
+
+![Three issues with no delivery stages in the selected milestones](images/web-release-issues.png)
 
 Repeat `--release ID` to combine milestones. Without a filter the comparison
 includes every named milestone, including planning buckets. New and removed

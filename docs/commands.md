@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev57 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev58 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -219,7 +219,7 @@ See [project milestones](milestones.md) for a working YAML example.
 Show approved milestones, task IDs and unassigned work.
 
 ```text
-dailies milestones show [-h] [--demo] [--html FILE] [--release ID | --milestone ID] [--json] [PROJECT]
+dailies milestones show [-h] [--demo] [--html FILE] [--delivery {unknown,pending,delivered}] [--page PAGE] [--release ID | --milestone ID] [--json] [PROJECT]
 ```
 
 #### dailies milestones watch

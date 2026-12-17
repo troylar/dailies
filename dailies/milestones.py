@@ -114,7 +114,10 @@ def changes(old, new):
     }
 
 
-def roadmap(report: dict, releases: list[str]) -> dict:
+RELEASE_PAGE_SIZE = 20
+
+
+def roadmap(report: dict, releases: list[str], *, delivery_filter=None, page=1, titles=None) -> dict:
     """Aggregate disjoint approved milestones in plan order without replaying tasks."""
     wanted = set(releases)
     groups = [g for g in report["milestones"] if g["id"] in wanted]
@@ -135,9 +138,34 @@ def roadmap(report: dict, releases: list[str]) -> dict:
         pending=states["pending"],
         unplanned=states["unplanned"],
     )
-    return dict(
+    result = dict(
         included=included, missing=missing, changed=changed, percent=percent, delivery=delivery, **counts
     )
+    if delivery_filter is not None:
+        from .reports import DELIVERY_FILTERS
+
+        require(delivery_filter in DELIVERY_FILTERS, "Unknown delivery filter.")
+        require(1 <= page <= 10**7, "Invalid release issue page.")
+        wanted_state = "unplanned" if delivery_filter == "unknown" else delivery_filter
+        matches = [key for key, state in issues.items() if state == wanted_state]
+        pages = max(1, (len(matches) + RELEASE_PAGE_SIZE - 1) // RELEASE_PAGE_SIZE)
+        page = min(page, pages)
+        offset = (page - 1) * RELEASE_PAGE_SIZE
+        # Preserve first occurrence in approved order. Count only selected leaves.
+        rows = {
+            key: dict(key=key, title=titles[key], done=0, total=0)
+            for key in matches[offset : offset + RELEASE_PAGE_SIZE]
+        }
+        for group in groups:
+            for task in group["tasks"]:
+                if task["feature"] in rows:
+                    row = rows[task["feature"]]
+                    row["total"] += 1
+                    row["done"] += task["status"] == "done"
+        result["delivery_page"] = dict(
+            filter=delivery_filter, page=page, pages=pages, count=len(matches), items=list(rows.values())
+        )
+    return result
 
 
 def totals(items):
@@ -212,6 +240,7 @@ def compare(
 
 
 class FeatureScope(NamedTuple):
+    title: str
     tasks: dict
     today: Counter
     children: dict
@@ -273,6 +302,7 @@ def project_tasks(feature, midnight):
     children = {t.id: t.children for t in feature.tasks.values() if t.children}
     leaves = feature.leaves()
     return FeatureScope(
+        feature.title,
         tasks,
         today,
         children,

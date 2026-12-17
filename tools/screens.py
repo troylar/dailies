@@ -243,6 +243,7 @@ def browser_sample():
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
+                "web-release-issues": "view=portfolio&project=Portal&release=access&release=profile&releaseDelivery=unknown",
                 "web-briefing": "view=briefing&project=Portal",
                 "briefing-week": "view=briefing&project=Portal&days=7",
                 "web-activity": "view=activity&hours=1",
@@ -516,7 +517,10 @@ def capture_comparison(browser, sample):
             assert route.request.post_data_json["releases"] == ["access", "profile"]
             route.fulfill(content_type="application/json", body=sample["comparison"])
         elif path == "/api/work":
-            route.fulfill(json=dict(json.loads(sample["web-milestones"]), demo=False))
+            key = (
+                "web-release-issues" if "releaseDelivery=unknown" in route.request.url else "web-milestones"
+            )
+            route.fulfill(json=dict(json.loads(sample[key]), demo=False))
         else:
             route.abort()
 
@@ -537,6 +541,18 @@ def capture_comparison(browser, sample):
     page.keyboard.press("Escape")
     dialog.wait_for(state="detached")
     assert button.evaluate("x=>x===document.activeElement")
+    toggle = page.locator("#release-unknown")
+    toggle.press("Enter")
+    rows = page.locator(".release-issue")
+    rows.nth(2).wait_for()
+    assert rows.count() == 3
+    assert "releaseDelivery=unknown" in page.url
+    inspector = page.locator(".release-inspector")
+    assert inspector.evaluate("x=>x.scrollWidth<=x.clientWidth")
+    inspector.screenshot(path=IMAGES / "web-release-issues.png")
+    toggle.press("Enter")
+    rows.first.wait_for(state="detached")
+    assert "releaseDelivery" not in page.url
     page.close()
 
 
@@ -1036,6 +1052,7 @@ def main():
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
         sort_keys=True,
     )
+    pages["web-release-issues"] = json.dumps([pages["web-milestones"], sample["web-release-issues"]])
     pages["web-comparison"] = json.dumps([pages["web-milestones"], sample["comparison"]])
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     pages["web-mobile"] = json.dumps(

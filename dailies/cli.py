@@ -541,6 +541,14 @@ Start here
                 type=clean,
                 help="save selected release totals to a new offline HTML file",
             )
+            from .reports import DELIVERY_FILTERS
+
+            op.add_argument(
+                "--delivery",
+                choices=DELIVERY_FILTERS,
+                help="show contributing issues for selected releases",
+            )
+            op.add_argument("--page", type=int, help="delivery issue page, starting at 1")
             scope = op.add_mutually_exclusive_group()
             scope.add_argument(
                 "--release",
@@ -1616,13 +1624,27 @@ def execute(store, action, key, actor, opts, as_json, argv):
         generation = sharing.permit(store) if operation == "export" else None
         milestone = opts.pop("milestone", None)
         releases = opts.pop("release", None)
+        delivery_filter = opts.pop("delivery", None)
+        issue_page = opts.pop("page", None)
+        require(issue_page is None or delivery_filter, "Use --page with --delivery.")
+        require(
+            not delivery_filter or (releases and not opts.get("html")),
+            "Use --delivery with --release and without --html.",
+        )
         if output := opts.pop("html", None):
             from . import roadmap_report
 
             return policy_cli.show(roadmap_report.export(view, releases or [], output), as_json)
         result = view.run(operation, **opts)
         if releases:
-            milestone_view.release_summary(result, releases, as_json)
+            milestone_view.release_summary(
+                result,
+                releases,
+                as_json,
+                delivery_filter=delivery_filter,
+                page=1 if issue_page is None else issue_page,
+                titles={k: v.title for k, v in view.scope.features.items()} if delivery_filter else None,
+            )
             return 0
         if milestone:
             milestone_view.selected(result, milestone, as_json)
