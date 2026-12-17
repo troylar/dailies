@@ -563,6 +563,7 @@ def capture(pages, sample):
         )
 
         portfolio_wait_fixture = False
+        blocker_cleared = False
 
         def respond(route):
             from urllib.parse import parse_qs, urlsplit
@@ -591,6 +592,13 @@ def capture(pages, sample):
             if mode == "briefing" and query.get("watch"):
                 key = "web-overlap" if query["watch"] == ["API", "WEB"] else "web-order"
             body = sample[key]
+            if mode == "portfolio" and blocker_cleared:
+                payload = json.loads(body)
+                overview = payload["overview"]
+                overview["roadmap"]["blocked"] = 0
+                for group in overview["plan"]["groups"]:
+                    group["blocked"] = 0
+                body = json.dumps(payload)
             if mode == "portfolio" and portfolio_wait_fixture:
                 payload = json.loads(body)
                 scope = payload["overview"]["taskScope"]
@@ -717,11 +725,33 @@ def capture(pages, sample):
                 browser_page.locator('[data-open-blocked="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()
                 assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
-                assert browser_page.locator("#milestone-title").evaluate("""title => {
-                    const box = title.getBoundingClientRect();
-                    return box.top >= document.querySelector("header").getBoundingClientRect().bottom
-                        && box.bottom <= innerHeight;
-                }""")
+
+                # Resolve and measure in one browser turn. Refresh replaces the DOM,
+                # so an element handle captured earlier can return a detached zero rect.
+                def focused_top():
+                    top, bottom, header, height = browser_page.evaluate("""() => {
+                        const title = document.querySelector("#milestone-title:focus");
+                        const box = title.getBoundingClientRect();
+                        return [box.top, box.bottom,
+                            document.querySelector("header").getBoundingClientRect().bottom, innerHeight];
+                    }""")
+                    assert header <= top < bottom <= height
+                    return top
+
+                # A live response removes the shortcut above the focused heading.
+                top = focused_top()
+                blocker_cleared = True
+                browser_page.evaluate("() => load(true)")
+                assert not browser_page.locator(".release-blockers").count()
+                assert abs(focused_top() - top) <= 1
+                # Keep focus but scroll away. A refresh must not pull the reader back.
+                browser_page.evaluate("window.scrollTo(0, 0)")
+                blocker_cleared = False
+                browser_page.evaluate("() => load(true)")
+                assert browser_page.locator(".release-blockers").count() == 1
+                assert browser_page.evaluate(
+                    'document.activeElement.id === "milestone-title" && scrollY === 0'
+                )
                 browser_page.set_viewport_size(original)
                 assert browser_page.evaluate("""() => {
                     const node = document.createElement("div");

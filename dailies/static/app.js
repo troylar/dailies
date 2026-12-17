@@ -2917,6 +2917,14 @@ function taskViewKey() {
   return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
 }
 
+// Save the reading position only when the user can still see the focused title.
+function visibleMilestoneTop(focus) {
+  if (focus.id !== "milestone-title") return null;
+  const box = focus.getBoundingClientRect();
+  const headerBottom = $("header").getBoundingClientRect().bottom;
+  return box.top >= headerBottom && box.bottom <= innerHeight ? box.top : null;
+}
+
 async function load(force = false) {
   request?.abort();
 
@@ -2980,6 +2988,7 @@ async function load(force = false) {
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
+      const milestoneTop = visibleMilestoneTop(focus);
       const toolScroll = [...document.querySelectorAll(".live-tools details[open]")]
         .map(group => [group.querySelector("summary").id, group.querySelector("ul").scrollTop]);
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
@@ -3001,7 +3010,13 @@ async function load(force = false) {
       } else if (onHeading && sameScope) {
         focusWorkHeading();
       } else if (focusId) {
-        document.getElementById(focusId)?.focus({ preventScroll: true });
+        const replacement = document.getElementById(focusId);
+        replacement?.focus({ preventScroll: true });
+        if (milestoneTop !== null && replacement && replacement === document.activeElement) {
+          // Clearing a blocker can shrink the roadmap above this heading.
+          const shift = replacement.getBoundingClientRect().top - milestoneTop;
+          if (Math.abs(shift) > 1) window.scrollBy(0, shift);
+        }
       }
       if (inBrowser && document.activeElement === document.body) $("#search").focus();
     }

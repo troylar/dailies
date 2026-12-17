@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Milestone focus": ("Keep your place in a milestone", "milestones.md#catch-up-on-a-release"),
         "Protected backup ID": (
             "Confirm the backup before restoring",
             "recovery.md#confirm-a-protected-backup",

@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev48",
+        date="2026-12-17",
+        status="Preview",
+        title="Keep your place in a milestone",
+        issues={"Milestone focus": 452},
+        changes=[
+            (
+                "Milestone focus",
+                "Open a blocked milestone in Portfolio. Its focused heading stays in view as blockers clear, even on a phone. Scroll away and updates leave you there.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev47",
         date="2026-12-17",
         status="Preview",

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev48 · Preview
+
+**Keep your place in a milestone** · 2026-12-17
+
+### Milestone focus
+
+Open a blocked milestone in Portfolio. Its focused heading stays in view as blockers clear, even on a phone. Scroll away and updates leave you there.
+
+`dailies web --demo`
+
+[Keep your place in a milestone](docs/milestones.md#catch-up-on-a-release) · [#452](https://github.com/troylar/dailies/issues/452)
+
 ## 0.5.1.dev47 · Preview
 
 **Confirm the backup before restoring** · 2026-12-17

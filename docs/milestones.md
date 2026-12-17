@@ -203,7 +203,7 @@ Run `dailies milestones show --demo --release profile --release access --json`. 
 
 ### Catch up on a release
 
-Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
+Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. Press Enter on the shortcut to focus the milestone heading. If the blocker clears while you are reading the heading, the dashboard keeps it visible. Scroll away and the next refresh leaves you there. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
 
 For the selected tasks, `roadmap.finished_today` counts tasks now complete that were not complete at local midnight. A reopened task leaves that count. This uses the current assignments, so it does not measure changes in plan size. `roadmap.active` excludes overdue activity signals, counted under `roadmap.stale`. Waiting and failed tasks count as blocked. The offline snapshot keeps the totals and omits the daily activity line.
 
