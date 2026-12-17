@@ -3,7 +3,9 @@
 import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -819,6 +821,42 @@ class WebTests(unittest.TestCase):
             self.assertIn("0 open at start · 0 finished · 0 left", output.getvalue())
             self.assertNotIn("Needs attention", output.getvalue())
             self.assertFalse(empty.exists())
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the offline viewer")
+    def test_offline_delivery_matches_live_sidebar(self):
+        from tools import demo_html
+
+        with tempfile.TemporaryDirectory() as folder:
+            data = demo_html.snapshot(Path(folder))
+            queries = [
+                f"view=work&key=UI-92&delivery={state}{scope}"
+                for state in ("unknown", "pending", "delivered")
+                for scope in ("", "&project=Portal", "&status=tasks-done")
+            ]
+            expected = []
+            for query in queries:
+                live = web.view(
+                    Path(folder) / "sample.db", query, None, True, sample_time=demo_html.SAMPLE_TIME
+                )[2]
+                expected.append(
+                    [[r["key"] for r in live["rows"]], live.get("issue", {}).get("key"), live["count"]]
+                )
+        script = """
+        global.window = global;
+        global.location = {hash:"#view=work"};
+        const [data, queries] = JSON.parse(require("fs").readFileSync(0,"utf8"));
+        global.document = {querySelector:()=>({textContent:JSON.stringify(data)})};
+        require("./tools/demo_offline.js");
+        Promise.all(queries.map(async q => {
+          const response = await dailiesSnapshot("/api/work?"+q,{headers:{}});
+          const body = await response.json();
+          return [body.rows.map(row => row.key), body.issue?.key, body.count];
+        })).then(results=>console.log(JSON.stringify(results)));
+        """
+        result = subprocess.check_output(
+            ["node", "-e", script], input=json.dumps([data, queries]), text=True, cwd=demo_html.ROOT
+        )
+        self.assertEqual(json.loads(result), expected)
 
     def test_offline_demo_has_real_calendar_windows(self):
         from tools.demo_html import snapshot

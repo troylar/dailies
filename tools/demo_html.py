@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
-from dailies import web
+from dailies import reports, web
 from dailies.storage import Store
 from dailies.web_activity import WINDOWS
 from dailies.web_overview import BRIEFING_DAYS
@@ -101,6 +101,11 @@ def snapshot(folder):
         "now": workspace["now"],
         "projects": projects,
         "rows": rows,
+        "delivery": {
+            row["key"]: state
+            for state in reports.DELIVERY_FILTERS
+            for row in read(view="work", delivery=state)["rows"]
+        },
         "issues": issues,
         "overview": overview,
         "scopes": scopes,
