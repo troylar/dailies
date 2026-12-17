@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev71 · Preview
+
+**Know when the next shift can start** · 2026-12-17
+
+### Handoff wait
+
+Wait for an exact publisher position across synced folders. A gap, late match or conflicting update keeps automation from proceeding.
+
+`dailies team-receive --help`
+
+[Wait for a handoff](team-dashboard.md#wait-for-a-specific-handoff) · [#508](https://github.com/troylar/dailies/issues/508)
+
 ## 0.5.1.dev70 · Preview
 
 **Keep a dispute visible after recovery** · 2026-12-17

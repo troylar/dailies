@@ -1466,6 +1466,56 @@ No new batches from that partial scan are applied. Local membership and
 retirement decisions still apply. A folder present on disk does not establish
 that its sync service is online.
 
+### Wait for a specific handoff
+
+Suppose Manila is ready to pick up batch 3, but only batch 1 has reached
+the synced folder. A normal scan can say **current** because nothing
+locally observed proves batch 2 or 3 exists. Use an independently verified
+publisher position to wait for a particular handoff.
+
+1. The sender runs `dailies team-compare publisher --grant grant.yaml` after
+   publishing. Send the complete `dc1-p-` comparison code over an approved
+   private channel. A code grants no permissions.
+2. On the receiving device, verify the grant and publisher separately.
+   Select the protected receiving vault and keep the grant and recipient
+   key outside all shared folders. Only proceed with approval to import
+   from those folders. For read-only checks use `team-compare receiver`.
+3. Set `PUBLISHER_CODE` from the private channel. Treat arguments as
+   visible to local process inspection. Keep codes out of logs and tickets.
+   Use a dedicated folder per stream. Repeat `--folder` for additional
+   approved copies of that stream, up to eight.
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key \
+  --folder ./exchange --until "${PUBLISHER_CODE:?Verify the publisher position}" \
+  --interval 5 --timeout 120 --json
+```
+
+**Only exit 0 and `matched` permit the next step.** The wait compares the
+local position and history in the receiving transaction. For a plan,
+[check the position again at pickup](#check-for-an-update-still-on-the-other-computer)
+with `--expect-stream` and the independently saved plan pin. Another receipt
+may have arrived since the command returned.
+
+| Result | What to do |
+| --- | --- |
+| `matched` | A clean scan matched the exact position and history within budget. Check the plan before acting. |
+| `timeout` | Check `last_status`. For offline or partial delivery, check sync, repair skipped files or request replay. A `late-match` finished outside the budget. Verify again. |
+| `ahead` | More work arrived. Confirm a fresh position with the publisher. |
+| `different` or `conflict` | Preserve both copies. Resolve the disagreement before continuing. |
+| `retired` or `suspended` | Stop and review membership. A comparison code cannot reactivate access. |
+
+The default wait is 120 seconds, polling every 10 seconds. Both accept
+1–3,600 seconds. Use a poll interval shorter than your timeout if you need
+a retry. A scan already running may finish after the deadline. Valid
+receipts persist even when the wait fails. Changed authority or invalid
+input stops the command with an error. Never retry with a weaker check.
+
+The command returns one `dailies.team-wait.v1` result for a completed wait.
+`position` is the requested batch. `elapsed_ms` includes scanning and waiting.
+`delivery` remains `unknown`. No acknowledgement is sent and no cloud API
+is contacted. File, pipe and continuous follow modes are separate.
+
 ### Follow a progress folder
 
 Run this in the receiving terminal with the same protected workspace and local

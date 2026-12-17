@@ -334,6 +334,8 @@ def verify_plan(
             assert exc.returncode == 1 and not exc.stdout and "comparison failed (ahead)" in exc.stderr
         else:
             raise AssertionError("Accepted outdated publisher comparison")
+        waited = read("team-receive", "--folder", str(folder), "--until", expected["codes"][1])
+        assert waited["status"] == "matched" and waited["position"] == 2
         pickup = read(
             "team-plan", "pickup", "--expect-pin", expected["pin"], "--expect-stream", expected["codes"][1]
         )

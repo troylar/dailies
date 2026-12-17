@@ -328,7 +328,7 @@ def scan(folder, grant, recipient):
     return documents, skipped
 
 
-def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None):
+def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None, target=None):
     """Reconcile membership, then atomically apply authenticated observations."""
 
     def check_authority() -> None:
@@ -416,12 +416,16 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             )
             if result["status"] == "gap":
                 result.update(team_progress.gap_details(db, scope, cursor, ahead, skipped))
+        if target is not None and result["status"] == "current":
+            from . import team_compare
+
+            result["status"] = team_compare.receiver_status(db, grant, scope, cursor, target)
         check_authority()
         require(grant["expires"] > time.time(), "Expired progress grant.")
         return result
 
 
-def command(path, grant, recipient_key, file=None, folder=None, *, expected=None, pipe=False):
+def command(path, grant, recipient_key, file=None, folder=None, *, expected=None, pipe=False, target=None):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
     directory = selected_folders(folder) if folder is not None else None
@@ -443,7 +447,14 @@ def command(path, grant, recipient_key, file=None, folder=None, *, expected=None
         open_batch(data, local, recipient)
     with closing(Store(workspace, existing=True).db) as db:
         return receive(
-            db, local, recipient, data, file=file, folder=directory, authority=(authority, trusted)
+            db,
+            local,
+            recipient,
+            data,
+            file=file,
+            folder=directory,
+            authority=(authority, trusted),
+            target=target,
         )
 
 
@@ -452,7 +463,7 @@ def _retired_on_disk(path, grant: dict) -> bool:
         return team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"])
 
 
-def follow(path, grant, recipient_key, folder, interval):
+def follow(path, grant, recipient_key, folder, interval, *, target=None, deadline=None):
     """Use metadata for scheduling only. Every delivery goes through command()."""
     require(folder, "--follow requires --folder.")
     require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
@@ -466,9 +477,16 @@ def follow(path, grant, recipient_key, folder, interval):
     trusted = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(trusted.decode())
     contract(local)
+    if target is not None:
+        from . import team_compare
+
+        require(
+            team_compare.same_grant(local, target),
+            "Check the publisher code, grant and epoch before receiving.",
+        )
     previous = last = None
     refresh = 0
-    while True:
+    while deadline is None or time.monotonic() < deadline:
         require(
             team.read_regular(authority, team.MAX_TRUST) == trusted,
             "Grant changed. Review and restart the receiver.",
@@ -485,7 +503,7 @@ def follow(path, grant, recipient_key, folder, interval):
         try:
             current = None if suspended else signature(directory)
             if suspended or current != previous or time.monotonic() >= refresh:
-                result = command(path, grant, recipient_key, folder=folder, expected=trusted)
+                result = command(path, grant, recipient_key, folder=folder, expected=trusted, target=target)
                 previous = current
                 refresh = time.monotonic() + 300
             else:
@@ -500,7 +518,10 @@ def follow(path, grant, recipient_key, folder, interval):
                 yield result
             if result["status"] in ("suspended", "conflict", "retired"):
                 return
-        time.sleep(min(interval, max(0, local["expires"] - time.time())))
+        delay = min(interval, max(0, local["expires"] - time.time()))
+        if deadline is not None:
+            delay = min(delay, max(0, deadline - time.monotonic()))
+        time.sleep(delay)
 
 
 def observations(db, project, issues):

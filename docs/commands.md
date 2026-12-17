@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev70 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev71 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -985,7 +985,7 @@ dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECI
 Receive an encrypted progress batch in a protected workspace.
 
 ```text
-dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--until CODE] [--timeout SECONDS] [--follow] [--interval INTERVAL] [--json]
 ```
 
 ### team-outbox

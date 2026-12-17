@@ -76,6 +76,10 @@ can still read that history. Recovery of a backup can also restore previously
 received records. Suspension does not erase a lost device or update another
 publisher automatically.
 
+For the next shift, [wait for a specific handoff](team-dashboard.md#wait-for-a-specific-handoff)
+with the publisher’s comparison code. The installed plan exercise verifies
+the exact position before pickup, including after incomplete file delivery.
+
 **Before a team pilot**, repeat the handoff on two approved devices using
 a real sync provider and independently managed backup custody. This local
 test cannot verify cloud behavior, identify the human behind a key or recover

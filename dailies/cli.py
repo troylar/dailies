@@ -395,9 +395,20 @@ Start here
         type=clean,
         help="Scan progress batches together (repeat for up to 8 folders)",
     )
-    receive.add_argument(
-        "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
+    mode = receive.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--until",
+        type=clean,
+        metavar="CODE",
+        help="Receive until the exact publisher comparison code matches a clean folder scan",
     )
+    receive.add_argument(
+        "--timeout",
+        type=int,
+        metavar="SECONDS",
+        help="Wait budget for --until (1–3600 seconds, default 120)",
+    )
+    mode.add_argument("--follow", action="store_true", help="Watch a folder until interrupted or suspended")
     receive.add_argument("--interval", type=int, help="Seconds between folder polls (1–3600, default 10)")
     receive.add_argument("--json", action="store_true")
     checkpoint = sub.add_parser(
@@ -1313,6 +1324,18 @@ def main(args):
 
         args = (path, opts["grant"], opts["recipient_key"])
         interval = opts["interval"]
+        if opts["until"]:
+            from . import team_wait
+
+            result = team_wait.wait(
+                *args,
+                opts["folder"],
+                opts["until"],
+                interval=10 if interval is None else interval,
+                timeout=120 if opts["timeout"] is None else opts["timeout"],
+            )
+            return team_wait.display(result, as_json)
+        require(opts["timeout"] is None, "--timeout requires --until.")
         require(not (opts["pipe"] and opts["follow"]), "Use --follow only with a folder.")
         if opts["follow"]:
             receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
