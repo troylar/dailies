@@ -79,7 +79,18 @@ class MilestoneCache:
             return Project(store, project, scope=self.scope).current(now)
 
 
-def portfolio_data(rows, project, now, milestone_report, task_scope, *, revisions=None, releases=()):
+def portfolio_data(
+    rows,
+    project,
+    now,
+    milestone_report,
+    task_scope,
+    *,
+    revisions=None,
+    releases=(),
+    delivery_filter=None,
+    delivery_page=1,
+):
     from . import rollup
 
     grouped = defaultdict(list)
@@ -112,7 +123,13 @@ def portfolio_data(rows, project, now, milestone_report, task_scope, *, revision
     if project and project in grouped:
         model = milestone_report()
         if releases:
-            result["roadmap"] = roadmap(model, releases)
+            result["roadmap"] = roadmap(
+                model,
+                releases,
+                delivery_filter=delivery_filter,
+                page=delivery_page,
+                titles={row["key"]: row["title"] for row in grouped[project]} if delivery_filter else None,
+            )
         groups = model["milestones"]
         if model["unassigned"]["total"] or not groups:
             groups.append(model["unassigned"])

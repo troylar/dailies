@@ -166,6 +166,19 @@ let mine = route.get("mine")==="1";
 let projectName = route.get("project") || "";
 const releaseScopes = new Map();
 if (projectName && !protectedWorkspace) releaseScopes.set(projectName, new Set(route.getAll("release").filter(Boolean)));
+const releaseDrills = new Map();
+if (projectName && !protectedWorkspace && roadmapScope().size && Object.hasOwn(deliveryLabels, route.get("releaseDelivery"))) {
+  const page = Number(route.get("releasePage"));
+  releaseDrills.set(projectName, {filter:route.get("releaseDelivery"), page:Number.isSafeInteger(page) && page>0 ? page : 1});
+}
+function appendReleaseScope(params) {
+  roadmapScope().forEach(id => params.append("release", id));
+  const drill = releaseDrills.get(projectName);
+  if (drill && roadmapScope().size) {
+    params.set("releaseDelivery", drill.filter);
+    if (drill.page > 1) params.set("releasePage", drill.page);
+  }
+}
 function roadmapScope() {
   if (!releaseScopes.has(projectName)) releaseScopes.set(projectName, new Set());
   return releaseScopes.get(projectName);
@@ -811,7 +824,7 @@ function saveRoute(push = false) {
   const state = new URLSearchParams();
   state.set("view", view);
   if (projectName && view !== "team" && !protectedWorkspace)
-    roadmapScope().forEach(id => state.append("release", id));
+    appendReleaseScope(state);
   if (!protectedWorkspace) watched.forEach(key=>state.append("watch",key));
   if (view === "briefing" && briefingDays !== 1) state.set("days", briefingDays);
   if (view === "work" && localDecision) state.set("decision",localDecision);
@@ -885,7 +898,7 @@ function lastUpdate(timestamp) {
   const date = stamp(timestamp);
   return `<time datetime="${date.toISOString()}" title="Updated ${esc(date.toLocaleString())}">${age}</time>`;
 }
-function setSelection(key, push = false) {
+function setSelection(key, push = false, nextTab = null) {
   if (selected !== key) {
     firstVisit = null;
     if (tab !== "Preflight" && tab !== "Hierarchy") tab = "Tasks";
@@ -894,6 +907,7 @@ function setSelection(key, push = false) {
     folded.clear();
     selected = key;
   }
+  if (nextTab) tab = nextTab;
   saveRoute(push);
 }
 function issueState(row) {
@@ -2186,6 +2200,35 @@ function comparePlan() {
   dialog.showModal();
 }
 
+function releaseIssues(roadmap) {
+  const delivery = roadmap.delivery;
+  if (!delivery) return "";
+  const section = roadmap.delivery_page;
+  const counts = {unknown:delivery.unplanned, pending:delivery.pending, delivered:delivery.delivered};
+  const buttons = Object.entries(counts).map(([key, count]) =>
+    `<button id="release-${key}" data-release-filter="${key}" aria-expanded="${section?.filter === key}">
+      ${deliveryLabels[key]} <b>${Number(count)}</b></button>`).join("");
+  let list = "";
+  if (section) {
+    const rows = section.items.map(item =>
+      `<button class="release-issue" aria-label="Open Delivery for ${esc(item.key)} ${esc(item.title)}" data-key="${esc(item.key)}" data-open-delivery data-cross-project data-issue-project="${esc(projectName)}">
+        <span><b>${esc(item.key)}</b> ${esc(item.title)}</span><small>${Number(item.done)}/${Number(item.total)} done</small>
+        <span aria-hidden="true">→</span></button>`).join("");
+    list = `<div class="release-results">
+      <p>${Number(section.count)} matching · Tasks in selection · Delivery for the whole issue</p>
+      ${rows || '<p class="quiet">No matching issues in this selection.</p>'}
+      ${section.pages > 1 ? `<div class="release-pager">
+        <button id="release-prev" data-release-page="${section.page-1}" ${section.page===1?"disabled":""}>Previous</button>
+        <span>Page ${section.page} of ${section.pages}</span>
+        <button id="release-next" data-release-page="${section.page+1}" ${section.page===section.pages?"disabled":""}>Next</button>
+      </div>` : ""}
+    </div>`;
+  }
+  return `<div class="release-inspector">
+    <div class="release-options" role="group" aria-label="Show issues by delivery">${buttons}</div>${list}
+  </div>`;
+}
+
 function releaseRoadmap({plan, roadmap}) {
   if (window.dailiesSnapshot) return "";
   const compare = data.demo ? "" : '<button id="compare-plan" class="text-action" aria-haspopup="dialog">Compare plan</button>';
@@ -2215,7 +2258,7 @@ function releaseRoadmap({plan, roadmap}) {
           : `<b>${delivery.delivered} of ${delivery.issues} issues delivered</b>
           <span>${delivery.pending} with stages left · ${delivery.unplanned} unknown (no stages)</span>
           <small>Based on recorded stages. Verify release approval separately.</small>`}
-      </div>` : ""}` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
+      </div>${releaseIssues(roadmap)}` : ""}` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
       <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
@@ -3033,7 +3076,7 @@ async function load(force = false) {
   if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (view === "portfolio" && projectName)
-    roadmapScope().forEach(id => params.append("release", id));
+    appendReleaseScope(params);
   if (view === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue || issueAnchor);
@@ -3058,6 +3101,8 @@ async function load(force = false) {
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);
       $("#my-waits").hidden=true;
+      const drill = next.overview?.roadmap?.delivery_page;
+      if (drill) releaseDrills.set(projectName, {filter:drill.filter, page:drill.page});
       if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
@@ -3441,7 +3486,17 @@ document.addEventListener("click", async (e) => {
   if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
   if(d.budget) return inspectBudget(button,d.budget);
   if (button.id === "compare-plan") return comparePlan();
+  if (d.releaseFilter || d.releasePage) {
+    const current = releaseDrills.get(projectName);
+    if (d.releaseFilter && current?.filter === d.releaseFilter) releaseDrills.delete(projectName);
+    else releaseDrills.set(projectName, {filter:d.releaseFilter || current.filter, page:Number(d.releasePage || 1)});
+    saveRoute();
+    await load();
+    document.getElementById(d.releaseFilter ? button.id : "release-" + current.filter)?.focus();
+    return;
+  }
   if (d.release || button.id === "reset-roadmap") {
+    releaseDrills.delete(projectName);
     const scope = roadmapScope();
     if (!d.release) scope.clear();
     else if (scope.has(d.release)) scope.delete(d.release);
@@ -3624,14 +3679,15 @@ document.addEventListener("click", async (e) => {
       view = "work";
     }
     const fromBrowser = workBrowser.contains(button) && document.body.classList.contains("browse");
-    setSelection(d.key, fromMilestone);
+    const openDelivery = button.hasAttribute("data-open-delivery");
+    setSelection(d.key, fromMilestone || openDelivery, openDelivery ? "Delivery" : null);
     drawer(false);
     window.scrollTo(0, 0);
     await load();
     const openedIssue = view === "work" && data?.issue?.key === d.key;
     const openedForecast = view === "forecast" && data?.forecast?.key === d.key;
     if (selected === d.key && ((fromBrowser && (openedIssue || openedForecast)) ||
-        (openedIssue && (fromMilestone || button.closest(".dependency-list"))))) focusWorkHeading();
+        (openedIssue && (fromMilestone || openDelivery || button.closest(".dependency-list"))))) focusWorkHeading();
   }
   if (d.page) {
     page += Number(d.page);

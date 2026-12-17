@@ -2384,6 +2384,18 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .release-choices .watch-toggle[aria-pressed=true] { border-color: currentColor; }
 .release-delivery { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .release-delivery small { flex-basis: 100%; color: var(--muted); }
+.release-options, .release-pager { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:12px; }
+.release-options button, .release-pager button { border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-height:36px; color:var(--green); }
+.release-options button[aria-expanded=true] { background:var(--selected); border-color:currentColor; }
+.release-options b { margin-left:4px; font-variant-numeric:tabular-nums; }
+.release-results p, .release-pager { color:var(--muted); font-size:14px; }
+.release-pager { justify-content:space-between; }
+.release-pager button:disabled { color:var(--muted); opacity:.65; }
+.release-issue { display:flex; align-items:center; gap:12px; width:100%; min-height:44px; padding:10px 4px; text-align:left; border-top:1px solid var(--line); color:var(--ink); }
+.release-issue:hover { background:var(--selected); }
+.release-issue span:first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+.release-issue b, .release-issue span:last-child { color:var(--green); }
+.release-issue small { color:var(--muted); font-variant-numeric:tabular-nums; }
 .release-roadmap progress { display: block; width: 100%; }
 .release-roadmap .journey-score .release-activity { font-size: 15px; color: var(--ink); }
 .release-blockers { display: grid; gap: 6px; margin-bottom: 14px; }

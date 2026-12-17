@@ -6,6 +6,8 @@
 dailies web --demo
 ```
 
+In Portfolio, select milestones and [check issue delivery](milestones.md#check-issue-delivery) to see which issues still need evidence.
+
 ## Background dashboard
 
 On macOS and Linux, start the dashboard once and close the terminal. The web address stays on this machine.

@@ -507,6 +507,14 @@ def view(
                         key,
                         lambda leaves: web_overview.milestone_tasks(store, leaves, key, task_page, now),
                     )
+                require(
+                    "releasePage" not in params or "releaseDelivery" in params,
+                    "Choose delivery before paging.",
+                )
+                require(
+                    "releaseDelivery" not in params or (project and params.get("release")),
+                    "Choose a project and release.",
+                )
                 data["overview"] = web_overview.portfolio_data(
                     rows,
                     project,
@@ -515,6 +523,8 @@ def view(
                     task_scope,
                     revisions=revisions,
                     releases=parse_qs(query).get("release", []),
+                    delivery_filter=params.get("releaseDelivery"),
+                    delivery_page=int(params.get("releasePage", 1)),
                 )
             else:
                 from . import rollup

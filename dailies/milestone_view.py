@@ -69,10 +69,10 @@ def task_label(t, now):
     return who
 
 
-def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
+def release_summary(report: dict, releases: list[str], as_json: bool, **options) -> None:
     from .milestones import roadmap
 
-    summary = roadmap(report, releases)
+    summary = roadmap(report, releases, **options)
     if as_json:
         print(json.dumps(dict(project=report["project"], approved=report["approved"], roadmap=summary)))
         return
@@ -98,6 +98,12 @@ def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
         )
     else:
         print("No issues in current scope")
+    if section := summary.get("delivery_page"):
+        label = {"unknown": "No stages", "pending": "Pending", "delivered": "Delivered"}[section["filter"]]
+        print(f"{label} · {section['count']} issues · Page {section['page']} of {section['pages']}")
+        for item in section["items"]:
+            print(f"  {item['key']} · {item['title']} · {item['done']}/{item['total']} selected tasks done")
+        print("Check the whole issue with dailies delivery KEY.")
     selected = set(summary["included"])
     for group in report["milestones"]:
         if group["id"] in selected:

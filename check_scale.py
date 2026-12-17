@@ -269,6 +269,7 @@ def exercise():
                 "view=work&key=A-999&dependencies=0": [],
                 "view=portfolio": [],
                 "view=portfolio&project=Project-0": [],
+                "view=portfolio&project=Project-0&release=pilot&releaseDelivery=unknown": [],
                 "view=portfolio&project=Project-0&milestone=pilot&taskIssue=A-0&taskPage=4": [],
                 "view=briefing": [],
                 "view=briefing&days=7": [],
@@ -304,6 +305,11 @@ def exercise():
                             assert web.view(path, query, None, False) == (status, tag, payload)
                     if query == "view=work&sort=roadmap":
                         assert payload["rows"][0]["key"] == "A-999"
+                    if "&releaseDelivery=" in query:
+                        scope = payload["overview"]["roadmap"]
+                        issues = scope["delivery_page"]
+                        assert issues["count"] == scope["delivery"]["unplanned"] > 0
+                        assert len(issues["items"]) == min(issues["count"], 20)
                     if "&status=" in query:
                         assert payload["count"] == 1000 - active
                         assert payload["page"] == 4

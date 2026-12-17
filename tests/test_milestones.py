@@ -219,6 +219,60 @@ class MilestoneTest(unittest.TestCase):
         self.write("A", "stage", name="Deploy", reopen=True, detail="Retry")
         check(0, 1)
 
+    def test_release_issue_pages_share_scope_and_clamp_after_delivery(self):
+        from dailies import web
+
+        doc = plan()
+        self.write("A", "add", name="Outside")
+        doc["milestones"][1]["tasks"] = {"A": [2]}
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+        self.write("A", "result", id=2, outcome="pass", detail="OK")
+        self.write("A", "done", id=3)
+        base = "view=portfolio&project=Portal&release=profile&release=pilot&release=profile"
+
+        def run(*args):
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+                cli.main(["milestones", "show", "Portal", *args])
+            return out.getvalue()
+
+        def check(bucket, page=1):
+            args = ["--release", "profile", "--release", "pilot", "--delivery", bucket, "--page", str(page)]
+            result = json.loads(run(*args, "--json"))["roadmap"]
+            query = base + f"&releaseDelivery={bucket}&releasePage={page}"
+            self.assertEqual(web.view(self.path, query, None, True)[2]["overview"]["roadmap"], result)
+            self.assertIn(
+                "selected tasks done" if result["delivery_page"]["items"] else "0 issues", run(*args)
+            )
+            return result["delivery_page"]
+
+        rows = check("unknown")
+        self.assertEqual(rows["count"], 2)
+        self.assertIn(dict(key="A", title="A", done=2, total=2), rows["items"])
+        self.assertEqual(check("pending")["items"], [])
+        with patch("dailies.milestones.RELEASE_PAGE_SIZE", 1):
+            self.assertNotEqual(check("unknown")["items"], check("unknown", 2)["items"])
+            self.write("A", "stages", names=["ship"])
+            self.assertEqual(check("unknown", 2)["page"], 1)
+            self.assertEqual(check("pending")["items"][0]["key"], "A")
+            self.write("A", "stage", name="ship")
+            self.assertEqual(check("delivered")["items"][0]["key"], "A")
+        for args in (
+            ["--delivery", "pending"],
+            ["--release", "pilot", "--page", "2"],
+            ["--release", "pilot", "--delivery", "unknown", "--page", "0"],
+            ["--release", "pilot", "--html", "file.html", "--delivery", "unknown"],
+        ):
+            with self.assertRaises(Error):
+                run(*args)
+        with self.assertRaisesRegex(Error, "Unknown delivery"):
+            web.view(self.path, base + "&releaseDelivery=bad", None, False)
+
+        for query in (base + "&releasePage=2", "view=portfolio&project=Portal&releaseDelivery=unknown"):
+            with self.assertRaisesRegex(Error, "Choose"):
+                web.view(self.path, query, None, False)
+
     def test_daily_release_activity(self):
         from dailies.milestones import roadmap
 
