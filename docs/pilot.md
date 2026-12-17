@@ -5,6 +5,44 @@ after a failure? Use this rehearsal before bringing real project data into a
 pilot. Run it in Bash with Python and the preview CLI in the same environment.
 All three steps use one temporary workspace.
 
+## Rehearse a handoff in two folders
+
+Can the next shift trust a plan after a sync delay? This independent exercise
+runs in temporary folders on one Mac or Linux machine. It uses synthetic work,
+fresh signing and recipient keys, SQLCipher and simulated key services.
+It needs no personal Dailies database, account or cloud folder.
+
+From the repository root in a disposable CPython 3.13 environment, use
+the same test provider as CI. The installation steps may download packages.
+The test itself runs offline.
+
+```sh
+python -m pip install ".[encrypted-team]"
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+python -m unittest -v tests.test_folder_pilot
+```
+
+Look for **Ran 1 test** and **OK**. A skip means the storage provider is
+missing and the rehearsal did not run.
+
+| What arrives | What the receiver should see |
+| --- | --- |
+| Updates 3, 1, 2, 2 | Wait for missing history, catch up once, ignore the duplicate. |
+| A different update at position 2 | Hold the conflict and preserve the local issue with the same ID. |
+| Plan revision 2, a partial revision 1, then the repaired file | Withhold the incomplete plan. After repair, verify the pin, two remaining tasks and their dependency. |
+| A suspended grant followed by a stale replay | Keep the plan unavailable after restore. |
+| A replacement workspace without access to backup keys | Refuse recovery and leave the destination absent. |
+| The same archive with separate simulated backup custody | Restore the original issue and grant checkpoint with publication disabled. |
+
+The test also verifies that a folder-only plan cannot be sent through a pipe.
+It removes both original synthetic folders before the successful replacement
+restore. The private recipient key is never copied into the replacement.
+
+**Before a team pilot**, repeat the handoff on two approved devices using
+a real sync provider and independently managed backup custody. This local
+test cannot verify cloud behavior, identify the human behind a key or recover
+an archive after every copy of its key is lost.
+
 ## Support matrix
 
 | Area | Evidence available | Still requires validation |

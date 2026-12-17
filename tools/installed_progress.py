@@ -105,8 +105,8 @@ def publish(root: Path, publisher: Path, public: str, run: Callable[..., str]) -
     )
 
 
-def publish_plan(root: Path, run: Callable[..., str]) -> None:
-    """Use the disposable fixture's public recipient and publisher signing key."""
+def publish_plan(root: Path, run: Callable[..., str], *, folder_only: bool = False) -> None:
+    """Send two revisions with the synthetic publisher and the configured recipient."""
     publisher = root / "plan-publisher.db"
     out = root / "vector"
     grant = root / "plan-grant.yaml"
@@ -139,7 +139,7 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
         "Checkout",
         "--exchange",
         "pilot",
-        "--allow-pipe",
+        *([] if folder_only else ["--allow-pipe"]),
         "--plan-issue",
         "APP-1",
         *keys,
@@ -161,14 +161,24 @@ def publish_plan(root: Path, run: Callable[..., str]) -> None:
         reviewed = ["--plan", preview["confirm"]]
         replay = ["--replay", str(number)]
         send = ["team-send", *authority, *keys]
-        if number == 1:
+        if folder_only:
+            try:
+                run(publisher, *send, "--pipe", *reviewed)
+            except subprocess.CalledProcessError as exc:
+                assert not exc.stdout and "Folder-only grant" in exc.stderr
+            else:
+                raise AssertionError("Folder-only grant allowed a pipe transfer")
+            sent = read(*send, "--folder", str(folder), *reviewed)
+            body = Path(sent["file"]).read_bytes()
+        elif number == 1:
             body = run(publisher, *send, "--pipe", *reviewed).encode("ascii")
             sent = read(*send, "--folder", str(folder), *replay)
         else:
             sent = read(*send, "--folder", str(folder), *reviewed)
             body = run(publisher, *send, "--pipe", *replay).encode("ascii")
         assert sent["position"] == number
-        assert body == Path(sent["file"]).read_bytes(), "Pipe and folder bytes differ"
+        if not folder_only:
+            assert body == Path(sent["file"]).read_bytes(), "Pipe and folder bytes differ"
         assert b"Verify payment" not in body and b"Local condition" not in body
         codes.append(read("team-compare", "publisher", *authority)["code"])
         (out / f"plan-{number}.json").write_bytes(body)
