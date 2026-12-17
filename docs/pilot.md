@@ -22,7 +22,7 @@ python -m pip install --only-binary=:all: --require-hashes -r tools/storage-dril
 python -m unittest -v tests.test_folder_pilot
 ```
 
-Look for **Ran 1 test** and **OK**. A skip means the storage provider is
+Look for **Ran 2 tests** and **OK**. A skip means the storage provider is
 missing and the rehearsal did not run.
 
 | What arrives | What the receiver should see |
@@ -34,9 +34,42 @@ missing and the rehearsal did not run.
 | A replacement workspace without access to backup keys | Refuse recovery and leave the destination absent. |
 | The same archive with separate simulated backup custody | Restore the original issue and grant checkpoint with publication disabled. |
 
-The test also verifies that a folder-only plan cannot be sent through a pipe.
+The first test also verifies that a folder-only plan cannot be sent through a pipe.
 It removes both original synthetic folders before the successful replacement
 restore. The private recipient key is never copied into the replacement.
+
+### Resume updates after losing a receiving device
+
+The second test starts with three accepted batches. The publisher stays
+available. The replacement restores the local issue, creates a fresh key
+and receives one new batch twice. The count stays at **1 of 2 tasks done**.
+The local issue with the same ID stays separate and publication stays disabled.
+
+For a real incident, follow your organization’s device response process.
+The rehearsal models these operator decisions for **one counts stream**.
+
+1. Remove the lost device’s access to the shared folder. Identify every
+   publisher and stream that used the key, including separate plan grants.
+   [Suspend each affected grant](team-dashboard.md#suspend-an-offline-publisher)
+   and save updated publisher checkpoints. Confirm the old grant can no
+   longer send or replay. Account for offline publishers before resuming.
+2. Restore a verified protected backup with independent key custody. Confirm
+   the saved backup ID and grant checkpoint. Keep publication disabled.
+   Generate a new recipient key on the replacement with `team-keygen`.
+   Keep the private file outside all shared folders.
+3. Verify the replacement owner and public key through a separate trusted
+   channel. The publisher uses `team-grant prepare` with only the new public
+   key to create a fresh stream. Verify the approved digest independently
+   with `team-grant check --expect` before sending any new work.
+4. Send one authorized issue to a fresh folder. Scan twice with the new
+   grant and confirm the cursor advances only once. Save fresh checkpoints
+   and backups. Keep earlier records separate to avoid double counting.
+
+The old key cannot open the new batch and the new key cannot open the old
+batch in this exercise. Anyone who already has old ciphertext and its key
+can still read that history. Recovery of a backup can also restore previously
+received records. Suspension does not erase a lost device or update another
+publisher automatically.
 
 **Before a team pilot**, repeat the handoff on two approved devices using
 a real sync provider and independently managed backup custody. This local

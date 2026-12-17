@@ -9,11 +9,14 @@ import sys
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, vault
+import yaml
+
+from dailies import cli, team_batches, team_crypto, vault
 from dailies.tracker import Error
 from tools import installed_progress as progress
 
@@ -125,4 +128,149 @@ class FolderPilot(unittest.TestCase):
             )
             self.assertEqual(
                 json.loads(invoke(fresh, "sharing", "status", "--json"))["publication"], "disabled"
+            )
+
+    def test_resume_on_replacement_recipient(self):
+        """The publisher survives. Only the replacement should receive the next update."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(chdir(root))
+        self.enterContext(patch.dict(os.environ, {"DAILIES_USER": "Sam"}, clear=True))
+        sender, lost, replacement = (root / name for name in ("sender", "lost", "replacement"))
+        for folder in (sender, lost, replacement):
+            folder.mkdir(mode=0o700)
+        db = sender / "publisher.db"
+        original = lost / "original.vault"
+        restored = replacement / "restored.vault"
+        old_key = lost / "reader.key"
+        new_key = replacement / "reader.key"
+        archives = {}
+        publisher = MemoryProvider()
+
+        def read(workspace, *args):
+            return json.loads(invoke(workspace, *map(str, args), "--json"))
+
+        with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
+            invoke(original, "vault-create", str(original))
+            public = read(original, "team-keygen", old_key)["public_key"]
+            with patch.object(vault, "backend", return_value=publisher):
+                progress.publish(sender, db, public, invoke)
+            invoke(original, "plan", "APP-1", "Receiver owns this", "--project", "Local")
+            incoming = lost / "incoming"
+            incoming.mkdir()
+            old_reviewed = lost / "reviewed.yaml"
+            shutil.copyfile(sender / "grant.yaml", old_reviewed)
+            for number in range(1, 4):
+                shutil.copyfile(
+                    sender / "vector" / f"batch-{number}.json", incoming / f"progress-{number}.json"
+                )
+            initial = read(
+                original,
+                "team-receive",
+                "--grant",
+                old_reviewed,
+                "--recipient-key",
+                old_key,
+                "--folder",
+                incoming,
+            )
+            self.assertEqual((initial["status"], initial["cursor"]), ("current", 3))
+            checkpoint = read(original, "grant-checkpoint")["checkpoint"]
+            archive = lost / "snapshot.backup.vault"
+            backup = read(original, "backup", archive)["backup_id"]
+            copy = replacement / "snapshot.backup.vault"
+            shutil.copytree(archive, copy)
+
+        old_grant = sender / "grant.yaml"
+        prior = yaml.safe_load(old_grant.read_bytes())
+        disabled = sender / "disabled.yaml"
+        disabled.write_text(
+            yaml.safe_dump(dict(prior, enabled=False, epoch=prior["epoch"] + 1)), encoding="utf-8"
+        )
+        signer = sender / "publisher.key"
+        out = sender / "fresh"
+        out.mkdir()
+        with patch.object(vault, "backend", return_value=publisher):
+            suspend = ["team-suspend", "--previous", old_grant, "--grant", disabled]
+            token = read(db, *suspend)["confirmation"]
+            self.assertTrue(read(db, *suspend, "--confirm", token)["changed"])
+            stale = [
+                "team-send",
+                "--grant",
+                old_grant,
+                "--signing-key",
+                signer,
+                "--recipients",
+                sender / "recipients.yaml",
+                "--folder",
+                out,
+            ]
+            for args in [("--issue", "APP-1"), ("--replay", "1")]:
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    read(db, *stale, *args)
+                self.assertIn("Stale", error.exception.stderr)
+                self.assertFalse(error.exception.stdout)
+            self.assertEqual(list(out.iterdir()), [])
+
+        with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
+            read(restored, "restore", copy, "--backup-id", backup, "--grant-checkpoint", checkpoint)
+            self.assertFalse(new_key.exists())
+            public = read(restored, "team-keygen", new_key)["public_key"]
+            with patch.object(vault, "backend", return_value=publisher):
+                audience = sender / "replacement.yaml"
+                audience.write_text(json.dumps([public]), encoding="utf-8")
+                grant = sender / "fresh.yaml"
+                keys = ["--signing-key", signer, "--recipients", audience]
+                expiry = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+                prepared = read(
+                    db,
+                    "team-grant",
+                    "prepare",
+                    "--project",
+                    "Portal",
+                    "--exchange",
+                    "pilot",
+                    *keys,
+                    "--expires",
+                    expiry,
+                    "--output",
+                    grant,
+                )
+            reviewed = replacement / "reviewed.yaml"
+            shutil.copyfile(grant, reviewed)
+            receive = ["--grant", reviewed, "--recipient-key", new_key]
+            checked = read(restored, "team-grant", "check", *receive, "--expect", prepared["digest"])
+            self.assertEqual(checked["status"], "matched")
+            with patch.object(vault, "backend", return_value=publisher):
+                invoke(db, "add", "APP-1", "Fresh work")
+                sent = read(db, "team-send", "--grant", grant, *keys, "--folder", out, "--issue", "APP-1")
+                with self.assertRaises(subprocess.CalledProcessError) as replay:
+                    read(db, *stale, "--replay", "1")
+                self.assertIn("Stale", replay.exception.stderr)
+                self.assertFalse(replay.exception.stdout)
+                self.assertEqual(list(out.iterdir()), [Path(sent["file"])])
+            inbox = replacement / "inbox"
+            inbox.mkdir()
+            fresh = inbox / "progress-1.json"
+            shutil.copyfile(sent["file"], fresh)
+            for expected in (1, 0):
+                receipt = read(restored, "team-receive", *receive, "--folder", inbox)
+                self.assertEqual(
+                    (receipt["status"], receipt["cursor"], receipt["advanced"]), ("current", 1, expected)
+                )
+            counts = read(restored, "team-progress", *receive)["counts"]
+            self.assertEqual((counts["done"], counts["total"]), (1, 2))
+            self.assertEqual(read(restored, "show", "APP-1")["title"], "Receiver owns this")
+            self.assertEqual(read(restored, "sharing", "status")["publication"], "disabled")
+            self.assertNotEqual(read(restored, "grant-checkpoint")["checkpoint"], checkpoint)
+
+        # Inspect both synthetic envelopes independently. Neither device receives the other's key.
+        for path, authority, excluded in (
+            (fresh, yaml.safe_load(reviewed.read_bytes()), old_key),
+            (sender / "vector" / "batch-1.json", prior, new_key),
+        ):
+            envelope, header = team_batches.verified_envelope(path.read_bytes(), authority)
+            self.assertIsNone(
+                team_crypto.open_bundle(
+                    envelope, header, team_crypto.recipient_key(excluded), team_batches.MAX_BATCH
+                )
             )
