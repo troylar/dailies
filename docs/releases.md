@@ -23,6 +23,25 @@ On Linux and macOS, the Python 3.13 jobs install the public 0.5.0 wheel in a fre
 
 The same job reinstalls the pinned 0.5.0 wheel in the disposable environment and uses a separate home with the original assistant files. It restores the pre-upgrade backup, finishes the previously active task, checks that restoring over those edits fails, and retries in a fresh database. Both the candidate pause and the recovered edits must survive. A rollback recovers only the backup point. Keep the newer database and its matching CLI separately for later reconciliation. Never point an older CLI at a newer store. For local instructions see [Back up and restore](recovery.md).
 
+### Keep both histories after rollback
+
+Before rolling back, make a **second backup** with the candidate CLI in a
+different private location. Keep both backups, their matching installers
+and the corresponding assistant configurations. Record which version
+created each backup. If you later return to the candidate, select its
+profile and restore its backup into an unused destination. Verify the work
+on both copies before choosing where to continue. Edits made during rollback
+remain on the rollback copy. Dailies does not combine diverging histories.
+
+The installed rehearsal creates a nested test waiting on Taylor after
+upgrade. After finishing separate work on the rollback copy, it reinstalls
+the candidate, restores the second backup and checks the task identity,
+parent, test flag, wait owner, start time and reason. Starting the restored
+test must close the wait. Both backups, the source database and the
+rollback edits must retain their recorded histories. Look for
+**Recovered post-upgrade work** in both jobs. These checks use disposable
+SQLite workspaces. Protected vaults require their own recovery procedure.
+
 To repeat locally, start with one candidate wheel in `dist/` and an empty baseline directory. This needs access to PyPI for the public wheel and dependencies.
 
 ```sh

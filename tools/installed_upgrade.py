@@ -94,7 +94,16 @@ def exercise(root: Path, public: Path, candidate: Path, version: str) -> None:
     assert history(database) == before
     cli("pause", "NY-1", "2")
     assert json.loads(cli("show", "NY-1", "--json"))["tasks"][1]["status"] == "todo"
+    cli("add", "MNL-2", "Approval")
+    cli("add", "MNL-2", "Check receipt", "--parent", "3", "--test")
+    cli("wait", "MNL-2", "4", "Review receipt", "--on", "Taylor")
+    pending = json.loads(cli("show", "MNL-2", "--json"))["tasks"][-1]
+    assert (pending["id"], pending["parent"], pending["test"], pending["status"]) == (4, 3, True, "waiting")
+    assert pending["waits"][-1]["on"] == "Taylor"
+    newer = home / "candidate.db"
+    cli("backup", str(newer))
     after = history(database)
+    assert history(newer) == after
     assert after[: len(before)] == before and len(after) > len(before)
     assert history(home / "original.db") == before
 
@@ -152,6 +161,40 @@ def exercise(root: Path, public: Path, candidate: Path, version: str) -> None:
     assert history(retry) == history(backup) == before
     assert history(restored) == edited and history(database) == after
     assert assistant_files(candidate_home) == first
+
+    # Return to the matching wheel before opening the post-upgrade backup.
+    # Preserve the separate work completed under the older CLI.
+    resumed = candidate_home / "resumed.db"
+    home = candidate_home
+    env.update(HOME=str(home), USERPROFILE=str(home), DAILIES_DB=str(resumed))
+    install(candidate, version)
+    cli("integrate", "--user", "--check")
+    cli("restore", str(newer))
+    assert history(resumed) == after
+    assert json.loads(cli("show", "NY-1", "--json"))["tasks"][1]["status"] == "todo"
+
+    def receipt_task():
+        return json.loads(cli("show", "MNL-2", "--json"))["tasks"][-1]
+
+    task = receipt_task()
+    assert task["task_id"] == pending["task_id"]
+    assert (task["parent"], task["test"], task["status"]) == (3, True, "waiting")
+    wait = task["waits"][-1]
+    assert (wait["on"], wait["reason"], wait["start"], wait["end"]) == (
+        "Taylor",
+        "Review receipt",
+        pending["waits"][-1]["start"],
+        None,
+    )
+    cli("start", "MNL-2", "4")
+    active = receipt_task()
+    assert active["status"] == "active" and active["waits"][-1]["end"] is not None
+    continued = history(resumed)
+    assert continued[: len(after)] == after and len(continued) > len(after)
+    assert history(backup) == history(retry) == before and history(restored) == edited
+    assert history(database) == history(newer) == after
+    assert assistant_files(candidate_home) == first
+    print("Recovered post-upgrade work and resumed the nested test without changing rollback edits.")
     print(
         f"0.5.0 to {version} and rollback passed with {len(before)} prior events and five assistant configurations"
     )
