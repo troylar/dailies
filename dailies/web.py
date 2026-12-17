@@ -96,8 +96,20 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=F
         )
         where += (" AND " if where else " WHERE ") + "matches(body)"
     filters = params.get("status", "") if params.get("view", "work") == "work" else ""
-    if filters:
-        statuses = reports.status_selection(filters.split(","))
+    delivery = params.get("delivery", "") if params.get("view", "work") == "work" else ""
+    if filters or delivery:
+        statuses = reports.status_selection(filters.split(",")) if filters else set(reports.ISSUE_STATES)
+        if delivery:
+            require(delivery in reports.DELIVERY_FILTERS, "Unknown delivery filter.")
+            # Mirror reports.delivery_bucket using the same live status as the sidebar.
+            if delivery == "delivered":
+                statuses.intersection_update({"delivered"})
+            else:
+                statuses.discard("delivered")
+                where += (
+                    " AND " if where else " WHERE "
+                ) + "(COALESCE(json_extract(body,'$.delivery.total'),0)>0) = ?"
+                values.append(int(delivery == "pending"))
         # Mirror reports.choose before pagination. An expired timer can
         # change status without another event arriving. Skip table-valued
         # JSON scans for idle issues and expand only the timers when present.
@@ -141,7 +153,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=F
     summaries = {key: dict(json.loads(body), sequence=seq) for key, seq, body in records}
     rows = reports.choose(summaries, False, now, preserve_order=True)
     selected = params.get("key")
-    if (mine or filters) and selected and selected not in summaries:
+    if (mine or filters or delivery) and selected and selected not in summaries:
         # A change in order can move a matching issue off the current page.
         if not store.db.execute(
             f"SELECT 1 FROM summaries{where} AND feature=?", [*filter_values, selected]

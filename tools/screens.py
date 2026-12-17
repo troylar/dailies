@@ -670,6 +670,13 @@ def capture(pages, sample):
                 day = date.fromisoformat(build["date"])
                 assert footer == f"Dailies {build['version']} · Updated {day:%b} {day.day}, {day.year}"
             if name == "web-picker":
+                browser_page.locator("#pick-status").press("Enter")
+                dialog = browser_page.locator("#status-dialog")
+                dialog.locator('input[value="tasks-done"]').check()
+                dialog.locator("#delivery-filter").select_option("unknown")
+                dialog.screenshot(path=IMAGES / "web-delivery-filter.png")
+                browser_page.keyboard.press("Escape")
+                dialog.wait_for(state="detached")
                 browser_page.locator("#project").click()
                 browser_page.locator("#project:open").wait_for()
             if name == "web-catchup":
@@ -1018,6 +1025,9 @@ def main():
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
     pages["web-withdrawal"] = json.dumps([pages["web"], WITHDRAWAL, "dark"])
     pages["web-changelog"] = json.dumps({"scheme": "dark", "changelog": pages["web"]}, sort_keys=True)
+    pages["web-delivery-filter"] = json.dumps(
+        {"scheme": "dark", "delivery_filter": pages["web"]}, sort_keys=True
+    )
     pages["web-picker"] = json.dumps({"scheme": "dark", "picker": pages["web"]}, sort_keys=True)
     pages["web-catchup"] = json.dumps({"scheme": "dark", "catchup": pages["web"]}, sort_keys=True)
     pages["web-tour"] = json.dumps({"tour": "team", "board": pages["web-team"]}, sort_keys=True)

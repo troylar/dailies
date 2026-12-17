@@ -87,21 +87,29 @@ let view = validViews.includes(route.get("view")) ? route.get("view") : route.ha
 const statusLabels={planning:"Planning",ready:"Ready",active:"Active",blocked:"Blocked",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
 const progressStates=["active","workflow-pending","delivery-pending"];
 const statusGroups={open:Object.keys(statusLabels).filter(s=>s!=="delivered"),"in-progress":progressStates,done:["delivered"]};
+const deliveryLabels = { unknown: "No stages", pending: "Pending", delivered: "Delivered" };
+let deliveryFilter = Object.hasOwn(deliveryLabels, route.get("delivery")) ? route.get("delivery") : "";
 let issueStatuses=[...new Set((route.get("status")||"").split(",").filter(s=>Object.hasOwn(statusLabels,s)||Object.hasOwn(statusGroups,s)))];
 function showStatuses(){
   $("#status-filter").hidden=view!=="work";
   const value=issueStatuses.join(",");
-  const custom=!["","in-progress","done"].includes(value);
+  const custom=!!deliveryFilter || !["","in-progress","done"].includes(value);
   for(const button of document.querySelectorAll("#status-filter [data-state]"))
-    button.setAttribute("aria-pressed",String(button.dataset.state===value));
+    button.setAttribute("aria-pressed",String(!deliveryFilter && button.dataset.state===value));
   $("#pick-status").setAttribute("aria-pressed",String(custom));
   const current=$("#current-status");
   current.hidden=!custom;
-  const label=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"In progress",done:"Done"})[s]).join(", ");
+  const statuses=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"In progress",done:"Done"})[s]).join(", ");
+  const label=[statuses,deliveryFilter && "Delivery · "+deliveryLabels[deliveryFilter]].filter(Boolean).join(" · ");
   current.textContent=label+" ×";
   current.setAttribute("aria-label","Clear status filter: "+label);
 }
-function applyStatuses(states){
+function resetIssueFilters(){
+  issueStatuses=[];
+  deliveryFilter="";
+}
+function applyStatuses(states, delivery=""){
+  deliveryFilter=delivery;
   issueStatuses=states;
   $("#list").scrollTop=0;
   setSelection("");
@@ -119,15 +127,35 @@ function pickStatuses(){
     <div class="status-picks"><button type="button" class="text-action" data-open-only>All except delivered</button>
       <button type="button" class="text-action" data-reset>Clear</button></div>
     <div class="state-grid">${Object.entries(statusLabels).map(([key,label])=>`<label><input type="checkbox" value="${key}" ${chosen.has(key)?"checked":""}>${label}</label>`).join("")}</div>
+    <label class="delivery-filter">Delivery
+      <select id="delivery-filter" aria-describedby="delivery-hint">
+        <option value="">Any delivery</option>
+        ${Object.entries(deliveryLabels).map(([key,label])=>`<option value="${key}">${label}</option>`).join("")}
+      </select>
+    </label>
+    <p id="delivery-hint"></p>
     <div class="status-picks"><button value="cancel">Cancel</button><button value="apply">Apply filters</button></div></form>`;
+  const delivery = dialog.querySelector("#delivery-filter");
+  const hints = {
+    "": "Choose a delivery filter to narrow the selected statuses.",
+    unknown: "No stages recorded. You can’t tell whether these issues shipped.",
+    pending: "Stages are recorded, but delivery is still open.",
+    delivered: "Only issues recorded as delivered."
+  };
+  function setDelivery(value) {
+    delivery.value=value;
+    dialog.querySelector("#delivery-hint").textContent=hints[value];
+  }
+  setDelivery(deliveryFilter);
+  delivery.onchange=()=>setDelivery(delivery.value);
   const boxes=[...dialog.querySelectorAll("input")];
   dialog.querySelector("[data-open-only]").onclick=()=>boxes.forEach(b=>b.checked=b.value!=="delivered");
-  dialog.querySelector("[data-reset]").onclick=()=>boxes.forEach(b=>b.checked=false);
+  dialog.querySelector("[data-reset]").onclick=()=>{ boxes.forEach(b=>b.checked=false); setDelivery(""); };
   dialog.onclose=()=>{
     if(dialog.returnValue==="apply"){
       const selected=boxes.filter(b=>b.checked).map(b=>b.value);
       const group=Object.keys(statusGroups).find(k=>statusGroups[k].join()===selected.join());
-      applyStatuses(group?[group]:selected.length===boxes.length?[]:selected);
+      applyStatuses(group?[group]:selected.length===boxes.length?[]:selected, delivery.value);
     }
     dialog.remove();
   };
@@ -790,6 +818,7 @@ function saveRoute(push = false) {
   const order = view === "team" ? teamOrder : sortControl.value;
   if (planOrders.includes(order)) state.set("sort",order);
   if(view==="work" && issueStatuses.length) state.set("status",issueStatuses.join(","));
+  if(view==="work" && deliveryFilter) state.set("delivery",deliveryFilter);
   if (mine && view==="work") state.set("mine","1");
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
@@ -2805,7 +2834,7 @@ function visitChapter(index, focus) {
     $("#tour-toggle").focus({ preventScroll: true });
     return;
   }
-  issueStatuses=[];
+  resetIssueFilters();
   mine = false;
   view = step.view || "work";
   selected = step.issue || "";
@@ -2900,9 +2929,9 @@ function render() {
     return;
   }
   if (!issue) {
-    if(issueStatuses.length && selected) setSelection("");
-    $("#detail").innerHTML = mine && !issueStatuses.length ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
-      issueStatuses.length || $("#search").value || $("#project").value
+    if((deliveryFilter || issueStatuses.length) && selected) setSelection("");
+    $("#detail").innerHTML = mine && !deliveryFilter && !issueStatuses.length ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
+      deliveryFilter || issueStatuses.length || $("#search").value || $("#project").value
         ? '<h1>No matching work</h1><button id="clear">Clear filters</button>'
         : '<h1>Start your first issue</h1><p>Work stays on this machine by default. Use your own issue key and title in a second terminal.</p><ol class="first-session"><li>Plan one issue<pre>dailies plan APP-42 "Invite a user" --project Portal</pre></li><li>Add the first task<pre>dailies add APP-42 "Draft invitation"</pre></li><li>Start its timer<pre>dailies start APP-42 1</pre></li></ol><p>Watch the task appear here. Record progress with <code>dailies note APP-42 "Draft ready"</code>.</p><p>Explore sample work with <code>dailies web --demo</code>.</p>';
     return;
@@ -3011,6 +3040,7 @@ async function load(force = false) {
     params.set("taskPage", taskPage);
   }
   if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
+  if(view==="work" && deliveryFilter) params.set("delivery",deliveryFilter);
   if (view==="work" && mine) params.set("mine","1");
   if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
@@ -3467,7 +3497,7 @@ document.addEventListener("click", async (e) => {
   if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
   if(button.id==="my-waits"||button.id==="all-work") {
-    if(button.id==="all-work") issueStatuses=[];
+    if(button.id==="all-work") resetIssueFilters();
     mine=button.id==="my-waits" && !mine; projectName=""; $("#search").value=""; page=0;setSelection("");drawer(false);load();return;
   }
   if (button.hasAttribute("data-person") || button.id === "clear-team") {
@@ -3492,7 +3522,7 @@ document.addEventListener("click", async (e) => {
       drawer(false);
     }
     if (d.view !== view) {
-      issueStatuses=[];
+      resetIssueFilters();
       mine=false;
       page = 0;
       forecastHypothetical = false;
@@ -3581,7 +3611,7 @@ document.addEventListener("click", async (e) => {
     const fromMilestone = button.classList.contains("open-milestone-issue");
     if (fromMilestone) tab = "Tasks";
     if (button.hasAttribute("data-cross-project")) {
-      issueStatuses=[];
+      resetIssueFilters();
       mine=false;
       $("#search").value = "";
       projectName = d.issueProject || "";
@@ -3650,7 +3680,7 @@ document.addEventListener("click", async (e) => {
   }
   if (button.id === "clear") {
     mine=false;
-    issueStatuses=[];
+    resetIssueFilters();
     $("#search").value = "";
     $("#project").value = projectName = "";
     saveRoute();

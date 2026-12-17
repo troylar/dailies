@@ -75,6 +75,49 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(visible("stale"), 1)
                 self.assertEqual(visible("in-progress"), 0)
 
+    def test_delivery_filters_intersect_status_before_paging(self):
+        store = Store(self.path)
+        with closing(store.db), patch.dict(os.environ, DAILIES_DB=str(self.path)):
+            for key in ("A", "B", "C", "D"):
+                store.write(
+                    key, "plan", "Sam", title="Send receipt", project="Portal" if key != "B" else "Checkout"
+                )
+                store.write(key, "add", "Sam", name="Review")
+                if key in ("C", "D"):
+                    store.write(key, "stages", "Sam", names=["ship"])
+                if key != "B":
+                    store.write(key, "done", "Sam", id=1)
+            store.write("D", "stage", "Sam", name="ship")
+
+            def read(query):
+                return web.view(self.path, query, None, False)[2]
+
+            for delivery, status, expected in [
+                ("unknown", None, {"A", "B"}),
+                ("pending", None, {"C"}),
+                ("delivered", None, {"D"}),
+                ("unknown", "tasks-done", {"A"}),
+                ("pending", "done", set()),
+                ("delivered", "open", set()),
+            ]:
+                args = ["list", "--delivery", delivery, "--json"]
+                query = "delivery=" + delivery
+                if status:
+                    args.extend(["--status", status])
+                    query += "&status=" + status
+                with redirect_stdout(io.StringIO()) as out:
+                    cli.main(args)
+                self.assertEqual({row["key"] for row in json.loads(out.getvalue())}, expected)
+                self.assertEqual({row["key"] for row in read(query)["rows"]}, expected)
+            with patch.object(web, "PAGE_SIZE", 1):
+                result = read("delivery=unknown&page=1&key=D&sort=oldest")
+                self.assertEqual((result["count"], result["page"], result["issue"]["key"]), (2, 1, "B"))
+                self.assertEqual(read("delivery=unknown&project=Portal&q=receipt")["count"], 1)
+                store.write("A", "stages", "Sam", names=["ship"])
+                self.assertEqual(read("delivery=unknown&page=1&key=A")["page"], 0)
+            with self.assertRaisesRegex(Error, "Unknown delivery"):
+                read("delivery=other")
+
     def test_status_filter_before_paging_and_live_expiry(self):
         store = Store(self.path)
         with closing(store.db), patch.object(web, "PAGE_SIZE", 1):

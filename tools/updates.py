@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Delivery filters": ("Filter issues by delivery", "web.md#filter-issues-by-delivery"),
         "Publisher history": (
             "Check the publisher history",
             "team-dashboard.md#check-for-an-update-still-on-the-other-computer",
