@@ -505,6 +505,12 @@ Start here
         metavar="ID",
         help="Check an offline .backup.vault selected by DAILIES_DB against its saved ID",
     )
+    storage.add_argument(
+        "--grant-checkpoint",
+        type=clean,
+        metavar="DIGEST",
+        help="With --backup-id, also verify the saved stream grant checkpoint",
+    )
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -1328,7 +1334,9 @@ def main(args):
     if action == "storage-check":
         from . import readiness
 
-        return readiness.show(path, as_json, backup_id=opts["backup_id"])
+        return readiness.show(
+            path, as_json, backup_id=opts["backup_id"], grant_checkpoint=opts["grant_checkpoint"]
+        )
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):

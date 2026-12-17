@@ -253,6 +253,10 @@ class Vault(unittest.TestCase):
 
         backup = self.root.with_name("offline.backup.vault")
         self.command("plan", "A", "Private marker")
+        checkpoint = json.loads(self.command("grant-checkpoint", "--json"))["checkpoint"]
+        check = ("--grant-checkpoint", checkpoint)
+        with self.assertRaisesRegex(Error, "--backup-id"):
+            self.command("storage-check", *check)
         saved = json.loads(self.command("backup", str(backup), "--json"))["backup_id"]
         args = ("storage-check", "--backup-id", saved)
         with self.assertRaisesRegex(Error, "offline"):
@@ -267,6 +271,15 @@ class Vault(unittest.TestCase):
             output = self.command(*args, "--json")
             result = json.loads(output)
             self.assertTrue(result["backup_id_matches"])
+            self.assertNotIn("grant_checkpoint_matches", result)
+            checked = self.command(*args, *check, "--json")
+            self.assertTrue(json.loads(checked)["grant_checkpoint_matches"])
+            self.assertFalse(json.loads(checked)["ready"])
+            self.assertIn("Stream grant checkpoint matched", self.command(*args, *check))
+            for secret in (checkpoint, saved, keys[saved], str(backup), "Private marker"):
+                self.assertNotIn(secret, checked)
+            with self.assertRaisesRegex(Error, "independent grant checkpoint"):
+                self.command(*args, "--grant-checkpoint", "0" * 64, "--json")
             self.assertFalse(result["ready"])
             for value in (saved, keys[saved], str(backup), "Private marker"):
                 self.assertNotIn(value, text + output)

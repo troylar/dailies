@@ -185,6 +185,16 @@ DAILIES_DB="$HOME/Day1.backup.vault" dailies storage-check \
 
 The explicit ID selects a full read-only check. Allow time for the whole archive to be read. The command checks local key access, schema, core tables, SQLCipher integrity and SQLite integrity without creating a destination. Success reports `backup_id_matches: true` and `ready: false`. The latter means automatic cutover is unavailable. Omit `--json` for the text report.
 
+If this workspace uses team streams, compare the backup with the latest [grant checkpoint](#check-stream-grants-before-restoring) you saved independently. For example, Monday’s backup may still pass its ID check after you suspend a plan on Tuesday. Supply Monday’s backup ID and Tuesday’s current checkpoint to detect the difference before creating a restored workspace.
+
+```sh
+DAILIES_DB="$HOME/Monday.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently recorded ID}" \
+  --grant-checkpoint "${SAVED_GRANTS:?Supply the latest trusted checkpoint}" --json
+```
+
+A match adds `grant_checkpoint_matches: true` to the report. The check leaves `ready` false. It reports neither the checkpoint nor individual stream grants. A mismatch fails the command. Check the latest approved records and select the appropriate backup. Repeat both checks during [restore](#confirm-a-protected-backup). An earlier inspection cannot guarantee that the archive or the approved decisions stayed unchanged.
+
 A failed check exits with an error. Preserve the archive, key service and any SQLite sidecar files. Check the independent record and confirm the snapshot is offline before retrying. Never remove sidecars to force a pass. A passing check cannot establish freshness, policy approval or recovery on a different machine. Rehearse a separate restore and verify the resulting history and holds.
 
 ### Confirm a protected backup

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Offline grant check": ("Inspect grant decisions", "recovery.md#check-an-offline-archive"),
         "Stream recovery": ("Check stream grants", "recovery.md#check-stream-grants-before-restoring"),
         "Local pickup": ("Review local handoffs", "web.md#local-handoff-drafts"),
         "Shift pickup": ("Pick up remaining work", "team-dashboard.md#pick-up-remaining-work"),

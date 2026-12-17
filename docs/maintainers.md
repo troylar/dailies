@@ -169,6 +169,15 @@ local APP-1 history must stay unchanged throughout. Check for both lines.
 - `Plan linux to darwin verified gap, pin, scoped dependency, duplicate and withdrawal.`
 - `Plan darwin to linux verified gap, pin, scoped dependency, duplicate and withdrawal.`
 
+Each reader also creates protected backups before and after suspending the plan.
+The older backup passes offline inspection with its original grant checkpoint and
+fails with the latest one. The newer backup passes, restores to a fresh vault and
+refuses the old grant when the original files reappear. Check both reader logs
+for `Suspended plan stayed unavailable after restore and stale replay.`
+The restored local issue history must match the original. The encrypted backups
+stay on the reader and rely on its key service. This exercise cannot establish
+independent recovery or test an actual file synchronization provider.
+
 The plan grant explicitly allows process pipes. The publisher sends revision 1
 through stdout and replays it into a folder. Revision 2 starts in the folder
 and is replayed through stdout. Each pair must match byte for byte. The

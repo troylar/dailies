@@ -6,7 +6,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -310,16 +310,87 @@ def verify_plan(
         assert pickup["requirements"] == plan["requirements"]
         assert "Build receipt" not in json.dumps(pickup)
         check_history()
-    # Simulate the operator applying a newer disabled grant locally.
-    disabled = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
-    grant.write_text(json.dumps(disabled), encoding="utf-8")
-    assert read("team-receive", "--folder", str(folder))["status"] == "suspended"
-    assert read("team-plan", "show") == dict(schema="dailies.team-plan.v1", status="suspended")
-    assert read("team-plan", "pickup") == dict(schema="dailies.team-plan-pickup.v1", status="suspended")
+    verify_suspended_recovery(receiver, vector, folder, grant, keys, run)
     check_history()
     print(
         f"Plan {platform} to {sys.platform} verified gap, pin, scoped dependency, duplicate and withdrawal."
     )
+
+
+def verify_suspended_recovery(receiver, vector, folder, grant, keys, run):
+    """Restore only the post-suspension snapshot, then challenge it with the old delivery."""
+    root = receiver.parent
+
+    def read(workspace, *args):
+        return json.loads(run(workspace, *args, "--json"))
+
+    def history(workspace):
+        with closing(Store(workspace, read_only=True).db) as db:
+            return db.execute("SELECT * FROM events ORDER BY seq").fetchall()
+
+    with ExitStack() as cleanup:
+
+        def backup(name):
+            path = root / f"{name}.backup.vault"
+            identity = read(receiver, "backup", str(path))["backup_id"]
+            cleanup.callback(vault.backend().delete_password, vault.SERVICE + ".backup", identity)
+            return path, identity
+
+        original = history(receiver)
+        prior = read(receiver, "grant-checkpoint")
+        old, old_id = backup("active-plan")
+        disabled = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
+        grant.write_text(json.dumps(disabled), encoding="utf-8")
+        assert read(receiver, "team-receive", "--folder", str(folder), *keys)["status"] == "suspended"
+        assert read(receiver, "team-plan", "show", *keys) == dict(
+            schema="dailies.team-plan.v1", status="suspended"
+        )
+        suspended = dict(schema="dailies.team-plan-pickup.v1", status="suspended")
+        assert read(receiver, "team-plan", "pickup", *keys) == suspended
+        latest = read(receiver, "grant-checkpoint")
+        assert latest["receivers"] == prior["receivers"] and latest["checkpoint"] != prior["checkpoint"]
+        current, current_id = backup("suspended-plan")
+        # Establish that the same archive and ID pass with their original grant state.
+        control = read(
+            old, "storage-check", "--backup-id", old_id, "--grant-checkpoint", prior["checkpoint"]
+        )
+        assert control["grant_checkpoint_matches"] and not control["ready"]
+        required = ["--grant-checkpoint", latest["checkpoint"]]
+        try:
+            run(old, "storage-check", "--backup-id", old_id, *required, "--json")
+        except subprocess.CalledProcessError as exc:
+            assert not exc.stdout and "independent grant checkpoint" in exc.stderr
+        else:
+            raise AssertionError("Accepted a backup predating suspension")
+        checks = ["--backup-id", current_id, *required]
+        report = read(current, "storage-check", *checks)
+        assert report["grant_checkpoint_matches"] and report["backup_id_matches"] and not report["ready"]
+        restored = root / "recovered-plan.vault"
+        receipt = read(restored, "restore", str(current), *checks)
+        (file,) = restored.glob("*.cipher")
+        cleanup.callback(vault.backend().delete_password, vault.SERVICE, file.stem)
+        assert receipt["backup_id"] == current_id
+        assert read(restored, "team-plan", "pickup", *keys) == suspended
+        try:
+            run(
+                restored,
+                "team-receive",
+                "--grant",
+                str(vector / "plan-grant.yaml"),
+                "--recipient-key",
+                str(root / "reader.key"),
+                "--folder",
+                str(folder),
+                "--json",
+            )
+        except subprocess.CalledProcessError as exc:
+            assert not exc.stdout and "Stale or conflicting stream grant" in exc.stderr
+        else:
+            raise AssertionError("Restored receiver accepted the older plan grant")
+        assert read(restored, "grant-checkpoint") == latest
+        assert read(restored, "team-plan", "pickup", *keys) == suspended
+        assert history(restored) == original
+        print("Suspended plan stayed unavailable after restore and stale replay.")
 
 
 def verify(

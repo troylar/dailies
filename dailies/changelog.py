@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev54",
+        date="2026-12-17",
+        status="Preview",
+        title="Check a team backup before creating a workspace",
+        issues={"Offline grant check": 468},
+        changes=[
+            (
+                "Offline grant check",
+                "Compare a closed encrypted backup with your saved backup ID and current stream grant checkpoint. Keep a suspended plan unavailable after recovery.",
+                "dailies storage-check --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev53",
         date="2026-12-17",
         status="Preview",

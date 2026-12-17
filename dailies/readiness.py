@@ -83,7 +83,7 @@ def inspect(path):
     return report
 
 
-def check_archive(path, backup_id):
+def check_archive(path, backup_id, *, grant_checkpoint=None):
     """Verify only the selected offline archive. Never attempt a restore."""
     root = Path(path).expanduser()
     require(
@@ -91,6 +91,8 @@ def check_archive(path, backup_id):
         "Select an absolute offline .backup.vault directory with DAILIES_DB.",
     )
     failure = "Protected backup check failed. Verify the saved ID, OS key, schema and offline archive. Keep the original."
+    if grant_checkpoint is not None:
+        failure += " Verify the independent grant checkpoint before retrying."
     try:
         (file,) = root.glob("*.snapshot")
         require(file.stem == backup_id and not file.is_symlink(), failure)
@@ -112,6 +114,10 @@ def check_archive(path, backup_id):
             require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], failure)
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             require({"events", "summaries", "metadata"} <= names, failure)
+            if grant_checkpoint is not None:
+                from .team_checkpoints import grant_checkpoint as current_grants
+
+                require(current_grants(db)["checkpoint"] == grant_checkpoint, failure)
         after, current = inventory(file)
         require(
             not current
@@ -123,7 +129,7 @@ def check_archive(path, backup_id):
     except Exception:
         # Never include provider exceptions, file names or stored values in output.
         raise Error(failure) from None
-    return dict(
+    result = dict(
         ready=False,
         protected=True,
         backup_id_matches=True,
@@ -132,10 +138,22 @@ def check_archive(path, backup_id):
         integrity="Protected backup ID matched · SQLite and SQLCipher integrity passed",
         blockers=["Local inspection only. Restore and independent recovery remain unverified."],
     )
+    if grant_checkpoint is not None:
+        result["grant_checkpoint_matches"] = True
+        result["integrity"] += " · Stream grant checkpoint matched"
+    return result
 
 
-def show(path, as_json, *, backup_id=None):
-    report = inspect(path) if backup_id is None else check_archive(path, backup_id)
+def show(path, as_json, *, backup_id=None, grant_checkpoint=None):
+    require(
+        grant_checkpoint is None or backup_id is not None,
+        "Supply --backup-id with --grant-checkpoint for an offline protected backup.",
+    )
+    report = (
+        inspect(path)
+        if backup_id is None
+        else check_archive(path, backup_id, grant_checkpoint=grant_checkpoint)
+    )
     if as_json:
         print(json.dumps(report))
         return

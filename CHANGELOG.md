@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev54 · Preview
+
+**Check a team backup before creating a workspace** · 2026-12-17
+
+### Offline grant check
+
+Compare a closed encrypted backup with your saved backup ID and current stream grant checkpoint. Keep a suspended plan unavailable after recovery.
+
+`dailies storage-check --help`
+
+[Inspect grant decisions](docs/recovery.md#check-an-offline-archive) · [#468](https://github.com/troylar/dailies/issues/468)
+
 ## 0.5.1.dev53 · Preview
 
 **Check stream permissions before restoring** · 2026-12-17
