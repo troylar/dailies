@@ -305,6 +305,33 @@ dailies archive-review records.db --checkpoint current.json
 dailies archive-review records.db --checkpoint current.json --json
 ```
 
+#### Locate missing submissions
+
+For a private reconciliation with the custodian, add `--sequences`. The default
+report shows counts only. Sequence positions can reveal activity patterns.
+Keep them within the authorized review.
+
+```sh
+dailies archive-review records.db --checkpoint current.json --sequences
+```
+
+For example, a stream expecting eight submissions might show these lines.
+
+```text
+Missing sequences · 2–3, 6–7
+Conflicting sequences · 4
+```
+
+Ask the custodian to recover 2, 3, 6 and 7 and reconcile the competing
+submissions at 4. With `--json`, the optional `sequences` object contains
+`"missing": [[2, 3], [6, 7]]` and `"conflicts": [[4, 4]]`. Both ends count.
+An empty list means no positions in that category. A hold can still take
+priority over either finding. Repeat the review with a fresh offline copy
+and independently confirmed current checkpoint after reconciliation.
+This command never repairs records or releases holds.
+
+#### Prepare the checkpoint
+
 The owner can produce the checkpoint from the approved stream and digest in
 the [hold example](#review-archive-holds). Use a new private destination.
 The file contains public keys, opaque scope labels and the decision digest.

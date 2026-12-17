@@ -483,6 +483,11 @@ Start here
         "--checkpoint", type=clean, metavar="FILE", help="independently confirmed current JSON checkpoint"
     )
     archive.add_argument("--demo", action="store_true", help="practice with synthetic records in memory")
+    archive.add_argument(
+        "--sequences",
+        action="store_true",
+        help="include missing and conflicting sequence numbers as inclusive ranges",
+    )
     archive.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")

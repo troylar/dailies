@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev44",
+    "date": "2026-12-16",
+    "status": "Preview",
+    "title": "Locate missing submissions",
+    "issues": {
+      "Archive sequences": 440
+    },
+    "changes": [
+      [
+        "Archive sequences",
+        "Ask for missing and conflicting sequence ranges during a private archive review. Default reports still show counts only.",
+        "dailies archive-review --demo --sequences"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev43",
     "date": "2026-12-16",
     "status": "Preview",

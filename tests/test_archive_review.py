@@ -37,16 +37,16 @@ class ArchiveReviewTests(unittest.TestCase):
             custody.initialize(db)
             retention.initialize(db)
 
-    def change(self, *, closed=date(2020, 1, 1), **changes):
-        rule = retention.Schedule("private", "example", "release", 1, closed, 0, **changes)
+    def change(self, *, closed=date(2020, 1, 1), expected=1, **changes):
+        rule = retention.Schedule("private", "example", "release", expected, closed, 0, **changes)
         with closing(sqlite3.connect(self.path)) as db:
             signature = self.stream.preview(db, self.current, rule).sign(self.owner)
             self.current = self.stream.apply(db, self.current, rule, signature)
         self.pins.write_bytes(archive_review.checkpoint(self.stream, self.current))
 
-    def put(self, payload=b"private"):
+    def put(self, payload=b"private", seq=1):
         with closing(sqlite3.connect(self.path)) as db:
-            custody.submit(db, self.custodian, self.stream.custodian, "vault", "private", 1, payload)
+            custody.submit(db, self.custodian, self.stream.custodian, "vault", "private", seq, payload)
 
     def command(self, *args):
         with redirect_stdout(io.StringIO()) as output:
@@ -84,6 +84,42 @@ class ArchiveReviewTests(unittest.TestCase):
         self.assertEqual(self.read()["decision"], "retain")
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.iterdir()})
         self.assertNotIn(self.root / "unopened.db", before)
+
+    def test_sequence_reconciliation(self):
+        self.change(expected=8, place=("private",))
+        for seq in (8, 4, 5, 1, 4):
+            self.put(seq=seq)
+        with self.assertRaises(Error):
+            self.put(b"disputed", seq=4)
+        before = {p: p.read_bytes() for p in self.root.iterdir()}
+        self.assertNotIn("sequences", self.command(*self.args))
+        summary = self.read()
+        self.assertNotIn("sequences", summary)
+        detail = json.loads(self.command(*self.args, "--sequences", "--json"))
+        self.assertEqual(detail.pop("sequences"), {"missing": [[2, 3], [6, 7]], "conflicts": [[4, 4]]})
+        self.assertEqual(summary, detail)
+        self.assertEqual(summary["reason"], "held")
+        text = self.command(*self.args, "--sequences")
+        self.assertIn("Missing sequences · 2–3, 6–7", text)
+        self.assertIn("Conflicting sequences · 4", text)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.iterdir()})
+        self.put(seq=2)
+        self.assertIn("Missing sequences · 3, 6–7", self.command(*self.args, "--sequences"))
+        self.pins.write_bytes(b"{}")
+        self.denied(*self.args, "--sequences", "--json")
+
+    def test_sequence_limits(self):
+        self.change(expected=custody.MAX_SEQUENCE)
+        self.assertIn("Missing sequences · 1–10000", self.command(*self.args, "--sequences"))
+        self.assertIn("Conflicting sequences · none", self.command("--demo", "--sequences"))
+        numbers = tuple(range(1, custody.MAX_SEQUENCE, 2))
+        pairs = archive_review._ranges(numbers)
+        self.assertEqual(pairs, [(n, n) for n in numbers])
+        self.assertTrue(
+            all(
+                len(line) <= 40 for line in archive_review._sequence_text("Missing", pairs, 40).splitlines()
+            )
+        )
 
     def test_checkpoint_errors_and_retry(self):
         self.change()
