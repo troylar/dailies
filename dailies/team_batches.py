@@ -289,6 +289,8 @@ def signature(folder):
 def scan(folder, grant, recipient):
     """Read a bounded set before acquiring the workspace writer lock."""
     documents = []
+    # Exact ciphertext only, bounded by MAX_SCAN_BYTES and scoped to this grant and scan.
+    opened = {}
     skipped = 0
     remaining = MAX_SCAN_BYTES
     for entry in candidates(folder):
@@ -302,10 +304,16 @@ def scan(folder, grant, recipient):
             continue
         remaining -= len(raw)
         require(remaining >= 0, "Folder exceeds 64 MiB. Select a smaller exchange folder.")
-        try:
-            documents.append(open_batch(raw, grant, recipient))
-        except (ValueError, RecursionError):
+        if raw not in opened:
+            try:
+                opened[raw] = open_batch(raw, grant, recipient)
+            except (ValueError, RecursionError):
+                opened[raw] = None
+        doc = opened[raw]
+        if doc is None:
             skipped += 1
+        else:
+            documents.append(doc)
     documents.sort(key=lambda doc: doc["revision"])
     return documents, skipped
 

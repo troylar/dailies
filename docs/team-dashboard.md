@@ -1242,6 +1242,17 @@ fresh work nor a replay from the old grant advances that receiver.
 
 ### Read the scan result
 
+If a sync client delivers position 2 before position 1 finishes downloading,
+the receiver skips the incomplete file and keeps the plan unavailable. Let
+the download finish and scan again. Both positions can then advance together.
+A third file containing a copy of position 1 adds to Verified without moving
+the cursor again.
+
+Dailies reads and counts every file toward the scan limits. Within one scan
+it verifies identical encrypted bytes once, even across selected folders.
+Each new scan starts fresh. A different file at the same position still
+undergoes verification and can raise a dispute.
+
 | Receipt field | How to use it |
 | --- | --- |
 | Verified | Authenticated files for this grant, including replays. |

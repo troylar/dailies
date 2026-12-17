@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev55 · Preview
+
+**Read repeated copies faster in shared folders** · 2026-12-17
+
+### Folder replay
+
+Dailies verifies identical copies once per scan. Every copy still counts toward the folder limit. Scan again after a partial file finishes syncing.
+
+`dailies team-receive --help`
+
+[Read the scan result](docs/team-dashboard.md#read-the-scan-result) · [#470](https://github.com/troylar/dailies/issues/470)
+
 ## 0.5.1.dev54 · Preview
 
 **Check a team backup before creating a workspace** · 2026-12-17

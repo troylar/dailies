@@ -275,7 +275,15 @@ def verify_plan(
     folder = root / "incoming-plans"
     folder.mkdir()
     for step, number in enumerate((2, 1, 1), 1):
-        (folder / f"progress-{step}.json").write_bytes((vector / f"plan-{number}.json").read_bytes())
+        target = folder / f"progress-{step}.json"
+        payload = (vector / f"plan-{number}.json").read_bytes()
+        if step == 2:
+            target.write_bytes(payload[:32])
+            partial = read("team-receive", "--folder", str(folder))
+            assert (partial["verified"], partial["skipped"], partial["advanced"]) == (1, 1, 0)
+            assert read("team-plan", "show") == dict(schema="dailies.team-plan.v1", status="gap")
+            check_history()
+        target.write_bytes(payload)
         receipt = read("team-receive", "--folder", str(folder))
         assert (receipt["verified"], receipt["advanced"]) == (step, 2 if step == 2 else 0)
         view = read("team-plan", "show")
@@ -310,6 +318,7 @@ def verify_plan(
         assert pickup["requirements"] == plan["requirements"]
         assert "Build receipt" not in json.dumps(pickup)
         check_history()
+    print("Verified incomplete delivery, repair and duplicate replay.")
     verify_suspended_recovery(receiver, vector, folder, grant, keys, run)
     check_history()
     print(

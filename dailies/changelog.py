@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev55",
+        date="2026-12-17",
+        status="Preview",
+        title="Read repeated copies faster in shared folders",
+        issues={"Folder replay": 470},
+        changes=[
+            (
+                "Folder replay",
+                "Dailies verifies identical copies once per scan. Every copy still counts toward the folder limit. Scan again after a partial file finishes syncing.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev54",
         date="2026-12-17",
         status="Preview",
