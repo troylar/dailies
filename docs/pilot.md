@@ -175,3 +175,153 @@ synthetic examples only. Keep real data out of this directory.
 The exercise demonstrates reconstruction in fresh jobs. It cannot establish
 custodian identity, signed receipt validity or compliance with a tenant's
 retention policy. No record is approved for deletion.
+
+### Verify an archive receipt
+
+From a checkout with the encrypted-team extra, run
+`python -B -m unittest tests.test_custody`. The fixture encrypts three records,
+delivers the second first, then removes the source file and reopens the archive
+read-only. A separate test submits eight concurrent retries of the same record.
+
+The experimental Python component `dailies.custody` requires a separately
+provisioned, trusted SQLite database. Call `initialize(db)` once on a fresh
+database. Use a dedicated idle connection for each writer. Never give it
+your Dailies database. The caller must authorize submissions, encrypt the
+records, protect the archive and provision a dedicated ML-DSA-65 key.
+Store the raw public key and expected count independently of the archive.
+Use unique opaque archive and stream labels of up to 64 lowercase ASCII
+letters, digits, underscores or hyphens, starting with a letter or digit.
+Labels, sizes and sequence numbers are visible to the storage operator.
+
+- `submit(db, signer, authority, archive, stream, seq, payload)` returns a
+  signature after commit. Retry with exactly the same ciphertext to recover
+  the same receipt. Re-encrypting can change the bytes.
+- `verify(authority, archive, stream, seq, payload, receipt)` checks the
+  pinned public key and the exact submission. A different payload at the
+  same sequence commits a signed conflict digest and raises an error.
+  Further submissions there are refused. Preserve both sources for review.
+- `recover(db, authority, archive, stream, expected)` returns ordered encrypted
+  records only when every sequence from 1 through the external count verifies.
+  Inspect `missing` and `conflicts` when `records` is absent. An invalid
+  signature or unexpected sequence raises an error.
+
+Start a new stream before exceeding 10,000 records or 64 MiB of ciphertext.
+Each record may contain 1 byte through 1 MiB. Allow additional space for
+signatures, conflicts and SQLite overhead. A receipt proves acceptance of
+bytes. It cannot prove continued retention or detect a rollback of the whole
+archive by itself. Keep receipts and recovery keys separately. This component
+does not run a service, enforce holds, authorize deletion or export any data.
+
+### Review archive holds
+
+Run `python -B -m unittest tests.test_retention` from the source checkout
+with the encrypted-team extra. The local Python preview evaluates one stream
+at a time. Keep records with different obligations in separate streams.
+It makes no tenant changes and has no disposal operation.
+
+Use a dedicated trusted archive connection with the custody tables above.
+Call `retention.initialize(db)` once to add the decision history.
+Pin two **different** raw ML-DSA-65 public keys independently of the database.
+The archive signs receipts. The records owner signs schedule changes.
+
+The following example assumes an existing archive containing one synthetic
+record, an authorized test owner key and an independently known empty decision
+history. The dates and duration only illustrate the calculation.
+
+```python
+import json
+from datetime import date
+from dailies import retention
+
+stream = retention.Stream("vault", "alpha", archive_public, owner_public)
+rule = retention.Schedule(
+    policy="demo-v1",
+    jurisdiction="demo",
+    classification="release",
+    expected=1,
+    closed=date(2024, 2, 28),
+    days=2,
+    place=("audit", "dispute"),
+)
+proposal = stream.preview(db, None, rule)
+print(json.loads(proposal.body))
+```
+
+Inspect the scope, previous digest, revision, dates, releases and resulting
+holds. After the records owner approves that exact preview, use the signature
+and keep the returned decision digest outside the archive.
+
+```python
+signature = proposal.sign(owner_key)
+current = stream.apply(db, None, rule, signature)
+print(stream.audit(db, current))
+print(stream.review(db, current, date(2024, 3, 1)))
+```
+
+For the next decision, pass the independently confirmed latest digest in
+place of `None` to both preview and apply. Set `place=()` and
+`release=("audit",)` to leave the dispute hold in force. Up to 128 opaque
+hold labels may be active. Avoid names, personal data and case details.
+Decision metadata and signatures are visible in the archive.
+
+- Reapplying the same decision is safe. Refresh after a competing change.
+- Closure plus the configured calendar days sets the review date. A later
+  schedule cannot reduce the existing date or expected count. Reopening
+  suspends review until the owner signs a new decision. Missing classification
+  or closure also requires retention.
+- Review verifies the decision history and the signed records in one read
+  snapshot. Treat an error, stale checkpoint, gap or conflict as a reason to
+  preserve records. Confirm the latest checkpoint with the owner after any
+  restore. A stale database paired with an equally stale checkpoint can hide
+  later holds.
+- **Needs owner review** authorizes no deletion. Recheck before acting.
+  Tenant enforcement, evidence across replicas, authenticated operator roles,
+  clock management and independent checkpoint distribution remain separate.
+
+### Inspect an offline archive
+
+With the encrypted-team extra installed, try the command without any files.
+It creates an encrypted sample in memory with two signed holds. It never
+opens your Dailies workspace.
+
+```sh
+dailies archive-review --demo
+dailies archive-review --demo --json
+```
+
+**Keep records** means a hold, missing evidence, conflict, reopened item or
+retention period prevents a clean review. Follow **Next**. Even **Owner
+review required** does not authorize deletion.
+
+For a real review, obtain a trusted, closed, unchanging local SQLite archive
+copy from the custodian. Use a consistent offline snapshot without SQLite
+sidecars. Never manually remove sidecars. Never open a live, synced or
+untrusted database. Separately obtain the latest checkpoint from the records
+owner over a trusted channel. Confirm the intended archive and stream with
+the owner. Do not accept a checkpoint bundled with the database.
+
+```sh
+dailies archive-review records.db --checkpoint current.json
+dailies archive-review records.db --checkpoint current.json --json
+```
+
+The owner can produce the checkpoint from the approved stream and digest in
+the [hold example](#review-archive-holds). Use a new private destination.
+The file contains public keys, opaque scope labels and the decision digest.
+The file itself cannot authenticate its sender.
+
+```python
+from dailies.archive_review import checkpoint
+
+with open("current.json", "xb") as output:
+    output.write(checkpoint(stream, current))
+```
+
+The command checks the signed decision history and record receipts on the
+current UTC date. Output includes the decision, reason, date, due date,
+active hold count, missing and conflicting record counts and next action.
+Missing due dates are `null` in JSON. No hold names or record contents are
+printed. A zero exit code means review succeeded, including when retention is
+required. Check `demo`, `decision` and `reason`. The field
+`deletion_authorized` is always false. On any error, preserve the records
+and obtain fresh evidence. A matching stale pair cannot reveal newer holds.

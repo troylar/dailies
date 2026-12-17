@@ -15,6 +15,24 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Portfolio comparison": (
+            "Compare a plan in Portfolio",
+            "milestones.md#compare-a-plan-in-portfolio",
+        ),
+        "Compare plans": ("Compare release plans", "milestones.md#compare-release-plans"),
+        "Archive review": ("Inspect an offline archive", "pilot.md#inspect-an-offline-archive"),
+        "Archive holds": ("Review archive holds", "pilot.md#review-archive-holds"),
+        "Archive receipts": ("Verify an archive receipt", "pilot.md#verify-an-archive-receipt"),
+        "Encrypted pipe": ("Connect a process pipe", "team-dashboard.md#connect-a-process-pipe"),
+        "Review activity": ("Catch up on a release", "milestones.md#catch-up-on-a-release"),
+        "Save a roadmap": ("Save a snapshot", "milestones.md#save-a-roadmap"),
+        "Choose milestones": ("Follow a release roadmap", "milestones.md#release-roadmap"),
+        "Compare received plans": ("Compare received plans", "team-dashboard.md#compare-received-plans"),
+        "Review audiences": ("Review and stop subscriptions", "hooks.md#review-and-stop-subscriptions"),
+        "Subscription audiences": (
+            "Separate subscription audiences",
+            "hooks.md#separate-subscription-audiences",
+        ),
         "Subscription rollups": ("Combine approved issues", "hooks.md#combine-approved-issues"),
         "Scoped task counts": ("Read current task counts", "hooks.md#read-current-task-counts"),
         "Running tool visibility": (

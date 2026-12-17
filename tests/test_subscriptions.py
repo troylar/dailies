@@ -289,6 +289,177 @@ class Subscriptions(unittest.TestCase):
             self.call("ack", "reader-50", filtered["receipt"])
             self.assertEqual(self.call("read", "reader-50")["changes"][0]["seq"], 5)
 
+    def test_directory_skips_grants_and_pages_adjacent_labels(self):
+        from dailies import subscriptions
+
+        self.create("legacy")
+        self.assertIn("No labelled audiences", self.cli("subscription", "audiences"))
+        labels = ["ops", "ops-west", "ops0", "ops_2", "opsa", *[f"team{i}" for i in range(46)]]
+        for label in labels:
+            subscriptions.apply(
+                self.store,
+                "Sam",
+                "create",
+                audiences=[label],
+                name="confidential",
+                project="Shop",
+                kind=["note"],
+                minutes=60,
+            )
+        self.create("extra", "--audience", "ops")
+        self.call("revoke", "confidential", "--audience", "ops-west")
+        self.cli("sharing", "pause")
+        page = self.call("audiences")
+        self.assertEqual(page["schema"], "dailies.subscription-audiences.v1")
+        self.assertEqual(len(page["items"]), 50)
+        self.assertNotIn("confidential", str(page))
+        self.assertEqual(page["next_after"], page["items"][-1])
+        rest = self.call("audiences", "--after", page["next_after"])
+        self.assertIsNone(rest["next_after"])
+        self.assertCountEqual(page["items"] + rest["items"], labels)
+        self.assertIn("Continue with --after", self.cli("subscription", "audiences"))
+        with self.assertRaisesRegex(Error, "one audience"):
+            self.call("audiences", "--after", "bad:")
+        with self.store.db as db:
+            db.execute("INSERT INTO metadata VALUES(?,?)", (subscriptions.AUDIENCE_PREFIX + "0", "{}"))
+        with self.assertRaisesRegex(Error, "Incomplete"):
+            self.call("audiences")
+
+    def test_damaged_selection_rolls_back(self):
+        from dailies import subscriptions
+
+        scope = ("--audience", "ops")
+        self.create("first", *scope)
+        self.create("second", *scope)
+        self.note()
+        before = self.call("read", "first", *scope)
+        key = subscriptions.namespace(["ops"]) + "second"
+        original = json.loads(
+            self.store.db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0]
+        )
+        for value in (
+            '{"name":"second","revoked":null}',
+            *(json.dumps({k: v for k, v in original.items() if k != missing}) for missing in original),
+            *(
+                json.dumps(dict(original, **change))
+                for change in (
+                    dict(project=5),
+                    dict(kinds=[]),
+                    dict(pending={}),
+                    dict(created=False),
+                    dict(scanned_through=-1),
+                    dict(revoked=123),
+                    dict(acknowledged=123),
+                    dict(counts=True),
+                )
+            ),
+            "{",
+            "null",
+            '{"name":"other","revoked":null}',
+            '{"name":"second","revoked":"never"}',
+        ):
+            with self.store.db as db:
+                db.execute(
+                    "UPDATE metadata SET value=? WHERE key=?",
+                    (value, subscriptions.namespace(["ops"]) + "second"),
+                )
+            with self.assertRaisesRegex(Error, "Inconsistent"):
+                self.call("revoke-many", "first", "second", *scope)
+            self.assertEqual(self.call("read", "first", *scope), before)
+
+    def test_stop_selection_is_atomic_and_retryable(self):
+        from dailies import subscriptions
+
+        ops = ("--audience", "ops")
+        self.create("first")
+        self.create("first", "--audience", "ops-west")
+        for name in ["first", "second", "third"]:
+            self.create(name, *ops, "--counts", "--feature", "A")
+        self.note()
+        page = self.call("read", "first", *ops)
+        self.assertTrue(page["receipt"])
+        with self.assertRaisesRegex(Error, "Unknown"):
+            self.call("revoke-many", "first", "missing", *ops)
+        self.assertEqual(self.call("read", "first", *ops), page)
+        with self.assertRaisesRegex(Error, "labelled"):
+            subscriptions.apply(self.store, "Sam", "revoke-many", names=["first"])
+        for names in (["first", "first"], [str(i) for i in range(51)]):
+            with self.assertRaisesRegex(Error, "distinct"):
+                self.call("revoke-many", *names, *ops)
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="session", DAILIES_FEATURE="A"),
+            self.assertRaisesRegex(Error, "outside"),
+        ):
+            self.call("revoke-many", "first", *ops)
+        self.cli("sharing", "pause")
+        result = self.call("revoke-many", "first", "second", *ops)
+        self.assertEqual(
+            result,
+            dict(
+                schema="dailies.subscription-revocations.v1",
+                audience="ops",
+                revoked=["first", "second"],
+                already_revoked=[],
+            ),
+        )
+        first = self.call("status", "first", *ops)
+        self.assertFalse(first["pending"])
+        self.assertEqual(first["revoked"], self.call("status", "second", *ops)["revoked"])
+        with patch.dict(os.environ, DAILIES_USER="Pat"):
+            retry = self.call("revoke-many", "first", "second", *ops)
+        self.assertEqual(retry["already_revoked"], result["revoked"])
+        self.assertEqual(retry["revoked"], [])
+        self.assertEqual(first, self.call("status", "first", *ops))
+        self.assertEqual(self.call("status", "first")["status"], "active")
+        self.assertEqual(self.call("status", "first", "--audience", "ops-west")["status"], "active")
+        text = self.cli("subscription", "revoke-many", "first", "third", *ops)
+        self.assertIn("Already revoked · first", text)
+        self.assertIn("Revoked · third", text)
+
+    def test_audience_isolation(self):
+        ops = ("--audience", "ops")
+        other = ("--audience", "ops-west")
+        scope = ("--feature", "A", "--counts")
+        self.create("dispatch", *scope, *ops)
+        self.create("route", *scope, *other)
+        self.create("route", *scope)
+        self.assertEqual(self.call("list", "--audience", "empty")["items"], [])
+        for options in (ops, other, ()):
+            with self.assertRaisesRegex(Error, "Unknown subscription"):
+                self.call("rollup", "dispatch", "route", *options)
+        for op in ("read", "revoke", "counts", "status"):
+            with self.assertRaisesRegex(Error, "Unknown subscription"):
+                self.call(op, "dispatch", *other)
+        self.create("route", "--feature", "C", "--counts", *ops)
+        self.assertEqual(self.call("rollup", "dispatch", "route", *ops)["issues"], 2)
+        self.assertEqual(self.call("counts", "route", *ops)["total"], 0)
+        self.assertEqual(
+            [i["name"] for i in self.call("list", "--after", "dispatch", *ops)["items"]], ["route"]
+        )
+        self.assertEqual(self.call("list", *other)["items"][0]["feature"], "A")
+        self.note()
+        self.note("C")
+        page = self.call("read", "route", *ops)
+        self.assertEqual(page["feature"], "C")
+        elsewhere = self.call("read", "route", *other)
+        with self.assertRaisesRegex(Error, "receipt"):
+            self.call("ack", "route", page["receipt"], *other)
+        self.assertEqual(self.call("read", "route", *other), elsewhere)
+        self.call("ack", "route", page["receipt"], *ops)
+        self.assertEqual(self.call("revoke", "route", *ops)["status"], "revoked")
+        self.assertEqual(self.call("status", "route", *other)["status"], "active")
+        self.assertEqual(self.call("status", "route")["status"], "active")
+        self.assertEqual(len(self.call("list")["items"]), 1)
+
+    def test_invalid_audience_never_selects_default(self):
+        self.create()
+        for label in ("", " ", "Team", "ops:", "ops/west", "-1", "a" * 65, "ops "):
+            with self.assertRaisesRegex(Error, "one audience"):
+                self.call("revoke", "refresh", "--audience=" + label)
+        with self.assertRaisesRegex(Error, "one audience"):
+            self.call("list", "--audience", "a", "--audience", "b")
+        self.assertEqual(self.call("status", "refresh")["status"], "active")
+
     def test_cross_project_rollup_deduplicates_and_keeps_pending_page(self):
         self.create("first", "--feature", "A", "--counts")
         self.create("alias", "--feature", "A", "--counts")

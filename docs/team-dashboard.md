@@ -545,13 +545,104 @@ The latest received plan is a snapshot. The sender may have changed it since.
 No tasks, ownership changes or dependency matches are imported. The web
 team page continues to show summary snapshots. This preview is CLI only.
 
-Add `--json` to either plan command for `dailies.team-plan.v1`. Compare
+Add `--json` to preview or show for `dailies.team-plan.v1`. Compare
 `plan.pin` for continuity and use the publisher's `confirm` only after review.
 For withdrawal, distribute a trusted disabled higher epoch for the same
 stream, including its `plan_issue`. Apply the publisher suspension and reconcile
 the receiver with `team-receive` and that grant. Other devices learn of the
 withdrawal only when updated. Treat queued copies, backups and previously
 decrypted material under your retention policy. Withdrawal cannot recall them.
+
+### Compare received plans
+
+When you take over a shift, choose the encrypted batch you reviewed last
+time. Use the original file only if your team still permits retaining it.
+Run this in the protected receiving workspace with the current plan grant.
+Replace the example path with the exact file from your approved exchange.
+
+```sh
+dailies team-plan compare --baseline ./plans/earlier.batch --grant plan.yaml --recipient-key reader.key
+```
+
+For example, the previous shift finished task 2, added task 3 and moved
+a requirement between those tasks. The comparison might read
+
+```text
+Batch 1 → 2 · Epoch 1 · Read only
+1/2 tasks · Delivery unknown
+#2 · updated · todo → done
+#3 · added · todo
+Requirements · 0 added · 0 removed · 1 reassigned
+Review dependency scope · #2, #3
+Plan pin changed · Confirm the current plan before continuing
+```
+
+Use `team-plan show` for current names and context. Confirm the pin with
+the sender before continuing. A private edit may change the pin even if
+the shared task fields stay the same. The comparison checks the two
+endpoints only. It cannot tell you what happened between them, whether
+the issue has shipped, or who accepted the next shift.
+
+For automation, add `--json` and require `dailies.team-plan-comparison.v1`
+with status `compared`. Check `baseline` and `position` in the same `epoch`.
+The latest task counts exclude groups. The `items` list includes group
+and task IDs, additions, removals, changed field names and status transitions.
+`requirements` counts changed references and reassignments. `affected_tasks`
+combines the task IDs on both sides of those changes. `whole_issue` flags
+a changed requirement that applies to the entire issue on either side.
+Check `title_changed` and `pin_changed` separately. No title, task names,
+dependency references or pin values appear in the comparison.
+
+A missing, newer or mismatched file cannot serve as the baseline. The
+receiver verifies the encrypted batch against the current grant and
+the digest already recorded at that position. It cannot reconstruct
+an earlier plan from a digest. A gap, dispute, empty stream, retirement
+or suspension withholds details. Check the grant and reconcile the
+stream before retrying. Comparison reads one file, writes no receipt,
+retains no extra plan and never imports tasks or changes ownership.
+
+### Connect a process pipe
+
+**Use a new grant and two disposable workspaces.** This preview connects one
+publisher process to one receiver process through a POSIX pipe. The receiver
+still needs its own protected vault. No service listens on the network. Dailies
+does not start a relay or authenticate an external transport. Use an independently
+approved channel between devices and verify the endpoints before connecting them.
+If only folders are approved, keep the existing grant and skip this section.
+
+1. Follow [the stream setup](#set-up-one-stream) and add `--allow-pipe` to
+   `team-grant prepare` only after approval. Choose a fresh output path.
+   The new grant permits both folder and pipe delivery. Both builds need this
+   option. Keep grants, workspaces and keys private on their respective devices.
+2. Compare the new digest independently with `team-grant check`. Verify that
+   both sides report **folders and process pipes** or `allow_pipe: true` in
+   JSON. Existing grants omit this field. Editing a grant changes its digest.
+3. For a synthetic rehearsal in Bash on one machine, replace these paths with
+   the two private workspaces and keys. Use an approved issue and review the
+   recipient before sending. Keep stderr separate from the pipe.
+
+```sh
+set -o pipefail
+DAILIES_DB=publisher.db dailies team-send --grant pipe.yaml --signing-key publisher.key --recipients recipients.yaml --issue P-1 --pipe |
+  DAILIES_DB=reader.vault dailies team-receive --grant reader-pipe.yaml --recipient-key reader.key --pipe --json
+```
+
+The publisher writes only encrypted batch bytes to stdout. Its stderr reports
+the queued position. Use `--json` on the receiving side only. Require successful
+exit on both sides and check the receiver's status and cursor. The sender cannot
+confirm receipt. A dedicated plan grant still needs the reviewed `--plan`
+digest. The transport can observe envelope metadata, size and timing.
+
+One invocation consumes one batch, up to 256 KiB, followed by end of stream.
+The pipe has a 30-second transfer budget. Keep one writer and one reader on
+the pipe. A terminal, socket or regular file is rejected. Use a separate
+invocation for another route. There is no automatic retry or fallback.
+
+If interrupted, [compare positions](#compare-offline-positions) and review
+membership before sending `--replay N` in place of `--issue P-1`. Reuse
+the same grant and epoch. An explicitly approved folder replay writes the same
+encrypted bytes, so the recipient counts the revision once. Previously sent
+bytes cannot be recalled by a local pause or grant change.
 
 ### Publish to multiple folders
 

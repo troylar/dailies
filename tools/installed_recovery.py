@@ -148,9 +148,61 @@ def check_retired(receiver: Path, old: tuple) -> None:
     assert any("retired publisher" in warning for warning in result["warnings"])
 
 
+NOTE = "Synthetic note withdrawn after backup"
+SUMMARY = ("milestones", "show", "Portal", "--release", "pilot")
+
+
+def prepare_work(invoke, key: str, folder: Path) -> None:
+    """Set up real work before backing up. Use only the installed CLI."""
+    invoke("add", key, "Build")
+    invoke("add", key, "Review")
+    invoke("done", key, "1")
+    invoke("start", key, "2")
+    plan = folder / "work.yaml"
+    milestone = dict(id="pilot", name="Pilot", goal="Ready for review", tasks={key: [1, 2]})
+    plan.write_text(json.dumps(dict(version=1, project="Portal", milestones=[milestone])), encoding="utf-8")
+    invoke("milestones", "draft", "Portal", "--from", str(plan))
+    invoke("milestones", "apply", "Portal", "--draft", "v1")
+    # Windows does not provide the POSIX mode bits required for private receipts.
+    if os.name != "nt":
+        invoke("note", key, NOTE, "--task", "2")
+        assert NOTE in json.dumps(invoke("timeline", key))
+
+
+def withdraw_after_backup(invoke, key: str) -> dict:
+    if os.name != "nt":
+        [entry] = invoke("withdraw", key)
+        invoke("withdraw", key, "--note", entry["note"])
+    checkpoint = invoke("withdrawal-checkpoint")
+    assert checkpoint["receipts"] == int(os.name != "nt")
+    return checkpoint
+
+
+def verify_work(invoke, key: str, checkpoint: dict) -> None:
+    assert invoke("withdrawal-checkpoint") == checkpoint
+    if checkpoint["receipts"]:
+        [entry] = invoke("withdraw", key)
+        assert entry["withdrawn"]
+        history = json.dumps(invoke("timeline", key))
+        assert NOTE not in history and "[Note withdrawn]" in history
+    result = invoke("milestones", "show", "Portal", "--milestone", "pilot")
+    assert result["approved"] == "v1"
+    group = result["milestone"]
+    assert [(t["feature"], t["task"], t["status"]) for t in group["tasks"]] == [
+        (key, 1, "done"),
+        (key, 2, "active"),
+    ]
+    assert invoke(*SUMMARY)["roadmap"]["percent"] == 50
+
+
 def exercise(root: Path, data: dict, recipient: Path | None) -> None:
     receiver = root / "receiver.db"
     command(receiver, "plan", "WEB-1", "Confirm policy", "--project", "Portal")
+
+    def before(*args):
+        return command(receiver, *args)
+
+    prepare_work(before, "WEB-1", root)
     packages = [root / f"package-{i}.json" for i in (41, 42, 43)]
     for package, content in zip(packages, data["policies"], strict=True):
         package.write_bytes(content.encode("utf-8"))
@@ -164,6 +216,7 @@ def exercise(root: Path, data: dict, recipient: Path | None) -> None:
     backup = root / "before.db"
     command(receiver, "backup", backup)
     original = backup.read_bytes()
+    withdrawal = withdraw_after_backup(before, "WEB-1")
 
     retire = ("team-retire", "--exchange", "portal", "--public-key", old_key)
     preview = command(receiver, *retire)
@@ -175,10 +228,37 @@ def exercise(root: Path, data: dict, recipient: Path | None) -> None:
     receiver.rename(root / "offline.db")
     restored = root / "replacement.db"
     restore = ("restore", backup, "--retirement-checkpoint", saved["checkpoint"])
+    command(
+        restored,
+        *restore,
+        "--retirement-records",
+        records,
+        "--withdrawal-checkpoint",
+        "0" * 64,
+        reject="Withdrawal checkpoint mismatch",
+    )
+    assert not restored.exists()
+    restore += ("--withdrawal-checkpoint", withdrawal["checkpoint"])
+    if withdrawal["receipts"]:
+        # The CLI derives its private receipt store from the test database's parent.
+        isolated = root / "without-receipts" / "replacement.db"
+        isolated.parent.mkdir()
+        command(
+            isolated, *restore, "--retirement-records", records, reject="Withdrawal checkpoint mismatch"
+        )
+        assert not isolated.exists()
     command(restored, *restore, reject="retirement checkpoint mismatch")
     assert not restored.exists()
     command(restored, *restore, "--retirement-records", records)
     assert backup.read_bytes() == original
+
+    def after(*args):
+        return command(restored, *args)
+
+    verify_work(after, "WEB-1", withdrawal)
+    output = root / "progress.html"
+    command(restored, *SUMMARY, "--html", output, reject="Publication paused")
+    assert not output.exists()
     status = command(restored, "sharing", "status")
     assert status["pending_projects"] == ["Portal"] and status["publication"] == "paused"
     resume = ("sharing", "resume", status["pauses"][0]["id"])
@@ -197,6 +277,12 @@ def exercise(root: Path, data: dict, recipient: Path | None) -> None:
     new = report_args(root, "new", replacement, recipient)
     check_accepted(restored, new, replacement["source"])
     check_retired(restored, old)
+    verify_work(after, "WEB-1", withdrawal)
+    after(*SUMMARY, "--html", output)
+    body = output.read_text(encoding="utf-8")
+    assert "50%" in body and NOTE not in body and "WEB-1" not in body
+    assert backup.read_bytes() == original
+    print(f"Recovered approved work · withdrawals {withdrawal['receipts']} · retirements 1")
     assert not receiver.exists()
     assert command(restored, "retirement-checkpoint")["checkpoint"] == saved["checkpoint"]
 

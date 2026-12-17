@@ -4,6 +4,150 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev43 · Preview
+
+**Compare a plan in Portfolio** · 2026-12-16
+
+### Portfolio comparison
+
+Select a local YAML proposal in Portfolio. Compare remaining work with the approved plan without saving changes.
+
+`dailies web`
+
+[Compare a plan in Portfolio](docs/milestones.md#compare-a-plan-in-portfolio) · [#436](https://github.com/troylar/dailies/issues/436)
+
+## 0.5.1.dev42 · Preview
+
+**Compare release plans** · 2026-12-16
+
+### Compare plans
+
+See approved and proposed progress side by side. Find completed tasks entering scope before you save a draft.
+
+`dailies milestones compare --help`
+
+[Compare release plans](docs/milestones.md#compare-release-plans) · [#434](https://github.com/troylar/dailies/issues/434)
+
+## 0.5.1.dev41 · Preview
+
+**Review an offline archive** · 2026-12-16
+
+### Archive review
+
+See what keeps records on hold and who needs to act. Try a private in-memory example without opening your tracker.
+
+`dailies archive-review --demo`
+
+[Inspect an offline archive](docs/pilot.md#inspect-an-offline-archive) · [#432](https://github.com/troylar/dailies/issues/432)
+
+## 0.5.1.dev40 · Preview
+
+**Check archive holds before review** · 2026-12-16
+
+### Archive holds
+
+Preview signed schedules, protect overlapping holds and check the decision history before owner review. The exercise never deletes records.
+
+`python -B -m unittest tests.test_retention`
+
+[Review archive holds](docs/pilot.md#review-archive-holds) · [#430](https://github.com/troylar/dailies/issues/430)
+
+## 0.5.1.dev39 · Preview
+
+**Verify encrypted archive receipts** · 2026-12-16
+
+### Archive receipts
+
+Developers can verify signed receipts for encrypted records in an independent local archive. The source checkout includes a recovery exercise.
+
+`python -B -m unittest tests.test_custody`
+
+[Verify an archive receipt](docs/pilot.md#verify-an-archive-receipt) · [#428](https://github.com/troylar/dailies/issues/428)
+
+## 0.5.1.dev38 · Preview
+
+**Connect an approved process pipe** · 2026-12-16
+
+### Encrypted pipe
+
+Send one encrypted batch through a POSIX pipe with an explicit grant. Folder-only grants keep their original permissions.
+
+`dailies team-grant prepare --help`
+
+[Connect a process pipe](docs/team-dashboard.md#connect-a-process-pipe) · [#424](https://github.com/troylar/dailies/issues/424)
+
+## 0.5.1.dev37 · Preview
+
+**Catch up on a release** · 2026-12-16
+
+### Review activity
+
+See how many selected tasks finished today, which are active or stale and where work is blocked. Open a blocked milestone from Portfolio.
+
+`dailies milestones show --demo --release profile --release access`
+
+[Catch up on a release](docs/milestones.md#catch-up-on-a-release) · [#422](https://github.com/troylar/dailies/issues/422)
+
+## 0.5.1.dev36 · Preview
+
+**Take a release roadmap offline** · 2026-12-16
+
+### Save a roadmap
+
+Save selected milestones and task counts to a new standalone HTML file. Read it offline without exposing issue titles, people or notes.
+
+`dailies milestones show --help`
+
+[Save a snapshot](docs/milestones.md#save-a-roadmap) · [#416](https://github.com/troylar/dailies/issues/416)
+
+## 0.5.1.dev35 · Preview
+
+**Follow a release roadmap** · 2026-12-16
+
+### Choose milestones
+
+Select milestones in Portfolio to combine their tasks. See what remains and review changed scope before trusting a percentage.
+
+`dailies milestones show --demo --release profile`
+
+[Follow a release roadmap](docs/milestones.md#release-roadmap) · [#413](https://github.com/troylar/dailies/issues/413)
+
+## 0.5.1.dev34 · Preview
+
+**See what changed since the last shift** · 2026-12-16
+
+### Compare received plans
+
+Compare an earlier accepted encrypted batch with the latest received plan. Review changed tasks and dependency scope without importing either plan.
+
+`dailies team-plan --help`
+
+[Compare received plans](docs/team-dashboard.md#compare-received-plans) · [#412](https://github.com/troylar/dailies/issues/412)
+
+## 0.5.1.dev33 · Preview
+
+**Review and stop local subscriptions together** · 2026-12-16
+
+### Review audiences
+
+Find labelled groups, inspect their subscriptions and revoke up to 50 selected names together. A missing name cancels the whole change.
+
+`dailies subscription audiences --help`
+
+[Review and stop subscriptions](docs/hooks.md#review-and-stop-subscriptions) · [#410](https://github.com/troylar/dailies/issues/410)
+
+## 0.5.1.dev32 · Preview
+
+**Keep subscription audiences separate** · 2026-12-16
+
+### Subscription audiences
+
+Choose one audience for a local dashboard. Reads, receipts and totals stay in the selected group.
+
+`dailies subscription create --help`
+
+[Separate subscription audiences](docs/hooks.md#separate-subscription-audiences) · [#408](https://github.com/troylar/dailies/issues/408)
+
 ## 0.5.1.dev31 · Preview
 
 **Follow progress across approved issues** · 2026-12-16

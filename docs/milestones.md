@@ -77,6 +77,48 @@ milestones:
 
 Use a stable lowercase ID starting with a letter. Use letters, digits, underscores and hyphens, up to 64 characters. Give each milestone a unique name. List goals in the order you want to see them. Use `tasks: {}` to outline a future milestone with no tasks.
 
+### Compare release plans
+
+Preview the YAML against the approved assignments before saving anything.
+
+<!-- walkthrough -->
+```sh
+dailies milestones compare Portal --from examples/milestones.yaml
+dailies milestones compare Portal --from examples/milestones.yaml --release profile --json
+```
+
+Before the first approval, the example moves three unassigned tasks into
+two milestones. Filter to **Profile ready** to see just the two tasks entering
+that milestone. The unassigned line always covers the entire project.
+
+**Why did progress change?** Say one of two tasks is done. Adding two tasks
+that were already finished changes the display from 50% to 75%. One task
+remains in either plan. Both columns use the same current task statuses.
+
+Repeat `--release ID` to combine milestones. Without a filter the comparison
+includes every named milestone, including planning buckets. New and removed
+milestones stay visible. Tasks moved between selected milestones count once.
+An empty group or an approved group with retired task references shows a
+dash instead of a percentage. If a task changed since export, refresh the
+plan and review again. Comparison creates no draft and grants no approval.
+
+JSON includes `approved`, `before`, `proposed`, `entered`, `exited`, `moved`,
+`milestones` and project-wide `unassigned` totals. Use `entered.done` to explain
+completed work entering scope. The summary omits individual task notes.
+Use the draft diff below to review exact moves, order and success conditions.
+
+### Compare a plan in Portfolio
+
+Open a local project in **Portfolio** and choose **Compare plan** on the release roadmap.
+Select milestones first to narrow the comparison, or clear the selection for all milestones.
+Choose an exported YAML proposal up to 1 MiB. The local server checks its contents without saving a draft or changing assignments. This action is unavailable in demos and offline snapshots.
+
+![The same six completed tasks with two left in the approved plan and three left in the proposal](images/web-comparison.png)
+
+Read the remaining counts first. Here the proposal adds one unfinished task to Profile ready.
+The snapshot stays fixed as work changes. Select the file again to refresh, or press Escape to close.
+If the approved plan changed, export it again and reapply your proposed edits before retrying.
+
 ### Review and apply
 
 <!-- walkthrough -->
@@ -139,6 +181,35 @@ tasks:
 ```
 
 Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
+
+## Release roadmap
+
+Open **Portfolio**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
+
+```sh
+dailies milestones show --demo --release profile
+dailies milestones show Portal --release profile --release pilot --json
+```
+
+Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
+
+### Catch up on a release
+
+Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
+
+For the selected tasks, `roadmap.finished_today` counts tasks now complete that were not complete at local midnight. A reopened task leaves that count. This uses the current assignments, so it does not measure changes in plan size. `roadmap.active` excludes overdue activity signals, counted under `roadmap.stale`. Waiting and failed tasks count as blocked. The offline snapshot keeps the totals and omits the daily activity line.
+
+### Save a roadmap
+
+Choose the approved milestone IDs and a **new local file**. Review the project and milestone names before sharing. The demo uses fictional data.
+
+```sh
+dailies milestones show --demo --release profile --release access --html roadmap.html
+```
+
+Open the file in a browser. The demo shows 6 of 8 tasks done (75%). It works offline and adapts to your display theme. The report includes project name, plan version, UTC capture time, selected names and task counts. Issue titles, task descriptions, people, notes and links stay out of the file. Add `--json` to print a receipt with `output`, `captured`, `approved` and the number of `milestones`.
+
+This is a static copy. It cannot be withdrawn by pausing publication later. Save it in a trusted folder. Use a fresh filename for each capture on a filesystem that supports hard links. No existing file is replaced. Protected workspaces and paused publication block export. Review a missing or changed milestone before retrying. If the plan is reapproved or a selected issue changes while saving, review the selection again.
 
 ## Remaining task time
 

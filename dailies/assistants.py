@@ -49,6 +49,18 @@ def register(sub, clean):
 # First package release containing each byte-identical skill. Keep historical
 # digests so upgrades can skip releases without trusting editable front matter.
 SKILL_VERSIONS = {
+    "5abc1b3328fdb3946d3d6ab87b06ba3831e15730c378df88fa9dca4e3b7ae678": "0.5.1.dev43",
+    "bd49afa2ee0adc04cbaa1c67ec80105459f6a3b93e7581258746a07955117b90": "0.5.1.dev42",
+    "aad32aa171efc8f6d126d734a4aebd29e1c253c3430525f41a3aa96df3eac08b": "0.5.1.dev41",
+    "db19f3fa6d82053efd976bb171434327099a83272e615a02ac5c1cca62bd8267": "0.5.1.dev40",
+    "9947685e077c3372536d5d6a2b4d90a18a381470c1e3e50dec495444e32f5396": "0.5.1.dev39",
+    "57c5a49b23bcb03759b108d793f25963f033333958e48be2448d5300270461a5": "0.5.1.dev38",
+    "8948b68ebed0debb3e1d372582a44f4b96a5fa3ae8d07369503879c7a1b38603": "0.5.1.dev37",
+    "ffc2a9dee79d7caaf7f686ec6e917b695e937936e85269b57d3c2aca8c673f2a": "0.5.1.dev36",
+    "7c4017d3536afda30ab44a0c54342c885aa7ba06e100fe27bb7220a5f73bab23": "0.5.1.dev35",
+    "016e7a831cd74c51990e3d63fdd9a0cd1cc4aa7e33859d3f691c6bdfef295160": "0.5.1.dev34",
+    "a5fcd7438ff573437420b2f008f4e84f1d4c30a778102d2268b37de634257eaa": "0.5.1.dev33",
+    "9dfd33d048af0e2e69097b49a47d932be663d0e87e6bef89cb1150a4f8ebdbfe": "0.5.1.dev32",
     "a5bab6945cb6463719cfc8f3e6e88694b8a7a6ee10e6fc059964b4dcde97a391": "0.5.1.dev31",
     "a574585877af7913988e8e38637a7cda97b11b6792c0d22412867f8755ac8119": "0.5.1.dev30",
     "279dd8b9f87ef28849bd4e3d6d7d2087d336b20d5d00b07cd398d2a762b53a8a": "0.5.1.dev29",

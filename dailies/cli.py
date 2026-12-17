@@ -59,7 +59,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
-    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
@@ -191,6 +191,9 @@ Start here
         required=True,
         help="expires at midnight UTC at the start of this date",
     )
+    prepare.add_argument(
+        "--allow-pipe", action="store_true", help="Authorize process pipes in addition to folders"
+    )
     prepare.add_argument("--json", action="store_true")
     verify = grant_ops.add_parser(
         "check",
@@ -206,18 +209,24 @@ Start here
     shared_plan = sub.add_parser(
         "team-plan", help="Preview or read a signed issue plan without importing tasks"
     )
-    shared_plan.add_argument("operation", choices=("preview", "show"))
+    shared_plan.add_argument("operation", choices=("preview", "show", "compare"))
     shared_plan.add_argument("--grant", type=clean, required=True)
-    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show")
+    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show and compare")
+    shared_plan.add_argument(
+        "--baseline", type=clean, metavar="FILE", help="Compare with an accepted encrypted batch"
+    )
     shared_plan.add_argument("--json", action="store_true")
     send = sub.add_parser("team-send", help="Queue and write an encrypted progress batch")
     for option in ("grant", "signing-key", "recipients"):
         send.add_argument("--" + option, type=clean, required=True)
-    send.add_argument(
+    route = send.add_mutually_exclusive_group(required=True)
+    route.add_argument(
+        "--pipe", action="store_true", help="Send one encrypted batch to a POSIX pipe on stdout"
+    )
+    route.add_argument(
         "--folder",
         type=clean,
         action="append",
-        required=True,
         help="Write the same batch to each selected folder (up to 8)",
     )
     selection = send.add_mutually_exclusive_group(required=True)
@@ -333,6 +342,9 @@ Start here
     receive.add_argument("--grant", type=clean, required=True)
     receive.add_argument("--recipient-key", type=clean, required=True)
     delivery = receive.add_mutually_exclusive_group()
+    delivery.add_argument(
+        "--pipe", action="store_true", help="Read one encrypted batch from a POSIX pipe on stdin"
+    )
     delivery.add_argument("--file", type=clean, help="Receive one encrypted batch")
     delivery.add_argument(
         "--folder",
@@ -461,6 +473,17 @@ Start here
         "--save", type=clean, metavar="FILE", help="Save opaque retirement records to a new private file"
     )
     retirements.add_argument("--json", action="store_true")
+    archive = sub.add_parser(
+        "archive-review", help="Review holds on a trusted offline archive without modifying it"
+    )
+    archive.add_argument(
+        "archive", nargs="?", metavar="ARCHIVE", type=clean, help="trusted offline SQLite copy"
+    )
+    archive.add_argument(
+        "--checkpoint", type=clean, metavar="FILE", help="independently confirmed current JSON checkpoint"
+    )
+    archive.add_argument("--demo", action="store_true", help="practice with synthetic records in memory")
+    archive.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
@@ -472,6 +495,7 @@ Start here
         "show": "Show approved milestones, task IDs and unassigned work",
         "watch": "Follow live project totals and browse milestones",
         "export": "Print editable YAML for the current plan or a specific draft",
+        "compare": "Compare task progress with a YAML proposal without saving it",
         "draft": "Validate and save a proposal without changing the approved plan",
         "diff": "Inspect a proposed revision and task moves",
         "apply": "Approve an exact draft after review",
@@ -484,11 +508,33 @@ Start here
             op.add_argument("--demo", action="store_true", help="use the in-memory Portal example")
         if operation == "show":
             op.add_argument(
+                "--html",
+                metavar="FILE",
+                type=clean,
+                help="save selected release totals to a new offline HTML file",
+            )
+            scope = op.add_mutually_exclusive_group()
+            scope.add_argument(
+                "--release",
+                action="append",
+                type=clean,
+                metavar="ID",
+                help="combine approved milestone IDs into a release roadmap (repeatable)",
+            )
+            scope.add_argument(
                 "--milestone", type=clean, metavar="ID", help="show one milestone or unassigned"
             )
         if operation in ("apply", "diff", "export"):
             op.add_argument("--draft", type=clean, required=operation == "apply", metavar="vN")
-        if operation == "draft":
+        if operation == "compare":
+            op.add_argument(
+                "--release",
+                action="append",
+                type=clean,
+                metavar="ID",
+                help="limit both plans to selected milestone IDs (repeatable)",
+            )
+        if operation in ("draft", "compare"):
             op.add_argument("--from", dest="source", type=clean, required=True, metavar="FILE")
         if operation in ("draft", "apply"):
             op.add_argument(
@@ -1024,6 +1070,10 @@ def main(args):
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
+    if action == "archive-review":
+        from . import archive_review
+
+        return archive_review.show(as_json=as_json, **opts)
     if action == "repo-distance":
         from . import branch_distance
 
@@ -1086,6 +1136,7 @@ def main(args):
     if action == "team-send":
         from . import team_batches
 
+        require(not (opts["pipe"] and as_json), "Pipe output is encrypted data. Omit --json.")
         result = team_batches.send(
             path,
             opts["grant"],
@@ -1095,8 +1146,14 @@ def main(args):
             opts["issue"],
             opts["replay"],
             plan=opts["plan"],
+            pipe=opts["pipe"],
         )
-        policy_cli.show(result, as_json)
+        if opts["pipe"]:
+            print(
+                f"Queued position {result['position']} · Pipe written · Delivery unknown", file=sys.stderr
+            )
+        else:
+            policy_cli.show(result, as_json)
         return 0
     if action == "team-suspend":
         from . import team_suspension
@@ -1145,11 +1202,12 @@ def main(args):
 
         args = (path, opts["grant"], opts["recipient_key"])
         interval = opts["interval"]
+        require(not (opts["pipe"] and opts["follow"]), "Use --follow only with a folder.")
         if opts["follow"]:
             receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
         else:
             require(interval is None, "--interval requires --follow.")
-            receipts = (team_batches.command(*args, opts["file"], opts["folder"]),)
+            receipts = (team_batches.command(*args, opts["file"], opts["folder"], pipe=opts["pipe"]),)
         for result in receipts:
             if as_json:
                 print(json.dumps(result))
@@ -1201,7 +1259,7 @@ def main(args):
     if vault.selected(path):
         require(
             action not in ("report", "publish", "share", "events", "hook", "subscription", "writer")
-            and not (action == "milestones" and opts["operation"] == "export")
+            and not (action == "milestones" and (opts["operation"] == "export" or opts.get("html")))
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",
         )
@@ -1251,6 +1309,7 @@ def main(args):
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
         return policy_cli.show(policy_cli.admin(action, path, opts), as_json)
     sample = action in ("config", "demo") or opts.get("demo")
+    save_roadmap = action == "milestones" and bool(opts.get("html"))
     query = (
         action
         in {
@@ -1295,7 +1354,7 @@ def main(args):
             and not (opts["source"] or opts["github"] or opts["bitbucket_dc"] or opts["bitbucket_cloud"])
         )
         or (action == "preflight" and not opts.get("source"))
-        or (action == "milestones" and opts["operation"] in ("history", "show"))
+        or (action == "milestones" and opts["operation"] in ("history", "show", "compare"))
         or (action == "policy" and opts["operation"] == "status")
     )
     # An empty installation can still show the onboarding hints. Never create
@@ -1329,8 +1388,10 @@ def main(args):
         require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
         ":memory:" if memory else path,
-        read_only=query and not memory,
-        existing=current_branch or action in ("sharing", "report", "workflow", "subscription", "writer"),
+        read_only=query and not memory and not save_roadmap,
+        existing=(save_roadmap and not memory)
+        or current_branch
+        or action in ("sharing", "report", "workflow", "subscription", "writer"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1502,12 +1563,24 @@ def execute(store, action, key, actor, opts, as_json, argv):
         operation = opts.pop("operation")
         if operation == "watch":
             return milestone_view.watch(view)
+        if operation == "compare":
+            comparison = view.run("compare", document=load_plan(opts["source"]), releases=opts["release"])
+            milestone_view.comparison(comparison, as_json)
+            return 0
         if operation == "draft":
             opts["document"] = load_plan(opts.pop("source"))
             opts["agent"] = opts.get("agent") or ""
         generation = sharing.permit(store) if operation == "export" else None
         milestone = opts.pop("milestone", None)
+        releases = opts.pop("release", None)
+        if output := opts.pop("html", None):
+            from . import roadmap_report
+
+            return policy_cli.show(roadmap_report.export(view, releases or [], output), as_json)
         result = view.run(operation, **opts)
+        if releases:
+            milestone_view.release_summary(result, releases, as_json)
+            return 0
         if milestone:
             milestone_view.selected(result, milestone, as_json)
             return 0

@@ -69,6 +69,33 @@ def task_label(t, now):
     return who
 
 
+def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
+    from .milestones import roadmap
+
+    summary = roadmap(report, releases)
+    if as_json:
+        print(json.dumps(dict(project=report["project"], approved=report["approved"], roadmap=summary)))
+        return
+    print(report["project"], "· Release roadmap ·", rate(summary))
+    if summary["missing"] or summary["changed"]:
+        print(
+            "Review scope · missing or changed milestones:",
+            ", ".join(summary["missing"] + summary["changed"]),
+        )
+    print(
+        f"{summary['done']} of {summary['total']} known tasks done · {summary['left']} left · {summary['blocked']} blocked"
+    )
+    print(
+        f"{summary['finished_today']} finished today · {summary['active']} active · {summary['stale']} stale"
+    )
+    selected = set(summary["included"])
+    for group in report["milestones"]:
+        if group["id"] in selected:
+            blocked = f" · {group['blocked']} blocked" if group["blocked"] else ""
+            print(f"  {group['name']} [{group['id']}] · {group['done']}/{group['total']}{blocked}")
+    print("Task progress only. Verify delivery separately.")
+
+
 def selected(report, uid, as_json):
     """Report one outcome without mixing in the broader project totals."""
     group = next((g for g in report["milestones"] if g["id"] == uid), None)
@@ -301,3 +328,37 @@ def watch(project):
         termios.tcsetattr(fd, termios.TCSANOW, previous)
         sys.stdout.write("\033[?25h\033[?1049l")
         sys.stdout.flush()
+
+
+def comparison(report: dict, as_json: bool) -> None:
+    """Show scope changes separately from work completed over time."""
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False))
+        return
+
+    def score(group):
+        change = f" · {group['retired']} retired" if group["retired"] else ""
+        return f"{group['done']}/{group['total']} · {rate(group)}{change}"
+
+    print(f"{report['project']}  ·  Release comparison  ·  Preview only")
+    for label, group in (
+        (f"Approved {report['approved'] or 'none'}", report["before"]),
+        ("Proposed", report["proposed"]),
+    ):
+        print(f"{label:<16}{score(group)}  ·  {group['left']} left  ·  {group['blocked']} blocked")
+    incoming = report["entered"]
+    print(
+        f"Scope  ·  {incoming['total']} added ({incoming['done']} already done)  ·  "
+        f"{report['exited']['total']} removed  ·  {report['moved']} moved within selection"
+    )
+    print()
+    for item in report["milestones"]:
+        old, new = item["before_name"], item["proposed_name"]
+        name = f"{old} → {new}" if old and new and old != new else new or old
+        left = score(item["before"]) if old else "New"
+        right = score(item["proposed"]) if new else "Removed"
+        print(f"{name}  [{item['id']}]")
+        print(f"  {left}  →  {right}")
+    outside = report["unassigned"]
+    print(f"\nProject unassigned  ·  {outside['before']['total']} → {outside['proposed']['total']}")
+    print("Same tasks, different assignments. Check delivery separately. No draft saved.")

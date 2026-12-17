@@ -72,7 +72,7 @@ dailies subscription status cart-watch
 dailies subscription revoke cart-watch
 ```
 
-**Build a reader.** Use `--json` on every command. Check the envelope for `dailies.subscription.v1` and each change for `dailies.change.v1`. Create requires one project, 1–32 explicit `--kind` options and a lifetime of 1–1440 minutes. Without `--feature`, any issue in that exact project can match. Labels are limited to 128 characters. Names are case sensitive and cannot be reused in this database.
+**Build a reader.** Use `--json` on every command. Check the envelope for `dailies.subscription.v1` and each change for `dailies.change.v1`. Create requires one project, 1–32 explicit `--kind` options and a lifetime of 1–1440 minutes. Without `--feature`, any issue in that exact project can match. Labels are limited to 128 characters. Names are case sensitive and cannot be reused within the same audience, including the default group.
 
 1. Read a page. Up to 250 source events are scanned, including unrelated activity. `scanned_through` is the committed position. `through` is the proposed position.
 2. If `receipt` is null, wait before polling again. Otherwise process `changes` and deduplicate by event ID. **An empty changes list with a receipt still needs acknowledgment** to pass filtered events.
@@ -118,6 +118,81 @@ Check `counts: true` on the grant with an updated CLI. A missing field means
 no confirmed permission. On failure, hide cached counts and check the grant,
 publication hold and workspace summary. Never fall back to reading the full
 issue. The subscription trust boundary above still applies.
+
+### Separate subscription audiences
+
+A local dashboard for operations and a planning report can each follow
+different issues under the same subscription name. Choose a group when
+approving the reader and pass the same `--audience` on **every** command.
+Use 1–64 lowercase ASCII letters, digits, underscores or hyphens. Start with
+a letter or digit. Choose a short public label without personal information.
+
+Using the practice issue above, give operations its own count permission.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create dispatch --project Dispatch --feature API-12 --kind done --minutes 60 --counts --audience ops
+dailies subscription list --audience ops --json
+dailies subscription rollup dispatch --audience ops --json
+dailies subscription list --audience planning --json
+dailies subscription revoke dispatch --audience ops
+```
+
+Planning sees an empty list in a fresh exercise. A missing name in a rollup
+stops the whole read. Keep each reader’s receipts, cached totals and page
+cursors separate by database, audience and subscription name. The v1 JSON
+shapes stay unchanged. Keep the requested group with each response.
+
+**Omitting the flag selects the original unlabelled group.** Older clients
+can only see that group. Never retry by dropping a label. Before downgrading,
+revoke grouped subscriptions with the current CLI. List each group separately.
+To change an audience, revoke the old grant and approve a fresh one.
+
+This helps a trusted operator avoid accidental mixing. Anyone who controls
+the local CLI can choose another label. Keep the database and CLI private.
+A label provides no identity check or permission to share data externally.
+
+### Review and stop subscriptions
+
+After a handoff, start with the local audience directory. It includes groups
+with expired and revoked subscriptions. A label alone tells you nothing
+about current access. Review the project, issue, event kinds, expiry and
+count permission using `list` or `status`. Check unlabelled subscriptions separately.
+
+<!-- walkthrough -->
+```sh
+dailies subscription audiences --json
+dailies subscription list --audience ops --json
+dailies subscription list --json
+```
+
+Expect `dailies.subscription-audiences.v1`. Each page has up to 50 labels
+in `items`, in database key order. Pass the returned `next_after` unchanged
+to `audiences --after LABEL` until it is null. Restart the review if groups
+changed during paging. The directory omits project and issue details.
+
+**Revocation is permanent.** Outside a bound assistant session, choose
+1–50 distinct names from one labelled audience. Only the listed names
+are affected. The original unlabelled group still uses single-name
+`subscription revoke NAME`. These examples create two disposable grants
+in the practice database and immediately stop them.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create progress --project Dispatch --feature API-12 --kind done --minutes 15 --audience practice
+dailies subscription create changes --project Dispatch --feature API-12 --kind note --minutes 15 --audience practice
+dailies subscription list --audience practice
+dailies subscription revoke-many progress changes --audience practice --json
+dailies subscription status progress --audience practice
+```
+
+Check `dailies.subscription-revocations.v1` for the selected `audience`,
+`revoked` names and `already_revoked` names. Retry the exact selection after
+a lost response. Previously revoked grants keep their original operator and
+time. A missing name cancels the transaction. Check the audience and names
+before trying again. Revocation clears pending pages, works during a sharing
+pause and survives a downgrade to an audience-aware client. Copies already
+read by another process remain outside the scope of revocation.
 
 ### Combine approved issues
 

@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from dailies import protected_copy, recovery, team_batches, vault, vault_import
 from dailies.storage import Store
+from tools import installed_recovery as work
 
 
 def interrupted_copy(source, target, after):
@@ -112,6 +113,7 @@ class _Recovery:
     publishers: list[tuple[str, ...]]
     records: str
     checkpoint: str
+    withdrawal: dict
 
 
 def _prepare_backup(backup, run) -> _Recovery:
@@ -144,6 +146,11 @@ def _prepare_backup(backup, run) -> _Recovery:
     run("policy", "apply", "Portal", packages[41], "--trust", public, "--checkpoint", "41")
     run("plan", "TEST-1", "Synthetic activity", "--project", "Portal")
     assert "Synthetic activity" in run("list", "--json")
+
+    def invoke(*args):
+        return json.loads(run(*args, "--json"))
+
+    work.prepare_work(invoke, "TEST-1", folder)
     policies = []
     publishers = []
     for index in (1, 2):
@@ -157,28 +164,41 @@ def _prepare_backup(backup, run) -> _Recovery:
         if index == 1:
             assert json.loads(run("retirement-checkpoint", "--json"))["retirements"] == 1
             run("backup", str(backup))
+            withdrawal = work.withdraw_after_backup(invoke, "TEST-1")
             run("policy", "apply", "Portal", packages[42])
     assert policies[0] != policies[1]
     records = str(folder / "retirements")
     pin = json.loads(run("retirement-checkpoint", "--save", records, "--json"))
     assert pin["retirements"] == 2
-    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"])
+    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"], withdrawal)
 
 
 def _restore_backup(backup, target, run, scenario):
-    rejected = target.parent / "incomplete.vault"
-    args = ("restore", str(backup), "--retirement-checkpoint", scenario.checkpoint)
+    args = (
+        "restore",
+        str(backup),
+        "--retirement-checkpoint",
+        scenario.checkpoint,
+        "--withdrawal-checkpoint",
+    )
+    pin = scenario.withdrawal["checkpoint"]
+    records = ("--retirement-records", scenario.records)
+    _reject_restore(target.parent / "incomplete.vault", run, *args, pin)
+    _reject_restore(target.parent / "mismatch.vault", run, *args, "0" * 64, *records)
+    run(*args, pin, *records, workspace=target)
+
+
+def _reject_restore(rejected, run, *args):
     try:
         run(*args, workspace=rejected)
     except subprocess.CalledProcessError as error:
         assert "Encrypted copy failed" in error.stderr
         assert not list(rejected.glob("*.cipher"))
     else:
-        raise AssertionError("Restored a stale backup without the missing retirement")
+        raise AssertionError("Published a protected workspace without both checkpoints")
     finally:
         for staged in rejected.glob("*.staged"):
             vault.backend().delete_password(vault.SERVICE, staged.stem)
-    run(*args, "--retirement-records", scenario.records, workspace=target)
 
 
 def _verify_recovery(target, run, scenario):
@@ -187,6 +207,7 @@ def _verify_recovery(target, run, scenario):
         return json.loads(run(*args, "--json", workspace=target))
 
     assert "Synthetic activity" in run("list", "--json", workspace=target)
+    work.verify_work(read, "TEST-1", scenario.withdrawal)
     before = read("policy", "status", "Portal")
     assert before["hold"] and before["rollout"] == 41
     assert read("sharing", "status")["publication"] == "disabled"
@@ -201,6 +222,16 @@ def _verify_recovery(target, run, scenario):
     after = read("policy", "status", "Portal")
     assert after["rollout"] == 43 and after["digest"] == scenario.original and not after["hold"]
     assert read("sharing", "status")["publication"] == "disabled"
+    work.verify_work(read, "TEST-1", scenario.withdrawal)
+    output = target.parent / "blocked.html"
+    try:
+        read(*work.SUMMARY, "--html", str(output))
+    except subprocess.CalledProcessError as error:
+        assert "unavailable for protected workspaces" in error.stderr
+        assert not output.exists()
+    else:
+        raise AssertionError("Published a protected roadmap")
+    print("Protected recovery preserved active work, withdrawal and publication restrictions")
     assert read("retirement-checkpoint") == {"retirements": 2, "checkpoint": scenario.checkpoint}
     for flags in scenario.publishers:
         assert json.loads(run(*flags, workspace=target))["retired"]

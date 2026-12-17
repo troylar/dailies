@@ -4,7 +4,7 @@ import io
 import json
 import os
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -113,6 +113,71 @@ class Plans(unittest.TestCase):
             dict(schema=team_plans.SCHEMA, status="conflict"),
         )
 
+    def test_compare_accepted_only(self):
+        t = self.t
+        key = t.receiver.receiver
+        db = t.receiver.db
+        first = self.publish()
+        raw = first.read_bytes()
+        doc = team_batches.open_batch(raw, self.local, key)
+        team_batches.receive(db, self.local, key, raw)
+        with self.assertRaisesRegex(Error, "baseline"):
+            self.run_plan("compare")
+        with self.assertRaisesRegex(Error, "baseline"):
+            self.run_plan("show", extra=["--baseline", str(first)])
+        self.write("add", name="Confirm amount")
+        second = self.publish()
+        with self.assertRaisesRegex(Error, "already accepted"):
+            team_plans.compare(db, self.local, key, second)
+        wrong = first.parent / "wrong"
+        wrong.write_bytes(t.receiver.seal(dict(doc, plan=dict(doc["plan"], title="Other plan"))))
+        with self.assertRaisesRegex(Error, "already accepted"):
+            team_plans.compare(db, self.local, key, wrong)
+        with self.assertRaisesRegex(Error, "Cannot read"):
+            team_plans.compare(db, self.local, key, first.parent / "missing")
+        team_batches.receive(db, self.local, key, wrong.read_bytes())
+        self.assertEqual(
+            team_plans.compare(db, self.local, key, first),
+            dict(schema=team_plans.COMPARISON, status="conflict"),
+        )
+
+    def test_rename_without_status_change_keeps_names_private(self):
+        before = self.run_plan()["plan"]
+        group, child = before["tasks"]
+        after = dict(before, tasks=[group, dict(child, name="New wording", milestone="M2")])
+        diff = team_plans.changes(before, after)
+        self.assertEqual(diff["items"], [dict(id=2, change="updated", fields=["milestone", "name"])])
+        self.assertNotIn(child["name"], str(diff))
+        self.assertNotIn("New wording", str(diff))
+        self.assertNotIn("M2", str(diff))
+
+    def test_changed_plan_fields(self):
+        before = self.run_plan()["plan"]
+        parent, child = before["tasks"]
+        after = dict(
+            before,
+            title="Changed title",
+            tasks=[parent, dict(child, status="done", test=False), dict(child, id=3)],
+            requirements=[dict(ref="dailies:invoice", tasks=[3]), dict(ref="dailies:other", tasks=[])],
+        )
+        diff = team_plans.changes(before, after)
+        self.assertTrue(diff["title_changed"])
+        self.assertEqual(diff["affected_tasks"], [2, 3])
+        self.assertTrue(diff["whole_issue"])
+        unchanged = team_plans.changes(before, before)
+        self.assertEqual(unchanged["affected_tasks"], [])
+        self.assertFalse(unchanged["whole_issue"])
+        self.assertEqual(diff["requirements"], dict(added=1, removed=0, reassigned=1))
+        self.assertEqual(diff["items"][0]["fields"], ["status", "test"])
+        self.assertEqual(team_plans.changes(after, before)["items"][-1], dict(id=3, change="removed"))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            team_plans.display_changes(dict(diff, baseline=1, position=2, epoch=1, done=1, total=2))
+        for expected in ("title changed", "todo → done", "test", "1 reassigned", "#3 · added"):
+            self.assertIn(expected, out.getvalue())
+        self.assertNotIn("invoice", out.getvalue())
+        self.assertNotIn("Changed title", out.getvalue())
+
     def test_reject_invalid_plan(self):
         result = self.run_plan()
         event, plan = result["event"], result["plan"]
@@ -165,15 +230,48 @@ class Plans(unittest.TestCase):
         def show(text=False):
             return self.run_plan("show", extra=keys, text=text)
 
+        def compare(file=first, text=False):
+            return self.run_plan("compare", text=text, extra=[*keys, "--baseline", str(file)])
+
         with patch.dict(os.environ, DAILIES_DB=str(self.g.w)):
             receive()
             self.assertEqual(show()["status"], "empty")
             receive(second)
             self.assertEqual(show()["status"], "gap")
+            self.assertEqual(compare(), dict(schema=team_plans.COMPARISON, status="gap"))
             self.assertIn("withheld", show(True))
             self.assertEqual(receive(first)["cursor"], 2)
             self.assertEqual(show()["plan"], latest["plan"])
             self.assertIn("Read only", show(True))
+            diff = compare()
+            self.assertEqual((diff["baseline"], diff["position"], diff["epoch"]), (1, 2, 1))
+            self.assertEqual(diff["items"], [dict(id=3, change="added", status="todo")])
+            self.assertTrue(diff["pin_changed"])
+            self.assertNotIn("Verify totals", str(diff))
+            self.assertIn("Plan pin changed", compare(text=True))
+            self.assertIn("No visible plan changes", compare(second, True))
+            with (
+                patch(
+                    "dailies.team_grants.read_grant", side_effect=[self.t.grant.read_bytes(), b"changed"]
+                ),
+                self.assertRaisesRegex(Error, "Grant changed"),
+            ):
+                compare()
+            original = team_plans.changes
+
+            def expire(before, after):
+                result = original(before, after)
+                stack.enter_context(
+                    patch("dailies.team_progress.time.time", return_value=self.local["expires"])
+                )
+                return result
+
+            with (
+                ExitStack() as stack,
+                patch("dailies.team_plans.changes", side_effect=expire),
+                self.assertRaisesRegex(Error, "Expired progress grant"),
+            ):
+                compare()
             self.assertEqual(receive(first)["cursor"], 2)
             self.assertEqual(show()["position"], 2)
             with closing(Store(self.g.w).db) as db:
@@ -182,6 +280,7 @@ class Plans(unittest.TestCase):
             self.t.grant.write_text(json.dumps(dict(self.local, enabled=False, epoch=2)))
             self.assertEqual(receive()["status"], "suspended")
             self.assertEqual(show()["status"], "suspended")
+            self.assertEqual(compare(), dict(schema=team_plans.COMPARISON, status="suspended"))
             self.t.grant.write_bytes(self.g.copy.read_bytes())
             with self.assertRaisesRegex(Error, "different|current|Reconcile|Run"):
                 show()

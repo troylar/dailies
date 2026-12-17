@@ -8,7 +8,7 @@ from itertools import islice
 from threading import Lock
 
 from . import reports
-from .milestones import Project, ProjectScope, day_scope, issue_memberships
+from .milestones import Project, ProjectScope, day_scope, issue_memberships, roadmap
 from .tracker import require
 
 MAX_ITEMS = 12
@@ -79,7 +79,7 @@ class MilestoneCache:
             return Project(store, project, scope=self.scope).current(now)
 
 
-def portfolio_data(rows, project, now, milestone_report, task_scope, *, revisions=None):
+def portfolio_data(rows, project, now, milestone_report, task_scope, *, revisions=None, releases=()):
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["project"]].append(row)
@@ -109,6 +109,8 @@ def portfolio_data(rows, project, now, milestone_report, task_scope, *, revision
         )
     if project and project in grouped:
         model = milestone_report()
+        if releases:
+            result["roadmap"] = roadmap(model, releases)
         groups = model["milestones"]
         if model["unassigned"]["total"] or not groups:
             groups.append(model["unassigned"])

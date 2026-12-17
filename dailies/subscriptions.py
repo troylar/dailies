@@ -2,23 +2,31 @@
 
 import hashlib
 import json
+import re
 import uuid
 
 from . import hooks, privacy, rollup, sharing
 from .display import clock
-from .tracker import require
+from .tracker import Error, require
 
 PREFIX = "subscription.v1:"
 SCHEMA = "dailies.subscription.v1"
 COUNTS = "dailies.subscription-counts.v1"
 ROLLUP = "dailies.subscription-rollup.v1"
-INSPECT = ("list", "status", "counts", "rollup")
+AUDIENCE_PREFIX = "subscription.audience.v1:"
+DIRECTORY = "dailies.subscription-audiences.v1"
+REVOCATIONS = "dailies.subscription-revocations.v1"
+GROUP_LIMIT = 50
+INSPECT = ("audiences", "list", "status", "counts", "rollup")
 PAGE = 250
 
 
 def register(sub, clean):
     parser = sub.add_parser("subscription", help="Manage local pull subscriptions for project changes")
     ops = parser.add_subparsers(dest="operation", required=True)
+    directory = ops.add_parser("audiences", help="Find labelled groups, including past grants")
+    directory.add_argument("--after", help="continue after the last audience label")
+    directory.add_argument("--json", action="store_true")
     for op, label in (
         ("create", "Start a new metadata subscription after the current event"),
         ("list", "Inspect up to 50 local subscriptions"),
@@ -27,11 +35,14 @@ def register(sub, clean):
         ("rollup", "Combine task counts across approved subscriptions in one snapshot"),
         ("read", "Read the next page or repeat the pending page"),
         ("ack", "Acknowledge a page after processing it"),
+        ("revoke-many", "Permanently stop selected subscriptions in one labelled group"),
         ("revoke", "Permanently close this subscription"),
     ):
         p = ops.add_parser(op, help=label, description=label)
         if op == "rollup":
             p.add_argument("names", nargs="+", type=clean, help="1–25 subscriptions with count permission")
+        elif op == "revoke-many":
+            p.add_argument("names", nargs="+", type=clean, help="1–50 distinct subscription names")
         elif op == "list":
             p.add_argument("--after", type=clean, help="continue after this name")
         else:
@@ -48,7 +59,125 @@ def register(sub, clean):
             p.add_argument("--minutes", type=int, required=True, help="valid for 1–1440 minutes")
         if op == "ack":
             p.add_argument("receipt", type=clean)
+        p.add_argument(
+            "--audience",
+            action="append",
+            dest="audiences",
+            required=op == "revoke-many",
+            metavar="LABEL",
+            help="select one local subscription group, for example ops-team",
+        )
         p.add_argument("--json", action="store_true")
+
+
+def namespace(audiences) -> str:
+    """Keep labelled grants outside the range understood by older clients."""
+    if audiences is None:
+        return PREFIX
+    require(
+        len(audiences) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", audiences[0]),
+        "Choose one audience of 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit.",
+    )
+    privacy.screen(audiences[0], "subscription audience")
+    return f"{AUDIENCE_PREFIX}{audiences[0]}:"
+
+
+def past_prefix(prefix: str) -> str:
+    """All metadata prefixes here end in a colon. A semicolon sorts immediately after it."""
+    return prefix[:-1] + ";"
+
+
+def directory(db, after) -> dict:
+    """Seek once per group, independent of the number of grants inside it."""
+    start = AUDIENCE_PREFIX if after is None else past_prefix(namespace([after]))
+    labels = []
+    for _ in range(GROUP_LIMIT + 1):
+        row = db.execute(
+            "SELECT key FROM metadata WHERE key>=? AND key<? ORDER BY key LIMIT 1",
+            (start, past_prefix(AUDIENCE_PREFIX)),
+        ).fetchone()
+        if not row:
+            break
+        label, separator, _ = row[0][len(AUDIENCE_PREFIX) :].partition(":")
+        require(separator, "Incomplete subscription audience key.")
+        start = past_prefix(namespace([label]))
+        labels.append(label)
+    return dict(
+        schema=DIRECTORY,
+        items=labels[:GROUP_LIMIT],
+        next_after=labels[GROUP_LIMIT - 1] if len(labels) > GROUP_LIMIT else None,
+    )
+
+
+def checked_grant(raw, name: str) -> dict:
+    """Validate the stored v1 grant before discarding any pending receipt."""
+    invalid = "Inconsistent subscription record. Verify the selected grants."
+
+    def label(value):
+        return isinstance(value, str) and value.isprintable() and 1 <= len(value) <= 128
+
+    def timestamp(value):
+        return type(value) in (int, float) and 0 <= value < 2**63
+
+    try:
+        item = json.loads(raw)
+        require(isinstance(item, dict) and item["name"] == name and label(name), invalid)
+        require(label(item["project"]) and label(item["created_by"]), invalid)
+        require(item["feature"] is None or label(item["feature"]), invalid)
+        require("counts" not in item or (item["counts"] is True and item["feature"] is not None), invalid)
+        kinds = item["kinds"]
+        require(isinstance(kinds, list) and 1 <= len(kinds) <= 32 and all(map(label, kinds)), invalid)
+        require(
+            timestamp(item["created"]) and timestamp(item["expires"]) and item["created"] < item["expires"],
+            invalid,
+        )
+        require(item["restore"] is None or label(item["restore"]), invalid)
+        require(type(item["scanned_through"]) is int and item["scanned_through"] >= 0, invalid)
+        for time_key, value_key in (("revoked", "revoked_by"), ("acknowledged", "last")):
+            at, value = item[time_key], item[value_key]
+            require((at is None and value is None) or (timestamp(at) and label(value)), invalid)
+        pending = item["pending"]
+        if pending is not None:
+            require(
+                item["revoked"] is None
+                and type(pending["count"]) is int
+                and 1 <= pending["count"] <= PAGE
+                and re.fullmatch("[0-9a-f]{32}", pending["receipt"])
+                and re.fullmatch("[0-9a-f]{64}", pending["digest"]),
+                invalid,
+            )
+        return item
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise Error(invalid) from None
+
+
+def revoke_many(db, prefix, names, actor, now) -> dict:
+    """Use the caller's write transaction so a failed selection leaves every grant intact."""
+    require(prefix != PREFIX, "Select one labelled audience.")
+    require(
+        0 < len(names) <= GROUP_LIMIT and len(set(names)) == len(names),
+        "Select 1–50 distinct subscriptions.",
+    )
+    revoked, previous = [], []
+    for name in names:
+        key = prefix + name
+        row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+        require(row, "Unknown subscription. Check the selected audience.")
+        item = checked_grant(row[0], name)
+        if item["revoked"] is not None:
+            previous.append(name)
+            continue
+        item.update(revoked=now, revoked_by=actor, pending=None)
+        db.execute("UPDATE metadata SET value=? WHERE key=?", (json.dumps(item), key))
+        revoked.append(name)
+    result = dict(
+        schema=REVOCATIONS,
+        audience=prefix[len(AUDIENCE_PREFIX) : -1],
+        revoked=revoked,
+        already_revoked=previous,
+    )
+    privacy.screen(result, "subscription revocations")
+    return result
 
 
 def restore_id(db) -> str | None:
@@ -124,14 +253,14 @@ def task_counts(db, project: str, feature: str) -> dict:
     return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
 
 
-def approved_counts(store, names, now, restore) -> list[dict]:
+def approved_counts(store, names, now, restore, prefix) -> list[dict]:
     """Check each grant in the same read transaction, even for overlapping scopes."""
     require(0 < len(names) <= rollup.LIMIT, f"Choose 1–{rollup.LIMIT} subscriptions.")
     sharing.permit(store)
     grants = []
     issues = {}
     for name in names:
-        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + name,)).fetchone()
+        row = store.db.execute("SELECT value FROM metadata WHERE key=?", (prefix + name,)).fetchone()
         require(row, "Unknown subscription. Check subscription list.")
         item = json.loads(row[0])
         require(
@@ -213,33 +342,39 @@ def apply(
     minutes=None,
     receipt=None,
     counts=False,
+    audiences=None,
 ) -> dict:
     require(not store.workspace, "Subscriptions are unavailable for protected workspaces.")
     db = store.db
+    prefix = namespace(audiences)
     inspecting = operation in INSPECT
     with db:
         db.execute("BEGIN" if inspecting else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = restore_id(db)
+        if operation == "audiences":
+            return directory(db, after)
         if operation == "counts":
-            return approved_counts(store, [name], now, restore)[0]
+            return approved_counts(store, [name], now, restore, prefix)[0]
         if operation == "rollup":
-            return combined(approved_counts(store, names, now, restore))
+            return combined(approved_counts(store, names, now, restore, prefix))
         paused = bool(sharing.state(db)[0])
         if operation == "list":
             rows = db.execute(
                 "SELECT value FROM metadata WHERE key>? AND key<? ORDER BY key LIMIT 51",
-                (PREFIX + (after or ""), "subscription.v1;"),
+                (prefix + (after or ""), past_prefix(prefix)),
             ).fetchall()
             items = [summary(json.loads(row[0]), now, restore) for row in rows[:50]]
             result = dict(schema=SCHEMA, items=items, more=len(rows) > 50, publication_paused=paused)
             privacy.screen(result, "subscriptions")
             return result
-        if operation in ("create", "revoke"):
+        if operation in ("create", "revoke", "revoke-many"):
             require(not store.binding, "Manage subscriptions outside an assistant session.")
             require(actor.isprintable() and len(actor) <= 128, "Use a short operator label.")
             privacy.screen(actor, "subscription operator")
-        key = PREFIX + name
+        if operation == "revoke-many":
+            return revoke_many(db, prefix, names, actor, now)
+        key = prefix + name
         row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
         extra = {}
         if operation == "create":
@@ -301,6 +436,24 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
     result = apply(store, actor, **opts)
     if as_json:
         print(json.dumps(result, allow_nan=False))
+        return
+    if result["schema"] == DIRECTORY:
+        print(
+            "Labelled audiences · includes past grants"
+            if result["items"]
+            else "No labelled audiences found."
+        )
+        for label in result["items"]:
+            print(" ", label)
+        if result["next_after"]:
+            print("Continue with --after", result["next_after"])
+        print("For unlabelled grants, run dailies subscription list.")
+        return
+    if result["schema"] == REVOCATIONS:
+        print("Audience", result["audience"])
+        for field, title in (("revoked", "Revoked"), ("already_revoked", "Already revoked")):
+            for name in result[field]:
+                print(" ", title, "·", name)
         return
     if result["schema"] in (ROLLUP, COUNTS):
         if result["schema"] == ROLLUP:

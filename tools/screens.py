@@ -242,7 +242,7 @@ def browser_sample():
                 "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
-                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "web-briefing": "view=briefing&project=Portal",
                 "briefing-week": "view=briefing&project=Portal&days=7",
                 "web-activity": "view=activity&hours=1",
@@ -250,6 +250,15 @@ def browser_sample():
                 "forecast-blocked": "view=forecast&key=REL-17&project=Launch+checks",
             }
             responses = {name: web.view(path, query, None, True)[2] for name, query in queries.items()}
+            reader = Store(path, read_only=True)
+            with closing(reader.db):
+                project = Project(reader, "Portal")
+                proposal = project.run("export")
+                proposal["milestones"][2]["tasks"].pop("QA-12")
+                proposal["milestones"][1]["tasks"]["QA-12"].append(3)
+                responses["comparison"] = project.run(
+                    "compare", document=proposal, releases=["access", "profile"]
+                )
             responses["web-overlap"] = overlap_sample(Path(tmp) / "overlap.db")
             responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
@@ -486,6 +495,51 @@ def check_agent_groups(page):
     page.locator(".live-tools").evaluate("el => el.remove()")
 
 
+def capture_comparison(browser, sample):
+    """Exercise the local-only dialog against a fixed, synthetic proposal."""
+    page = browser.new_page(
+        viewport={"width": 1366, "height": 920},
+        color_scheme="dark",
+        locale="en-US",
+        timezone_id="UTC",
+        reduced_motion="reduce",
+    )
+    page.clock.set_fixed_time(datetime.fromtimestamp(NOW, timezone.utc))
+
+    def respond(route):
+        from urllib.parse import urlsplit
+
+        path = urlsplit(route.request.url).path
+        if path in web.ASSETS:
+            route.fulfill(content_type=web.ASSETS[path][1], body=sample[path])
+        elif path == "/api/milestones/compare":
+            assert route.request.post_data_json["releases"] == ["access", "profile"]
+            route.fulfill(content_type="application/json", body=sample["comparison"])
+        elif path == "/api/work":
+            route.fulfill(json=dict(json.loads(sample["web-milestones"]), demo=False))
+        else:
+            route.abort()
+
+    page.route("**/*", respond)
+    page.goto("http://127.0.0.1/#view=portfolio&project=Portal&release=access&release=profile")
+    button = page.locator("#compare-plan")
+    button.press("Enter")
+    dialog = page.locator("#plan-compare")
+    field = dialog.locator("input[type=file]")
+    assert field.evaluate("x=>x===document.activeElement")
+    field.set_input_files({"name": "release.yaml", "mimeType": "application/yaml", "buffer": b"version: 1"})
+    dialog.locator(".compare-totals").wait_for()
+    assert "2 left" in dialog.inner_text() and "3 left" in dialog.inner_text()
+    dialog.screenshot(path=IMAGES / "web-comparison.png")
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.emulate_media(color_scheme="light")
+    assert dialog.evaluate("x=>x.scrollWidth<=x.clientWidth")
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="detached")
+    assert button.evaluate("x=>x===document.activeElement")
+    page.close()
+
+
 def capture(pages, sample):
     from playwright.sync_api import sync_playwright
 
@@ -578,7 +632,7 @@ def capture(pages, sample):
             ("web-repositories", "issue=GH-52&tab=Repositories", ".repository-observation", "dark"),
             (
                 "web-milestones",
-                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "#scoped-tasks [data-milestone-group]",
                 "light",
             ),
@@ -592,7 +646,7 @@ def capture(pages, sample):
             ),
             (
                 "web-dark",
-                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24",
+                "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
                 "#scoped-tasks [data-milestone-group]",
                 "dark",
             ),
@@ -640,6 +694,40 @@ def capture(pages, sample):
                     "o.offsetHeight <= 44 && o.scrollWidth <= o.clientWidth)"
                 )
                 browser_page.keyboard.press("Escape")
+            if name == "web-milestones":
+                assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
+                assert (
+                    browser_page.locator(".release-activity").inner_text()
+                    == "6 finished today · 1 active · 0 stale"
+                )
+                assert (
+                    "1 blocked"
+                    in browser_page.locator(".release-blockers [data-open-blocked=profile]").inner_text()
+                )
+                browser_page.locator('[data-milestone="profile"]').press("Enter")
+                browser_page.locator("#milestone-title").wait_for(state="detached")
+                original = browser_page.viewport_size
+                browser_page.set_viewport_size({"width": 375, "height": 812})
+                browser_page.locator('[data-open-blocked="profile"]').press("Enter")
+                browser_page.locator("#milestone-title:focus").wait_for()
+                assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
+                assert browser_page.locator("#milestone-title").evaluate("""title => {
+                    const box = title.getBoundingClientRect();
+                    return box.top >= document.querySelector("header").getBoundingClientRect().bottom
+                        && box.bottom <= innerHeight;
+                }""")
+                browser_page.set_viewport_size(original)
+                assert browser_page.evaluate("""() => {
+                    const node = document.createElement("div");
+                    node.innerHTML = releaseRoadmap({
+                        plan: {approved:"v1",groups:[{id:"pilot",name:"Pilot",done:0,total:2}]},
+                        roadmap: {included:["pilot"], missing:["retired"], changed:[],
+                                  percent:null,done:0,total:2,left:2,blocked:0,finished_today:0,active:0,stale:0}
+                    });
+                    return node.querySelectorAll('[data-release][aria-pressed="true"]').length === 2
+                        && node.textContent.includes("2 selected · 1 missing")
+                        && !node.querySelector("progress");
+                }""")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()
@@ -809,7 +897,7 @@ def capture(pages, sample):
             fixture.evaluate("(el) => el.remove()")
         portfolio_wait_fixture = True
         browser_page.goto(
-            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
+            "http://127.0.0.1/#view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile"
         )
         history = browser_page.locator("#scoped-tasks .wait-history").first
         history.locator(":scope > summary").click()
@@ -854,6 +942,7 @@ def capture(pages, sample):
         readme.route("**/*", respond)
         check_receipt_and_note(browser_page, sample)
         capture_readme(readme)
+        capture_comparison(browser, sample)
         browser.close()
 
 
@@ -894,6 +983,7 @@ def main():
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
         sort_keys=True,
     )
+    pages["web-comparison"] = json.dumps([pages["web-milestones"], sample["comparison"]])
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)
     pages["web-mobile"] = json.dumps(
         {"scheme": "dark", "viewport": [390, 844], "issue": pages["web"]}, sort_keys=True

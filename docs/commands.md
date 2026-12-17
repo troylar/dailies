@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 110 commands with `dailies` or `python -m dailies`.
+Use these 111 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev31 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev43 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -209,7 +209,7 @@ dailies users [-h] [--json] [--project PROJECT]
 Plan and track project milestones across features.
 
 ```text
-dailies milestones [-h] {show,watch,export,draft,diff,apply,history} ...
+dailies milestones [-h] {show,watch,export,compare,draft,diff,apply,history} ...
 ```
 
 See [project milestones](milestones.md) for a working YAML example.
@@ -219,7 +219,7 @@ See [project milestones](milestones.md) for a working YAML example.
 Show approved milestones, task IDs and unassigned work.
 
 ```text
-dailies milestones show [-h] [--demo] [--milestone ID] [--json] [PROJECT]
+dailies milestones show [-h] [--demo] [--html FILE] [--release ID | --milestone ID] [--json] [PROJECT]
 ```
 
 #### dailies milestones watch
@@ -236,6 +236,14 @@ Print editable YAML for the current plan or a specific draft.
 
 ```text
 dailies milestones export [-h] [--demo] [--draft vN] [--json] [PROJECT]
+```
+
+#### dailies milestones compare
+
+Compare task progress with a YAML proposal without saving it.
+
+```text
+dailies milestones compare [-h] [--release ID] --from FILE [--json] PROJECT
 ```
 
 #### dailies milestones draft
@@ -792,6 +800,14 @@ Inspect local storage without applying a migration.
 dailies storage-check [-h] [--json]
 ```
 
+### archive-review
+
+Review holds on a trusted offline archive without modifying it.
+
+```text
+dailies archive-review [-h] [--checkpoint FILE] [--demo] [--json] [ARCHIVE]
+```
+
 ### vault-create
 
 Create a new private SQLCipher workspace using the OS key service.
@@ -913,7 +929,7 @@ dailies team-grant [-h] {prepare,check} ...
 Write a new local YAML file for one project and one recipient. Expiry is at the start of the selected UTC date.
 
 ```text
-dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--json]
+dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--allow-pipe] [--json]
 ```
 
 #### dailies team-grant check
@@ -929,7 +945,7 @@ dailies team-grant check [-h] --grant GRANT --recipient-key RECIPIENT_KEY --expe
 Preview or read a signed issue plan without importing tasks.
 
 ```text
-dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--json] {preview,show}
+dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--baseline FILE] [--json] {preview,show,compare}
 ```
 
 ### team-send
@@ -937,7 +953,7 @@ dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--json] {p
 Queue and write an encrypted progress batch.
 
 ```text
-dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS --folder FOLDER (--issue ISSUE | --replay REPLAY | --plan DIGEST) [--json]
+dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECIPIENTS (--pipe | --folder FOLDER) (--issue ISSUE | --replay REPLAY | --plan DIGEST) [--json]
 ```
 
 ### team-receive
@@ -945,7 +961,7 @@ dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECI
 Receive an encrypted progress batch in a protected workspace.
 
 ```text
-dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
 ```
 
 ### team-outbox
@@ -1077,7 +1093,7 @@ dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] na
 Manage local pull subscriptions for project changes.
 
 ```text
-dailies subscription [-h] {create,list,status,counts,rollup,read,ack,revoke} ...
+dailies subscription [-h] {audiences,create,list,status,counts,rollup,read,ack,revoke-many,revoke} ...
 ```
 
 [Poll a local subscription](hooks.md#poll-a-local-subscription)
