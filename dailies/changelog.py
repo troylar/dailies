@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev60",
+        date="2026-12-17",
+        status="Preview",
+        title="Find streams affected by a lost device",
+        issues={"Grant inventory": 486},
+        changes=[
+            (
+                "Grant inventory",
+                "Compare current local grants with the publisher’s records. See which streams match a recipient and where evidence is missing before deciding what to suspend.",
+                "dailies team-grant inventory --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev59",
         date="2026-12-17",
         status="Preview",

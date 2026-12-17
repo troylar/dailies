@@ -820,6 +820,48 @@ revalidate stored files or prove identity, receipt or delivery. Codes reveal
 positions and can link repeated checks. Keep them out of public logs and
 treat them as data. Comparing never authorizes or triggers a replay.
 
+### Find affected streams
+
+When a receiving device goes missing, check each publisher before deciding
+which grants to suspend. Use the full 64-character lowercase `recipient`
+fingerprint from an independently verified grant for that device. Never
+supply a private key. Select the regular publishing workspace and reviewed
+local grant files, including plan grants and disabled grants.
+
+```sh
+dailies team-grant inventory --recipient-id "${RECIPIENT_ID:?Verify the recipient fingerprint}" \
+  --grant counts.yaml --grant plan.yaml --grant mobile.yaml
+```
+
+For example, if the first two files match the lost device and the third
+belongs to another recipient, the command lists files **1** and **2**.
+If four streams are recorded, **one remains unaccounted for**. Find the
+remaining current file and repeat the check. The publisher stores grant
+fingerprints, so it cannot identify the recipient of an unmatched stream.
+
+| Result | Operator action |
+| --- | --- |
+| Enabled | Verify the project, exchange, stream and file number. Review [suspension](#suspend-an-offline-publisher) separately for each affected stream. |
+| Expired or suspended | Check the latest decision and recovery checkpoint before any reactivation. |
+| Unmatched file | Check for a stale epoch, different workspace, edited file or grant prepared but never used. |
+| Unaccounted stream | Obtain its current grant before ruling out additional exposure. |
+
+Append `--json` for `dailies.team-grant-inventory.v1`. Each matching stream
+appears once in `items`, with the first matching one-based file number.
+`recorded` equals the number of items plus `other_streams` and
+`unaccounted`. A nonzero `unaccounted` count or any `unmatched_files`
+sets `status` to `review`. A successful command can still require review.
+`accounted` means the supplied files cover this publisher’s recorded grants.
+It says nothing about other publishers, unpublished grants, cloud access
+or the identity of whoever holds a key.
+
+The command reads up to 1,024 explicit files of at most 128 KiB each and
+compares their source, stream scope, epoch and digest against one local
+snapshot. A malformed file stops the report. Larger sets require separate
+reviews, each showing its own incomplete coverage. No folders are scanned,
+keys opened, grants changed or messages sent. Keep output private and
+repeat after any change. Check offline publishers when they return.
+
 ### Suspend an offline publisher
 
 If the sync folder is unavailable, you can stop **one existing stream on this

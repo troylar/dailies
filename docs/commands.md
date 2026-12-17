@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev59 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev60 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -924,10 +924,10 @@ dailies team-retire [-h] --exchange EXCHANGE [--notice FILE] [--authority AUTHOR
 
 ### team-grant
 
-Prepare a new folder grant or check a receiver copy offline.
+Prepare grants, check a receiver copy or inventory publisher streams.
 
 ```text
-dailies team-grant [-h] {prepare,check} ...
+dailies team-grant [-h] {prepare,inventory,check} ...
 ```
 
 [Set up one stream](team-dashboard.md#set-up-one-stream)
@@ -938,6 +938,14 @@ Write a new local YAML file for one project and one recipient. Expiry is at the 
 
 ```text
 dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--allow-pipe] [--json]
+```
+
+#### dailies team-grant inventory
+
+Find streams for a recipient in one publishing workspace without changing grants.
+
+```text
+dailies team-grant inventory [-h] --recipient-id RECIPIENT_ID --grant GRANT [--json]
 ```
 
 #### dailies team-grant check
