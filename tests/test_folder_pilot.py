@@ -225,6 +225,16 @@ class FolderPilot(unittest.TestCase):
                     read(db, *stale, *args)
                 self.assertIn("Stale", error.exception.stderr)
                 self.assertFalse(error.exception.stdout)
+            deny = ["team-grant", "block-recipient", "--recipient-id", prior["recipient"]]
+            confirmation = read(db, *deny)["confirmation"]
+            self.assertTrue(read(db, *deny, "--confirm", confirmation)["changed"])
+            self.assertTrue(read(db, *inventory, "--grant", disabled)["recipient_blocked"])
+            later = sender / "later.yaml"
+            later.write_text(yaml.safe_dump(dict(prior, epoch=prior["epoch"] + 2)), encoding="utf-8")
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                read(db, "team-send", "--grant", later, *stale[3:], "--issue", "APP-1")
+            self.assertIn("key blocked", error.exception.stderr)
+            self.assertFalse(error.exception.stdout)
             self.assertEqual(list(out.iterdir()), [])
 
         with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
@@ -272,7 +282,7 @@ class FolderPilot(unittest.TestCase):
                 )
                 with self.assertRaises(subprocess.CalledProcessError) as replay:
                     read(db, *stale, "--replay", "1")
-                self.assertIn("Stale", replay.exception.stderr)
+                self.assertIn("key blocked", replay.exception.stderr)
                 self.assertFalse(replay.exception.stdout)
                 self.assertEqual(list(out.iterdir()), [Path(sent["file"])])
             inbox = replacement / "inbox"

@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev66 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev67 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -766,7 +766,7 @@ dailies retirement-checkpoint [-h] [--save FILE] [--json]
 
 ### grant-checkpoint
 
-Print a recovery digest for local team stream grants.
+Print a recovery digest for local team grants and blocked recipients.
 
 ```text
 dailies grant-checkpoint [-h] [--json]
@@ -924,10 +924,10 @@ dailies team-retire [-h] --exchange EXCHANGE [--notice FILE] [--authority AUTHOR
 
 ### team-grant
 
-Prepare grants, check a receiver copy or inventory publisher streams.
+Prepare and inspect grants or block a recipient on this publisher.
 
 ```text
-dailies team-grant [-h] {prepare,inventory,check} ...
+dailies team-grant [-h] {prepare,block-recipient,inventory,check} ...
 ```
 
 [Set up one stream](team-dashboard.md#set-up-one-stream)
@@ -938,6 +938,14 @@ Write a new local YAML file for one project and one recipient. Expiry is at the 
 
 ```text
 dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--allow-pipe] [--json]
+```
+
+#### dailies team-grant block-recipient
+
+Preview a permanent block on this publisher. Confirm only after independently verifying both IDs. Existing copies and other publishers are unaffected.
+
+```text
+dailies team-grant block-recipient [-h] --recipient-id RECIPIENT_ID [--confirm CONFIRM] [--json]
 ```
 
 #### dailies team-grant inventory

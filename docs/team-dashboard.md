@@ -820,6 +820,47 @@ revalidate stored files or prove identity, receipt or delivery. Codes reveal
 positions and can link repeated checks. Keep them out of public logs and
 treat them as data. Comparing never authorizes or triggers a replay.
 
+### Block a lost recipient key
+
+If a receiving device is lost, follow your incident process and remove its
+shared-folder access. Stop all older publishers. Use the updated CLI on
+**each publishing workspace**. Verify the full lowercase 64-character
+recipient fingerprint independently against a trusted enrollment record.
+The command accepts a public fingerprint. Keep private key files out of it.
+
+1. Select the local publishing database and check `dailies info --json`.
+2. Preview the permanent decision. The folder can be offline. No grant file
+   or recipient device is needed.
+
+```sh
+dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lost key}" --json
+```
+
+3. Check `publisher` and `recipient` separately before confirming. A valid
+   fingerprint can be blocked even if it has never been used here. With
+   approval for this exact pair, set `TOKEN` to the preview’s `confirmation`.
+
+```sh
+dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lost key}" --confirm "${TOKEN:?Review the preview}"
+dailies grant-checkpoint --json
+```
+
+4. Save the [checkpoint independently](recovery.md#check-stream-grants-before-restoring)
+   and make a new backup. Repeat on every publisher. Review the inventory
+   below, including plan grants, and suspend affected grants individually.
+   Verify a new key and prepare new grants for a replacement device.
+
+**What stops here** · Encrypted counts, plans, retries, pipe sends, new
+grants and any encrypted snapshot that includes that fingerprint. A new
+stream or higher epoch cannot override the block. Confirmation can be
+repeated safely. There is no unblock command. Inventory reports
+`recipient_blocked` separately from the original states of individual grants.
+
+**What remains** · A write already holding the publication lock can finish
+before confirmation takes effect. Existing copies, queued bytes, other
+publishers and plaintext exports remain. Older clients ignore the block.
+The local decision cannot establish the owner of a key or erase a lost device.
+
 ### Find affected streams
 
 When a receiving device goes missing, check each publisher before deciding

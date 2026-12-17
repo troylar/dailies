@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev67 · Preview
+
+**Stop sending to a lost device** · 2026-12-17
+
+### Recipient block
+
+Block a verified recipient key on each local publisher, even with the folder offline. Existing shared copies remain accessible to anyone who still has the key.
+
+`dailies team-grant block-recipient --help`
+
+[Block a lost key](team-dashboard.md#block-a-lost-recipient-key) · [#500](https://github.com/troylar/dailies/issues/500)
+
 ## 0.5.1.dev66 · Preview
 
 **See what’s left across milestones** · 2026-12-17

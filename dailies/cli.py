@@ -171,7 +171,7 @@ Start here
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
     setup = sub.add_parser(
-        "team-grant", help="Prepare grants, check a receiver copy or inventory publisher streams"
+        "team-grant", help="Prepare and inspect grants or block a recipient on this publisher"
     )
     grant_ops = setup.add_subparsers(dest="operation", required=True)
     prepare = grant_ops.add_parser(
@@ -197,6 +197,16 @@ Start here
         "--allow-pipe", action="store_true", help="Authorize process pipes in addition to folders"
     )
     prepare.add_argument("--json", action="store_true")
+    block = grant_ops.add_parser(
+        "block-recipient",
+        description="Preview a permanent block on this publisher. Confirm only after independently verifying both IDs. Existing copies and other publishers are unaffected",
+        help="Permanently stop encrypted team publication to a lost key on this publisher",
+    )
+    block.add_argument(
+        "--recipient-id", type=clean, required=True, help="independently verified full fingerprint"
+    )
+    block.add_argument("--confirm", type=clean, help="token from the reviewed local preview")
+    block.add_argument("--json", action="store_true")
     inventory = grant_ops.add_parser(
         "inventory",
         help="Compare reviewed local grant files with recorded publisher streams",
@@ -499,7 +509,9 @@ Start here
         "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
     )
     checkpoint.add_argument("--json", action="store_true")
-    grants = sub.add_parser("grant-checkpoint", help="Print a recovery digest for local team stream grants")
+    grants = sub.add_parser(
+        "grant-checkpoint", help="Print a recovery digest for local team grants and blocked recipients"
+    )
     grants.add_argument("--json", action="store_true")
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
@@ -1199,6 +1211,11 @@ def main(args):
         from . import team_grants
 
         name = opts.pop("operation")
+        if name == "block-recipient":
+            from . import team_blocks
+
+            team_blocks.display(team_blocks.command(path, **opts), as_json)
+            return 0
         if name == "inventory":
             from . import team_inventory
 

@@ -406,6 +406,13 @@ dailies grant-checkpoint --json
 
 Save the latest `checkpoint` independently with the workspace identity and date, then make a fresh backup. The `publishers` and `receivers` numbers count stream grant records, including disabled decisions. Two sets with identical counts can have different permissions.
 
+The checkpoint also covers [blocked recipient keys](team-dashboard.md#block-a-lost-recipient-key).
+When at least one is present, JSON includes `blocked_recipients`. The digest
+stays compatible with earlier workspaces that have no blocks. An older
+backup without the block fails comparison with the latest independent
+checkpoint. Without this comparison you can restore access accidentally.
+Never reconnect an earlier client that does not enforce the block.
+
 Use a new destination when recovering. Set `SAVED_GRANTS` from the trusted record for this workspace. Add any required withdrawal and [retirement checks](#check-publisher-retirements-before-restoring) to the same command.
 
 ```sh

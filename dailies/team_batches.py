@@ -10,7 +10,17 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from . import policy, privacy, team, team_checkpoints, team_crypto, team_pipe, team_progress, vault
+from . import (
+    policy,
+    privacy,
+    team,
+    team_blocks,
+    team_checkpoints,
+    team_crypto,
+    team_pipe,
+    team_progress,
+    vault,
+)
 from .storage import Store
 from .tracker import Error, require
 
@@ -588,6 +598,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
         with db:
             db.execute("BEGIN IMMEDIATE")
             generation = sharing.permit(store)
+            team_blocks.permit(db, local["recipient"])
             require(
                 db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
                 == local["source"],
@@ -621,6 +632,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
         with db:
             db.execute("BEGIN IMMEDIATE")
             sharing.permit(store, generation)
+            team_blocks.permit(db, local["recipient"])
             require(
                 db.execute("SELECT digest FROM progress_grants WHERE scope=?", (scope,)).fetchone()[0]
                 == identity,
@@ -641,6 +653,7 @@ def send(path, grant, signing_key, recipients, folder, issue, replay, *, plan=No
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 sharing.permit(store, generation)
+                team_blocks.permit(db, local["recipient"])
                 require(
                     team.read_regular(authority, team.MAX_TRUST) == raw
                     and local["expires"] > time.time()

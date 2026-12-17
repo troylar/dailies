@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import policy, sharing, team, team_batches, team_crypto
+from . import policy, sharing, team, team_batches, team_blocks, team_crypto
 from .storage import Store
 from .tracker import Error, require
 
@@ -56,6 +56,7 @@ def queue_state(store: Store, grant: dict, scope: str, generation: int | None) -
     """Check publisher and grant in the caller's open read transaction."""
     db = store.db
     version = sharing.permit(store, generation)
+    team_blocks.permit(db, grant["recipient"])
     source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
     require(source == (grant["source"],), "Grant belongs to a different publisher.")
     if not db.execute(

@@ -5,7 +5,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import team, team_batches, team_grants, vault
+from . import team, team_batches, team_blocks, team_grants, vault
 from .storage import Store
 from .tracker import Error, require
 
@@ -35,6 +35,7 @@ def inventory(path, recipient_id, grant):
     items = []
     with closing(Store(Path(path).expanduser(), read_only=True, existing=True).db) as db, db:
         db.execute("BEGIN")
+        denied = team_blocks.blocked(db, recipient_id)
         source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
         tables = db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('progress_grants','progress_outbox')"
@@ -75,6 +76,7 @@ def inventory(path, recipient_id, grant):
     return dict(
         schema=SCHEMA,
         status="review" if unknown or unmatched else "accounted",
+        recipient_blocked=denied,
         recorded=total,
         unaccounted=unknown,
         other_streams=unrelated,
@@ -98,4 +100,7 @@ def display(result, as_json):
         print("Check stale or unknown files ·", ", ".join(map(str, result["unmatched_files"])))
     if result["unaccounted"]:
         print("Obtain the remaining current grants before ruling out other affected streams.")
-    print("Local publisher only · No grants changed. Review enabled matches before suspension.")
+    if result["recipient_blocked"]:
+        print("Recipient key blocked here. The listed grants retain their original states.")
+    else:
+        print("Local publisher only · No grants changed. Review enabled matches before suspension.")

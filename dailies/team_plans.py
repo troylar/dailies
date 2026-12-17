@@ -6,7 +6,17 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import dependencies, handoff, privacy, sharing, team, team_compare, team_grants, team_progress
+from . import (
+    dependencies,
+    handoff,
+    privacy,
+    sharing,
+    team,
+    team_blocks,
+    team_compare,
+    team_grants,
+    team_progress,
+)
 from .storage import Store
 from .tracker import Error, require
 
@@ -126,6 +136,7 @@ def preview(path: str, grant: str) -> dict:
     with closing((store := Store(path, read_only=True)).db) as db, db:
         db.execute("BEGIN")
         sharing.permit(store)
+        team_blocks.permit(db, local["recipient"])
         require(
             db.execute("SELECT value FROM metadata WHERE key='source'").fetchone() == (local["source"],),
             "Grant belongs to a different publisher.",

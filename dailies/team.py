@@ -13,7 +13,7 @@ from threading import RLock
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import policy, privacy, reports, roadmap, sharing, team_checkpoints, team_crypto, vault
+from . import policy, privacy, reports, roadmap, sharing, team_blocks, team_checkpoints, team_crypto, vault
 from .tracker import Error, require
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -274,10 +274,19 @@ def publish(
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
         generation = sharing.permit(store)
-        metadata = dict(store.db.execute("SELECT key,value FROM metadata"))
+        if encryption:
+            for recipient in encryption[1]:
+                team_blocks.permit(store.db, recipient)
+        # Keep unrelated recipient blocks and receiver records out of the publication path.
+        encryption_marker = "team_encrypted:" + digest(str(folder.resolve()))
+        metadata = dict(
+            store.db.execute(
+                "SELECT key,value FROM metadata WHERE key IN ('source','team_revision',?)",
+                (encryption_marker,),
+            )
+        )
         source = metadata["source"]
         revision = int(metadata.get("team_revision", 0)) + 1
-        encryption_marker = "team_encrypted:" + digest(str(folder.resolve()))
         require(
             encryption or encryption_marker not in metadata, "Use --recipients in this encrypted folder."
         )

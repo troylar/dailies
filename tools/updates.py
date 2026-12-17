@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Recipient block": ("Block a lost key", "team-dashboard.md#block-a-lost-recipient-key"),
         "Remaining tasks": ("Inspect remaining tasks", "milestones.md#inspect-remaining-tasks"),
         "Quarantine recovery": ("Restore a holding database", "pilot.md#team-file-isolation"),
         "Sender permissions": ("Check sender permissions", "pilot.md#team-file-isolation"),

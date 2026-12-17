@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev67",
+        date="2026-12-17",
+        status="Preview",
+        title="Stop sending to a lost device",
+        issues={"Recipient block": 500},
+        changes=[
+            (
+                "Recipient block",
+                "Block a verified recipient key on each local publisher, even with the folder offline. Existing shared copies remain accessible to anyone who still has the key.",
+                "dailies team-grant block-recipient --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev66",
         date="2026-12-17",
         status="Preview",

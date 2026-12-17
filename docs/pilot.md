@@ -51,6 +51,8 @@ The rehearsal models these operator decisions for **one counts stream**.
 
 1. Remove the lost device’s access to the shared folder. Identify every
    publisher and stream that used the key, including separate plan grants.
+   [Block the verified lost key](team-dashboard.md#block-a-lost-recipient-key)
+   on every updated publisher. Keep older clients offline.
    [Check the local grant inventory](team-dashboard.md#find-affected-streams)
    on each publisher and investigate every unaccounted stream.
    [Suspend each affected grant](team-dashboard.md#suspend-an-offline-publisher)

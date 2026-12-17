@@ -191,6 +191,15 @@ def grant_checkpoint(db) -> dict:
             )
             digest.update(json.dumps([role, scope, epoch, identity], separators=(",", ":")).encode("ascii"))
             counts[role] += 1
+    # Keep previous checkpoints identical in workspaces with no recipient blocks.
+    from .team_blocks import PREFIX
+
+    for key, value in db.execute(
+        "SELECT key,value FROM metadata WHERE key GLOB ? ORDER BY key", (PREFIX + "*",)
+    ):
+        require(fingerprint(key[len(PREFIX) :]) and value == "1", "Invalid local recipient block.")
+        digest.update(key.encode("ascii"))
+        counts["blocked_recipients"] = counts.get("blocked_recipients", 0) + 1
     return dict(checkpoint=digest.hexdigest(), **counts)
 
 
