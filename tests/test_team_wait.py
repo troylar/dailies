@@ -3,9 +3,10 @@
 import io
 import json
 import os
+import sys
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -144,7 +145,7 @@ class HandoffWait(unittest.TestCase):
         self.drop(2)
         self.assertEqual(self.run_wait(code=code)["status"], "ahead")
         self.arrive = lambda: self.c.source.authorize(epoch=2)
-        with self.assertRaisesRegex(Error, "Grant changed"):
+        with self.assertRaisesRegex(Error, "Handoff stopped"):
             self.run_wait()
 
     def test_conflict_stops_before_pickup(self):
@@ -179,6 +180,49 @@ class HandoffWait(unittest.TestCase):
             result = self.run_wait("--timeout", "3", code=self.codes[0])
         self.assertEqual((result["status"], result["elapsed_ms"]), ("timeout", 4000))
         self.assertEqual(result["last_status"], "late-match")
+
+    def test_authority_errors_do_not_echo_paths_or_contents(self):
+        c = self.c
+        args = [
+            "dailies",
+            "team-receive",
+            *c.grant,
+            *c.key,
+            "--folder",
+            str(self.folder),
+            "--until",
+            self.codes[-1],
+            "--json",
+        ]
+        self.drop(1)
+        for content in (None, b"private-marker: [", b"\xff"):
+            c.source.authorize()
+
+            def change_grant(content=content):
+                if content is None:
+                    c.source.grant.unlink()
+                else:
+                    c.source.grant.write_bytes(content)
+
+            if content is None:
+                self.arrive = change_grant
+            else:
+                change_grant()
+            with (
+                self.subTest(content=content),
+                patch.dict(os.environ, DAILIES_DB=str(c.receiver)),
+                patch.object(sys, "argv", args),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                cli.entrypoint()
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue(), "")
+            self.assertEqual(
+                str(stopped.exception.code),
+                "dailies: Handoff stopped. Verify the publisher code, grant, recipient key, vault and exchange folders before retrying.",
+            )
 
     def test_bad_limits_and_routes(self):
         for args in (("--interval", "0"), ("--timeout", "0"), ("--timeout", "3601")):

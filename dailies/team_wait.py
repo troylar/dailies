@@ -4,7 +4,7 @@ import json
 import time
 
 from . import team_batches, team_compare
-from .tracker import require
+from .tracker import Error, require
 
 PENDING = {"empty", "offline", "behind", "gap", "review"}
 SCHEMA = "dailies.team-wait.v1"
@@ -23,21 +23,29 @@ def wait(
     """Wait up to timeout seconds. A scan already in progress may finish later."""
     require(folder, "--until requires --folder.")
     require(1 <= timeout <= 3600, "Use a timeout of 1 to 3600 seconds.")
+    require(1 <= interval <= 3600, "Use an interval of 1 to 3600 seconds.")
     target = team_compare.parse_expected("receiver", code)
     start = time.monotonic()
     deadline = start + timeout
     last = "starting"
     outcome = "timeout"
-    for receipt in team_batches.follow(
-        path, grant, recipient_key, folder, interval, target=target, deadline=deadline
-    ):
-        last = receipt["status"]
-        if last not in PENDING:
-            if last == "matched" and time.monotonic() >= deadline:
-                last = "late-match"
-            else:
-                outcome = last
-            break
+    # This is the public boundary for private files, YAML and optional key providers.
+    # Fail closed without echoing paths, excerpts or provider diagnostics.
+    try:
+        for receipt in team_batches.follow(
+            path, grant, recipient_key, folder, interval, target=target, deadline=deadline
+        ):
+            last = receipt["status"]
+            if last not in PENDING:
+                if last == "matched" and time.monotonic() >= deadline:
+                    last = "late-match"
+                else:
+                    outcome = last
+                break
+    except Exception:
+        raise Error(
+            "Handoff stopped. Verify the publisher code, grant, recipient key, vault and exchange folders before retrying."
+        ) from None
     return dict(
         schema=SCHEMA,
         status=outcome,
