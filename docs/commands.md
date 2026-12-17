@@ -2,7 +2,7 @@
 
 Use these 111 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev44 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev45 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -1093,7 +1093,7 @@ dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] na
 Manage local pull subscriptions for project changes.
 
 ```text
-dailies subscription [-h] {audiences,create,list,status,counts,rollup,read,ack,revoke-many,revoke} ...
+dailies subscription [-h] {audiences,create,list,status,counts,rollup,breakdown,read,ack,revoke-many,revoke} ...
 ```
 
 [Poll a local subscription](hooks.md#poll-a-local-subscription)

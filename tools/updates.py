@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Subscription breakdown": ("Find remaining work", "hooks.md#find-remaining-work"),
         "Archive sequences": ("Locate missing submissions", "pilot.md#locate-missing-submissions"),
         "Portfolio comparison": (
             "Compare a plan in Portfolio",

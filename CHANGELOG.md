@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev45 · Preview
+
+**Find remaining work** · 2026-12-17
+
+### Subscription breakdown
+
+See which watched issues still have open tasks. Read individual counts and the total together without returning issue titles or notes.
+
+`dailies subscription breakdown --help`
+
+[Find remaining work](docs/hooks.md#find-remaining-work) · [#446](https://github.com/troylar/dailies/issues/446)
+
 ## 0.5.1.dev44 · Preview
 
 **Locate missing submissions** · 2026-12-16

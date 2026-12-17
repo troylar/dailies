@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev45",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Find remaining work",
+    "issues": {
+      "Subscription breakdown": 446
+    },
+    "changes": [
+      [
+        "Subscription breakdown",
+        "See which watched issues still have open tasks. Read individual counts and the total together without returning issue titles or notes.",
+        "dailies subscription breakdown --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev44",
     "date": "2026-12-16",
     "status": "Preview",
