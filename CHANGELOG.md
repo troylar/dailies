@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev51 · Preview
+
+**Pick up unfinished work on the next shift** · 2026-12-17
+
+### Shift pickup
+
+Review unfinished tasks and their requirements in a protected receiving vault. Check the agreed plan pin before acting on a handoff.
+
+`dailies team-plan --help`
+
+[Pick up remaining work](docs/team-dashboard.md#pick-up-remaining-work) · [#460](https://github.com/troylar/dailies/issues/460)
+
 ## 0.5.1.dev50 · Preview
 
 **Check a protected backup before restoring** · 2026-12-17

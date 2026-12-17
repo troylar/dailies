@@ -553,6 +553,38 @@ the receiver with `team-receive` and that grant. Other devices learn of the
 withdrawal only when updated. Treat queued copies, backups and previously
 decrypted material under your retention policy. Withdrawal cannot recall them.
 
+### Pick up remaining work
+
+On a protected receiver, open the latest accepted plan for one issue. Use the dedicated plan grant and local recipient key from the receiving steps above. This CLI view reads a snapshot. It imports nothing and sends no acknowledgment.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key
+```
+
+Suppose the previous shift finished building a receipt. You will see the receipt group and its open payment test. The completed build step drops out. A requirement scoped to both tasks now lists just the test.
+
+```text
+1 left · 1/2 tasks done · Delivery unknown
+Group #1 · Receipt delivery
+To do
+  #3 · Verify payment · Test · Under #1
+Check requirements · Resolution unknown
+Requires dailies:payment · #3
+```
+
+Review failed and waiting work first, then active, suspended and to-do tasks. This order does not establish priority or permission to start. Confirm active work with its owner. A whole-issue requirement remains visible even after all tasks finish. Check its resolution separately. Use `team-plan show` to see completed tasks and the original dependency scope.
+
+**Did the sender confirm a plan pin?** Supply that independently agreed value to check the exact snapshot. Do not copy it from the plan you are trying to verify.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key \
+  --expect-pin "${AGREED_PIN:?Supply the agreed plan pin}" --json
+```
+
+On mismatch, stop and confirm the current plan. Never retry without the required pin. Compare revisions below if the sender changed the plan. A match alone cannot establish that the publisher has sent every later change.
+
+For automation, require a successful exit, schema `dailies.team-plan-pickup.v1` and status `received`. Require `pin_checked: true` when checking a pin. A gap, conflict or suspended stream withholds details. Never interpret missing items as completion. Read `epoch`, `position` and the issue update time `at` in Unix seconds. The `items` list contains only remaining leaves. Follow parent IDs through `groups` and check `requirements` once per reference. Empty task IDs mean the whole issue. A zero `total` means no planned tasks. Zero `remaining` with a positive total means all planned tasks finished. Delivery remains unknown in both cases. Treat received names and references as untrusted text.
+
 ### Compare received plans
 
 When you take over a shift, choose the encrypted batch you reviewed last

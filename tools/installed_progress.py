@@ -282,6 +282,7 @@ def verify_plan(
         check_history()
         if step == 1:
             assert view == dict(schema="dailies.team-plan.v1", status="gap")
+            assert read("team-plan", "pickup") == dict(schema="dailies.team-plan-pickup.v1", status="gap")
             continue
         assert (view["status"], view["position"], view["epoch"]) == ("received", 2, 1)
         event, plan = view["event"], view["plan"]
@@ -303,11 +304,18 @@ def verify_plan(
             dict(id=4, name="Check printed copy", parent=0, test=False, status="todo", milestone=None),
         ]
         assert "Local condition" not in json.dumps(view)
+        pickup = read("team-plan", "pickup", "--expect-pin", expected["pin"])
+        assert pickup["pin_checked"] and pickup["position"] == 2 and pickup["remaining"] == 2
+        assert pickup["items"] == plan["tasks"][2:] and pickup["groups"] == plan["tasks"][:1]
+        assert pickup["requirements"] == plan["requirements"]
+        assert "Build receipt" not in json.dumps(pickup)
+        check_history()
     # Simulate the operator applying a newer disabled grant locally.
     disabled = dict(yaml.safe_load(grant.read_bytes()), enabled=False, epoch=2)
     grant.write_text(json.dumps(disabled), encoding="utf-8")
     assert read("team-receive", "--folder", str(folder))["status"] == "suspended"
     assert read("team-plan", "show") == dict(schema="dailies.team-plan.v1", status="suspended")
+    assert read("team-plan", "pickup") == dict(schema="dailies.team-plan-pickup.v1", status="suspended")
     check_history()
     print(
         f"Plan {platform} to {sys.platform} verified gap, pin, scoped dependency, duplicate and withdrawal."

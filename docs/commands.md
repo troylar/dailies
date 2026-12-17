@@ -2,7 +2,7 @@
 
 Use these 111 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev50 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev51 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -945,7 +945,7 @@ dailies team-grant check [-h] --grant GRANT --recipient-key RECIPIENT_KEY --expe
 Preview or read a signed issue plan without importing tasks.
 
 ```text
-dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--baseline FILE] [--json] {preview,show,compare}
+dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expect-pin PIN] [--baseline FILE] [--json] {preview,show,compare,pickup}
 ```
 
 ### team-send
