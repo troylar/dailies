@@ -114,6 +114,7 @@ class _Recovery:
     records: str
     checkpoint: str
     withdrawal: dict
+    grants: str
     backup_id: str
 
 
@@ -171,7 +172,10 @@ def _prepare_backup(backup, run) -> _Recovery:
     records = str(folder / "retirements")
     pin = json.loads(run("retirement-checkpoint", "--save", records, "--json"))
     assert pin["retirements"] == 2
-    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"], withdrawal, backup_id)
+    grants = invoke("grant-checkpoint")["checkpoint"]
+    return _Recovery(
+        packages, policies[0], publishers, records, pin["checkpoint"], withdrawal, grants, backup_id
+    )
 
 
 def _restore_backup(backup, target, run, scenario):
@@ -188,7 +192,12 @@ def _restore_backup(backup, target, run, scenario):
     records = ("--retirement-records", scenario.records)
     _reject_restore(target.parent / "incomplete.vault", run, *args, pin)
     _reject_restore(target.parent / "mismatch.vault", run, *args, "0" * 64, *records)
-    receipt = json.loads(run(*args, pin, *records, "--json", workspace=target))
+    _reject_restore(
+        target.parent / "wrong-grants.vault", run, *args, pin, *records, "--grant-checkpoint", "0" * 64
+    )
+    receipt = json.loads(
+        run(*args, pin, *records, "--grant-checkpoint", scenario.grants, "--json", workspace=target)
+    )
     assert receipt["backup_id"] == scenario.backup_id
 
 
@@ -236,6 +245,7 @@ def _verify_recovery(target, run, scenario):
     else:
         raise AssertionError("Published a protected roadmap")
     print("Protected recovery preserved active work, withdrawal and publication restrictions")
+    assert read("grant-checkpoint")["checkpoint"] == scenario.grants
     assert read("retirement-checkpoint") == {"retirements": 2, "checkpoint": scenario.checkpoint}
     for flags in scenario.publishers:
         assert json.loads(run(*flags, workspace=target))["retired"]

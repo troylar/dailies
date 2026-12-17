@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev53",
+        date="2026-12-17",
+        status="Preview",
+        title="Check stream permissions before restoring",
+        issues={"Stream recovery": 466},
+        changes=[
+            (
+                "Stream recovery",
+                "Save a checkpoint after a grant change or suspension. Supply it during restore to reject backups with different recorded stream permissions.",
+                "dailies grant-checkpoint --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev52",
         date="2026-12-17",
         status="Preview",

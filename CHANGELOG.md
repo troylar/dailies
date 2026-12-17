@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev53 · Preview
+
+**Check stream permissions before restoring** · 2026-12-17
+
+### Stream recovery
+
+Save a checkpoint after a grant change or suspension. Supply it during restore to reject backups with different recorded stream permissions.
+
+`dailies grant-checkpoint --help`
+
+[Check stream grants](docs/recovery.md#check-stream-grants-before-restoring) · [#466](https://github.com/troylar/dailies/issues/466)
+
 ## 0.5.1.dev52 · Preview
 
 **See what was left at handoff** · 2026-12-17

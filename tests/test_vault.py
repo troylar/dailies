@@ -204,6 +204,50 @@ class Vault(unittest.TestCase):
             )
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
+    def test_grant_restore(self):
+        from dailies import team_batches
+
+        def checkpoint():
+            return json.loads(self.command("grant-checkpoint", "--json"))
+
+        old = self.root.with_name("before.backup.vault")
+        current = self.root.with_name("after.backup.vault")
+        empty = checkpoint()
+        self.command("backup", str(old))
+        rows = [(c * 64, 1, "f" * 64, 0, None) for c in ("b", "a")]
+        with closing(Store(self.root).db) as db, db:
+            team_batches.tables(db)
+            db.executemany("INSERT INTO progress_streams VALUES (?,?,?,?,?)", rows)
+        pin = checkpoint()
+        self.assertEqual((pin["publishers"], pin["receivers"]), (0, 2))
+        self.assertNotEqual(pin, empty)
+        self.assertIn(pin["checkpoint"], self.command("grant-checkpoint"))
+        with closing(Store(self.root).db) as db, db:
+            db.execute("DELETE FROM progress_streams")
+            db.executemany("INSERT INTO progress_streams VALUES (?,?,?,?,?)", reversed(rows))
+            db.execute("UPDATE progress_streams SET cursor=3,dispute=4")
+        self.assertEqual(pin, checkpoint())
+        with closing(Store(self.root).db) as db, db:
+            db.execute("UPDATE progress_streams SET grant_hash=?", ("e" * 64,))
+        changed = checkpoint()
+        self.assertNotEqual(pin, changed)
+        self.command("backup", str(current))
+        for i, path in enumerate((old, current)):
+            rejected = self.root.with_name(f"reject-{i}.vault")
+            with (
+                patch.dict(os.environ, DAILIES_DB=str(rejected)),
+                self.assertRaisesRegex(Error, "Encrypted copy failed"),
+            ):
+                self.command("restore", str(path), "--grant-checkpoint", pin["checkpoint"])
+            self.assertFalse(list(rejected.glob("*.cipher")))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("fresh.vault"))):
+            self.command("restore", str(current), "--grant-checkpoint", changed["checkpoint"])
+            self.assertEqual(checkpoint(), changed)
+        with closing(Store(self.root).db) as db, db:
+            db.execute("UPDATE progress_streams SET epoch=0")
+        with self.assertRaisesRegex(Error, "Invalid local stream grant record"):
+            checkpoint()
+
     def test_offline_archive_check(self):
         from dailies import readiness
 

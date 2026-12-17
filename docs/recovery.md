@@ -386,6 +386,32 @@ The reserve estimate uses **volume-wide free space**, including other applicatio
 
 Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.
 
+## Check stream grants before restoring
+
+Suppose you suspended a publisher on Tuesday. Monday’s backup may be intact and still contain the older permission. On each publisher and receiver, after applying a grant change or suspension, pause changes and run the following read-only command on the current workspace.
+
+```sh
+dailies grant-checkpoint --json
+```
+
+Save the latest `checkpoint` independently with the workspace identity and date, then make a fresh backup. The `publishers` and `receivers` numbers count stream grant records, including disabled decisions. Two sets with identical counts can have different permissions.
+
+Use a new destination when recovering. Set `SAVED_GRANTS` from the trusted record for this workspace. Add any required withdrawal and [retirement checks](#check-publisher-retirements-before-restoring) to the same command.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Tuesday.db" --grant-checkpoint "${SAVED_GRANTS:?Supply the saved grant checkpoint}"
+```
+
+For a protected backup, also supply the independently saved backup ID.
+
+```sh
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Tuesday.backup.vault" --backup-id "${SAVED_BACKUP_ID:?Supply the backup ID}" --grant-checkpoint "${SAVED_GRANTS:?Supply the saved grant checkpoint}"
+```
+
+A mismatch stops publication of the restored workspace. A failed encrypted copy can leave a private staging directory. Preserve the original and use a fresh destination after confirming the correct backup and record. Do not retry by dropping the check or copying a value from the disputed backup.
+
+This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
+
 ## Check publisher retirements before restoring
 
 A backup can pass all database checks and still predate the decision to stop

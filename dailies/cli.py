@@ -59,7 +59,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
-    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
@@ -473,6 +473,8 @@ Start here
         "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
     )
     checkpoint.add_argument("--json", action="store_true")
+    grants = sub.add_parser("grant-checkpoint", help="Print a recovery digest for local team stream grants")
+    grants.add_argument("--json", action="store_true")
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
     )
@@ -1309,11 +1311,13 @@ def main(args):
             imported=opts["import_day"],
             details=opts["breakdown"],
         )
-    if action == "retirement-checkpoint":
+    if action in ("retirement-checkpoint", "grant-checkpoint"):
         from . import team_checkpoints
 
         with closing(Store(path, read_only=True, existing=True).db) as db:
             db.execute("BEGIN")
+            if action == "grant-checkpoint":
+                return policy_cli.show(team_checkpoints.grant_checkpoint(db), as_json)
             return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals

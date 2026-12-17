@@ -830,6 +830,8 @@ A token helps check your selection. It does not grant permissions.
 
 **Before resuming**, preserve any required evidence. The next higher
 authorized grant applied through `team-send` replaces this stream's queue.
+After confirming a suspension, save a [grant checkpoint](recovery.md#check-stream-grants-before-restoring)
+independently and take a fresh backup on each updated workspace.
 A restored backup may predate the suspension. Keep sharing paused while
 you verify the latest membership and reconcile the restored state. If
 the previous grant is unavailable, keep the publisher paused and recover

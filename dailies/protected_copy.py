@@ -32,6 +32,7 @@ def copy(
     retirement_checkpoint,
     retirement_records,
     backup_id,
+    grant_checkpoint,
 ):
     source_file, key = vault.material(source, False, ".snapshot" if restore else ".cipher")
     if backup_id is not None and backup_id != source_file.stem:
@@ -56,7 +57,13 @@ def copy(
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("DETACH DATABASE original")
     published_id = finish(
-        destination, expected, restore, withdrawal_checkpoint, retirement_checkpoint, retirement_records
+        destination,
+        expected,
+        restore,
+        withdrawal_checkpoint,
+        retirement_checkpoint,
+        retirement_records,
+        grant_checkpoint=grant_checkpoint,
     )
     return source_file.stem if restore else published_id
 
@@ -68,6 +75,8 @@ def finish(
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
+    *,
+    grant_checkpoint=None,
 ):
     store = Store(destination, _staged=True)
     with closing(store.db) as db:
@@ -83,6 +92,7 @@ def finish(
             withdrawal_checkpoint,
             retirement_checkpoint,
             retirement_records,
+            grant_checkpoint=grant_checkpoint,
         )
     with closing(Store(destination, _staged=True).db) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], vault.LOCKED)
@@ -109,6 +119,7 @@ def transfer(
     retirement_records=None,
     *,
     backup_id=None,
+    grant_checkpoint=None,
 ):
     require(
         vault.selected(source)
@@ -132,6 +143,7 @@ def transfer(
             retirement_checkpoint,
             retirement_records,
             backup_id,
+            grant_checkpoint,
         )
     except _WrongBackup:
         raise Error(
@@ -139,7 +151,7 @@ def transfer(
         ) from None
     except Exception:
         raise Error(
-            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts, publisher retirements and space."
+            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts, publisher retirements, stream grants and space."
         ) from None
     return {
         "file": str(destination),
