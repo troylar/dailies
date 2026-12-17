@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev65 · Preview
+
+**Keep old backups from restoring access** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill rejects a revoked sender after an older database is restored. It requires a separate current recovery record. Team file receipt stays disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev64 · Preview
 
 **Check who can send a file** · 2026-12-17

@@ -213,12 +213,21 @@ def check(reader, revision, incomplete=False):
     assert board["totals"] == dict(total=1, done=revision - 1, blocked=0, disputed=0)
 
 
-def interrupt_hold(path, key, scope, revision, body, grant, signature):
-    """Stop between insertion and commit, using a disposable test database."""
-    with closing(sqlite3.connect(path)) as db:
-        db.create_function("stop_here", 0, lambda: os._exit(53))
-        db.execute("""CREATE TEMP TRIGGER stop_hold AFTER INSERT ON held
-            BEGIN SELECT stop_here(); END""")
+def interrupt_hold(path, record, key, scope, revision, body, grant, signature, split):
+    """Stop before either commit, then between witness and primary commit."""
+
+    def interrupt(code, operation, *_):
+        if code == sqlite3.SQLITE_TRANSACTION and operation == "COMMIT":
+            os._exit(54)
+        return sqlite3.SQLITE_OK
+
+    with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+        if split:
+            db.set_authorizer(interrupt)
+        else:
+            db.create_function("stop_here", 0, lambda: os._exit(53))
+            db.execute("""CREATE TEMP TRIGGER stop_hold AFTER INSERT ON held
+                BEGIN SELECT stop_here(); END""")
         quarantine.hold(
             db,
             key,
@@ -227,6 +236,7 @@ def interrupt_hold(path, key, scope, revision, body, grant, signature):
             hashlib.sha256(body).digest(),
             body,
             grant=grant,
+            witness=witness,
             signature=signature,
             max_bytes=1048576,
             byte_budget=10485760,
@@ -243,23 +253,48 @@ def check_quarantine(reports):
     pin = issuer.public_key().public_bytes_raw()
     grant = file_grants.Grant(1, 4102444800, sender.public_key().public_bytes_raw())
     key, scope = os.urandom(32), os.urandom(32)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as separate:
+        record = Path(separate) / "record.db"
         root = Path(tmp)
         path = root / "held.db"
         local = root / "Local edits.txt"
         local.write_bytes(b"preserve")
-        with closing(sqlite3.connect(path)) as db:
-            quarantine.initialize(db, key, scope, pin)
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+            quarantine.initialize(db, key, scope, pin, witness=witness)
             signed = issuer.sign(grant.message(scope), file_grants.GRANT)
-            assert quarantine.authorize(db, key, scope, pin, grant, signed)
+            assert quarantine.authorize(db, key, scope, pin, grant, signed, witness=witness)
         payloads = [b"synthetic marker: Local edits.txt"] + reports
         pins = [(os.urandom(32), hashlib.sha256(body).digest()) for body in payloads]
         signatures = [
             sender.sign(grant.revision(scope, rev, digest), file_grants.REVISION) for rev, digest in pins
         ]
-        check_exit(interrupt_hold, (path, key, scope, pins[0][0], payloads[0], grant, signatures[0]), 53)
-        with closing(sqlite3.connect(path)) as db:
+        for split in (False, True):
+            check_exit(
+                interrupt_hold,
+                (path, record, key, scope, pins[0][0], payloads[0], grant, signatures[0], split),
+                54 if split else 53,
+            )
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
             assert db.execute("SELECT count(*) FROM held").fetchone() == (0,)
+            # The independent record reserved the interrupted revision.
+            try:
+                quarantine.hold(
+                    db,
+                    key,
+                    scope,
+                    *pins[1],
+                    payloads[1],
+                    grant=grant,
+                    witness=witness,
+                    signature=signatures[1],
+                    max_bytes=1048576,
+                    byte_budget=10485760,
+                    slots=10,
+                )
+            except Error as exc:
+                assert str(exc) == quarantine.RECOVERY
+            else:
+                raise AssertionError("Accepted unrelated work before recovering the split commit")
             for (rev, digest), body, signature in zip(pins, payloads, signatures, strict=True):
                 for expected in (True, False):
                     assert (
@@ -271,6 +306,7 @@ def check_quarantine(reports):
                             digest,
                             body,
                             grant=grant,
+                            witness=witness,
                             signature=signature,
                             max_bytes=1048576,
                             byte_budget=10485760,
@@ -278,11 +314,13 @@ def check_quarantine(reports):
                         )
                         is expected
                     )
-        with closing(sqlite3.connect(path)) as db:
-            revoked = file_grants.Grant(2, 0, None)
-            decision = issuer.sign(revoked.message(scope), file_grants.GRANT)
-            assert quarantine.authorize(db, key, scope, pin, revoked, decision)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+            with closing(sqlite3.connect(":memory:")) as old:
+                db.backup(old)
+                revoked = file_grants.Grant(2, 0, None)
+                decision = issuer.sign(revoked.message(scope), file_grants.GRANT)
+                assert quarantine.authorize(db, key, scope, pin, revoked, decision, witness=witness)
+                old.backup(db)
             try:
                 quarantine.hold(
                     db,
@@ -291,6 +329,28 @@ def check_quarantine(reports):
                     *pins[0],
                     payloads[0],
                     grant=grant,
+                    witness=witness,
+                    signature=signatures[0],
+                    max_bytes=1048576,
+                    byte_budget=10485760,
+                    slots=10,
+                )
+            except Error as exc:
+                assert str(exc) == quarantine.RECOVERY
+            else:
+                raise AssertionError("Restored a revoked permission")
+            print("Verified split-commit repair and refusal of a pre-revocation backup")
+            assert quarantine.authorize(db, key, scope, pin, revoked, decision, witness=witness)
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+            try:
+                quarantine.hold(
+                    db,
+                    key,
+                    scope,
+                    *pins[0],
+                    payloads[0],
+                    grant=grant,
+                    witness=witness,
                     signature=signatures[0],
                     max_bytes=1048576,
                     byte_budget=10485760,

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Quarantine recovery": ("Restore a holding database", "pilot.md#team-file-isolation"),
         "Sender permissions": ("Check sender permissions", "pilot.md#team-file-isolation"),
         "File quarantine": ("Check isolation limits", "pilot.md#team-file-isolation"),
         "Prepared grants": ("Suspend before sending", "team-dashboard.md#before-the-first-send"),

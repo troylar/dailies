@@ -92,6 +92,9 @@ to exercise admission. It stops a child process after insertion and
 before commit, checks that no partial row survived, retries, verifies
 every revision after reopening and checks that a nearby edit is intact.
 It then revokes the sender, reopens the store and rejects a delayed duplicate.
+It also restores a pre-revocation backup and checks that access stays revoked.
+A separate crash drill stops between the two database commits and verifies
+that a retry repairs only the original revision.
 Run `python -m unittest tests.test_quarantine` with the `encrypted-team` extra
 for the storage and permission checks.
 
@@ -108,8 +111,18 @@ for the storage and permission checks.
 The synthetic keys demonstrate local authorization, not human identity.
 The caller must bind a unique scope to the intended workspace and recipient.
 An offline machine cannot know about a revocation until it receives the
-decision. The store cannot detect replacement of the entire database with
-an older copy. Before enabling receipt, independently verify identity and
+decision.
+
+**Recovery in the offline drill** requires a second trusted local SQLite
+file outside the holding database backup set. It commits the encrypted
+permission decision and revision digests first. After restoring the holding
+database, replay the current signed decision or a newer one. Missing revisions
+block new work until an authorized sender supplies identical copies. If the
+record is missing or its freshness is uncertain, stop. Restoring both files
+together can silently undo revocation. There is no automatic recovery.
+Stores created before this preview allow verification only.
+
+Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision
 and destination. No viewer or export path connects to the holding area.

@@ -25,12 +25,15 @@ class Quarantine(unittest.TestCase):
         self.key, self.scope, self.rev = (os.urandom(32) for _ in range(3))
         self.body = b"opaque local fixture: example.txt"
         self.digest = hashlib.sha256(self.body).digest()
-        self.limits = dict(max_bytes=128, byte_budget=2 * len(self.body), slots=2)
+        custody = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.record = custody / "record.db"
+        self.witness = self.enterContext(closing(sqlite3.connect(self.record)))
+        self.limits = dict(witness=self.witness, max_bytes=128, byte_budget=2 * len(self.body), slots=2)
         self.issuer = mldsa.MLDSA65PrivateKey.generate()
         self.sender = mldsa.MLDSA65PrivateKey.generate()
         self.pin = self.issuer.public_key().public_bytes_raw()
         self.grant = grants.Grant(1, 4102444800, self.sender.public_key().public_bytes_raw())
-        q.initialize(self.db, self.key, self.scope, self.pin)
+        q.initialize(self.db, self.key, self.scope, self.pin, witness=self.witness)
         self.assertTrue(self.apply(self.grant))
 
     def apply(self, grant, issuer=None):
@@ -42,6 +45,7 @@ class Quarantine(unittest.TestCase):
             signer.public_key().public_bytes_raw(),
             grant,
             signer.sign(grant.message(self.scope), grants.GRANT),
+            witness=self.witness,
         )
 
     def proof(self, rev, digest):
@@ -108,7 +112,7 @@ class Quarantine(unittest.TestCase):
 
     def test_fail_closed(self):
         with self.assertRaises(Error):
-            q.initialize(self.db, self.key, self.scope, self.pin)
+            q.initialize(self.db, self.key, self.scope, self.pin, witness=self.witness)
         self.db.execute("BEGIN")
         with self.assertRaises(Error):
             self.stage()
@@ -140,7 +144,10 @@ class Quarantine(unittest.TestCase):
         barrier = Barrier(2)
 
         def write(rev):
-            with closing(sqlite3.connect(self.path)) as db:
+            with (
+                closing(sqlite3.connect(self.path)) as db,
+                closing(sqlite3.connect(self.record)) as witness,
+            ):
                 barrier.wait(timeout=10)
                 try:
                     return q.hold(
@@ -151,7 +158,7 @@ class Quarantine(unittest.TestCase):
                         self.digest,
                         self.body,
                         **self.proof(rev, self.digest),
-                        **(self.limits | dict(slots=1)),
+                        **(self.limits | dict(slots=1, witness=witness)),
                     )
                 except Error as error:
                     self.assertIn("limit", str(error))
@@ -213,7 +220,9 @@ class Quarantine(unittest.TestCase):
             self.issuer.sign(revoked.message(os.urandom(32)), grants.GRANT),
         ]:
             with self.assertRaises(Error):
-                q.authorize(self.db, self.key, self.scope, self.pin, revoked, signature)
+                q.authorize(
+                    self.db, self.key, self.scope, self.pin, revoked, signature, witness=self.witness
+                )
         with patch("dailies.team_notices._provider", side_effect=ImportError), self.assertRaises(Error):
             self.stage()
         self.assertTrue(self.stage())
@@ -270,8 +279,11 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
 
     def test_unconfigured_store_and_revoked_sender(self):
-        with closing(sqlite3.connect(":memory:")) as db:
-            q.initialize(db, self.key, self.scope, self.pin)
+        with (
+            closing(sqlite3.connect(":memory:")) as db,
+            closing(sqlite3.connect(self.record.with_name("empty.db"))) as witness,
+        ):
+            q.initialize(db, self.key, self.scope, self.pin, witness=witness)
             with self.assertRaises(Error):
                 q.hold(
                     db,
@@ -281,7 +293,7 @@ class Quarantine(unittest.TestCase):
                     self.digest,
                     self.body,
                     **self.proof(self.rev, self.digest),
-                    **self.limits,
+                    **(self.limits | dict(witness=witness)),
                 )
             self.assertEqual(db.execute("SELECT count(*) FROM held").fetchone(), (0,))
         revoked = grants.Grant(2, 0, None)
@@ -310,3 +322,88 @@ class Quarantine(unittest.TestCase):
         self.assertFalse(self.apply(revoked))
         with self.assertRaises(Error):
             self.stage()
+
+    def snapshot(self):
+        copy = self.enterContext(closing(sqlite3.connect(":memory:")))
+        self.db.backup(copy)
+        return copy
+
+    def test_restore_before_revocation(self):
+        self.assertTrue(self.stage())
+        old = self.snapshot()
+        revoked = grants.Grant(2, 0, None)
+        self.assertTrue(self.apply(revoked))
+        old.backup(self.db)
+        for rev in (self.rev, os.urandom(32)):
+            with self.assertRaisesRegex(Error, "recovery"):
+                self.stage(rev)
+        with self.assertRaisesRegex(Error, "Stale"):
+            self.apply(self.grant)
+        self.assertTrue(self.apply(revoked))
+        self.assertFalse(self.apply(revoked))
+        with self.assertRaisesRegex(Error, "authorization"):
+            self.stage()
+        q.verify(self.db, self.key, self.scope, self.rev, self.digest)
+
+    def test_missing_history(self):
+        old = self.snapshot()
+        other = os.urandom(32)
+        self.stage()
+        self.stage(other)
+        old.backup(self.db)
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.stage(os.urandom(32))
+        with self.assertRaisesRegex(Error, "Cannot verify"):
+            self.stage(body=b"changed after restore")
+        self.assertTrue(self.stage(other))
+        self.assertTrue(self.stage())
+        self.assertFalse(self.stage())
+        self.assertNotIn(self.digest, self.record.read_bytes())
+
+    def test_wrong_or_missing_witness(self):
+        with closing(sqlite3.connect(self.record.with_name("missing.db"))) as missing:
+            for invalid in (self.db, missing):
+                with self.assertRaisesRegex(Error, "recovery"):
+                    self.stage(witness=invalid)
+            with closing(sqlite3.connect(":memory:")) as other:
+                q.initialize(other, self.key, self.scope, self.pin, witness=missing)
+            with self.assertRaisesRegex(Error, "recovery"):
+                self.stage(witness=missing)
+        with self.witness:
+            self.witness.execute("DELETE FROM recovery")
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.stage()
+
+    def test_recovery_commit_failure(self):
+        self.witness.execute("""CREATE TRIGGER stop AFTER UPDATE ON recovery
+            BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.stage()
+        self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+        self.witness.execute("DROP TRIGGER stop")
+        self.assertTrue(self.stage())
+
+    def test_split_commit(self):
+        # Deny just the primary COMMIT. The independent record has already committed.
+        def interrupt(code, action, *_):
+            if code == sqlite3.SQLITE_TRANSACTION and action == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        self.db.set_authorizer(interrupt)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.stage()
+        self.db.set_authorizer(None)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM held").fetchone(), (0,))
+        with self.assertRaises(Error):
+            self.stage(body=b"other")
+        self.assertTrue(self.stage())
+        revoked = grants.Grant(2, 0, None)
+        self.db.set_authorizer(interrupt)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.apply(revoked)
+        self.db.set_authorizer(None)
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.stage()
+        self.assertTrue(self.apply(revoked))
+        self.assertFalse(self.apply(revoked))

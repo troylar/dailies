@@ -21,6 +21,11 @@ from .tracker import Error, require
 DOMAIN = b"dailies.quarantine.v1\x00"
 MAX_BYTES = BOUNDS["max_file_mib"][1] * MIB
 OVERHEAD = 12 + 16  # nonce and authentication tag
+DECISION_SIZE = 104  # issuer, epoch, decision digest, random store identifier
+MAX_SLOTS = BOUNDS["max_revisions"][1]
+RECOVERY = (
+    "Cannot verify quarantine recovery record. Check independent custody and restore the latest copy."
+)
 INVALID = "Cannot verify quarantine. Check the local store, key and revision."
 
 
@@ -53,33 +58,90 @@ def _open(key: bytes, context: bytes, sealed: bytes) -> bytes:
         raise Error(INVALID) from None
 
 
-def initialize(db: sqlite3.Connection, key: bytes, scope: bytes, authority: bytes) -> None:
-    """Provision once in an empty database. Never initialize on a failed read."""
+@contextmanager
+def _paired(db: sqlite3.Connection, witness: sqlite3.Connection) -> Iterator[None]:
+    """The independent witness commits first. Exact retries can finish a split commit."""
+    main = db.execute("PRAGMA database_list").fetchone()[2]
+    other = witness.execute("PRAGMA database_list").fetchone()[2]
+    require(
+        bool(other)
+        and (not main or not os.path.samefile(main, other))
+        and witness.execute("PRAGMA main.synchronous").fetchone()[0] >= 2
+        and witness.execute("PRAGMA main.journal_mode").fetchone()[0] not in ("off", "memory"),
+        RECOVERY,
+    )
+    with _transaction(db, True), _transaction(witness, True):
+        yield
+
+
+def initialize(
+    db: sqlite3.Connection, key: bytes, scope: bytes, authority: bytes, *, witness: sqlite3.Connection
+) -> None:
+    """Provision two empty, independently retained databases. Never enroll a restored copy."""
     _identity(key)
     _identity(scope)
-    initial = grants.fingerprint(authority) + bytes(40)
-    with _transaction(db, True):
-        require(
-            not db.execute("SELECT 1 FROM main.sqlite_schema LIMIT 1").fetchone(),
-            "Choose an empty quarantine database.",
-        )
+    initial = grants.fingerprint(authority) + bytes(40) + os.urandom(32)
+    with _paired(db, witness):
+        for store in (db, witness):
+            require(
+                not store.execute("SELECT 1 FROM main.sqlite_schema LIMIT 1").fetchone(),
+                "Choose empty, independent quarantine and recovery databases.",
+            )
         db.execute("CREATE TABLE main.custodian(proof BLOB NOT NULL)")
         db.execute("INSERT INTO main.custodian VALUES (?)", (_seal(key, scope, initial),))
         db.execute("""CREATE TABLE main.held(
             revision BLOB PRIMARY KEY, sealed BLOB NOT NULL
         ) WITHOUT ROWID""")
+        witness.execute("CREATE TABLE main.recovery(proof BLOB NOT NULL)")
+        witness.execute("INSERT INTO main.recovery VALUES (?)", (_seal(key, b"recovery" + scope, initial),))
 
 
 def _decision(db: sqlite3.Connection, key: bytes, scope: bytes) -> bytes:
-    """Read the encrypted authority fingerprint, 8-byte epoch and grant digest."""
+    """Older records can be verified but never used to authorize a write."""
     _identity(key)
     _identity(scope)
-    proof = db.execute("SELECT substr(proof,1,?) FROM main.custodian LIMIT 2", (OVERHEAD + 73,)).fetchall()
+    proof = db.execute(
+        "SELECT substr(proof,1,?) FROM main.custodian LIMIT 2", (OVERHEAD + DECISION_SIZE + 1,)
+    ).fetchall()
     require(len(proof) == 1, INVALID)
     state = _open(key, scope, proof[0][0])
-    # The earlier offline test store had an empty proof. It is verify-only.
-    require(len(state) in (0, 72), INVALID)
+    require(len(state) in (0, 72, DECISION_SIZE), INVALID)
     return state
+
+
+def _read_pair(
+    db: sqlite3.Connection, witness: sqlite3.Connection, key: bytes, scope: bytes
+) -> tuple[bytes, bytes, dict[bytes, bytes]]:
+    local = _decision(db, key, scope)
+    require(len(local) == DECISION_SIZE, RECOVERY)
+    limit = OVERHEAD + DECISION_SIZE + 64 * MAX_SLOTS
+    require(
+        witness.execute(
+            "SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='recovery'"
+        ).fetchone(),
+        RECOVERY,
+    )
+    rows = witness.execute("SELECT substr(proof,1,?) FROM main.recovery LIMIT 2", (limit + 1,)).fetchall()
+    require(len(rows) == 1 and type(rows[0][0]) is bytes and len(rows[0][0]) <= limit, RECOVERY)
+    state = _open(key, b"recovery" + scope, rows[0][0])
+    current = state[:DECISION_SIZE]
+    require(
+        local[72:] == current[72:]
+        and local[:32] == current[:32]
+        and (local == current or local[32:40] < current[32:40]),
+        RECOVERY,
+    )
+    # At most 200 fixed-width pairs of revision IDs and content digests.
+    pins = {state[i : i + 32]: state[i + 32 : i + 64] for i in range(DECISION_SIZE, len(state), 64)}
+    require(len(state) == DECISION_SIZE + 64 * len(pins), RECOVERY)
+    return local, current, pins
+
+
+def _save(
+    witness: sqlite3.Connection, key: bytes, scope: bytes, decision: bytes, pins: dict[bytes, bytes]
+) -> None:
+    state = decision + b"".join(rev + digest for rev, digest in pins.items())
+    witness.execute("UPDATE main.recovery SET proof=?", (_seal(key, b"recovery" + scope, state),))
 
 
 def authorize(
@@ -89,19 +151,23 @@ def authorize(
     authority: bytes,
     grant: grants.Grant,
     signature: bytes,
+    *,
+    witness: sqlite3.Connection,
 ) -> bool:
     """Apply a signed decision under the same writer lock as admission."""
     message = grant.message(scope)
     grants.verify(authority, signature, message, grants.GRANT)
     require(grant.sender != authority, grants.INVALID)
     issuer = grants.fingerprint(authority)
-    updated = issuer + grant.epoch.to_bytes(8, "big") + grant.pin(scope)
-    with _transaction(db, True):
-        current = _decision(db, key, scope)
+    with _paired(db, witness):
+        local, current, pins = _read_pair(db, witness, key, scope)
         require(current[:32] == issuer, grants.INVALID)
-        if current == updated:
+        updated = issuer + grant.epoch.to_bytes(8, "big") + grant.pin(scope) + current[72:]
+        if updated != current:
+            require(grant.epoch > int.from_bytes(current[32:40], "big"), "Stale or conflicting file grant.")
+            _save(witness, key, scope, updated, pins)
+        elif local == current:
             return False
-        require(grant.epoch > int.from_bytes(current[32:40], "big"), "Stale or conflicting file grant.")
         db.execute("UPDATE main.custodian SET proof=?", (_seal(key, scope, updated),))
     return True
 
@@ -137,6 +203,7 @@ def hold(
     *,
     grant: grants.Grant,
     signature: bytes,
+    witness: sqlite3.Connection,
     max_bytes: int,
     byte_budget: int,
     slots: int,
@@ -145,7 +212,7 @@ def hold(
     require(
         all(type(x) is int and x > 0 for x in (max_bytes, byte_budget, slots))
         and max_bytes <= MAX_BYTES
-        and slots <= BOUNDS["max_revisions"][1],
+        and slots <= MAX_SLOTS,
         "Choose valid local quarantine limits.",
     )
     require(
@@ -154,11 +221,24 @@ def hold(
     )
     require(grant.sender is not None, grants.INVALID)
     grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
-    with _transaction(db, True):
-        current = _decision(db, key, scope)
-        require(current[40:] == grant.pin(scope) and time.time() < grant.expires, grants.INVALID)
+    with _paired(db, witness):
+        local, current, pins = _read_pair(db, witness, key, scope)
+        require(local == current, RECOVERY)
+        require(current[40:72] == grant.pin(scope) and time.time() < grant.expires, grants.INVALID)
+        existing = {
+            row[0]
+            for row in db.execute(
+                "SELECT CASE WHEN typeof(revision)='blob' AND length(revision)=32 THEN revision END FROM main.held LIMIT ?",
+                (MAX_SLOTS + 1,),
+            )
+        }
+        require(existing <= pins.keys(), RECOVERY)
+        if revision in pins:
+            require(pins[revision] == digest, INVALID)
         if _lookup(db, key, scope, revision, digest):
             return False
+        # After restore allow exact repair of missing revisions before new work.
+        require(revision in pins or existing == pins.keys(), RECOVERY)
         count, used, malformed = db.execute(
             """SELECT count(*),coalesce(sum(length(sealed)),0),
                max(typeof(sealed) != 'blob' OR length(sealed) <= ? OR length(sealed) > ?)
@@ -170,6 +250,9 @@ def hold(
             count < slots and used - count * OVERHEAD + len(body) <= byte_budget,
             "Quarantine limit reached.",
         )
+        if revision not in pins:
+            pins[revision] = digest
+            _save(witness, key, scope, current, pins)
         db.execute("INSERT INTO main.held VALUES (?,?)", (revision, _seal(key, scope + revision, body)))
         require(time.time() < grant.expires, grants.INVALID)
     return True
