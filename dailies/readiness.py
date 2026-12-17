@@ -7,7 +7,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from . import vault
 from .storage import SCHEMA_VERSION
+from .tracker import Error, require
 
 
 def inventory(file):
@@ -81,8 +83,77 @@ def inspect(path):
     return report
 
 
-def show(path, as_json):
-    report = inspect(path)
+def check_archive(path, backup_id, *, grant_checkpoint=None):
+    """Verify only the selected offline archive. Never attempt a restore."""
+    root = Path(path).expanduser()
+    require(
+        root.is_absolute() and vault.archive(root) and not root.is_symlink(),
+        "Select an absolute offline .backup.vault directory with DAILIES_DB.",
+    )
+    failure = "Protected backup check failed. Verify the saved ID, OS key, schema and offline archive. Keep the original."
+    if grant_checkpoint is not None:
+        failure += " Verify the independent grant checkpoint before retrying."
+    try:
+        (file,) = root.glob("*.snapshot")
+        require(file.stem == backup_id and not file.is_symlink(), failure)
+        before, sides = inventory(file)
+        require(not sides, failure)
+        with closing(
+            vault.connect(
+                root,
+                read_only=True,
+                timeout=0,
+                create=False,
+                schema=SCHEMA_VERSION,
+                suffix=".snapshot",
+                offline_id=backup_id,
+            )
+        ) as db:
+            db.execute("BEGIN")
+            require(not db.execute("PRAGMA cipher_integrity_check").fetchall(), failure)
+            require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], failure)
+            names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            require({"events", "summaries", "metadata"} <= names, failure)
+            if grant_checkpoint is not None:
+                from .team_checkpoints import grant_checkpoint as current_grants
+
+                require(current_grants(db)["checkpoint"] == grant_checkpoint, failure)
+        after, current = inventory(file)
+        require(
+            not current
+            and os.path.samestat(before, after)
+            and (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            == (after.st_size, after.st_mtime_ns, after.st_ctime_ns),
+            failure,
+        )
+    except Exception:
+        # Never include provider exceptions, file names or stored values in output.
+        raise Error(failure) from None
+    result = dict(
+        ready=False,
+        protected=True,
+        backup_id_matches=True,
+        schema=SCHEMA_VERSION,
+        supported_schema=SCHEMA_VERSION,
+        integrity="Protected backup ID matched · SQLite and SQLCipher integrity passed",
+        blockers=["Local inspection only. Restore and independent recovery remain unverified."],
+    )
+    if grant_checkpoint is not None:
+        result["grant_checkpoint_matches"] = True
+        result["integrity"] += " · Stream grant checkpoint matched"
+    return result
+
+
+def show(path, as_json, *, backup_id=None, grant_checkpoint=None):
+    require(
+        grant_checkpoint is None or backup_id is not None,
+        "Supply --backup-id with --grant-checkpoint for an offline protected backup.",
+    )
+    report = (
+        inspect(path)
+        if backup_id is None
+        else check_archive(path, backup_id, grant_checkpoint=grant_checkpoint)
+    )
     if as_json:
         print(json.dumps(report))
         return

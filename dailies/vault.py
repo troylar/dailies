@@ -74,13 +74,19 @@ def archive(path):
     return str(path).lower().endswith(".backup.vault")
 
 
-def connect(path, *, read_only, timeout, create, schema, suffix=".cipher"):
+def connect(path, *, read_only, timeout, create, schema, suffix=".cipher", offline_id=None):
     root = Path(path).expanduser()
     db = None
     try:
         driver = importlib.import_module("sqlcipher3")
+        if offline_id is not None:
+            require(read_only and not create and suffix == ".snapshot" and archive(root), LOCKED)
         file, key = material(root, create, suffix)
         uri = file.absolute().as_uri() + ("?mode=ro" if read_only else "?mode=rw")
+        if offline_id is not None:
+            require(file.stem == offline_id, LOCKED)
+            # Only for a stopped snapshot with sidecars excluded by the caller.
+            uri += "&immutable=1"
         db = driver.connect(uri, uri=True, timeout=timeout)
         db.set_key(("x'" + key + "'").encode("ascii"))
         db.execute("PRAGMA temp_store=MEMORY")

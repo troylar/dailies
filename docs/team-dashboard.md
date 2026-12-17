@@ -553,6 +553,72 @@ the receiver with `team-receive` and that grant. Other devices learn of the
 withdrawal only when updated. Treat queued copies, backups and previously
 decrypted material under your retention policy. Withdrawal cannot recall them.
 
+### Pick up remaining work
+
+On a protected receiver, open the latest accepted plan for one issue. Use the dedicated plan grant and local recipient key from the receiving steps above. This CLI view reads a snapshot. It imports nothing and sends no acknowledgment.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key
+```
+
+Suppose the previous shift finished building a receipt. You will see the receipt group and its open payment test. The completed build step drops out. A requirement scoped to both tasks now lists just the test.
+
+```text
+1 left · 1/2 tasks done · Delivery unknown
+Group #1 · Receipt delivery
+To do
+  #3 · Verify payment · Test · Under #1
+Check requirements · Resolution unknown
+Requires dailies:payment · #3
+```
+
+Review failed and waiting work first, then active, suspended and to-do tasks. This order does not establish priority or permission to start. Confirm active work with its owner. A whole-issue requirement remains visible even after all tasks finish. Check its resolution separately. Use `team-plan show` to see completed tasks and the original dependency scope.
+
+**Did the sender confirm a plan pin?** Supply that independently agreed value to check the exact snapshot. Do not copy it from the plan you are trying to verify.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key \
+  --expect-pin "${AGREED_PIN:?Supply the agreed plan pin}" --json
+```
+
+On mismatch, stop and confirm the current plan. Never retry without the required pin. Compare revisions below if the sender changed the plan. A match alone cannot establish that the publisher has sent every later change.
+
+For automation, require a successful exit, schema `dailies.team-plan-pickup.v1` and status `received`. Require `pin_checked: true` when checking a pin. A gap, conflict or suspended stream withholds details. Never interpret missing items as completion. Read `epoch`, `position` and the issue update time `at` in Unix seconds. The `items` list contains only remaining leaves. Follow parent IDs through `groups` and check `requirements` once per reference. Empty task IDs mean the whole issue. A zero `total` means no planned tasks. Zero `remaining` with a positive total means all planned tasks finished. Delivery remains unknown in both cases. Treat received names and references as untrusted text.
+
+#### Check for an update still on the other computer
+
+Suppose your vault shows batch 4 as current, but a teammate has queued
+batch 5. Before starting a shift, ask them to run
+`dailies team-compare publisher --grant plan.yaml` and share the fresh
+`dc1-p-` code through an approved private channel. On the receiver, use
+the code for this handoff. Keep comparison codes out of shared logs,
+screenshots and shell history. Command arguments can be visible locally.
+
+```sh
+dailies team-plan pickup --grant plan.yaml --recipient-key reader.key \
+  --expect-stream "${PUBLISHER_CODE:?Supply a fresh publisher code}" \
+  --expect-pin "${AGREED_PIN:?Supply the agreed plan pin}" --json
+```
+
+Each check is optional and independent. The stream check compares the
+recorded grant, position and chain digest in the same read transaction
+as the returned plan. The pin checks the agreed plan content. When using
+both, require `received`, `stream_checked: true` and `pin_checked: true`.
+Without a stream check, the response omits `stream_checked`.
+
+- **Behind** means your vault lacks an update. Check delivery, receive
+  the missing batch, then ask for a fresh code and try again.
+- **Ahead** means your vault has more positions. Confirm the sender's
+  workspace before proceeding. A shared prefix is insufficient.
+- **Different** or **wrong-grant** requires review of both histories
+  or the selected grant. Preserve both copies.
+- An empty, suspended, retired or disputed stream or a gap still
+  withholds work. Never retry by removing a required check.
+
+A match applies to the supplied code. It cannot identify the sender,
+discover changes after code generation, confirm ownership or prove
+delivery to another device.
+
 ### Compare received plans
 
 When you take over a shift, choose the encrypted batch you reviewed last
@@ -798,6 +864,8 @@ A token helps check your selection. It does not grant permissions.
 
 **Before resuming**, preserve any required evidence. The next higher
 authorized grant applied through `team-send` replaces this stream's queue.
+After confirming a suspension, save a [grant checkpoint](recovery.md#check-stream-grants-before-restoring)
+independently and take a fresh backup on each updated workspace.
 A restored backup may predate the suspension. Keep sharing paused while
 you verify the latest membership and reconcile the restored state. If
 the previous grant is unavailable, keep the publisher paused and recover
@@ -1207,6 +1275,17 @@ about the change. Once the receiver records a higher disabled epoch, neither
 fresh work nor a replay from the old grant advances that receiver.
 
 ### Read the scan result
+
+If a sync client delivers position 2 before position 1 finishes downloading,
+the receiver skips the incomplete file and keeps the plan unavailable. Let
+the download finish and scan again. Both positions can then advance together.
+A third file containing a copy of position 1 adds to Verified without moving
+the cursor again.
+
+Dailies reads and counts every file toward the scan limits. Within one scan
+it verifies identical encrypted bytes once, even across selected folders.
+Each new scan starts fresh. A different file at the same position still
+undergoes verification and can raise a dispute.
 
 | Receipt field | How to use it |
 | --- | --- |

@@ -15,6 +15,24 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Publisher history": (
+            "Check the publisher history",
+            "team-dashboard.md#check-for-an-update-still-on-the-other-computer",
+        ),
+        "Folder replay": ("Read the scan result", "team-dashboard.md#read-the-scan-result"),
+        "Offline grant check": ("Inspect grant decisions", "recovery.md#check-an-offline-archive"),
+        "Stream recovery": ("Check stream grants", "recovery.md#check-stream-grants-before-restoring"),
+        "Local pickup": ("Review local handoffs", "web.md#local-handoff-drafts"),
+        "Shift pickup": ("Pick up remaining work", "team-dashboard.md#pick-up-remaining-work"),
+        "Backup inspection": ("Check an offline archive", "recovery.md#check-an-offline-archive"),
+        "Delivery evidence": ("Check issue delivery", "milestones.md#check-issue-delivery"),
+        "Milestone focus": ("Keep your place in a milestone", "milestones.md#catch-up-on-a-release"),
+        "Protected backup ID": (
+            "Confirm the backup before restoring",
+            "recovery.md#confirm-a-protected-backup",
+        ),
+        "Release delivery": ("Check issue delivery", "milestones.md#check-issue-delivery"),
+        "Subscription breakdown": ("Find remaining work", "hooks.md#find-remaining-work"),
         "Archive sequences": ("Locate missing submissions", "pilot.md#locate-missing-submissions"),
         "Portfolio comparison": (
             "Compare a plan in Portfolio",

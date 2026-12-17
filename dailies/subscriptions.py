@@ -13,11 +13,12 @@ PREFIX = "subscription.v1:"
 SCHEMA = "dailies.subscription.v1"
 COUNTS = "dailies.subscription-counts.v1"
 ROLLUP = "dailies.subscription-rollup.v1"
+BREAKDOWN = "dailies.subscription-breakdown.v1"
 AUDIENCE_PREFIX = "subscription.audience.v1:"
 DIRECTORY = "dailies.subscription-audiences.v1"
 REVOCATIONS = "dailies.subscription-revocations.v1"
 GROUP_LIMIT = 50
-INSPECT = ("audiences", "list", "status", "counts", "rollup")
+INSPECT = ("audiences", "list", "status", "counts", "rollup", "breakdown")
 PAGE = 250
 
 
@@ -33,13 +34,14 @@ def register(sub, clean):
         ("status", "Inspect scope and last acknowledgment"),
         ("counts", "Read current task counts for one approved issue without advancing the page"),
         ("rollup", "Combine task counts across approved subscriptions in one snapshot"),
+        ("breakdown", "Show task counts per issue by input position, counting each issue once"),
         ("read", "Read the next page or repeat the pending page"),
         ("ack", "Acknowledge a page after processing it"),
         ("revoke-many", "Permanently stop selected subscriptions in one labelled group"),
         ("revoke", "Permanently close this subscription"),
     ):
         p = ops.add_parser(op, help=label, description=label)
-        if op == "rollup":
+        if op in ("rollup", "breakdown"):
             p.add_argument("names", nargs="+", type=clean, help="1–25 subscriptions with count permission")
         elif op == "revoke-many":
             p.add_argument("names", nargs="+", type=clean, help="1–50 distinct subscription names")
@@ -236,7 +238,7 @@ def revision(db, project: str, feature: str) -> int | None:
     return row[0] if row else None
 
 
-def task_counts(db, project: str, feature: str) -> dict:
+def task_counts(db, project: str, feature: str) -> tuple[int, int]:
     """Check the source project and revision before using the indexed projection."""
     unavailable = "Counts unavailable. Check the project, issue and summary."
     current = revision(db, project, feature)
@@ -250,7 +252,7 @@ def task_counts(db, project: str, feature: str) -> dict:
     require(row, unavailable)
     done, total = json.loads(row[0])
     require(type(done) is int and type(total) is int and 0 <= done <= total, unavailable)
-    return dict(schema=COUNTS, done=done, total=total, delivery="unknown")
+    return done, total
 
 
 def approved_counts(store, names, now, restore, prefix) -> list[dict]:
@@ -259,21 +261,20 @@ def approved_counts(store, names, now, restore, prefix) -> list[dict]:
     sharing.permit(store)
     grants = []
     issues = {}
-    for name in names:
+    for position, name in enumerate(names, 1):
         row = store.db.execute("SELECT value FROM metadata WHERE key=?", (prefix + name,)).fetchone()
         require(row, "Unknown subscription. Check subscription list.")
-        item = json.loads(row[0])
+        item = checked_grant(row[0], name)
         require(
-            item.get("counts") is True
-            and item["name"] == name
-            and item["feature"]
-            and state(item, now, restore) == "active",
+            item.get("counts") is True and item["feature"] and state(item, now, restore) == "active",
             "Current counts are unavailable for this subscription.",
         )
         grants.append(item)
         scope = item["project"], item["feature"]
         if scope not in issues:
-            issues[scope] = task_counts(store.db, *scope)
+            done, total = task_counts(store.db, *scope)
+            issues[scope] = dict(positions=[], done=done, total=total, left=total - done)
+        issues[scope]["positions"].append(position)
     end = store.clock()
     require(
         all(state(grant, end, restore) == "active" for grant in grants), "Subscription expired during scan."
@@ -355,9 +356,14 @@ def apply(
         if operation == "audiences":
             return directory(db, after)
         if operation == "counts":
-            return approved_counts(store, [name], now, restore, prefix)[0]
-        if operation == "rollup":
-            return combined(approved_counts(store, names, now, restore, prefix))
+            row = approved_counts(store, [name], now, restore, prefix)[0]
+            return dict(schema=COUNTS, done=row["done"], total=row["total"], delivery="unknown")
+        if operation in ("rollup", "breakdown"):
+            rows = approved_counts(store, names, now, restore, prefix)
+            result = combined(rows)
+            if operation == "breakdown":
+                result.update(schema=BREAKDOWN, items=rows)
+            return result
         paused = bool(sharing.state(db)[0])
         if operation == "list":
             rows = db.execute(
@@ -455,14 +461,21 @@ def command(store, actor: str, as_json: bool, **opts) -> None:
             for name in result[field]:
                 print(" ", title, "·", name)
         return
-    if result["schema"] in (ROLLUP, COUNTS):
-        if result["schema"] == ROLLUP:
+    if result["schema"] in (ROLLUP, COUNTS, BREAKDOWN):
+        if result["schema"] in (ROLLUP, BREAKDOWN):
             print(f"Issues: {result['issues']} · Without tasks: {result['without_tasks']}")
         if not result["total"]:
             print("No tasks · Delivery unknown")
         else:
             left = f" · {result['left']} left" if "left" in result else ""
             print(f"{result['done']} of {result['total']} tasks done{left} · Delivery unknown")
+        for row in result.get("items", []):
+            positions = ", ".join(map(str, row["positions"]))
+            progress = (
+                f"{row['done']} of {row['total']} done · {row['left']} left" if row["total"] else "No tasks"
+            )
+            label = "Inputs" if len(row["positions"]) > 1 else "Input"
+            print(f"  {label} {positions} · {progress}")
         return
     if result["publication_paused"]:
         print("Publication paused · reads and acknowledgments unavailable")

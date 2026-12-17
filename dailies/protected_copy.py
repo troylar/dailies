@@ -20,8 +20,23 @@ def fingerprint(db, schema):
     return digest.digest()
 
 
-def copy(source, destination, restore, withdrawal_checkpoint, retirement_checkpoint, retirement_records):
+class _WrongBackup(Exception):
+    """An operator selected a different valid archive."""
+
+
+def copy(
+    source,
+    destination,
+    restore,
+    withdrawal_checkpoint,
+    retirement_checkpoint,
+    retirement_records,
+    backup_id,
+    grant_checkpoint,
+):
     source_file, key = vault.material(source, False, ".snapshot" if restore else ".cipher")
+    if backup_id is not None and backup_id != source_file.stem:
+        raise _WrongBackup
     with closing(
         vault.connect(
             destination, read_only=False, timeout=8, create=True, schema=SCHEMA_VERSION, suffix=".staged"
@@ -41,7 +56,16 @@ def copy(source, destination, restore, withdrawal_checkpoint, retirement_checkpo
             db.execute("SELECT sqlcipher_export('main','original')").fetchall()
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         db.execute("DETACH DATABASE original")
-    finish(destination, expected, restore, withdrawal_checkpoint, retirement_checkpoint, retirement_records)
+    published_id = finish(
+        destination,
+        expected,
+        restore,
+        withdrawal_checkpoint,
+        retirement_checkpoint,
+        retirement_records,
+        grant_checkpoint=grant_checkpoint,
+    )
+    return source_file.stem if restore else published_id
 
 
 def finish(
@@ -51,6 +75,8 @@ def finish(
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
+    *,
+    grant_checkpoint=None,
 ):
     store = Store(destination, _staged=True)
     with closing(store.db) as db:
@@ -66,11 +92,13 @@ def finish(
             withdrawal_checkpoint,
             retirement_checkpoint,
             retirement_records,
+            grant_checkpoint=grant_checkpoint,
         )
     with closing(Store(destination, _staged=True).db) as db:
         require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], vault.LOCKED)
     (staged,) = destination.glob("*.staged")
     publish(staged, staged.with_suffix(".cipher" if restore else ".snapshot"))
+    return staged.stem
 
 
 def publish(staged, final):
@@ -89,6 +117,9 @@ def transfer(
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
+    *,
+    backup_id=None,
+    grant_checkpoint=None,
 ):
     require(
         vault.selected(source)
@@ -104,9 +135,27 @@ def transfer(
         "Choose an unused absolute destination outside the source.",
     )
     try:
-        copy(source, destination, restore, withdrawal_checkpoint, retirement_checkpoint, retirement_records)
+        archive_id = copy(
+            source,
+            destination,
+            restore,
+            withdrawal_checkpoint,
+            retirement_checkpoint,
+            retirement_records,
+            backup_id,
+            grant_checkpoint,
+        )
+    except _WrongBackup:
+        raise Error(
+            "The selected archive does not match the saved backup ID. Check the recovery record."
+        ) from None
     except Exception:
         raise Error(
-            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts, publisher retirements and space."
+            "Encrypted copy failed. Keep the original. Check key access, schema, integrity, withdrawal receipts, publisher retirements, stream grants and space."
         ) from None
-    return {"file": str(destination), "result": "restored" if restore else "backed up", "protected": True}
+    return {
+        "file": str(destination),
+        "result": "restored" if restore else "backed up",
+        "protected": True,
+        "backup_id": archive_id,
+    }

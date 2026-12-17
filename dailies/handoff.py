@@ -132,6 +132,35 @@ def preview_issue(store, issue: Feature, pin: str | None = None) -> dict:
     )
 
 
+# Review order only. The publisher does not send task readiness or ownership.
+REVIEW_ORDER = ("failed", "waiting", "active", "suspended", "todo")
+
+
+def pickup_tasks(tasks):
+    """Keep unfinished leaves and their ancestors in a selected snapshot."""
+    buckets = {state: [] for state in REVIEW_ORDER}
+    groups = []
+    needed = set()
+    for task in tasks:
+        if task["status"] == "group":
+            groups.append(task)
+        elif task["status"] != "done":
+            buckets[task["status"]].append(task)
+            needed.add(task["parent"])
+    # Parents precede children. Include each relevant ancestor only once.
+    for group in reversed(groups):
+        if group["id"] in needed:
+            needed.add(group["parent"])
+    items = [task for batch in buckets.values() for task in batch]
+    return [g for g in groups if g["id"] in needed], items
+
+
+def remaining(report):
+    doc = report["draft"]
+    groups, items = pickup_tasks(doc["tasks"])
+    return dict(report, draft=dict(doc, tasks=groups + items, remaining=len(items)))
+
+
 def render(report):
     doc = report["draft"]
     milestone_plan = (
@@ -144,11 +173,15 @@ def render(report):
         f"{milestone_plan} · {doc['done']}/{doc['total']} tasks" if doc["total"] else "Planning · no tasks",
         "Delivery recorded" if doc["delivery"] else "Delivery unconfirmed",
     ]
+    if "remaining" in doc:
+        lines.append(f"{doc['remaining']} left" if doc["total"] else "No tasks planned")
     if doc["roadmap"]:
         lines.append(roadmap.describe(doc["roadmap"]))
     for task in doc["tasks"]:
         parent = f" under #{task['parent']}" if task["parent"] else ""
         milestone = f" · {task['milestone']}" if task["milestone"] else ""
+        if "remaining" in doc and task["test"]:
+            milestone += " · Test"
         lines.append(f"#{task['id']}{parent} · {task['name']} · {task['status']}{milestone}")
     for pr in doc["prs"]:
         lines.append(f"{pr['ref']} · {pr['status']} · {pr['head'] or 'head unknown'}")

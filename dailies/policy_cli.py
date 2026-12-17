@@ -63,6 +63,18 @@ def register(sub, clean):
         cmd = sub.add_parser(name, help=description, description=description)
         if name == "restore":
             cmd.add_argument(
+                "--backup-id",
+                type=clean,
+                metavar="ID",
+                help="Require the saved protected backup ID before creating a workspace",
+            )
+            cmd.add_argument(
+                "--grant-checkpoint",
+                type=clean,
+                metavar="DIGEST",
+                help="Require the independently saved team stream grant checkpoint",
+            )
+            cmd.add_argument(
                 "--retirement-records",
                 type=clean,
                 metavar="FILE",
@@ -92,6 +104,8 @@ def admin(action, path, opts):
             opts["file"],
             path,
             restore=True,
+            backup_id=opts["backup_id"],
+            grant_checkpoint=opts["grant_checkpoint"],
             withdrawal_checkpoint=opts["withdrawal_checkpoint"],
             retirement_records=opts["retirement_records"],
             retirement_checkpoint=opts["retirement_checkpoint"],

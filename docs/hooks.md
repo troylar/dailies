@@ -217,6 +217,8 @@ dailies subscription create address --project Dispatch --feature API-12 --kind d
 dailies subscription create route --project Maps --feature MAP-9 --kind done --minutes 60 --counts
 dailies subscription rollup address route address --json > counts.json
 python -c 'import json; assert json.load(open("counts.json")) == dict(schema="dailies.subscription-rollup.v1", issues=2, without_tasks=0, done=1, total=3, left=2, delivery="unknown")'
+dailies subscription breakdown address route address --json > rows.json
+python -c 'import json; r=json.load(open("rows.json")); assert r["schema"]=="dailies.subscription-breakdown.v1" and r["items"]==[dict(positions=[1,3],done=1,total=1,left=0),dict(positions=[2],done=0,total=2,left=2)]'
 dailies subscription revoke address
 dailies subscription revoke route
 ```
@@ -236,6 +238,28 @@ the previous total until the original selection is available again. Do not
 silently omit a failed grant. Reads use one database snapshot, so changes
 committed during a read appear on the next refresh. Expiry is checked again
 before returning. This command never acknowledges a notification.
+
+### Find remaining work
+
+Use `dailies subscription breakdown address route address --json` before
+revoking the example grants above. The two remaining tasks belong to the
+second input, `route`. The first and third inputs point to the same issue.
+
+| Input positions | Done | Total | Left |
+| --- | ---: | ---: | ---: |
+| 1, 3 | 1 | 1 | 0 |
+| 2 | 0 | 2 | 2 |
+
+The `dailies.subscription-breakdown.v1` response includes the rollup measures
+and an `items` array in first-seen order. Each row has `positions` (one-based),
+`done`, `total` and `left`. A row with zero tasks has no completion percentage.
+Delivery remains unknown. Match positions only against the original request.
+Keep that list private. The grouping itself reveals which grants overlap.
+
+Use the same 1–25 approved count grants for one audience. Supply
+`--audience LABEL` for a labelled group. If any grant fails, discard all stale
+rows and totals. This read leaves pending pages untouched. Prefer the
+aggregate rollup when the consumer only needs a total.
 
 ## Post a progress note
 

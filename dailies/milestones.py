@@ -126,7 +126,18 @@ def roadmap(report: dict, releases: list[str]) -> dict:
     percent = None
     if counts["total"] and not missing and not changed:
         percent = 100 * counts["done"] // counts["total"]
-    return dict(included=included, missing=missing, changed=changed, percent=percent, **counts)
+    # One issue can contribute leaves to several selected milestones.
+    issues = {t["feature"]: t["issue_delivery"] for g in groups for t in g["tasks"]}
+    states = Counter(issues.values())
+    delivery = dict(
+        issues=len(issues),
+        delivered=states["delivered"],
+        pending=states["pending"],
+        unplanned=states["unplanned"],
+    )
+    return dict(
+        included=included, missing=missing, changed=changed, percent=percent, delivery=delivery, **counts
+    )
 
 
 def totals(items):
@@ -237,6 +248,9 @@ def day_scope(feature, midnight):
 def project_tasks(feature, midnight):
     """Keep current leaves plus a small local-day baseline for the live view."""
     today, _, finished_today = day_scope(feature, midnight)
+    delivery = "pending" if feature.delivery.stages else "unplanned"
+    if feature.delivery.finished:
+        delivery = "delivered"
     tasks = {}
     for t in feature.leaves():
         tasks[(feature.key, t.id)] = dict(
@@ -250,6 +264,7 @@ def project_tasks(feature, midnight):
             since=t.since,
             test=t.test,
             finished_today=t.id in finished_today,
+            issue_delivery=delivery,
         )
     # Include the tree, not just numeric IDs. Copies of one database can diverge
     # at the same event sequence. Hash once per changed feature.

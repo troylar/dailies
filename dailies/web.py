@@ -362,13 +362,21 @@ def view(
         with closing(store.db):
             store.db.execute("BEGIN")
             key = params.get("key", "")
-            shift = shifts.status(store.read(key))
+            issue = store.read(key)
+            shift = shifts.status(issue)
             pin = params.get("pin")
             state = shift["current"]
             shift.update(shifts.timing(state, now))
             if params.get("shift") == "1" and state and state["operation"] not in shifts.ENDING:
                 pin = state.get("return_pin", state["request_pin"])
-            report = handoff.preview(store, key, pin)
+            report = handoff.preview_issue(store, issue, pin)
+            focused = params.get("remaining") == "1"
+            extra = {}
+            if focused:
+                draft = handoff.remaining(report)["draft"]
+                extra["remaining"] = {
+                    k: draft[k] for k in ("title", "tasks", "done", "total", "remaining", "delivery")
+                }
             return (
                 200,
                 "",
@@ -377,7 +385,8 @@ def view(
                     shift_next=shift.get("next_actor"),
                     shift_action=shift.get("prompt"),
                     pin=report["pin"],
-                    text=handoff.render(report),
+                    text="" if focused else handoff.render(report),
+                    **extra,
                     comparison=handoff.comparison(report),
                     outdated=report["outdated"],
                 ),

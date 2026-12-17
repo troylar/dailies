@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.5.1.dev44 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.5.1.dev56 (preview)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 
@@ -8,14 +8,16 @@ If you installed 0.5.0, start with [the 0.5 features](#added-in-05). The options
 
 | Your question | Where to look |
 | --- | --- |
-| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to see the issues and tasks counted. |
+| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
+| Does the backup match the team stream permissions I recorded? | [Check grants before restoring](recovery.md#check-stream-grants-before-restoring) with an independently saved checkpoint. |
+| Which protected backup am I restoring? | [Check the saved backup ID](recovery.md#confirm-a-protected-backup) before creating a workspace. |
 | What can I start now? | [Watch five issues](#five-issues-one-launch). Check prerequisites, then look for an owner or outstanding decision. |
 | Can I keep this view? | [Save a dashboard](web.md#saved-dashboards) with local edits enabled. Choose **Remaining work** to capture an estimate for that layout. |
 | What changed while I was away? | [Review your inbox](web.md#personal-inbox), [see concurrent work](web.md#check-parallel-work) or [resume a handoff](web.md#local-handoff-drafts). |
 | Who else depends on this? | [Trace a dependency](hierarchy.md#trace-a-dependency) or [compare selected team reports](team-dashboard.md#rank-dependency-impact). Check freshness and confirm the match. |
 | How far is my branch from its target? | [Compare committed work](repository-status.md#compare-a-local-branch) against a cached branch before opening a PR. |
 | Which PR is open for this branch? | [Find open pull requests](repository-status.md#find-open-pull-requests) by repository, then explicitly refresh the selected PR for an issue. |
-| How can a script report work? | [Read local changes](hooks.md#poll-a-local-subscription), [check approved counts](hooks.md#read-current-task-counts), [combine issues](hooks.md#combine-approved-issues) or [post a scoped progress note](hooks.md#post-a-progress-note). These commands run locally. |
+| How can a script report work? | [Read local changes](hooks.md#poll-a-local-subscription), [check approved counts](hooks.md#read-current-task-counts), [combine issues](hooks.md#combine-approved-issues), [find remaining work](hooks.md#find-remaining-work) or [post a scoped progress note](hooks.md#post-a-progress-note). These commands run locally. |
 
 ## Five issues, one launch
 

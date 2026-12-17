@@ -1,5 +1,197 @@
 [
   {
+    "version": "0.5.1.dev56",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check for missing updates before a handoff",
+    "issues": {
+      "Publisher history": 472
+    },
+    "changes": [
+      [
+        "Publisher history",
+        "Use the sender’s comparison code to verify the batch position and history before reading remaining tasks. A mismatch withholds the plan.",
+        "dailies team-plan --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev55",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Read repeated copies faster in shared folders",
+    "issues": {
+      "Folder replay": 470
+    },
+    "changes": [
+      [
+        "Folder replay",
+        "Dailies verifies identical copies once per scan. Every copy still counts toward the folder limit. Scan again after a partial file finishes syncing.",
+        "dailies team-receive --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev54",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check a team backup before creating a workspace",
+    "issues": {
+      "Offline grant check": 468
+    },
+    "changes": [
+      [
+        "Offline grant check",
+        "Compare a closed encrypted backup with your saved backup ID and current stream grant checkpoint. Keep a suspended plan unavailable after recovery.",
+        "dailies storage-check --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev53",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check stream permissions before restoring",
+    "issues": {
+      "Stream recovery": 466
+    },
+    "changes": [
+      [
+        "Stream recovery",
+        "Save a checkpoint after a grant change or suspension. Supply it during restore to reject backups with different recorded stream permissions.",
+        "dailies grant-checkpoint --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev52",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "See what was left at handoff",
+    "issues": {
+      "Local pickup": 462
+    },
+    "changes": [
+      [
+        "Local pickup",
+        "Switch between the full local plan and unfinished tasks at the same pin. Compare a saved pin without opening the Portfolio dialog.",
+        "dailies handoff --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev51",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Pick up unfinished work on the next shift",
+    "issues": {
+      "Shift pickup": 460
+    },
+    "changes": [
+      [
+        "Shift pickup",
+        "Review unfinished tasks and their requirements in a protected receiving vault. Check the agreed plan pin before acting on a handoff.",
+        "dailies team-plan --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev50",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check a protected backup before restoring",
+    "issues": {
+      "Backup inspection": 458
+    },
+    "changes": [
+      [
+        "Backup inspection",
+        "Check an offline archive against its saved ID using the original OS key. Verify local integrity without creating a workspace. Rehearse recovery separately.",
+        "dailies storage-check --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev49",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "See which issues have delivery evidence",
+    "issues": {
+      "Delivery evidence": 454
+    },
+    "changes": [
+      [
+        "Delivery evidence",
+        "Compare finished, pending and unknown delivery in Portfolio, Briefing, watched groups and saved dashboards. Completing every task can still leave delivery unknown.",
+        "dailies web --demo"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev48",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Keep your place in a milestone",
+    "issues": {
+      "Milestone focus": 452
+    },
+    "changes": [
+      [
+        "Milestone focus",
+        "Open a blocked milestone in Portfolio. Its focused heading stays in view as blockers clear, even on a phone. Scroll away and updates leave you there.",
+        "dailies web --demo"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev47",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Confirm the backup before restoring",
+    "issues": {
+      "Protected backup ID": 450
+    },
+    "changes": [
+      [
+        "Protected backup ID",
+        "Save the ID when creating a protected backup. Supply it on restore to stop a mix-up before a new workspace is created.",
+        "dailies restore --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev46",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check issue delivery",
+    "issues": {
+      "Release delivery": 448
+    },
+    "changes": [
+      [
+        "Release delivery",
+        "Compare task progress with recorded deliveries in Portfolio. An issue counts once even when its tasks span several selected milestones.",
+        "dailies milestones show --demo --release profile --release access"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev45",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Find remaining work",
+    "issues": {
+      "Subscription breakdown": 446
+    },
+    "changes": [
+      [
+        "Subscription breakdown",
+        "See which watched issues still have open tasks. Read individual counts and the total together without returning issue titles or notes.",
+        "dailies subscription breakdown --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev44",
     "date": "2026-12-16",
     "status": "Preview",

@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 111 commands with `dailies` or `python -m dailies`.
+Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev44 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev56 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -523,7 +523,7 @@ dailies sessions [-h] [--json] FEATURE
 Preview a local plan without notes or session details.
 
 ```text
-dailies handoff [-h] [--json] [--pin PIN] FEATURE
+dailies handoff [-h] [--json] [--pin PIN] [--remaining] FEATURE
 ```
 
 ### shift
@@ -764,6 +764,14 @@ Print a recovery digest for local publisher retirements.
 dailies retirement-checkpoint [-h] [--save FILE] [--json]
 ```
 
+### grant-checkpoint
+
+Print a recovery digest for local team stream grants.
+
+```text
+dailies grant-checkpoint [-h] [--json]
+```
+
 ### backup
 
 Back up to a new file or a .backup.vault directory for protected workspaces.
@@ -779,7 +787,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--backup-id ID] [--grant-checkpoint DIGEST] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
@@ -797,7 +805,7 @@ dailies storage [-h] [--reserve-mib RESERVE_MIB] [--record-day | --import-day | 
 Inspect local storage without applying a migration.
 
 ```text
-dailies storage-check [-h] [--json]
+dailies storage-check [-h] [--json] [--backup-id ID] [--grant-checkpoint DIGEST]
 ```
 
 ### archive-review
@@ -945,7 +953,7 @@ dailies team-grant check [-h] --grant GRANT --recipient-key RECIPIENT_KEY --expe
 Preview or read a signed issue plan without importing tasks.
 
 ```text
-dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--baseline FILE] [--json] {preview,show,compare}
+dailies team-plan [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expect-pin PIN] [--expect-stream CODE] [--baseline FILE] [--json] {preview,show,compare,pickup}
 ```
 
 ### team-send
@@ -1093,7 +1101,7 @@ dailies receipt [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] na
 Manage local pull subscriptions for project changes.
 
 ```text
-dailies subscription [-h] {audiences,create,list,status,counts,rollup,read,ack,revoke-many,revoke} ...
+dailies subscription [-h] {audiences,create,list,status,counts,rollup,breakdown,read,ack,revoke-many,revoke} ...
 ```
 
 [Poll a local subscription](hooks.md#poll-a-local-subscription)

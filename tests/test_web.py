@@ -342,7 +342,19 @@ class WebTests(unittest.TestCase):
             overview = web.web_overview.portfolio_data(rows, "", 100, None, None)
         self.assertEqual(
             overview["projects"],
-            [dict(name="Portal", issues=5, done=10, total=25, blocked=2, active=1, delivered=1)],
+            [
+                dict(
+                    name="Portal",
+                    issues=5,
+                    done=10,
+                    total=25,
+                    blocked=2,
+                    active=1,
+                    delivered=1,
+                    without_stages=4,
+                    pending_delivery=0,
+                )
+            ],
         )
         self.assertEqual([row.reads for row in rows], [1] * 5)
 

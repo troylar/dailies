@@ -204,6 +204,141 @@ class Vault(unittest.TestCase):
             )
             self.assertTrue(json.loads(self.command(*args))["retired"])
 
+    def test_grant_restore(self):
+        from dailies import team_batches
+
+        def checkpoint():
+            return json.loads(self.command("grant-checkpoint", "--json"))
+
+        old = self.root.with_name("before.backup.vault")
+        current = self.root.with_name("after.backup.vault")
+        empty = checkpoint()
+        self.command("backup", str(old))
+        rows = [(c * 64, 1, "f" * 64, 0, None) for c in ("b", "a")]
+        with closing(Store(self.root).db) as db, db:
+            team_batches.tables(db)
+            db.executemany("INSERT INTO progress_streams VALUES (?,?,?,?,?)", rows)
+        pin = checkpoint()
+        self.assertEqual((pin["publishers"], pin["receivers"]), (0, 2))
+        self.assertNotEqual(pin, empty)
+        self.assertIn(pin["checkpoint"], self.command("grant-checkpoint"))
+        with closing(Store(self.root).db) as db, db:
+            db.execute("DELETE FROM progress_streams")
+            db.executemany("INSERT INTO progress_streams VALUES (?,?,?,?,?)", reversed(rows))
+            db.execute("UPDATE progress_streams SET cursor=3,dispute=4")
+        self.assertEqual(pin, checkpoint())
+        with closing(Store(self.root).db) as db, db:
+            db.execute("UPDATE progress_streams SET grant_hash=?", ("e" * 64,))
+        changed = checkpoint()
+        self.assertNotEqual(pin, changed)
+        self.command("backup", str(current))
+        for i, path in enumerate((old, current)):
+            rejected = self.root.with_name(f"reject-{i}.vault")
+            with (
+                patch.dict(os.environ, DAILIES_DB=str(rejected)),
+                self.assertRaisesRegex(Error, "Encrypted copy failed"),
+            ):
+                self.command("restore", str(path), "--grant-checkpoint", pin["checkpoint"])
+            self.assertFalse(list(rejected.glob("*.cipher")))
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("fresh.vault"))):
+            self.command("restore", str(current), "--grant-checkpoint", changed["checkpoint"])
+            self.assertEqual(checkpoint(), changed)
+        with closing(Store(self.root).db) as db, db:
+            db.execute("UPDATE progress_streams SET epoch=0")
+        with self.assertRaisesRegex(Error, "Invalid local stream grant record"):
+            checkpoint()
+
+    def test_offline_archive_check(self):
+        from dailies import readiness
+
+        backup = self.root.with_name("offline.backup.vault")
+        self.command("plan", "A", "Private marker")
+        checkpoint = json.loads(self.command("grant-checkpoint", "--json"))["checkpoint"]
+        check = ("--grant-checkpoint", checkpoint)
+        with self.assertRaisesRegex(Error, "--backup-id"):
+            self.command("storage-check", *check)
+        saved = json.loads(self.command("backup", str(backup), "--json"))["backup_id"]
+        args = ("storage-check", "--backup-id", saved)
+        with self.assertRaisesRegex(Error, "offline"):
+            self.command(*args)
+        (file,) = backup.glob("*.snapshot")
+        original = file.read_bytes()
+        keys = self.keys.copy()
+        with patch.dict(os.environ, DAILIES_DB=str(backup)):
+            text = self.command(*args)
+            self.assertIn("ID matched", text)
+            self.assertIn("independent recovery remain unverified", text)
+            output = self.command(*args, "--json")
+            result = json.loads(output)
+            self.assertTrue(result["backup_id_matches"])
+            self.assertNotIn("grant_checkpoint_matches", result)
+            checked = self.command(*args, *check, "--json")
+            self.assertTrue(json.loads(checked)["grant_checkpoint_matches"])
+            self.assertFalse(json.loads(checked)["ready"])
+            self.assertIn("Stream grant checkpoint matched", self.command(*args, *check))
+            for secret in (checkpoint, saved, keys[saved], str(backup), "Private marker"):
+                self.assertNotIn(secret, checked)
+            with self.assertRaisesRegex(Error, "independent grant checkpoint"):
+                self.command(*args, "--grant-checkpoint", "0" * 64, "--json")
+            self.assertFalse(result["ready"])
+            for value in (saved, keys[saved], str(backup), "Private marker"):
+                self.assertNotIn(value, text + output)
+            self.assertEqual(list(backup.iterdir()), [file])
+            self.assertEqual(file.read_bytes(), original)
+            self.assertEqual(self.keys, keys)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command("storage-check", "--backup-id", "different")
+            side = Path(str(file) + "-wal")
+            side.touch()
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            side.unlink()
+            self.keys.pop(saved)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            self.keys.update(keys)
+            with patch.object(
+                readiness, "inventory", side_effect=[(file.stat(), {}), (file.stat(), {"-shm": 1})]
+            ):
+                with self.assertRaisesRegex(Error, "check failed"):
+                    self.command(*args)
+            damaged = bytearray(original)
+            damaged[-1] ^= 1
+            file.write_bytes(damaged)
+            with self.assertRaisesRegex(Error, "check failed"):
+                self.command(*args)
+            self.assertEqual(file.read_bytes(), damaged)
+
+    def test_backup_identity_before_restore(self):
+        first = self.root.with_name("first.backup.vault")
+        latest = self.root.with_name("latest.backup.vault")
+        target = self.root.with_name("recovered.vault")
+        self.command("plan", "A", "Original")
+        first_id = json.loads(self.command("backup", str(first), "--json"))["backup_id"]
+        self.command("plan", "B", "Later work")
+        latest_id = json.loads(self.command("backup", str(latest), "--json"))["backup_id"]
+        self.assertNotEqual(first_id, latest_id)
+        self.assertRegex(latest_id, "^[0-9a-f]{32}$")
+        keys = dict(self.keys)
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            for incorrect in (first_id, "malformed"):
+                with self.assertRaisesRegex(Error, "backup ID"):
+                    self.command("restore", str(latest), "--backup-id", incorrect)
+                self.assertFalse(target.exists())
+                self.assertEqual(self.keys, keys)
+            del self.keys[latest_id]
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(latest), "--backup-id", latest_id)
+            self.assertFalse(target.exists())
+            self.keys.update(keys)
+            receipt = self.command("restore", str(latest), "--backup-id", latest_id, "--json")
+            self.assertEqual(json.loads(receipt)["backup_id"], latest_id)
+            self.assertIn("Later work", self.command("list"))
+        with patch.dict(os.environ, DAILIES_DB=str(target.with_suffix(".db"))):
+            with self.assertRaisesRegex(Error, "protected"):
+                self.command("restore", "plain.db", "--backup-id", latest_id)
+            self.assertFalse(target.with_suffix(".db").exists())
+
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")
@@ -343,7 +478,8 @@ class Vault(unittest.TestCase):
         result = json.loads(self.command("vault-import", str(source), str(archive), "--json"))
         self.assertTrue(result["protected"])
         with patch.dict(os.environ, DAILIES_DB=str(target)):
-            self.command("restore", str(archive))
+            receipt = self.command("restore", str(archive), "--backup-id", result["backup_id"])
+            self.assertIn(result["backup_id"], receipt)
             self.assertIn("disabled", self.command("sharing", "status"))
             hook = json.loads(self.command("sharing", "status", "--hook", "example", "--json"))
             self.assertEqual((hook["publication"], hook["active"]), ("disabled", 1))

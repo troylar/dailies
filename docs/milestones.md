@@ -191,11 +191,24 @@ dailies milestones show --demo --release profile
 dailies milestones show Portal --release profile --release pilot --json
 ```
 
-Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check delivery and release approval separately.
+Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 2 of 3 means 3 of 5, or 60%. Unassigned tasks and other milestones stay outside this total. The JSON field `roadmap.percent` is null for no tasks or when `missing` or `changed` lists need review. Counts then cover only known current tasks. Check release approval separately.
+
+### Check issue delivery
+
+Portfolio, Briefing, watched groups and saved dashboards show delivery separately from task progress. For example, three issues can have all tasks done while only one has finished its final stage, one still has a stage pending and one has no stages recorded. Check the issue before reporting it as shipped.
+
+In these summaries, `delivered`, `pending_delivery` and `without_stages` add up to `issues`. The last count means delivery is unknown. In task progress, `unplanned` counts issues without tasks. Saved dashboard reports include the delivery counts without adding individual stage names or notes.
+
+
+In Portfolio, select milestones under **Release roadmap**. The percentage measures tasks. The delivery line counts each issue with a current task in the selection once, even across milestones. It uses the stages for the whole issue. When none of the issues have stages, the roadmap shows **Delivery unknown**. An empty selection of current tasks has no issues to evaluate.
+
+For example, finish all three tasks on two issues. Record the last stage on one and leave the other without stages. The roadmap shows **100% tasks done** and **1 of 2 issues delivered**. Reopen that stage and the delivery count drops to zero. Task progress stays at 100%.
+
+Run `dailies milestones show --demo --release profile --release access --json`. Under `roadmap.delivery`, `issues` is the sum of `delivered` (final stage recorded), `pending` (stages left) and `unplanned` (no stages, delivery unknown). Review missing or changed scope before relying on counts. Recorded stages alone cannot confirm a deployment or release approval. Offline HTML keeps task counts only.
 
 ### Catch up on a release
 
-Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
+Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. Press Enter on the shortcut to focus the milestone heading. If the blocker clears while you are reading the heading, the dashboard keeps it visible. Scroll away and the next refresh leaves you there. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
 
 For the selected tasks, `roadmap.finished_today` counts tasks now complete that were not complete at local midnight. A reopened task leaves that count. This uses the current assignments, so it does not measure changes in plan size. `roadmap.active` excludes overdue activity signals, counted under `roadmap.stale`. Waiting and failed tasks count as blocked. The offline snapshot keeps the totals and omits the daily activity line.
 

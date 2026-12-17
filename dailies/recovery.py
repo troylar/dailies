@@ -17,7 +17,14 @@ def snapshot(
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
+    backup_id=None,
+    grant_checkpoint=None,
 ):
+    require(
+        backup_id is None or (restore and vault.archive(source)),
+        "A backup ID applies only to a protected archive restore.",
+    )
+    require(grant_checkpoint is None or restore, "Grant checkpoints apply only to restores.")
     require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
     require(retirement_checkpoint is None or restore, "Retirement checkpoints apply only to restores.")
     require(
@@ -34,6 +41,8 @@ def snapshot(
             withdrawal_checkpoint,
             retirement_checkpoint,
             retirement_records,
+            backup_id=backup_id,
+            grant_checkpoint=grant_checkpoint,
         )
     source = Path(source).expanduser().resolve()
     require(source.is_file(), "Choose an existing Dailies database.")
@@ -64,7 +73,13 @@ def snapshot(
             )
         if restore:
             store = Store(tmp)
-            reconcile(store, withdrawal_checkpoint, retirement_checkpoint, retirement_records)
+            reconcile(
+                store,
+                withdrawal_checkpoint,
+                retirement_checkpoint,
+                retirement_records,
+                grant_checkpoint=grant_checkpoint,
+            )
 
     rollouts.private_file(destination, copy)
     result = {"file": str(destination), "result": "restored" if restore else "backed up"}
@@ -73,9 +88,23 @@ def snapshot(
     return result
 
 
-def reconcile(store, withdrawal_checkpoint=None, retirement_checkpoint=None, retirement_records=None):
+def reconcile(
+    store,
+    withdrawal_checkpoint=None,
+    retirement_checkpoint=None,
+    retirement_records=None,
+    *,
+    grant_checkpoint=None,
+):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
+        if grant_checkpoint is not None:
+            from .team_checkpoints import grant_checkpoint as current_grants
+
+            require(
+                current_grants(store.db)["checkpoint"] == grant_checkpoint,
+                "Stream grant checkpoint mismatch. Verify the approved backup and grant decisions.",
+            )
         if retirement_records is not None:
             from .team_checkpoints import recover_retirements
 

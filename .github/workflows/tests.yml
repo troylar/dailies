@@ -132,6 +132,14 @@ jobs:
             dailies publish GH-52 --demo -o "status.$ext"
             grep -q 'Publish a client update' "status.$ext"
           done
+      - name: Upgrade from the public 0.5.0 wheel
+        if: matrix.python == '3.13'
+        working-directory: ${{ runner.temp }}/dist
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          python -m pip download --only-binary=:all: --no-deps -d baseline dailies-tracker==0.5.0
+          python -I "$GITHUB_WORKSPACE/tools/installed_upgrade.py" baseline/*.whl ./*.whl "$VERSION"
       - name: Recover interrupted publication with the installed wheel
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}

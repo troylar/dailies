@@ -9,7 +9,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import cli, handoff, policy, team, team_batches, team_plans
+from dailies import cli, handoff, policy, team, team_batches, team_compare, team_plans
 from dailies.storage import Store
 from dailies.tracker import Error
 from tests import test_team_grants
@@ -51,6 +51,61 @@ class Plans(unittest.TestCase):
     def publish(self):
         result = self.run_plan()
         return Path(self.t.send("--plan", result["confirm"])["file"])
+
+    def test_pickup_scope(self):
+        base = self.run_plan()
+        group, child = base["plan"]["tasks"]
+
+        def project(tasks, requirements=()):
+            leaves = [t for t in tasks if t["status"] != "group"]
+            event = dict(base["event"], total=len(leaves), done=sum(t["status"] == "done" for t in leaves))
+            plan = dict(base["plan"], tasks=tasks, requirements=list(requirements))
+            team_plans.validate(plan, event, self.local)
+            result = team_plans.pickup(
+                dict(status="received", position=2, epoch=1, event=event, plan=plan), None
+            )
+            with redirect_stdout(io.StringIO()) as text:
+                team_plans.display(result, False)
+            return result, text.getvalue()
+
+        result, text = project([])
+        self.assertIn("No tasks planned", text)
+        self.assertFalse(result["pin_checked"])
+        finished = dict(child, status="done", name="Finished leaf")
+        result, text = project([group, finished])
+        self.assertIn("0 left · 1/1 tasks done · Delivery unknown", text)
+        self.assertEqual(result["groups"], [])
+        self.assertNotIn("Finished leaf", str(result))
+        active = dict(group, id=3, name="Live group", parent=0)
+        nested = dict(group, id=4, name="Nested group", parent=3)
+        leaves = [
+            dict(child, id=i, status=s, parent=4, milestone="M1")
+            for i, s in enumerate(("todo", "active", "failed", "suspended", "waiting"), 5)
+        ]
+        edges = [
+            dict(ref="global", tasks=[]),
+            dict(ref="scoped", tasks=[2, 5, 9]),
+            dict(ref="old", tasks=[2]),
+        ]
+        result, text = project([group, finished, active, nested, *leaves], edges)
+        self.assertEqual([t["id"] for t in result["items"]], [7, 9, 6, 8, 5])
+        self.assertEqual(result["groups"], [active, nested])
+        self.assertEqual(result["requirements"], [edges[0], dict(ref="scoped", tasks=[5, 9])])
+        self.assertIn("Whole issue", text)
+        self.assertIn("Test · Under #4 · M1", text)
+        self.assertIn("Confirm pin with sender", text)
+        self.assertEqual(result["remaining"], 5)
+        self.assertNotIn("Finished leaf", text)
+        self.assertEqual(
+            team_plans.pickup(dict(status="conflict"), None),
+            dict(schema=team_plans.PICKUP, status="conflict"),
+        )
+        with self.assertRaisesRegex(Error, "expect-pin"):
+            self.run_plan("show", extra=["--expect-pin", base["plan"]["pin"]])
+        with self.assertRaisesRegex(Error, "expect-pin"):
+            self.run_plan("pickup", extra=["--expect-pin", "bad"])
+        with self.assertRaisesRegex(Error, "recipient-key"):
+            self.run_plan("pickup")
 
     def test_review_and_consent(self):
         self.assertEqual(self.prepared["plan_issue"], "P-1")
@@ -202,10 +257,62 @@ class Plans(unittest.TestCase):
             )
 
     @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
+    def test_pickup_requires_publisher_history_in_same_snapshot(self):
+        self.g.receiver()
+        first = self.publish()
+        grant = str(self.t.grant)
+        keys = ["--recipient-key", str(self.g.reader)]
+        old = team_compare.command(str(self.t.db), "publisher", grant, None, None)["code"]
+        self.write("add", name="Fresh work")
+        second = self.publish()
+        code = team_compare.command(str(self.t.db), "publisher", grant, None, None)["code"]
+
+        def receive(file):
+            with redirect_stdout(io.StringIO()):
+                cli.main(["team-receive", "--grant", grant, *keys, "--file", str(file)])
+
+        def checked(value, text=False):
+            return self.run_plan("pickup", extra=[*keys, "--expect-stream", value], text=text)
+
+        with patch.dict(os.environ, DAILIES_DB=str(self.g.w)):
+            receive(first)
+            with self.assertRaisesRegex(Error, "behind"):
+                checked(code)
+            self.assertTrue(checked(old)["stream_checked"])
+            receive(second)
+            self.assertNotIn("stream_checked", self.run_plan("pickup", extra=keys))
+            self.assertIn("Publisher position and history matched", checked(code, True))
+            result = checked(code)
+            self.assertTrue(result["stream_checked"])
+            self.assertFalse(result["pin_checked"])
+            self.assertEqual(result["items"][-1]["name"], "Fresh work")
+            self.assertNotIn(code, json.dumps(result))
+            prefix, tag, digest = code.rsplit("-", 2)
+            for bad, reason in [
+                (old, "ahead"),
+                ("bad", "opposite side"),
+                (code.replace("dc1-p-", "dc1-r-"), "opposite side"),
+                (f"{prefix}-{'0' * 32}-{digest}", "wrong-grant"),
+                (f"{prefix}-{tag}-{'0' * 64}", "different"),
+            ]:
+                with self.subTest(reason=reason), self.assertRaisesRegex(Error, reason):
+                    checked(bad)
+            with self.assertRaisesRegex(Error, "only with pickup"):
+                self.run_plan("show", extra=[*keys, "--expect-stream", code])
+            with (
+                patch(
+                    "dailies.team_grants.read_grant", side_effect=[self.t.grant.read_bytes(), b"changed"]
+                ),
+                self.assertRaises(Error),
+            ):
+                checked(code)
+
+    @unittest.skipUnless(find_spec("sqlcipher3"), "Requires SQLCipher")
     def test_protected_receipt_and_withdrawal(self):
         self.g.receiver()
         self.g.copy.write_bytes(self.t.grant.read_bytes())
         self.assertIn("Plan details enabled", self.g.check(self.prepared["digest"], text=True))
+        initial_pin = self.run_plan()["plan"]["pin"]
         first = self.publish()
         self.write("add", name="Verify totals")
         latest = self.run_plan()
@@ -238,11 +345,43 @@ class Plans(unittest.TestCase):
             self.assertEqual(show()["status"], "empty")
             receive(second)
             self.assertEqual(show()["status"], "gap")
+            self.assertEqual(
+                self.run_plan("pickup", extra=keys), dict(schema=team_plans.PICKUP, status="gap")
+            )
             self.assertEqual(compare(), dict(schema=team_plans.COMPARISON, status="gap"))
             self.assertIn("withheld", show(True))
             self.assertEqual(receive(first)["cursor"], 2)
             self.assertEqual(show()["plan"], latest["plan"])
             self.assertIn("Read only", show(True))
+            args = [*keys, "--expect-pin", latest["plan"]["pin"]]
+            pickup = self.run_plan("pickup", extra=args)
+            self.assertTrue(pickup["pin_checked"])
+            self.assertEqual([t["id"] for t in pickup["items"]], [2, 3])
+            self.assertIn("Pin matched", self.run_plan("pickup", extra=args, text=True))
+            with self.assertRaisesRegex(Error, "pin mismatch"):
+                self.run_plan("pickup", extra=[*keys, "--expect-pin", initial_pin])
+            with (
+                patch(
+                    "dailies.team_grants.read_grant", side_effect=[self.t.grant.read_bytes(), b"changed"]
+                ),
+                self.assertRaisesRegex(Error, "Grant changed"),
+            ):
+                self.run_plan("pickup", extra=keys)
+            original_pickup = team_plans.pickup
+
+            def late_pickup(*args):
+                result = original_pickup(*args)
+                stack.enter_context(
+                    patch("dailies.team_progress.time.time", return_value=self.local["expires"])
+                )
+                return result
+
+            with (
+                ExitStack() as stack,
+                patch("dailies.team_plans.pickup", side_effect=late_pickup),
+                self.assertRaisesRegex(Error, "Expired progress grant"),
+            ):
+                self.run_plan("pickup", extra=keys)
             diff = compare()
             self.assertEqual((diff["baseline"], diff["position"], diff["epoch"]), (1, 2, 1))
             self.assertEqual(diff["items"], [dict(id=3, change="added", status="todo")])
@@ -280,6 +419,9 @@ class Plans(unittest.TestCase):
             self.t.grant.write_text(json.dumps(dict(self.local, enabled=False, epoch=2)))
             self.assertEqual(receive()["status"], "suspended")
             self.assertEqual(show()["status"], "suspended")
+            self.assertEqual(
+                self.run_plan("pickup", extra=keys), dict(schema=team_plans.PICKUP, status="suspended")
+            )
             self.assertEqual(compare(), dict(schema=team_plans.COMPARISON, status="suspended"))
             self.t.grant.write_bytes(self.g.copy.read_bytes())
             with self.assertRaisesRegex(Error, "different|current|Reconcile|Run"):

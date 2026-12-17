@@ -563,6 +563,7 @@ def capture(pages, sample):
         )
 
         portfolio_wait_fixture = False
+        blocker_cleared = False
 
         def respond(route):
             from urllib.parse import parse_qs, urlsplit
@@ -591,6 +592,13 @@ def capture(pages, sample):
             if mode == "briefing" and query.get("watch"):
                 key = "web-overlap" if query["watch"] == ["API", "WEB"] else "web-order"
             body = sample[key]
+            if mode == "portfolio" and blocker_cleared:
+                payload = json.loads(body)
+                overview = payload["overview"]
+                overview["roadmap"]["blocked"] = 0
+                for group in overview["plan"]["groups"]:
+                    group["blocked"] = 0
+                body = json.dumps(payload)
             if mode == "portfolio" and portfolio_wait_fixture:
                 payload = json.loads(body)
                 scope = payload["overview"]["taskScope"]
@@ -695,6 +703,13 @@ def capture(pages, sample):
                 )
                 browser_page.keyboard.press("Escape")
             if name == "web-milestones":
+                assert (
+                    "0 of 4 delivered · 1 pending · 3 unknown (no stages)"
+                    in browser_page.locator(".overview-heading").first.inner_text()
+                )
+                delivery = browser_page.locator(".release-delivery")
+                assert delivery.locator("b").inner_text() == "Delivery unknown"
+                assert delivery.locator("span").inner_text() == "3 without stages"
                 assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
                 assert (
                     browser_page.locator(".release-activity").inner_text()
@@ -708,24 +723,52 @@ def capture(pages, sample):
                 browser_page.locator("#milestone-title").wait_for(state="detached")
                 original = browser_page.viewport_size
                 browser_page.set_viewport_size({"width": 375, "height": 812})
+                assert delivery.evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth"
+                )
                 browser_page.locator('[data-open-blocked="profile"]').press("Enter")
                 browser_page.locator("#milestone-title:focus").wait_for()
                 assert browser_page.locator('[data-release][aria-pressed="true"]').count() == 2
-                assert browser_page.locator("#milestone-title").evaluate("""title => {
-                    const box = title.getBoundingClientRect();
-                    return box.top >= document.querySelector("header").getBoundingClientRect().bottom
-                        && box.bottom <= innerHeight;
-                }""")
+
+                # Resolve and measure in one browser turn. Refresh replaces the DOM,
+                # so an element handle captured earlier can return a detached zero rect.
+                def focused_top():
+                    top, bottom, header, height = browser_page.evaluate("""() => {
+                        const title = document.querySelector("#milestone-title:focus");
+                        const box = title.getBoundingClientRect();
+                        return [box.top, box.bottom,
+                            document.querySelector("header").getBoundingClientRect().bottom, innerHeight];
+                    }""")
+                    assert header <= top < bottom <= height
+                    return top
+
+                # A live response removes the shortcut above the focused heading.
+                top = focused_top()
+                blocker_cleared = True
+                browser_page.evaluate("() => load(true)")
+                assert not browser_page.locator(".release-blockers").count()
+                assert abs(focused_top() - top) <= 1
+                # Keep focus but scroll away. A refresh must not pull the reader back.
+                browser_page.evaluate("window.scrollTo(0, 0)")
+                blocker_cleared = False
+                browser_page.evaluate("() => load(true)")
+                assert browser_page.locator(".release-blockers").count() == 1
+                assert browser_page.evaluate(
+                    'document.activeElement.id === "milestone-title" && scrollY === 0'
+                )
                 browser_page.set_viewport_size(original)
                 assert browser_page.evaluate("""() => {
                     const node = document.createElement("div");
                     node.innerHTML = releaseRoadmap({
                         plan: {approved:"v1",groups:[{id:"pilot",name:"Pilot",done:0,total:2}]},
                         roadmap: {included:["pilot"], missing:["retired"], changed:[],
+                                  delivery:{issues:2,delivered:1,pending:0,unplanned:1},
                                   percent:null,done:0,total:2,left:2,blocked:0,finished_today:0,active:0,stale:0}
                     });
                     return node.querySelectorAll('[data-release][aria-pressed="true"]').length === 2
                         && node.textContent.includes("2 selected · 1 missing")
+                        && node.textContent.includes("1 of 2 issues delivered")
+                        && node.textContent.includes("1 unknown (no stages)")
                         && !node.querySelector("progress");
                 }""")
             if name == "web-briefing":

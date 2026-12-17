@@ -17,6 +17,41 @@ Linux jobs install that same wheel on Python 3.11 through 3.15. macOS runs Pytho
 
 The aggregate check fails if any dependency fails, is cancelled or is skipped. After the workflow first runs, make **Dailies CI** a required check for main in the repository rules. Keep the issue reference in the final squash or merge message.
 
+## Rehearse an upgrade
+
+On Linux and macOS, the Python 3.13 jobs install the public 0.5.0 wheel in a fresh virtual environment, create two issues and back up their history. The check replaces that installation with the candidate and verifies the active task, the original events and backup, and a new pause. It refreshes managed skills and hooks twice in a temporary home to catch unexpected changes on retry. This checks configuration files. Verify discovery inside each assistant separately.
+
+The same job reinstalls the pinned 0.5.0 wheel in the disposable environment and uses a separate home with the original assistant files. It restores the pre-upgrade backup, finishes the previously active task, checks that restoring over those edits fails, and retries in a fresh database. Both the candidate pause and the recovered edits must survive. A rollback recovers only the backup point. Keep the newer database and its matching CLI separately for later reconciliation. Never point an older CLI at a newer store. For local instructions see [Back up and restore](recovery.md).
+
+### Keep both histories after rollback
+
+Before rolling back, make a **second backup** with the candidate CLI in a
+different private location. Keep both backups, their matching installers
+and the corresponding assistant configurations. Record which version
+created each backup. If you later return to the candidate, select its
+profile and restore its backup into an unused destination. Verify the work
+on both copies before choosing where to continue. Edits made during rollback
+remain on the rollback copy. Dailies does not combine diverging histories.
+
+The installed rehearsal creates a nested test waiting on Taylor after
+upgrade. After finishing separate work on the rollback copy, it reinstalls
+the candidate, restores the second backup and checks the task identity,
+parent, test flag, wait owner, start time and reason. Starting the restored
+test must close the wait. Both backups, the source database and the
+rollback edits must retain their recorded histories. Look for
+**Recovered post-upgrade work** in both jobs. These checks use disposable
+SQLite workspaces. Protected vaults require their own recovery procedure.
+
+To repeat locally, start with one candidate wheel in `dist/` and an empty baseline directory. This needs access to PyPI for the public wheel and dependencies.
+
+```sh
+python -m pip download --only-binary=:all: --no-deps -d baseline dailies-tracker==0.5.0
+version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+python -I tools/installed_upgrade.py baseline/*.whl dist/*.whl "$version"
+```
+
+If the public wheel digest differs, stop and verify its provenance. When adopting a new baseline, review the pinned digest in `tools/installed_upgrade.py`, the workflow download, and these instructions together.
+
 ## Configure once
 
 1. In GitHub, restrict the `pypi` environment to tags matching `v*`. Require a reviewer and disable administrator bypass. Restrict release tag creation to maintainers and block tag updates and deletions in repository rules.
@@ -119,6 +154,26 @@ one event per second for 72 hours, creating an issue every 100 events and
 cycling through task creation, start and completion. Collect the hourly JSON
 and final result. A ten-second scheduling tolerance allows brief jitter.
 Discard interrupted runs. Short runs cannot qualify a release.
+
+### If a drill stops
+
+Keep at least 1 GiB free beyond the temporary data. The drill checks free
+space before creating its database and before every event. After the
+checkpoint it budgets two database copies for backup and restore, then
+checks again for one copy before restoring. These checks sample free space.
+Other processes can still consume it, and SQLite may need extra scratch space.
+
+Capture standard error alongside the hourly output. A handled failure exits
+with code 1, or 130 for a keyboard interrupt. The error JSON includes
+`stage`, `observed_events`, `error`, and the most recent `free_bytes` and
+`required_bytes` when available. A fixed drill diagnostic may also include
+`reason`. For example, if the backup stage needs more bytes than are free,
+make space or choose a larger local temporary volume and restart from zero.
+
+The count shows the last revision seen by the second connection. It cannot
+be used to resume or certify a partial run. A hard kill or power loss may
+leave no error report. Require a successful exit and the final 72-hour
+result with the replay digest before accepting endurance evidence.
 
 Compare read and write p95, final bytes per event, sampled WAL peak,
 checkpoint time and backup plus restore time across comparable runners.

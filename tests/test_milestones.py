@@ -175,6 +175,12 @@ class MilestoneTest(unittest.TestCase):
         self.assertEqual(summary, json.loads(run("--json"))["roadmap"])
         self.assertEqual((summary["total"], summary["percent"]), (2, 50))
         self.assertIn("1 of 2 known tasks", run())
+        self.assertIn("Delivery unknown · 2 without stages", run())
+        self.write("A", "stages", names=["Deploy"])
+        self.assertIn("0 of 2 issues delivered · 1 with stages left · 1 unknown (no stages)", run())
+        with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+            cli.main(["milestones", "show", "Portal", "--release", "pilot"])
+        self.assertIn("No issues in current scope", out.getvalue())
         self.write("W", "wait", id=2, detail="Test inbox")
         self.assertIn("Profile [profile] · 1/2 · 1 blocked", run())
         self.assertIn("finished today · 0 active · 0 stale", run())
@@ -184,6 +190,34 @@ class MilestoneTest(unittest.TestCase):
         self.assertIsNone(roadmap(report, ["pilot"])["percent"])
         report["milestones"][0]["scope_changes"] = [{"retired": 1}]
         self.assertIsNone(roadmap(report, ["profile"])["percent"])
+
+    def test_release_delivery_on_repeated_reads(self):
+        from dailies import web
+
+        doc = plan()
+        doc["milestones"][1]["tasks"] = {"A": [2]}
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("A", "done", id=1)
+        self.write("A", "result", id=2, outcome="pass", detail="Verified")
+        self.write("W", "done", id=2)
+        query = "view=portfolio&project=Portal&release=pilot&release=profile&release=pilot"
+
+        def check(delivered, pending):
+            summary = web.view(self.path, query, None, True)[2]["overview"]["roadmap"]
+            self.assertEqual((summary["total"], summary["percent"]), (3, 100))
+            self.assertEqual(
+                summary["delivery"],
+                dict(issues=2, delivered=delivered, pending=pending, unplanned=2 - delivered - pending),
+            )
+
+        check(0, 0)
+        self.write("A", "stages", names=["Deploy"])
+        check(0, 1)
+        self.write("A", "stage", name="Deploy", detail="Confirmed")
+        check(1, 0)
+        self.write("A", "stage", name="Deploy", reopen=True, detail="Retry")
+        check(0, 1)
 
     def test_daily_release_activity(self):
         from dailies.milestones import roadmap

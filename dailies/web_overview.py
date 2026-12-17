@@ -80,6 +80,8 @@ class MilestoneCache:
 
 
 def portfolio_data(rows, project, now, milestone_report, task_scope, *, revisions=None, releases=()):
+    from . import rollup
+
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["project"]].append(row)
@@ -88,23 +90,23 @@ def portfolio_data(rows, project, now, milestone_report, task_scope, *, revision
         "focus": list(islice(next_items(grouped.get(project, rows), now, revisions), MAX_ITEMS)),
     }
     for name, members in sorted(grouped.items(), key=lambda pair: pair[0].casefold()):
-        done = total = active = blocked = delivered = 0
+        done = total = active = blocked = delivered = without_stages = 0
         for row in members:
             done += row["done"]
             total += row["total"]
             status = row["status"]
             blocked += status in ("blocked", "waiting")
             active += status == "active"
+            without_stages += rollup.lacks_stages(row, status)
             delivered += status == "delivered"
         result["projects"].append(
             dict(
                 name=name,
-                issues=len(members),
+                **rollup.delivery_counts(len(members), delivered, without_stages),
                 done=done,
                 total=total,
                 blocked=blocked,
                 active=active,
-                delivered=delivered,
             )
         )
     if project and project in grouped:
@@ -322,6 +324,8 @@ def add_progress(brief, rows, project, milestone_report):
 
 
 def show_briefing(store, project, days, as_json):
+    from . import rollup
+
     cache = DailyCache()
     store.db.execute("BEGIN")
     rows, revisions = cache.summaries(store, (project,) if project else ())
@@ -344,9 +348,7 @@ def show_briefing(store, project, days, as_json):
     print(
         f"Tasks · {overall['done']}/{overall['total']} done · {percent(overall['done'], overall['total'])}"
     )
-    print(
-        f"Issues · {overall['delivered']}/{overall['issues']} delivered · {overall['unplanned']} without tasks"
-    )
+    print(f"Issues · {rollup.delivery_text(overall)} · {overall['unplanned']} without tasks")
     if "forecast" in result:
         print(effort(result["forecast"]))
         for goal in result["goals"]:

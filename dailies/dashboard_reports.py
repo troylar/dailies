@@ -73,12 +73,10 @@ def capture(store, viewer, slug, revision):
         at = store.clock()
         result = dashboards.render(db, viewer, definition, at, members=members)
         require(not result["unmatched"], "Resolve missing dashboard selections before exporting.")
-        totals = rollup.progress(members)
         result.update(
             title=definition["title"],
             revision=revision,
-            totals=totals,
-            timing=timing(db, [r["key"] for r in members if r["done"]], totals["done"]),
+            timing=timing(db, [r["key"] for r in members if r["done"]], result["totals"]["done"]),
         )
         # Selectors, unrelated event sequence numbers, raw notes and viewer IDs stay local.
         privacy.screen(result, "dashboard report")
@@ -97,7 +95,7 @@ def sections(report):
         "Delivery",
         [
             f"{t['done']} of {t['total']} tasks complete · {t['total'] - t['done']} left",
-            f"{t['delivered']} of {t['issues']} issues delivered · {t['unplanned']} without tasks",
+            f"{rollup.delivery_text(t)} · {t['unplanned']} without tasks",
         ],
     )
     yield (

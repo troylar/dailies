@@ -4,6 +4,150 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev56 · Preview
+
+**Check for missing updates before a handoff** · 2026-12-17
+
+### Publisher history
+
+Use the sender’s comparison code to verify the batch position and history before reading remaining tasks. A mismatch withholds the plan.
+
+`dailies team-plan --help`
+
+[Check the publisher history](team-dashboard.md#check-for-an-update-still-on-the-other-computer) · [#472](https://github.com/troylar/dailies/issues/472)
+
+## 0.5.1.dev55 · Preview
+
+**Read repeated copies faster in shared folders** · 2026-12-17
+
+### Folder replay
+
+Dailies verifies identical copies once per scan. Every copy still counts toward the folder limit. Scan again after a partial file finishes syncing.
+
+`dailies team-receive --help`
+
+[Read the scan result](team-dashboard.md#read-the-scan-result) · [#470](https://github.com/troylar/dailies/issues/470)
+
+## 0.5.1.dev54 · Preview
+
+**Check a team backup before creating a workspace** · 2026-12-17
+
+### Offline grant check
+
+Compare a closed encrypted backup with your saved backup ID and current stream grant checkpoint. Keep a suspended plan unavailable after recovery.
+
+`dailies storage-check --help`
+
+[Inspect grant decisions](recovery.md#check-an-offline-archive) · [#468](https://github.com/troylar/dailies/issues/468)
+
+## 0.5.1.dev53 · Preview
+
+**Check stream permissions before restoring** · 2026-12-17
+
+### Stream recovery
+
+Save a checkpoint after a grant change or suspension. Supply it during restore to reject backups with different recorded stream permissions.
+
+`dailies grant-checkpoint --help`
+
+[Check stream grants](recovery.md#check-stream-grants-before-restoring) · [#466](https://github.com/troylar/dailies/issues/466)
+
+## 0.5.1.dev52 · Preview
+
+**See what was left at handoff** · 2026-12-17
+
+### Local pickup
+
+Switch between the full local plan and unfinished tasks at the same pin. Compare a saved pin without opening the Portfolio dialog.
+
+`dailies handoff --help`
+
+[Review local handoffs](web.md#local-handoff-drafts) · [#462](https://github.com/troylar/dailies/issues/462)
+
+## 0.5.1.dev51 · Preview
+
+**Pick up unfinished work on the next shift** · 2026-12-17
+
+### Shift pickup
+
+Review unfinished tasks and their requirements in a protected receiving vault. Check the agreed plan pin before acting on a handoff.
+
+`dailies team-plan --help`
+
+[Pick up remaining work](team-dashboard.md#pick-up-remaining-work) · [#460](https://github.com/troylar/dailies/issues/460)
+
+## 0.5.1.dev50 · Preview
+
+**Check a protected backup before restoring** · 2026-12-17
+
+### Backup inspection
+
+Check an offline archive against its saved ID using the original OS key. Verify local integrity without creating a workspace. Rehearse recovery separately.
+
+`dailies storage-check --help`
+
+[Check an offline archive](recovery.md#check-an-offline-archive) · [#458](https://github.com/troylar/dailies/issues/458)
+
+## 0.5.1.dev49 · Preview
+
+**See which issues have delivery evidence** · 2026-12-17
+
+### Delivery evidence
+
+Compare finished, pending and unknown delivery in Portfolio, Briefing, watched groups and saved dashboards. Completing every task can still leave delivery unknown.
+
+`dailies web --demo`
+
+[Check issue delivery](milestones.md#check-issue-delivery) · [#454](https://github.com/troylar/dailies/issues/454)
+
+## 0.5.1.dev48 · Preview
+
+**Keep your place in a milestone** · 2026-12-17
+
+### Milestone focus
+
+Open a blocked milestone in Portfolio. Its focused heading stays in view as blockers clear, even on a phone. Scroll away and updates leave you there.
+
+`dailies web --demo`
+
+[Keep your place in a milestone](milestones.md#catch-up-on-a-release) · [#452](https://github.com/troylar/dailies/issues/452)
+
+## 0.5.1.dev47 · Preview
+
+**Confirm the backup before restoring** · 2026-12-17
+
+### Protected backup ID
+
+Save the ID when creating a protected backup. Supply it on restore to stop a mix-up before a new workspace is created.
+
+`dailies restore --help`
+
+[Confirm the backup before restoring](recovery.md#confirm-a-protected-backup) · [#450](https://github.com/troylar/dailies/issues/450)
+
+## 0.5.1.dev46 · Preview
+
+**Check issue delivery** · 2026-12-17
+
+### Release delivery
+
+Compare task progress with recorded deliveries in Portfolio. An issue counts once even when its tasks span several selected milestones.
+
+`dailies milestones show --demo --release profile --release access`
+
+[Check issue delivery](milestones.md#check-issue-delivery) · [#448](https://github.com/troylar/dailies/issues/448)
+
+## 0.5.1.dev45 · Preview
+
+**Find remaining work** · 2026-12-17
+
+### Subscription breakdown
+
+See which watched issues still have open tasks. Read individual counts and the total together without returning issue titles or notes.
+
+`dailies subscription breakdown --help`
+
+[Find remaining work](hooks.md#find-remaining-work) · [#446](https://github.com/troylar/dailies/issues/446)
+
 ## 0.5.1.dev44 · Preview
 
 **Locate missing submissions** · 2026-12-16

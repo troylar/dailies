@@ -145,6 +145,16 @@ the folder. Suspension is exercised separately on each host.
 ### Cross-platform progress checks
 
 Two separate jobs exchange **public test data** in the encrypted format.
+The installed reader checks the received plan against the synthetic
+publisher's second comparison code and rejects the earlier code without
+printing tasks. Look for “Verified publisher history at pickup and refused
+an outdated code.” on both platforms.
+
+The installed reader also checks a truncated delivery, replacement with
+the complete file and duplicate replay. Look for “Verified incomplete
+delivery, repair and duplicate replay.” on both hosts. This uses synthetic
+files and does not exercise a cloud sync client.
+
 On macOS and Linux, `python -I tools/installed_progress.py publish` signs a
 new synthetic stream with a fresh disposable publisher key. The one-day
 `progress-<wheel artifact ID>-<OS>` artifact contains ten named files. Four
@@ -168,6 +178,15 @@ local APP-1 history must stay unchanged throughout. Check for both lines.
 
 - `Plan linux to darwin verified gap, pin, scoped dependency, duplicate and withdrawal.`
 - `Plan darwin to linux verified gap, pin, scoped dependency, duplicate and withdrawal.`
+
+Each reader also creates protected backups before and after suspending the plan.
+The older backup passes offline inspection with its original grant checkpoint and
+fails with the latest one. The newer backup passes, restores to a fresh vault and
+refuses the old grant when the original files reappear. Check both reader logs
+for `Suspended plan stayed unavailable after restore and stale replay.`
+The restored local issue history must match the original. The encrypted backups
+stay on the reader and rely on its key service. This exercise cannot establish
+independent recovery or test an actual file synchronization provider.
 
 The plan grant explicitly allows process pipes. The publisher sends revision 1
 through stdout and replays it into a folder. Revision 2 starts in the folder

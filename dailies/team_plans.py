@@ -6,10 +6,11 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import dependencies, handoff, privacy, sharing, team, team_grants, team_progress
+from . import dependencies, handoff, privacy, sharing, team, team_compare, team_grants, team_progress
 from .storage import Store
 from .tracker import Error, require
 
+PICKUP = "dailies.team-plan-pickup.v1"
 COMPARISON = "dailies.team-plan-comparison.v1"
 SCHEMA = "dailies.team-plan.v1"
 INVALID = "Invalid shared task plan."
@@ -137,7 +138,7 @@ def preview(path: str, grant: str) -> dict:
         return result
 
 
-def snapshot(db, grant: dict, recipient: str) -> dict:
+def snapshot(db, grant: dict, recipient: str, *, expected=None) -> dict:
     from .team_batches import validate as validate_batch
 
     require(isinstance(grant, dict) and "plan_issue" in grant, SCOPE)
@@ -154,6 +155,8 @@ def snapshot(db, grant: dict, recipient: str) -> dict:
     doc = json.loads(row[0])
     require(team.digest(doc) == row[1] and doc["revision"] == stream.cursor, team_progress.RECONCILE)
     validate_batch(doc, grant)
+    if expected is not None:
+        team_compare.require_match(db, grant, stream, expected)
     return dict(
         schema=SCHEMA,
         status="received",
@@ -239,15 +242,76 @@ def compare(db, grant, recipient, baseline: Path) -> dict:
     )
 
 
-def command(path: str, operation: str, grant: str, recipient_key: str | None, baseline=None) -> dict:
+def pickup(view: dict, expect_pin: str | None) -> dict:
+    """Reduce a validated receiver snapshot before the final grant and expiry checks."""
+    if view["status"] != "received":
+        return dict(schema=PICKUP, status=view["status"])
+    plan, event = view["plan"], view["event"]
+    require(
+        expect_pin is None or plan["pin"] == expect_pin,
+        "Plan pin mismatch. Confirm the current plan with the sender before continuing.",
+    )
+    groups, items = handoff.pickup_tasks(plan["tasks"])
+    remaining = {task["id"] for task in items}
+    requirements = []
+    for edge in plan["requirements"]:
+        ids = [i for i in edge["tasks"] if i in remaining]
+        # Never turn an edge on finished tasks into a whole-issue requirement.
+        if not edge["tasks"] or ids:
+            requirements.append(dict(ref=edge["ref"], tasks=ids))
+    return dict(
+        schema=PICKUP,
+        status="received",
+        epoch=view["epoch"],
+        position=view["position"],
+        pin=plan["pin"],
+        pin_checked=expect_pin is not None,
+        project=event["project"],
+        key=event["key"],
+        title=plan["title"],
+        at=event["at"],
+        done=event["done"],
+        total=event["total"],
+        remaining=len(items),
+        delivery="unknown",
+        items=items,
+        groups=groups,
+        requirements=requirements,
+    )
+
+
+def command(
+    path: str,
+    operation: str,
+    grant: str,
+    recipient_key: str | None,
+    baseline=None,
+    expect_pin=None,
+    expect_stream=None,
+) -> dict:
+    require(expect_stream is None or operation == "pickup", "Use --expect-stream only with pickup.")
+    expected = team_compare.parse_expected("receiver", expect_stream)
+    require(
+        expect_pin is None or (operation == "pickup" and handoff.PIN.fullmatch(expect_pin)),
+        "Use --expect-pin only with pickup and a complete plan pin.",
+    )
     require(
         (operation == "compare") == bool(baseline),
         "Use --baseline only with compare, where it is required.",
     )
     if operation == "preview":
-        require(not recipient_key, "Use --recipient-key only for show and compare.")
+        require(not recipient_key, "Use --recipient-key only for show, compare and pickup.")
         return preview(path, grant)
-    require(recipient_key, "Use --recipient-key for show and compare.")
+    require(recipient_key, "Use --recipient-key for show, compare and pickup.")
+    if operation == "pickup":
+
+        def inspect(db, local, key):
+            result = pickup(snapshot(db, local, key, expected=expected), expect_pin)
+            if expected is not None and result["status"] == "received":
+                result["stream_checked"] = True
+            return result
+
+        return team_progress.receiver(path, grant, recipient_key, inspect)
     if operation == "compare":
         file = Path(baseline).expanduser()
         for private in (path, grant, recipient_key):
@@ -282,12 +346,59 @@ def display_changes(result: dict) -> None:
         print("Plan pin changed · Confirm the current plan before continuing")
 
 
+def print_task(task, *, grouped=False):
+    status = "" if grouped else f"{task['status']} · "
+    print(
+        f"  #{task['id']} · {status}{task['name']}",
+        "· Test" if task["test"] else "",
+        f"· Under #{task['parent']}" if task["parent"] else "",
+        f"· {task['milestone']}" if task["milestone"] else "",
+    )
+
+
+def display_requirements(requirements):
+    for edge in requirements:
+        print("Requires", edge["ref"], "·", ", ".join(f"#{i}" for i in edge["tasks"]) or "Whole issue")
+
+
+def display_pickup(result):
+    print("Received snapshot", result["project"], result["key"], result["title"], sep=" · ")
+    print(f"Epoch {result['epoch']} · Batch {result['position']} · Read only")
+    print("Issue update", datetime.fromtimestamp(int(result["at"]), timezone.utc).isoformat())
+    if result.get("stream_checked"):
+        print("Publisher position and history matched")
+    print("Pin matched" if result["pin_checked"] else "Confirm pin with sender", result["pin"])
+    progress = (
+        f"{result['remaining']} left · {result['done']}/{result['total']} tasks done"
+        if result["total"]
+        else "No tasks planned"
+    )
+    print(progress, "· Delivery unknown")
+    for group in result["groups"]:
+        print(
+            f"Group #{group['id']} · {group['name']}",
+            f"· Under #{group['parent']}" if group["parent"] else "",
+        )
+    previous = None
+    for task in result["items"]:
+        if previous != task["status"]:
+            previous = task["status"]
+            print("To do" if previous == "todo" else previous.capitalize())
+        print_task(task, grouped=True)
+    if result["requirements"]:
+        print("Check requirements · Resolution unknown")
+        display_requirements(result["requirements"])
+
+
 def display(result: dict, as_json: bool) -> None:
     if as_json:
         print(json.dumps(result))
         return
     if result["status"] == "compared":
         display_changes(result)
+        return
+    if result.get("schema") == PICKUP and result["status"] == "received":
+        display_pickup(result)
         return
     if "plan" not in result:
         print(result["status"].capitalize(), "· Plan withheld")
@@ -303,14 +414,8 @@ def display(result: dict, as_json: bool) -> None:
     )
     print(f"{event['done']}/{event['total']} tasks · Delivery unknown")
     for task in plan["tasks"]:
-        print(
-            f"  #{task['id']} · {task['status']} · {task['name']}",
-            "· Test" if task["test"] else "",
-            f"· Under #{task['parent']}" if task["parent"] else "",
-            f"· {task['milestone']}" if task["milestone"] else "",
-        )
-    for edge in plan["requirements"]:
-        print("Requires", edge["ref"], "·", ", ".join(f"#{i}" for i in edge["tasks"]) or "Whole issue")
+        print_task(task)
+    display_requirements(plan["requirements"])
     if "confirm" in result:
         print("Recipient", result["recipient"])
         print("Review before sending · --plan", result["confirm"])

@@ -172,6 +172,45 @@ The backup reads a consistent transaction, creates a separately keyed copy, reop
 
 Keep the original until you have verified the restored history, decisions, milestones, policy and waits. A failure can leave an incomplete directory and an OS key entry. Use another unused path for a retry. Keep both the directory and the associated key for every backup you retain. No automatic rotation or cleanup runs. Do not rename internal files, copy a running database or synchronize the directory. No automatic switch to the restored database occurs.
 
+### Check an offline archive
+
+Before restoring, stop all writers and sync clients. Use only a trusted, closed local archive with its original OS key service. Get the ID from the separate recovery record you saved at backup time. Do not copy it from the archive you are checking.
+
+In a separate shell, use the following one-command selection. It leaves your regular workspace selection alone.
+
+```sh
+DAILIES_DB="$HOME/Day1.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently recorded ID}" --json
+```
+
+The explicit ID selects a full read-only check. Allow time for the whole archive to be read. The command checks local key access, schema, core tables, SQLCipher integrity and SQLite integrity without creating a destination. Success reports `backup_id_matches: true` and `ready: false`. The latter means automatic cutover is unavailable. Omit `--json` for the text report.
+
+If this workspace uses team streams, compare the backup with the latest [grant checkpoint](#check-stream-grants-before-restoring) you saved independently. For example, Monday’s backup may still pass its ID check after you suspend a plan on Tuesday. Supply Monday’s backup ID and Tuesday’s current checkpoint to detect the difference before creating a restored workspace.
+
+```sh
+DAILIES_DB="$HOME/Monday.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently recorded ID}" \
+  --grant-checkpoint "${SAVED_GRANTS:?Supply the latest trusted checkpoint}" --json
+```
+
+A match adds `grant_checkpoint_matches: true` to the report. The check leaves `ready` false. It reports neither the checkpoint nor individual stream grants. A mismatch fails the command. Check the latest approved records and select the appropriate backup. Repeat both checks during [restore](#confirm-a-protected-backup). An earlier inspection cannot guarantee that the archive or the approved decisions stayed unchanged.
+
+A failed check exits with an error. Preserve the archive, key service and any SQLite sidecar files. Check the independent record and confirm the snapshot is offline before retrying. Never remove sidecars to force a pass. A passing check cannot establish freshness, policy approval or recovery on a different machine. Rehearse a separate restore and verify the resulting history and holds.
+
+### Confirm a protected backup
+
+When handing a recovery plan to another operator, record the date, project and **Backup ID** from the successful protected `backup` or `vault-import` command. The JSON field is `backup_id`. Keep this record separate from the folder. Each archive gets its own 32-character lowercase hexadecimal ID, even when the contents match.
+
+For example, if Monday and Tuesday both have valid backups and you need Tuesday’s copy, use the ID saved on Tuesday. Set `SAVED_BACKUP_ID` from the separate record and choose a new destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Tuesday.backup.vault" --backup-id "${SAVED_BACKUP_ID:?Set the saved backup ID}" --json
+```
+
+A mismatch stops before Dailies creates a destination or a new key. Check the record and selected archive, then retry with the approved pair. The restore receipt reports the source backup ID. Never copy an ID from the file you are trying to confirm. Older backups without an independent record cannot be confirmed this way. Omitting the option retains the previous restore behavior. Ordinary SQLite restores reject this option.
+
+The ID identifies a copy. It cannot establish who created it, prove it is current or replace access to the original OS key service. Include any required withdrawal and publisher retirement checkpoints on the same restore command. Verify the resulting history and sharing holds before resuming work.
+
 ## Offline conversion
 
 Conversion compares each index name, table and stored definition with a fresh Dailies schema. An unknown or changed index stops conversion before a finished archive appears. Older snapshots may omit an index that the current application creates. If conversion stops, preserve the original, verify which application produced the backup and retry with a fresh supported snapshot and an unused destination. Avoid editing the original to force a match.
@@ -356,6 +395,32 @@ Read the results with `dailies storage --reserve-mib 1024`, add `--json` for aut
 The reserve estimate uses **volume-wide free space**, including other applications. It divides current headroom by the median daily loss, rounded up to whole days. It requires eight consecutive UTC samples ending today with no import flags and positive losses between half and twice their median. A change since the latest sample larger than twice the median also hides the estimate. A reached reserve has zero days left. This estimate cannot predict sudden writes or guarantee capacity.
 
 Samples contain a UTC day number, file-category byte counts, free space and an import flag. They live outside the work log in a local `days.json` under `~/.local/state/dailies/storage/`, grouped by a hash of the resolved database location and filesystem identity. Moving or replacing a database may start a new series. Old series are not automatically removed. Protected workspaces and systems without allocation counters support live measurement only. A malformed record or a clock behind a saved day prevents overwriting history. Check the system date and preserve the affected history for review.
+
+## Check stream grants before restoring
+
+Suppose you suspended a publisher on Tuesday. Monday’s backup may be intact and still contain the older permission. On each publisher and receiver, after applying a grant change or suspension, pause changes and run the following read-only command on the current workspace.
+
+```sh
+dailies grant-checkpoint --json
+```
+
+Save the latest `checkpoint` independently with the workspace identity and date, then make a fresh backup. The `publishers` and `receivers` numbers count stream grant records, including disabled decisions. Two sets with identical counts can have different permissions.
+
+Use a new destination when recovering. Set `SAVED_GRANTS` from the trusted record for this workspace. Add any required withdrawal and [retirement checks](#check-publisher-retirements-before-restoring) to the same command.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Tuesday.db" --grant-checkpoint "${SAVED_GRANTS:?Supply the saved grant checkpoint}"
+```
+
+For a protected backup, also supply the independently saved backup ID.
+
+```sh
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Tuesday.backup.vault" --backup-id "${SAVED_BACKUP_ID:?Supply the backup ID}" --grant-checkpoint "${SAVED_GRANTS:?Supply the saved grant checkpoint}"
+```
+
+A mismatch stops publication of the restored workspace. A failed encrypted copy can leave a private staging directory. Preserve the original and use a fresh destination after confirming the correct backup and record. Do not retry by dropping the check or copying a value from the disputed backup.
+
+This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
 
 ## Check publisher retirements before restoring
 

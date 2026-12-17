@@ -114,6 +114,8 @@ class _Recovery:
     records: str
     checkpoint: str
     withdrawal: dict
+    grants: str
+    backup_id: str
 
 
 def _prepare_backup(backup, run) -> _Recovery:
@@ -163,20 +165,25 @@ def _prepare_backup(backup, run) -> _Recovery:
         run(*flags, "--confirm", token)
         if index == 1:
             assert json.loads(run("retirement-checkpoint", "--json"))["retirements"] == 1
-            run("backup", str(backup))
+            backup_id = invoke("backup", str(backup))["backup_id"]
             withdrawal = work.withdraw_after_backup(invoke, "TEST-1")
             run("policy", "apply", "Portal", packages[42])
     assert policies[0] != policies[1]
     records = str(folder / "retirements")
     pin = json.loads(run("retirement-checkpoint", "--save", records, "--json"))
     assert pin["retirements"] == 2
-    return _Recovery(packages, policies[0], publishers, records, pin["checkpoint"], withdrawal)
+    grants = invoke("grant-checkpoint")["checkpoint"]
+    return _Recovery(
+        packages, policies[0], publishers, records, pin["checkpoint"], withdrawal, grants, backup_id
+    )
 
 
 def _restore_backup(backup, target, run, scenario):
     args = (
         "restore",
         str(backup),
+        "--backup-id",
+        scenario.backup_id,
         "--retirement-checkpoint",
         scenario.checkpoint,
         "--withdrawal-checkpoint",
@@ -185,7 +192,13 @@ def _restore_backup(backup, target, run, scenario):
     records = ("--retirement-records", scenario.records)
     _reject_restore(target.parent / "incomplete.vault", run, *args, pin)
     _reject_restore(target.parent / "mismatch.vault", run, *args, "0" * 64, *records)
-    run(*args, pin, *records, workspace=target)
+    _reject_restore(
+        target.parent / "wrong-grants.vault", run, *args, pin, *records, "--grant-checkpoint", "0" * 64
+    )
+    receipt = json.loads(
+        run(*args, pin, *records, "--grant-checkpoint", scenario.grants, "--json", workspace=target)
+    )
+    assert receipt["backup_id"] == scenario.backup_id
 
 
 def _reject_restore(rejected, run, *args):
@@ -232,6 +245,7 @@ def _verify_recovery(target, run, scenario):
     else:
         raise AssertionError("Published a protected roadmap")
     print("Protected recovery preserved active work, withdrawal and publication restrictions")
+    assert read("grant-checkpoint")["checkpoint"] == scenario.grants
     assert read("retirement-checkpoint") == {"retirements": 2, "checkpoint": scenario.checkpoint}
     for flags in scenario.publishers:
         assert json.loads(run(*flags, workspace=target))["retired"]
@@ -272,13 +286,26 @@ def exercise():
         else:
             raise AssertionError("Unexpected access after synthetic key removal.")
         (archive,) = backup.glob("*.snapshot")
+        inspect = ("storage-check", "--backup-id", scenario.backup_id, "--json")
         try:
+            before = archive.read_bytes()
+            report = json.loads(run(*inspect, workspace=backup))
+            assert report["backup_id_matches"] is True and report["ready"] is False
+            assert archive.read_bytes() == before and list(backup.iterdir()) == [archive]
             interruption_drill(backup, run)
             _restore_backup(backup, target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE + ".backup", archive.stem)
         (restored,) = target.glob("*.cipher")
         try:
+            try:
+                run(*inspect, workspace=backup)
+            except subprocess.CalledProcessError as error:
+                assert "Protected backup check failed" in error.stderr and not error.stdout
+            else:
+                raise AssertionError("Unexpected verification after removing the synthetic backup key.")
+            assert archive.read_bytes() == before
+            print("Offline inspection passed with the backup key and refused after key removal.")
             _verify_recovery(target, run, scenario)
         finally:
             vault.backend().delete_password(vault.SERVICE, restored.stem)

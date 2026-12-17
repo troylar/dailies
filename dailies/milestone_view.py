@@ -88,12 +88,22 @@ def release_summary(report: dict, releases: list[str], as_json: bool) -> None:
     print(
         f"{summary['finished_today']} finished today · {summary['active']} active · {summary['stale']} stale"
     )
+    delivery = summary["delivery"]
+    if delivery["issues"] and delivery["issues"] == delivery["unplanned"]:
+        print(f"Delivery unknown · {delivery['issues']} without stages")
+    elif delivery["issues"]:
+        print(
+            f"{delivery['delivered']} of {delivery['issues']} issues delivered · "
+            f"{delivery['pending']} with stages left · {delivery['unplanned']} unknown (no stages)"
+        )
+    else:
+        print("No issues in current scope")
     selected = set(summary["included"])
     for group in report["milestones"]:
         if group["id"] in selected:
             blocked = f" · {group['blocked']} blocked" if group["blocked"] else ""
             print(f"  {group['name']} [{group['id']}] · {group['done']}/{group['total']}{blocked}")
-    print("Task progress only. Verify delivery separately.")
+    print("Based on recorded stages. Verify release approval separately.")
 
 
 def selected(report, uid, as_json):

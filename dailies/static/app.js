@@ -349,6 +349,13 @@ document.addEventListener("keydown",e=>{
   }
 });
 const dashboardLabels={progress:"Task progress",states:"Issue status",requests:"Needs you",issues:"Work list"};
+function deliveryText(group) {
+  if (!group.issues) return "No issues in scope";
+  if (group.without_stages == null) return "Delivery breakdown unavailable";
+  if (group.without_stages === group.issues) return "Delivery unknown · " + group.issues + " without stages";
+  return group.delivered + " of " + group.issues + " delivered · " + group.pending_delivery +
+    " pending · " + group.without_stages + " unknown (no stages)";
+}
 function dashboardWidgets(report) {
   const link=item=>"#"+new URLSearchParams({view:"work",issue:item.key,...(item.task?{task:item.task}:{})});
   const sections=report.widgets.map(({type,value:v})=>{
@@ -357,7 +364,7 @@ function dashboardWidgets(report) {
       html=`<div class="journey-score"><div><strong>${rateText(v)}</strong><span>Tasks done</span></div>
         <div><b>${v.done} of ${v.total} done · ${v.total-v.done} left</b>
         <progress value="${v.done}" max="${v.total||1}" aria-label="Tasks completed"></progress>
-        <small>${v.delivered} of ${v.issues} delivered · ${v.unplanned} without tasks</small></div></div>`;
+        <small>${esc(deliveryText(v))} · ${v.unplanned} without tasks</small></div></div>`;
     } else if(type==="states") {
       html=Object.entries(v).map(([state,count])=>`<span class="state-count">${esc(state)} <b>${count}</b></span>`).join("")||"No matching issues";
     } else if(type==="issues"||type==="requests") {
@@ -374,7 +381,7 @@ function dashboardWidgets(report) {
 function remainingSnapshot(group) {
   const source = group.dashboard, left = group.total-group.done;
   return `<small>Snapshot · layout v${source.revision} · ${instant(source.captured)}</small>
-    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${group.delivered} of ${group.issues} ${group.issues===1?"issue":"issues"} delivered</p>
+    <p><b>${left} ${left===1?"task":"tasks"} left</b> · ${group.done} of ${group.total} done · ${esc(deliveryText(group))}</p>
     <div class="journey-time">${watchOrder(group.order, "dashboard-order")}${watchTiming(group)}</div>
     ${group.missing.length ? `<p class="partial">Missing · ${esc(group.missing.join(", "))}</p>` : ""}
     <details class="estimate-items" ${document.querySelector("#dashboards .estimate-items")?.open ? "open" : ""}>
@@ -1137,6 +1144,20 @@ function firstLook() {
 window.addEventListener("blur", () => { firstVisit = null; });
 window.addEventListener("focus", firstLook);
 
+function remainingPlan(doc) {
+  const count = doc.total ? doc.remaining + " left · " + doc.done + " of " + doc.total + " done" : "No tasks planned";
+  const rows = doc.tasks.map(task => {
+    const labels = ["#" + task.id, task.parent && "Under #" + task.parent,
+      task.test && "Test", task.milestone].filter(Boolean);
+    const status = {todo:"To do", active:"In progress", suspended:"Paused", failed:"Failed",
+      waiting:"Waiting", group:"Group"}[task.status];
+    return `<li><small>${esc(labels.join(" · "))}</small>
+      <strong>${esc(task.name)}</strong><span>${esc(status)}</span></li>`;
+  });
+  return `<strong>${esc(count)}</strong>
+    <small>${doc.delivery ? "Delivery recorded" : "Delivery unconfirmed"}</small>
+    <p>${esc(doc.title)}</p>${rows.length ? "<ul>" + rows.join("") + "</ul>" : ""}`;
+}
 function previewPlan(key, fromShift=false) {
   const dialog = document.createElement("dialog");
   dialog.id = "plan-draft";
@@ -1148,27 +1169,46 @@ function previewPlan(key, fromShift=false) {
     <section id="shift-action" hidden></section>
     <details id="local-shift" hidden><summary>Current local shift history</summary><pre></pre></details>
     <label>Local pin <input aria-label="Local pin" autocomplete="off" spellcheck="false"></label>
-    <div><button class="text-action" id="compare-plan">Compare pin</button>
+    <div><button class="text-action" id="compare-handoff-pin">Compare pin</button>
     ${fromShift ? '<button class="text-action" id="sent-plan">Review sent plan</button>' : ''}
     <button class="text-action" id="latest-plan">Use current plan</button></div>
-    <p role="status"></p><pre></pre>`;
+    <div id="plan-views" role="group" aria-label="Plan view">
+      <button class="text-action" aria-pressed="true" disabled>Full plan</button>
+      <button class="text-action" aria-pressed="false" disabled>Remaining work</button>
+    </div>
+    <p role="status"></p><pre></pre><section id="remaining-plan" hidden></section>`;
   document.body.append(dialog);
   const pin = dialog.querySelector("input");
   const message = dialog.querySelector("[role=status]");
   const plan = dialog.querySelector("#plan-draft > pre");
   const shift = dialog.querySelector("#local-shift");
   const action = dialog.querySelector("#shift-action");
+  const remaining = dialog.querySelector("#remaining-plan");
+  const views = dialog.querySelectorAll("#plan-views button");
+  let focused = false;
   let job;
+  function clearPlan() {
+    plan.textContent = remaining.textContent = action.textContent = "";
+    plan.hidden = remaining.hidden = action.hidden = shift.hidden = true;
+    shift.querySelector("pre").textContent = "";
+    message.classList.remove("attention");
+  }
+  views.forEach((button, index) => {
+    button.onclick = () => {
+      focused = index === 1;
+      views.forEach(view => view.setAttribute("aria-pressed",String(view === button)));
+      read(pin.value.trim());
+    };
+  });
   async function read(value, reviewShift=false) {
     job?.abort();
     const request = new AbortController();
     job = request;
-    action.hidden=shift.hidden=true;
-    shift.querySelector("pre").textContent="";
+    clearPlan();
     const params = new URLSearchParams({view:"handoff",key});
     if (value) params.set("pin",value);
     if (reviewShift) params.set("shift","1");
-    plan.textContent = "";
+    if (focused) params.set("remaining","1");
     message.textContent = "Reading local plan…";
     try {
       const response = await fetch("/api/work?" + params, {headers:{"X-Dailies":"1"},signal:request.signal});
@@ -1199,9 +1239,19 @@ function previewPlan(key, fromShift=false) {
       pin.value = preview.pin;
       message.textContent = preview.comparison;
       message.classList.toggle("attention",preview.outdated);
-      plan.textContent = preview.text;
+      if (focused) {
+        remaining.innerHTML = remainingPlan(preview.remaining);
+        remaining.hidden = false;
+      } else {
+        plan.textContent = preview.text;
+        plan.hidden = false;
+      }
+      views.forEach(button => button.disabled = false);
     } catch {
-      if (!request.signal.aborted) message.textContent = "Cannot open this pin. Check the issue and local database.";
+      if (job !== request || request.signal.aborted) return;
+      clearPlan();
+      views.forEach(button => button.disabled = true);
+      message.textContent = "Cannot open this pin. Check the issue and local database.";
     }
   }
   dialog.onclose = () => {
@@ -1210,13 +1260,14 @@ function previewPlan(key, fromShift=false) {
     if (fromShift) document.querySelector("#preview-plan")?.focus();
   };
   dialog.querySelector("#close-plan").onclick = () => dialog.close();
-  dialog.querySelector("#compare-plan").onclick = () => read(pin.value.trim());
+  dialog.querySelector("#compare-handoff-pin").onclick = () => read(pin.value.trim());
   if (fromShift) dialog.querySelector("#sent-plan").onclick = () => read("",true);
   dialog.querySelector("#latest-plan").onclick = () => read("");
   pin.oninput = () => {
     job?.abort();
-    plan.textContent = "";
-    action.hidden=shift.hidden=true;
+    job = null;
+    clearPlan();
+    views.forEach(button => button.disabled = true);
     message.textContent = "Compare this pin to load its plan.";
   };
   dialog.showModal();
@@ -2111,6 +2162,7 @@ function releaseRoadmap({plan, roadmap}) {
   const compare = data.demo ? "" : '<button id="compare-plan" class="text-action" aria-haspopup="dialog">Compare plan</button>';
   if (!plan.approved && !roadmap) return compare;
   const available = plan.groups.filter(g => g.id);
+  const delivery = roadmap?.delivery;
   const selected = new Set(roadmap?.included);
   const missing = new Set(roadmap?.missing);
   const blocked = available.filter(g => selected.has(g.id) && g.blocked);
@@ -2126,8 +2178,15 @@ function releaseRoadmap({plan, roadmap}) {
         <div><b>${roadmap.done} of ${roadmap.total} tasks · <span class="release-count">${roadmap.left} left</span> · <span class="release-count">${roadmap.blocked} blocked</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
           <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} active · ${roadmap.stale} stale</span>
-          <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""} · Check delivery separately.</span></div>
-      </div>` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
+          <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""}</span></div>
+      </div>
+      ${delivery ? `<div class="release-delivery">
+        ${!delivery.issues ? "No issues in current scope" : delivery.issues === delivery.unplanned
+          ? `<b>Delivery unknown</b><span>${delivery.issues} without stages</span>`
+          : `<b>${delivery.delivered} of ${delivery.issues} issues delivered</b>
+          <span>${delivery.pending} with stages left · ${delivery.unplanned} unknown (no stages)</span>
+          <small>Based on recorded stages. Verify release approval separately.</small>`}
+      </div>` : ""}` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
       <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
@@ -2150,7 +2209,7 @@ function portfolioView(overview) {
     ${current ? '<button class="text-action" data-project="">All projects</button>' : ""}
     <h1>${esc(current ? current.name : "Portfolio")}</h1>
     <p class="quiet">${current
-      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${current.delivered} of ${current.issues} issues delivered`
+      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${esc(deliveryText(current))}`
       : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
     </div>
     ${plan
@@ -2165,7 +2224,7 @@ function portfolioView(overview) {
       : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
         <button class="project-line" data-project="${esc(project.name)}">
           <span><strong>${esc(project.name || "Unassigned")}</strong>
-            <small>${project.issues} issues · ${project.delivered} delivered${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
+            <small>${esc(deliveryText(project))}${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
           <progress aria-label="Task progress" max="${project.total || 1}" value="${project.done}"></progress>
           <span><strong>${project.done} / ${project.total}</strong><small>${project.total - project.done} left</small></span>
           ${icon("right")}
@@ -2254,7 +2313,7 @@ function progressView(brief) {
     <div><strong>${rateText(group)}</strong><span>Tasks done</span></div>
     <div><b>${group.done} of ${group.total} done · ${group.total-group.done} left</b>
       <progress aria-label="Combined task progress" value="${group.done}" max="${group.total||1}"></progress>
-      <small>${group.delivered} of ${group.issues} issues delivered${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
+      <small>${esc(deliveryText(group))}${group.unplanned?" · "+group.unplanned+" without tasks":""}</small></div>
   </div>`;
   return `<section class="journey" aria-label="Combined progress">
     <div class="ledger-title"><h2>${esc(label)}</h2>
@@ -2909,6 +2968,14 @@ function taskViewKey() {
   return issue ? "issue:" + issue : $("#scoped-tasks")?.dataset.taskScope;
 }
 
+// Save the reading position only when the user can still see the focused title.
+function visibleMilestoneTop(focus) {
+  if (focus.id !== "milestone-title") return null;
+  const box = focus.getBoundingClientRect();
+  const headerBottom = $("header").getBoundingClientRect().bottom;
+  return box.top >= headerBottom && box.bottom <= innerHeight ? box.top : null;
+}
+
 async function load(force = false) {
   request?.abort();
 
@@ -2972,6 +3039,7 @@ async function load(force = false) {
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
+      const milestoneTop = visibleMilestoneTop(focus);
       const toolScroll = [...document.querySelectorAll(".live-tools details[open]")]
         .map(group => [group.querySelector("summary").id, group.querySelector("ul").scrollTop]);
       const expandedWaits = new Set([...document.querySelectorAll("[data-wait][open]")].map(n => n.dataset.wait));
@@ -2993,7 +3061,13 @@ async function load(force = false) {
       } else if (onHeading && sameScope) {
         focusWorkHeading();
       } else if (focusId) {
-        document.getElementById(focusId)?.focus({ preventScroll: true });
+        const replacement = document.getElementById(focusId);
+        replacement?.focus({ preventScroll: true });
+        if (milestoneTop !== null && replacement && replacement === document.activeElement) {
+          // Clearing a blocker can shrink the roadmap above this heading.
+          const shift = replacement.getBoundingClientRect().top - milestoneTop;
+          if (Math.abs(shift) > 1) window.scrollBy(0, shift);
+        }
       }
       if (inBrowser && document.activeElement === document.body) $("#search").focus();
     }

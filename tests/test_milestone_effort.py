@@ -96,7 +96,7 @@ class MilestoneEffort(unittest.TestCase):
                 cli.main(args)
             text = out.getvalue()
             self.assertIn("Tasks · 3/5 done · 60%", text)
-            self.assertIn("0/1 delivered", text)
+            self.assertIn("Delivery unknown · 1 without stages", text)
             self.assertIn("first · 0/1 done", text)
             self.assertIn("On hold" if held else "4m 00s–8m 00s", text)
 

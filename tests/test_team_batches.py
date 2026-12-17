@@ -73,6 +73,27 @@ class Batches(unittest.TestCase):
     def accept(self, doc):
         return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
 
+    def test_scan_rechecks_repaired_files_and_counts_every_copy(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        raw = self.seal(self.one)
+        paths = [folder / f"progress-{i}.json" for i in range(4)]
+        for path, data in zip(paths, (raw, raw, raw[:32], raw[:32]), strict=True):
+            path.write_bytes(data)
+        with patch.object(team_batches, "open_batch", wraps=team_batches.open_batch) as opened:
+            self.assertEqual(team_batches.scan(folder, self.grant, self.receiver), ([self.one] * 2, 2))
+            self.assertEqual(opened.call_count, 2)
+            other = self.batch(1, None, done=0)
+            paths[2].write_bytes(self.seal(other))
+            paths[3].write_bytes(raw)
+            docs, skipped = team_batches.scan(folder, self.grant, self.receiver)
+            self.assertEqual(opened.call_count, 4)
+            self.assertEqual(skipped, 0)
+            self.assertCountEqual(docs, [self.one] * 3 + [other])
+        with patch.object(team_batches, "MAX_SCAN_BYTES", len(raw) * 2):
+            with self.assertRaisesRegex(Error, "Folder exceeds"):
+                team_batches.scan(folder, self.grant, self.receiver)
+
     def test_dependency_lookup_is_bounded(self):
         self.accept(self.one)
         scope = team_batches.contract(self.grant)

@@ -2379,6 +2379,8 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .release-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 6px; }
 .release-choices .watch-toggle { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .release-choices .watch-toggle[aria-pressed=true] { border-color: currentColor; }
+.release-delivery { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.release-delivery small { flex-basis: 100%; color: var(--muted); }
 .release-roadmap progress { display: block; width: 100%; }
 .release-roadmap .journey-score .release-activity { font-size: 15px; color: var(--ink); }
 .release-blockers { display: grid; gap: 6px; margin-bottom: 14px; }
@@ -2430,3 +2432,13 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 #plan-compare th, #plan-compare td { padding: 10px 4px; text-align: right; vertical-align: top; border-bottom: 1px solid var(--line); }
 #plan-compare th:first-child { width: 38%; text-align: left; }
 #plan-compare thead { color: var(--muted); }
+
+#plan-views { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:16px; border-bottom:1px solid var(--line); }
+#plan-views button { margin:0; padding:8px 2px; border-bottom:2px solid transparent; color:var(--muted); }
+#plan-views button[aria-pressed="true"] { color:var(--tone-live); border-color:currentColor; font-weight:700; }
+#remaining-plan { overflow-wrap:anywhere; }
+#remaining-plan small { display:block; color:var(--muted); }
+#remaining-plan ul { padding:0; list-style:none; }
+#remaining-plan li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; padding:12px 0; border-top:1px solid var(--line); }
+#remaining-plan li small { grid-column:1/-1; }
+#remaining-plan li span { color:var(--muted); font-size:.9em; }

@@ -59,7 +59,7 @@ GROUPS = {
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
-    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
+    "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
 }
 
@@ -209,9 +209,19 @@ Start here
     shared_plan = sub.add_parser(
         "team-plan", help="Preview or read a signed issue plan without importing tasks"
     )
-    shared_plan.add_argument("operation", choices=("preview", "show", "compare"))
+    shared_plan.add_argument(
+        "operation",
+        choices=("preview", "show", "compare", "pickup"),
+        help="Use pickup for unfinished work in the received plan",
+    )
     shared_plan.add_argument("--grant", type=clean, required=True)
-    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show and compare")
+    shared_plan.add_argument("--recipient-key", type=clean, help="Required for show, compare and pickup")
+    shared_plan.add_argument(
+        "--expect-pin", metavar="PIN", help="Require an independently confirmed plan pin for pickup"
+    )
+    shared_plan.add_argument(
+        "--expect-stream", metavar="CODE", help="Require the publisher's comparison code to match at pickup"
+    )
     shared_plan.add_argument(
         "--baseline", type=clean, metavar="FILE", help="Compare with an accepted encrypted batch"
     )
@@ -466,6 +476,8 @@ Start here
         "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
     )
     checkpoint.add_argument("--json", action="store_true")
+    grants = sub.add_parser("grant-checkpoint", help="Print a recovery digest for local team stream grants")
+    grants.add_argument("--json", action="store_true")
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
     )
@@ -491,6 +503,17 @@ Start here
     archive.add_argument("--json", action="store_true")
     storage = sub.add_parser("storage-check", help="Inspect local storage without applying a migration")
     storage.add_argument("--json", action="store_true")
+    storage.add_argument(
+        "--backup-id",
+        metavar="ID",
+        help="Check an offline .backup.vault selected by DAILIES_DB against its saved ID",
+    )
+    storage.add_argument(
+        "--grant-checkpoint",
+        type=clean,
+        metavar="DIGEST",
+        help="With --backup-id, also verify the saved stream grant checkpoint",
+    )
     info = sub.add_parser("info", help="Show the local database path and version without upgrading it")
     info.add_argument("--json", action="store_true")
 
@@ -894,8 +917,12 @@ Start here
     group.add_argument("--reopen", action="store_true", help="reset this stage and every later one")
     a.add_argument("--note", type=clean, dest="detail")
     cmd("delivery", "Delivery stages, evidence and elapsed times")
-    cmd("handoff", "Preview a local plan without notes or session details").add_argument(
-        "--pin", type=clean
+    a = cmd("handoff", "Preview a local plan without notes or session details")
+    a.add_argument("--pin", type=clean)
+    a.add_argument(
+        "--remaining",
+        action="store_true",
+        help="Show unfinished tasks and their groups at the selected pin",
     )
     shifts.register(cmd("shift", "Record a local shift request, response or acknowledgment"))
     cmd("sessions", "Agent session history and handoffs")
@@ -1293,11 +1320,13 @@ def main(args):
             imported=opts["import_day"],
             details=opts["breakdown"],
         )
-    if action == "retirement-checkpoint":
+    if action in ("retirement-checkpoint", "grant-checkpoint"):
         from . import team_checkpoints
 
         with closing(Store(path, read_only=True, existing=True).db) as db:
             db.execute("BEGIN")
+            if action == "grant-checkpoint":
+                return policy_cli.show(team_checkpoints.grant_checkpoint(db), as_json)
             return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals
@@ -1308,7 +1337,9 @@ def main(args):
     if action == "storage-check":
         from . import readiness
 
-        return readiness.show(path, as_json)
+        return readiness.show(
+            path, as_json, backup_id=opts["backup_id"], grant_checkpoint=opts["grant_checkpoint"]
+        )
     if action == "info":
         return database_info(path, as_json)
     if action in ("backup", "restore") or (action == "policy" and opts["operation"] in ("keygen", "sign")):
@@ -1537,6 +1568,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
 
         store.db.execute("BEGIN")
         draft = handoff.preview(store, key, opts["pin"])
+        if opts["remaining"]:
+            draft = handoff.remaining(draft)
         if as_json:
             print(json.dumps(draft, ensure_ascii=False))
         else:

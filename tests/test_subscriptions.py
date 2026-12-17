@@ -496,6 +496,24 @@ class Subscriptions(unittest.TestCase):
         )
         before = self.store.db.execute("PRAGMA data_version").fetchone()
         self.assertEqual(self.call("rollup", *keys), expected)
+        self.assertEqual(
+            self.call("breakdown", *keys),
+            dict(
+                expected,
+                schema="dailies.subscription-breakdown.v1",
+                items=[
+                    dict(positions=[1, 4, 5], done=1, total=1, left=0),
+                    dict(positions=[2], done=0, total=2, left=2),
+                    dict(positions=[3], done=0, total=0, left=0),
+                ],
+            ),
+        )
+        self.assertEqual(
+            self.cli("subscription", "breakdown", *keys),
+            "Issues: 3 · Without tasks: 1\n1 of 3 tasks done · 2 left · Delivery unknown\n"
+            "  Inputs 1, 4, 5 · 1 of 1 done · 0 left\n"
+            "  Input 2 · 0 of 2 done · 2 left\n  Input 3 · No tasks\n",
+        )
         self.assertEqual(self.call("rollup", *reversed(keys)), expected)
         self.assertEqual(
             self.cli("subscription", "rollup", *keys),
@@ -552,3 +570,59 @@ class Subscriptions(unittest.TestCase):
             self.store.db.execute("UPDATE summaries SET revision=0 WHERE feature='C'")
         with self.assertRaisesRegex(Error, "Counts unavailable"):
             self.call("rollup", "a", "c")
+
+    def test_breakdown_requires_the_whole_selection_in_one_audience(self):
+        from dailies import subscriptions
+
+        group = ["--audience", "ops"]
+        grant = self.create("a", "--feature", "A", "--counts", *group)
+        self.create("b", "--feature", "A", "--counts")
+        self.create("meta", "--feature", "C", *group)
+        self.create("old", "--feature", "A", "--counts", *group)
+        self.call("revoke", "old", *group)
+        self.assertEqual(
+            self.call("breakdown", *(["a"] * 25), *group)["items"][0]["positions"], list(range(1, 26))
+        )
+        with self.assertRaisesRegex(Error, "1–25"):
+            self.call("breakdown", *(["a"] * 26), *group)
+        with (
+            patch.object(self.store, "clock", side_effect=[grant["expires"] - 1, grant["expires"]]),
+            self.assertRaisesRegex(Error, "expired during"),
+        ):
+            subscriptions.apply(self.store, "Sam", "breakdown", names=["a"], audiences=["ops"])
+        for denied in ("old", "meta", "b"):
+            with (
+                self.subTest(denied=denied),
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(Error),
+            ):
+                cli.main(["subscription", "breakdown", "a", denied, *group, "--json"])
+            self.assertEqual(out.getvalue(), "")
+        self.cli("sharing", "pause")
+        with self.assertRaisesRegex(Error, "paused"):
+            self.call("breakdown", "a", *group)
+
+    def test_breakdown_consistent_during_writes_and_refuses_corrupt_grant(self):
+        from dailies import subscriptions
+
+        self.create("a", "--feature", "A", "--counts")
+        self.create("c", "--feature", "C", "--counts")
+        original = subscriptions.task_counts
+
+        def update(db, project, key):
+            if key == "C":
+                self.store.write("C", "add", "Sam", name="Private")
+            return original(db, project, key)
+
+        with patch.object(subscriptions, "task_counts", side_effect=update) as lookup:
+            result = self.call("breakdown", "a", "c", "a")
+            self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(result["items"][1]["total"], 0)
+        self.assertEqual(self.call("breakdown", "a", "c")["items"][1]["left"], 1)
+        with self.store.db:
+            self.store.db.execute(
+                "UPDATE metadata SET value='{}' WHERE key=?", (subscriptions.PREFIX + "c",)
+            )
+        with self.assertRaisesRegex(Error, "Inconsistent"):
+            self.call("breakdown", "a", "c")

@@ -134,6 +134,41 @@ class Suspension(unittest.TestCase):
         self.t.conn.execute("DROP TRIGGER interrupt")
         self.assertEqual(self.run_command(token)["retained"], 2)
 
+    def test_suspended_grant_rejects_older_restore(self):
+        from dailies import recovery, team_batches
+
+        def command(*args):
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--json"])
+            return json.loads(output.getvalue())
+
+        t = self.t
+        old, current, target = (t.root / name for name in ("old.db", "current.db", "restore.db"))
+        empty = command("grant-checkpoint")
+        self.assertEqual(set(empty), {"checkpoint", "publishers", "receivers"})
+        self.assertEqual((empty["publishers"], empty["receivers"]), (0, 0))
+        with t.conn:
+            team_batches.publisher_tables(t.conn)
+        self.assertEqual(command("grant-checkpoint"), empty)
+        t.send()
+        before = command("grant-checkpoint")
+        self.assertEqual(before["publishers"], 1)
+        command("backup", str(old))
+        self.run_command(self.run_command()["confirmation"])
+        after = command("grant-checkpoint")
+        self.assertNotEqual(before["checkpoint"], after["checkpoint"])
+        command("backup", str(current))
+        with self.assertRaisesRegex(Error, "only to restores"):
+            recovery.snapshot(current, target, grant_checkpoint=after["checkpoint"])
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            with self.assertRaisesRegex(Error, "Stream grant checkpoint mismatch"):
+                command("restore", str(old), "--grant-checkpoint", after["checkpoint"])
+            self.assertFalse(target.exists())
+            command("restore", str(current), "--grant-checkpoint", after["checkpoint"])
+            self.assertEqual(command("grant-checkpoint"), after)
+            with closing(sqlite3.connect(target)) as db:
+                self.assertEqual(sharing.state(db)[0], 1)
+
     def test_restore_requires_new_preview(self):
         t = self.t
         t.send()

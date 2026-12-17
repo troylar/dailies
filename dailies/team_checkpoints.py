@@ -162,10 +162,36 @@ RECORD_HEADER = b"dailies.retirements.v1\n"
 MAX_RECORDS = 100_000
 
 
-def _receiver_digest(db):
+def _receiver_digest(db, domain="retirements-v1"):
     row = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
     require(row and isinstance(row[0], str) and row[0], "Missing workspace identity.")
-    return hashlib.sha256(json.dumps(["retirements-v1", row[0]]).encode())
+    return hashlib.sha256(json.dumps([domain, row[0]]).encode())
+
+
+def grant_checkpoint(db) -> dict:
+    """Bind local exchange decisions to one workspace, independent of traffic."""
+    from .team_batches import fingerprint, positive
+
+    digest = _receiver_digest(db, "stream-grants-v1")
+    counts = {"publishers": 0, "receivers": 0}
+    for role, table, query in (
+        ("publishers", "progress_grants", "SELECT scope,epoch,digest FROM progress_grants ORDER BY scope"),
+        (
+            "receivers",
+            "progress_streams",
+            "SELECT scope,epoch,grant_hash FROM progress_streams ORDER BY scope",
+        ),
+    ):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        for scope, epoch, identity in db.execute(query):
+            require(
+                fingerprint(scope) and positive(epoch) and fingerprint(identity),
+                "Invalid local stream grant record.",
+            )
+            digest.update(json.dumps([role, scope, epoch, identity], separators=(",", ":")).encode("ascii"))
+            counts[role] += 1
+    return dict(checkpoint=digest.hexdigest(), **counts)
 
 
 def retirement_checkpoint(db, *, save=None) -> dict:
