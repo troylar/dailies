@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Remaining tasks": ("Inspect remaining tasks", "milestones.md#inspect-remaining-tasks"),
         "Quarantine recovery": ("Restore a holding database", "pilot.md#team-file-isolation"),
         "Sender permissions": ("Check sender permissions", "pilot.md#team-file-isolation"),
         "File quarantine": ("Check isolation limits", "pilot.md#team-file-isolation"),

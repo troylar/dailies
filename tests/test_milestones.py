@@ -219,6 +219,63 @@ class MilestoneTest(unittest.TestCase):
         self.write("A", "stage", name="Deploy", reopen=True, detail="Retry")
         check(0, 1)
 
+    def test_remaining_tasks_in_selected_releases(self):
+        from dailies import web
+
+        doc = plan()
+        doc["milestones"][1]["tasks"] = {"A": [2]}
+        self.write("A", "add", name="Outside")
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("W", "done", id=2)
+        base = (
+            "view=portfolio&project=Portal&release=pilot&release=profile&release=profile&releaseRemaining=1"
+        )
+
+        def run(*args):
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+                cli.main(["milestones", "show", "Portal", "--remaining", *args])
+            return out.getvalue()
+
+        def check(page):
+            args = ["--release", "pilot", "--release", "profile", "--page", str(page)]
+            summary = json.loads(run(*args, "--json"))["roadmap"]
+            url = base + f"&releasePage={page}"
+            self.assertEqual(web.view(self.path, url, None, True)[2]["overview"]["roadmap"], summary)
+            section = summary["remaining_page"]
+            self.assertEqual(section["count"], summary["left"])
+            self.assertIn(f"{summary['left']} left · Page", run(*args))
+            self.assertNotIn("delivery_page", summary)
+            return section
+
+        items = check(1)["items"]
+        self.assertEqual(
+            [(i["milestone"], i["key"], i["task"]) for i in items], [("profile", "A", 1), ("pilot", "A", 2)]
+        )
+        self.assertIn("A #2", run("--release", "pilot"))
+        self.assertNotIn("Outside", run("--release", "pilot"))
+        with patch("dailies.milestones.RELEASE_PAGE_SIZE", 1):
+            self.assertEqual(check(2)["items"], items[1:])
+            self.write("A", "done", id=1)
+            self.assertEqual(check(2)["page"], 1)
+            self.write("A", "result", id=2, outcome="pass", detail="OK")
+            self.assertEqual(check(1)["items"], [])
+        for args in (
+            [],
+            ["--release", "pilot", "--delivery", "pending"],
+            ["--release", "pilot", "--html", "a.html"],
+        ):
+            with self.assertRaises(Error):
+                run(*args)
+        for query in (
+            base + "&releaseDelivery=pending",
+            base + "&releasePage=0",
+            base[:-1] + "9",
+            "view=portfolio&project=Portal&releaseRemaining=1",
+        ):
+            with self.assertRaises(Error):
+                web.view(self.path, query, None, False)
+
     def test_release_issue_pages_share_scope_and_clamp_after_delivery(self):
         from dailies import web
 

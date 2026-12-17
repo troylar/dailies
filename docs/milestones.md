@@ -200,6 +200,28 @@ Drafting expands `all` into the current leaf task IDs. Inspect the diff before a
 
 ## Release roadmap
 
+### Inspect remaining tasks
+
+In **Portfolio**, select **First sign-in** and **Profile ready** on the demo roadmap.
+Choose **2 left** to see the two tasks behind the combined percentage.
+The inbox check is waiting and the profile test is active. Open either row
+to inspect the issue’s **Tasks** tab. The issue can also contain tasks
+outside the selection.
+
+![Two remaining tasks in the selected milestones](images/web-remaining.png)
+
+```sh
+dailies milestones show --demo --release access --release profile --remaining
+```
+
+Use `--page 2` for the next 20 tasks. Add `--json` to read
+`roadmap.remaining_page` with its count, current page, total pages and items.
+Each row includes a milestone, issue key, local task number, name and status.
+Completing tasks can shorten the list. Recheck the first page if work changes
+while you read. Review any missing or changed milestones before relying on
+the count. Use `--delivery` separately for issue stages.
+
+
 Open **Portfolio**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
 
 ```sh

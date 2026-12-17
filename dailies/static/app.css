@@ -2387,6 +2387,14 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 .release-options, .release-pager { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:12px; }
 .release-options button, .release-pager button { border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-height:36px; color:var(--green); }
 .release-options button[aria-expanded=true] { background:var(--selected); border-color:currentColor; }
+.release-roadmap .journey-score button.release-count {
+  color:var(--green); text-decoration:underline; text-underline-offset:3px; min-height:28px;
+}
+.release-roadmap button.release-count[aria-expanded=true]::after { content:" ▴"; }
+.remaining-tasks .release-issue { padding:10px 4px; }
+.remaining-tasks .release-issue span:first-child small { display:block; margin-bottom:3px; }
+.remaining-tasks .release-issue b { color:var(--ink); }
+.remaining-tasks .release-issue > small { white-space:nowrap; }
 .release-options b { margin-left:4px; font-variant-numeric:tabular-nums; }
 .release-results p, .release-pager { color:var(--muted); font-size:14px; }
 .release-pager { justify-content:space-between; }

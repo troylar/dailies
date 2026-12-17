@@ -90,6 +90,7 @@ def portfolio_data(
     releases=(),
     delivery_filter=None,
     delivery_page=1,
+    remaining=False,
 ):
     from . import rollup
 
@@ -128,6 +129,7 @@ def portfolio_data(
                 releases,
                 delivery_filter=delivery_filter,
                 page=delivery_page,
+                remaining=remaining,
                 titles={row["key"]: row["title"] for row in grouped[project]} if delivery_filter else None,
             )
         groups = model["milestones"]

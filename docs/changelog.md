@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev66 · Preview
+
+**See what’s left across milestones** · 2026-12-17
+
+### Remaining tasks
+
+Select milestones in Portfolio and open the remaining count to see each unfinished task and its issue. The CLI lists the same tasks in plan order.
+
+`dailies milestones show --demo --release profile --remaining`
+
+[Inspect remaining tasks](milestones.md#inspect-remaining-tasks) · [#498](https://github.com/troylar/dailies/issues/498)
+
 ## 0.5.1.dev65 · Preview
 
 **Keep old backups from restoring access** · 2026-12-17

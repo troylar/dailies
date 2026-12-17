@@ -5,6 +5,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from itertools import islice
 from pathlib import Path
 from typing import NamedTuple
 
@@ -117,7 +118,16 @@ def changes(old, new):
 RELEASE_PAGE_SIZE = 20
 
 
-def roadmap(report: dict, releases: list[str], *, delivery_filter=None, page=1, titles=None) -> dict:
+def _page_bounds(count: int, page: int) -> tuple[int, int, int]:
+    require(1 <= page <= 10**7, "Invalid release issue page.")
+    pages = max(1, (count + RELEASE_PAGE_SIZE - 1) // RELEASE_PAGE_SIZE)
+    page = min(page, pages)
+    return page, pages, (page - 1) * RELEASE_PAGE_SIZE
+
+
+def roadmap(
+    report: dict, releases: list[str], *, delivery_filter=None, remaining=False, page=1, titles=None
+) -> dict:
     """Aggregate disjoint approved milestones in plan order without replaying tasks."""
     wanted = set(releases)
     groups = [g for g in report["milestones"] if g["id"] in wanted]
@@ -141,16 +151,31 @@ def roadmap(report: dict, releases: list[str], *, delivery_filter=None, page=1, 
     result = dict(
         included=included, missing=missing, changed=changed, percent=percent, delivery=delivery, **counts
     )
+    if remaining:
+        require(delivery_filter is None, "Choose remaining tasks or issue delivery.")
+        page, pages, offset = _page_bounds(counts["left"], page)
+        leaves = ((group, task) for group in groups for task in group["tasks"] if task["status"] != "done")
+        items = [
+            dict(
+                milestone=g["id"],
+                milestone_name=g["name"],
+                key=t["feature"],
+                task=t["task"],
+                name=t["name"],
+                status=t["status"],
+            )
+            for g, t in islice(leaves, offset, offset + RELEASE_PAGE_SIZE)
+        ]
+        result["remaining_page"] = dict(
+            filter="remaining", page=page, pages=pages, count=counts["left"], items=items
+        )
     if delivery_filter is not None:
         from .reports import DELIVERY_FILTERS
 
         require(delivery_filter in DELIVERY_FILTERS, "Unknown delivery filter.")
-        require(1 <= page <= 10**7, "Invalid release issue page.")
         wanted_state = "unplanned" if delivery_filter == "unknown" else delivery_filter
         matches = [key for key, state in issues.items() if state == wanted_state]
-        pages = max(1, (len(matches) + RELEASE_PAGE_SIZE - 1) // RELEASE_PAGE_SIZE)
-        page = min(page, pages)
-        offset = (page - 1) * RELEASE_PAGE_SIZE
+        page, pages, offset = _page_bounds(len(matches), page)
         # Preserve first occurrence in approved order. Count only selected leaves.
         rows = {
             key: dict(key=key, title=titles[key], done=0, total=0)

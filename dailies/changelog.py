@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev66",
+        date="2026-12-17",
+        status="Preview",
+        title="See what’s left across milestones",
+        issues={"Remaining tasks": 498},
+        changes=[
+            (
+                "Remaining tasks",
+                "Select milestones in Portfolio and open the remaining count to see each unfinished task and its issue. The CLI lists the same tasks in plan order.",
+                "dailies milestones show --demo --release profile --remaining",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev65",
         date="2026-12-17",
         status="Preview",

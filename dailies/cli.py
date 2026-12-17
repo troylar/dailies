@@ -571,7 +571,10 @@ Start here
                 choices=DELIVERY_FILTERS,
                 help="show contributing issues for selected releases",
             )
-            op.add_argument("--page", type=int, help="delivery issue page, starting at 1")
+            op.add_argument(
+                "--remaining", action="store_true", help="list unfinished tasks in selected releases"
+            )
+            op.add_argument("--page", type=int, help="remaining task or delivery issue page, starting at 1")
             scope = op.add_mutually_exclusive_group()
             scope.add_argument(
                 "--release",
@@ -1660,7 +1663,14 @@ def execute(store, action, key, actor, opts, as_json, argv):
         releases = opts.pop("release", None)
         delivery_filter = opts.pop("delivery", None)
         issue_page = opts.pop("page", None)
-        require(issue_page is None or delivery_filter, "Use --page with --delivery.")
+        remaining = opts.pop("remaining", False)
+        require(
+            issue_page is None or delivery_filter or remaining, "Use --page with --delivery or --remaining."
+        )
+        require(
+            not remaining or (releases and not opts.get("html")),
+            "Use --remaining with --release and without --html.",
+        )
         require(
             not delivery_filter or (releases and not opts.get("html")),
             "Use --delivery with --release and without --html.",
@@ -1676,6 +1686,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
                 releases,
                 as_json,
                 delivery_filter=delivery_filter,
+                remaining=remaining,
                 page=1 if issue_page is None else issue_page,
                 titles={k: v.title for k, v in view.scope.features.items()} if delivery_filter else None,
             )
