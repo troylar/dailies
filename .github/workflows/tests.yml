@@ -269,6 +269,18 @@ jobs:
           set -o pipefail
           python -B check_scale.py --budgets tools/scale-budgets.yaml --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Check out the original dev58 folder pilot
+        if: matrix.python == '3.13'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 7b0bae4c2479cfc6e865ed6e2c9c32b550e4f4b4
+          path: .rolling-baseline
+      - name: Require handoffs in both upgrade orders
+        if: matrix.python == '3.13'
+        working-directory: ${{ runner.temp }}
+        run: python -I -B "$GITHUB_WORKSPACE/tools/rolling_handoff.py" "$GITHUB_WORKSPACE/.rolling-baseline"
+
   windows:
     outputs:
       windows_pin: ${{ steps.sender.outputs.windows_pin }}

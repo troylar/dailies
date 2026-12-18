@@ -38,6 +38,32 @@ The first test also verifies that a folder-only plan cannot be sent through a pi
 It removes both original synthetic folders before the successful replacement
 restore. The private recipient key is never copied into the replacement.
 
+### Check both upgrade orders
+
+Upgrade receivers before using `team-receive --until`. The dev58 receiver
+supports pickup with a verified plan pin and stream code. It rejects the newer
+wait option. Keep an exact wait failure visible. Never retry it automatically
+without the code.
+
+CI runs both directions on macOS and Linux with the installed candidate and
+a pinned dev58 source checkout. To repeat it, use the disposable environment
+above, install the candidate wheel outside the checkout, then run the following
+from the candidate repository. The baseline must be a fresh, clean clone
+including no ignored files.
+
+```sh
+git clone --no-local . ../dailies-dev58-pilot
+git -C ../dailies-dev58-pilot checkout --detach 7b0bae4c2479cfc6e865ed6e2c9c32b550e4f4b4
+python -I -B tools/rolling_handoff.py ../dailies-dev58-pilot
+```
+
+Look for both **Verified candidate to dev58 pinned pickup and restore** and
+**Verified dev58 to candidate exact wait and upgraded publisher recovery**.
+The recovery case upgrades the original publisher before checking its inventory,
+blocking the lost key and sending to the replacement. The test uses temporary
+folders and simulated key custody. It cannot establish cloud delivery or
+enforcement by an older publisher.
+
 ### Resume updates after losing a receiving device
 
 The second test receives batches 3, 1 and 2. It checks the shrinking gaps
