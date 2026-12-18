@@ -345,8 +345,18 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
 
     operator = mldsa.MLDSA65PrivateKey.generate()
     public = operator.public_key().public_bytes_raw()
-    choice = quarantine.LocalChoice(os.urandom(32), os.urandom(32), public)
-    changed = quarantine.LocalChoice(os.urandom(32), choice.policy, public)
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / "reserved.bin"
+        second = Path(tmp) / "alternate.bin"
+        with first.open("xb", buffering=0) as handle, second.open("xb", buffering=0) as alternate:
+            choice = quarantine.LocalChoice(handle, os.urandom(32), public)
+            changed = quarantine.LocalChoice(alternate, choice.policy, public)
+            exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed)
+        assert first.read_bytes() == b"local edit" and second.read_bytes() == b""
+        print("Verified live file reservation and refusal after a local edit")
+
+
+def exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed):
     approvals = []
 
     def sign(request):
@@ -368,9 +378,16 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
         )
 
     review(lambda: choice, sign)
+
+    def edit(request):
+        signed = sign(request)
+        choice.reservation.write(b"local edit")
+        return signed
+
     for resolve, decide in (
         (lambda: choice, lambda _: approvals[0]),
         (iter((choice, changed)).__next__, sign),
+        (lambda: choice, edit),
     ):
         try:
             review(resolve, decide)

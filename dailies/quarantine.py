@@ -5,8 +5,10 @@ random key and a locally verified scope. Never open a sender's database.
 """
 
 import hashlib
+import io
 import os
 import sqlite3
+import stat
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -297,7 +299,7 @@ def hold(
     return True
 
 
-EXPORT_REVIEW = b"dailies.local-export-review.v1"
+EXPORT_REVIEW = b"dailies.local-export-review.v2"
 REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
 
 
@@ -305,9 +307,38 @@ REVIEW_ERROR = "Export review unavailable or changed. Review the local destinati
 class LocalChoice:
     """Trusted broker selection. Bind a live destination handle, never a sender path."""
 
-    destination: bytes
+    reservation: io.FileIO
     policy: bytes
     approver: bytes
+
+    @property
+    def destination(self) -> bytes:
+        """Identify a live broker-owned reservation. Never open, reopen or write its path."""
+        file = self.reservation
+        require(type(file) is io.FileIO and not file.closed and file.mode == "xb", REVIEW_ERROR)
+        path = file.name
+        require(type(path) is str and os.path.isabs(path), REVIEW_ERROR)
+        try:
+            held = os.fstat(file.fileno())
+            named = os.lstat(path)
+        except (OSError, ValueError):
+            raise Error(REVIEW_ERROR) from None
+        require(
+            stat.S_ISREG(held.st_mode)
+            and stat.S_ISREG(named.st_mode)
+            and not getattr(named, "st_reparse_tag", 0)
+            and held.st_ino != 0
+            and os.path.samestat(held, named)
+            and held.st_nlink == named.st_nlink == 1
+            and held.st_size == named.st_size == 0,
+            REVIEW_ERROR,
+        )
+        # File identifiers may be wider than 64 bits. Keep the local name and
+        # platform metadata out of the signed message and any remote fixture.
+        facts = (held.st_dev, held.st_ino, held.st_mode, held.st_mtime_ns, held.st_ctime_ns)
+        return hashlib.sha256(
+            EXPORT_REVIEW + os.fsencode(path) + b"\0" + repr(facts).encode("ascii")
+        ).digest()
 
 
 @dataclass(frozen=True)
@@ -361,7 +392,7 @@ def review_export(
     _identity(revision)
     choice = resolve()
     require(type(choice) is LocalChoice and grant.sender is not None, REVIEW_ERROR)
-    _identity(choice.destination)
+    destination = choice.destination
     _identity(choice.policy)
     approver = grants.fingerprint(choice.approver)
     require(choice.approver != grant.sender, REVIEW_ERROR)
@@ -391,7 +422,7 @@ def review_export(
         revision,
         digest,
         size,
-        choice.destination,
+        destination,
         choice.policy,
         approver,
         expires,
@@ -402,4 +433,5 @@ def review_export(
     grants.verify(choice.approver, consent, message, EXPORT_REVIEW)
     require(resolve() == choice, REVIEW_ERROR)
     require(snapshot() == (decision, digest, size), REVIEW_ERROR)
+    require(choice.destination == destination, REVIEW_ERROR)
     require(started <= time.time() < expires and time.monotonic() < deadline, REVIEW_ERROR)

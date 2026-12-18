@@ -173,9 +173,11 @@ Neither check repairs data or detects a simultaneous rollback of both stores.
 
 The internal broker checks a proposed export without writing a file.
 Each native reader supplies a temporary local signing key, a policy digest
-and a random identifier for a simulated destination. A real picker would
-need to bind that identifier to a specific open destination and preserve
-local edits. Never derive it from a received name or path.
+and a new empty file in a private test directory. The broker takes an open
+handle from the local caller. It never chooses a path from a received name.
+It checks the named file against the handle before and after consent,
+including the file identity, link count and size. A closed handle, a different
+selection or an edited file stops the review. Local edits remain intact.
 
 1. Verify the current sender grant, revision proof, independent recovery
    record and held bytes. Refuse a sender or grant issuer acting as approver.
@@ -188,8 +190,9 @@ local edits. Never derive it from a received name or path.
    expiry before accepting the review. If anything changes, start again.
 
 A successful check returns no content or reusable permit. The temporary
-test signer simulates consent. It cannot establish human approval, physical
-destination identity or protection against a compromised local broker.
+test signer simulates consent. The check only covers the
+observed file at review time. It does not establish human approval, a trusted
+parent directory, protection after review or OS confinement.
 The drill does not install a picker, open a viewer or enable export.
 
 Before enabling receipt, independently verify identity and

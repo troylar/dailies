@@ -467,8 +467,10 @@ class Quarantine(unittest.TestCase):
     def prepare_review(self):
         self.stage()
         self.approver = mldsa.MLDSA65PrivateKey.generate()
+        self.target = self.path.with_name("reserved.bin")
+        self.file = self.enterContext(self.target.open("xb", buffering=0))
         self.choice = q.LocalChoice(
-            os.urandom(32), os.urandom(32), self.approver.public_key().public_bytes_raw()
+            self.file, os.urandom(32), self.approver.public_key().public_bytes_raw()
         )
 
     def consent(self, request):
@@ -505,13 +507,69 @@ class Quarantine(unittest.TestCase):
         with self.assertRaises(Error):
             self.review(lambda _: None)
 
+    def test_review_preserves_edits(self):
+        self.prepare_review()
+
+        def edit(request):
+            self.assertNotIn(os.fsencode(self.target), request.message())
+            self.file.write(b"local edit")
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(edit)
+        self.assertEqual(self.target.read_bytes(), b"local edit")
+        with self.assertRaises(Error):
+            self.review(self.fail)
+        self.file.close()
+        self.target.write_bytes(b"")
+        with self.target.open("ab", buffering=0) as existing, self.assertRaises(Error):
+            self.review(
+                self.fail, resolve=lambda: q.LocalChoice(existing, self.choice.policy, self.choice.approver)
+            )
+
+    def test_review_checks_live_destination(self):
+        self.prepare_review()
+        with (
+            patch.object(os, "lstat", side_effect=OSError("private filename")),
+            self.assertRaisesRegex(Error, "destination"),
+        ):
+            self.review(self.fail)
+        alias = self.path.with_name("alias.bin")
+        alias.hardlink_to(self.target)
+        with self.assertRaises(Error):
+            self.review(self.fail)
+
+    def test_closed_during_review(self):
+        self.prepare_review()
+
+        def close(request):
+            self.file.close()
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(close)
+        self.assertEqual(self.target.read_bytes(), b"")
+
+    @unittest.skipIf(os.name == "nt", "An open reservation cannot be renamed on Windows")
+    def test_entry_replaced_while_deciding(self):
+        self.prepare_review()
+
+        def replace(request):
+            self.target.rename(self.path.with_name("moved"))
+            self.target.touch()
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(replace)
+        self.assertEqual(self.target.read_bytes(), b"")
+
     def test_review_requires_local_choice(self):
         self.prepare_review()
         for choice in (
             None,
             q.LocalChoice(b"path", bytes(32), self.choice.approver),
-            q.LocalChoice(bytes(32), bytes(32), self.pin),
-            q.LocalChoice(bytes(32), bytes(32), self.grant.sender),
+            q.LocalChoice(self.file, bytes(32), self.pin),
+            q.LocalChoice(self.file, bytes(32), self.grant.sender),
         ):
             with self.assertRaises(Error):
                 self.review(self.fail, resolve=lambda choice=choice: choice)
@@ -526,8 +584,12 @@ class Quarantine(unittest.TestCase):
         self.prepare_review()
         for replacement in (
             None,
-            q.LocalChoice(os.urandom(32), self.choice.policy, self.choice.approver),
-            q.LocalChoice(self.choice.destination, os.urandom(32), self.choice.approver),
+            q.LocalChoice(
+                self.enterContext(self.path.with_name("other.bin").open("xb", buffering=0)),
+                self.choice.policy,
+                self.choice.approver,
+            ),
+            q.LocalChoice(self.file, os.urandom(32), self.choice.approver),
         ):
             with self.assertRaises(Error):
                 self.review(self.consent, resolve=iter((self.choice, replacement)).__next__)
