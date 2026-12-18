@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev79",
+        date="2026-12-17",
+        status="Preview",
+        title="See which assistant calls reached Dailies",
+        issues={"Assistant hooks": 529},
+        changes=[
+            (
+                "Assistant hooks",
+                "Expand Assistant hooks in Agents to compare observed calls, endings and issue links across all projects.",
+                "dailies hook-status",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev78",
         date="2026-12-17",
         status="Preview",

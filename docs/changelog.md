@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev79 · Preview
+
+**See which assistant calls reached Dailies** · 2026-12-17
+
+### Assistant hooks
+
+Expand Assistant hooks in Agents to compare observed calls, endings and issue links across all projects.
+
+`dailies hook-status`
+
+[Check observed calls](assistants.md#did-any-calls-arrive) · [#529](https://github.com/troylar/dailies/issues/529)
+
 ## 0.5.1.dev78 · Preview
 
 **Check the selected file during review** · 2026-12-17

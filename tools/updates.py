@@ -31,6 +31,7 @@ def updates(handbook):
         "Sender permissions": ("Check sender permissions", "pilot.md#team-file-isolation"),
         "File quarantine": ("Check isolation limits", "pilot.md#team-file-isolation"),
         "Prepared grants": ("Suspend before sending", "team-dashboard.md#before-the-first-send"),
+        "Assistant hooks": ("Check observed calls", "assistants.md#did-any-calls-arrive"),
         "Hook setup": ("Verify hook trust", "assistants.md#verify-hook-trust"),
         "Grant inventory": ("Find affected streams", "team-dashboard.md#find-affected-streams"),
         "Sync gaps": ("Find missing updates", "team-dashboard.md#read-the-scan-result"),

@@ -2593,6 +2593,22 @@ function liveTools(rows, inIssue = false) {
   </section>`;
 }
 
+function hookStatus(report) {
+  if (!report) return "";
+  const open = document.getElementById("hook-status")?.open;
+  const calls = report.providers.reduce((count, row) => count + row.calls, 0);
+  const linked = report.providers.reduce((count, row) => count + row.linked, 0);
+  const summary = calls ? `${linked} of ${calls} calls linked to issues` : "No calls observed";
+  return `<details id="hook-status" ${open ? "open" : ""}>
+    <summary id="hook-status-toggle"><strong>Assistant hooks</strong> · ${summary}</summary>
+    <table><thead><tr><th scope="col">Assistant</th><th scope="col">Calls</th><th scope="col">Ended</th><th scope="col">Linked</th></tr></thead>
+    <tbody>${report.providers.map(row => `<tr><th scope="row">${esc(row.name)}</th><td>${row.calls}</td><td>${row.ended}</td><td>${row.linked}</td></tr>`).join("")}</tbody></table>
+    <p class="quiet">Up to ${report.limit} calls across all projects in this window. Ended includes failures. Linked means Dailies could identify the issue.</p>
+    <p><strong>Missing calls?</strong> Check the installation with <code>dailies integrate --check</code> or add <code>--user</code> for home settings. Review Codex in <code>/hooks</code>. This sample cannot verify trust.</p>
+    <p><strong>Missing links?</strong> Confirm the issue has a dedicated branch, then run <code>dailies link ISSUE --current-branch</code> from that checkout.</p>
+  </details>`;
+}
+
 function activityView(window) {
   const choices = [1, 4, 8, 24].map((hours) =>
     `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
@@ -2634,7 +2650,7 @@ function activityView(window) {
       <p class="quiet">${hasTools ? "Tool time includes omitted history on this page and counts overlapping intervals once. It stays separate from workflow totals and test results." : "Totals include all intervals on this page, including omitted history. Overlapping attempts add to step time and count once toward elapsed activity. Gaps have no plotted step."}</p>
       ${window.omittedLanes ? `<p class="quiet">${window.omittedLanes} additional lanes omitted. Open the issue for their history.</p>` : ""}
     </section>` : '<p>No recorded workflow attempts on this page in the selected window.</p>';
-  return header + liveTools(window.live) + chart + pagination + attemptHistory(selectedLane);
+  return header + hookStatus(window.hookStatus) + liveTools(window.live) + chart + pagination + attemptHistory(selectedLane);
 }
 
 

@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 112 commands with `dailies` or `python -m dailies`.
+Use these 113 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev78 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev79 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -1146,4 +1146,12 @@ Receive one native hook on stdin for local activity.
 
 ```text
 dailies observe [-h] {claude,opencode,codex,kiro,copilot} {before,after,failure}
+```
+
+### hook-status
+
+Check observed tool calls and issue links across all projects.
+
+```text
+dailies hook-status [-h] [--hours {1,4,8,24}] [--json]
 ```

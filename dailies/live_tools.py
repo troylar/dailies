@@ -286,6 +286,42 @@ def worker(path, attempt):
         return
 
 
+def hook_status(rows, hours):
+    """Summarize the bounded Agents feed without exposing session or issue identifiers."""
+    from .providers import PROVIDERS
+
+    providers = []
+    for assistant in PROVIDERS.values():
+        seen = [row for row in rows if row["provider"] == assistant.name]
+        providers.append(
+            dict(
+                name=assistant.name,
+                calls=len(seen),
+                ended=sum(row["finished"] is not None for row in seen),
+                linked=sum(bool(row["issue"]) for row in seen),
+            )
+        )
+    return dict(hours=hours, limit=MAX_ROWS, providers=providers)
+
+
+def show_status(report, as_json):
+    if as_json:
+        print(json.dumps(report))
+        return
+    print(f"Tool calls · all projects · last {report['hours']} h · up to {report['limit']} calls")
+    for row in report["providers"]:
+        print(
+            f"{row['name']:<16} {row['calls']:>3} observed   {row['ended']:>3} ended   {row['linked']:>3} linked"
+        )
+    print("Ended includes failures. No calls in this sample does not establish whether a hook is trusted.")
+    print(
+        "Check files with dailies integrate --check or add --user for home settings. Review Codex in /hooks."
+    )
+    print(
+        "For unlinked calls, confirm a dedicated branch before using dailies link ISSUE --current-branch."
+    )
+
+
 def revision(db):
     try:
         return db.execute("SELECT max(revision) FROM live_tools").fetchone()[0]

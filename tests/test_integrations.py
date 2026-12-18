@@ -459,6 +459,39 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(len(self.store.read("UI-127").events), 2)
             self.assertEqual(self.store.read("UI-126").events, before)
 
+    def test_hook_status_sample(self):
+        missing = self.path / "missing.db"
+        with patch.dict(os.environ, DAILIES_DB=str(missing)), self.assertRaises(Error):
+            self.cmd("hook-status")
+        self.assertFalse(missing.exists())
+        empty = json.loads(self.cmd("hook-status", "--json"))
+        self.assertEqual(len(empty["providers"]), 5)
+        self.assertFalse(any(row["calls"] for row in empty["providers"]))
+        self.assertIn("Review Codex", self.cmd("hook-status"))
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("time.time", return_value=self.now),
+        ):
+            for i in range(101):
+                payload = dict(toolName="Bash", sessionId="private", toolUseId=str(i))
+                self.send("before", payload, "claude")
+                if i:
+                    self.send("after", dict(payload, exit_code=0), "claude")
+            report = json.loads(self.cmd("hook-status", "--hours", "4", "--json"))
+            self.assertEqual(report["hours"], 4)
+            self.assertEqual(
+                report["providers"][0], dict(name="Claude Code", calls=100, ended=99, linked=0)
+            )
+            self.assertEqual(
+                report, web.view(self.db, "view=activity&hours=4", None, False)[2]["activity"]["hookStatus"]
+            )
+            for query in ("project=Portal", "q=Claude"):
+                self.assertNotIn(
+                    "hookStatus", web.view(self.db, "view=activity&" + query, None, False)[2]["activity"]
+                )
+        with patch("time.time", return_value=self.now + 3601):
+            self.assertEqual(json.loads(self.cmd("hook-status", "--json")), empty)
+
     def test_automatic_activity_tracks_checkout_then_resolves_existing_branch_link(self):
         def git(*args):
             subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, check=True)
@@ -483,6 +516,7 @@ class NativeHooks(unittest.TestCase):
         ):
             self.send("before", dict(payload, toolUseId="alpha"), "claude")
             response = web.view(self.db, "view=activity", None, False)
+            self.assertEqual(response[2]["activity"]["hookStatus"]["providers"][0]["linked"], 0)
             row = response[2]["activity"]["live"][0]
             self.assertEqual((row["issue"], row["outcome"], row["name"]), (None, "running", "Tests"))
             self.send("before", dict(payload, toolUseId="gamma"), "claude")
@@ -492,6 +526,10 @@ class NativeHooks(unittest.TestCase):
             self.send("after", dict(payload, toolUseId="alpha", exit_code=0), "claude")
             self.store.write("UI-126", "link", "Sam", refs=[link], category="branch")
             status, tag, data = web.view(self.db, "view=activity", response[1], False)
+            self.assertEqual(
+                data["activity"]["hookStatus"]["providers"][0],
+                dict(name="Claude Code", calls=3, ended=1, linked=3),
+            )
             self.assertEqual(status, 200)
             self.assertEqual(
                 [(r["issue"], r["outcome"]) for r in data["activity"]["live"]],

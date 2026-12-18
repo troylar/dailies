@@ -60,7 +60,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe hook-status",
 }
 
 
@@ -464,6 +464,13 @@ Start here
     retire.add_argument("--json", action="store_true")
     assistants.register(sub, clean)
     integrations.register(sub, clean)
+    from .web_activity import WINDOWS
+
+    status = sub.add_parser(
+        "hook-status", help="Check observed tool calls and issue links across all projects"
+    )
+    status.add_argument("--hours", type=int, choices=WINDOWS, default=1)
+    status.add_argument("--json", action="store_true")
     environment.register(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
@@ -1241,6 +1248,20 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "hook-status":
+        require(
+            Path(path).expanduser().exists(),
+            "No local store. Check dailies info and the selected database.",
+        )
+        with closing(Store(path, read_only=True, existing=True).db) as db:
+            db.execute("BEGIN")
+            now = time.time()
+            hours = opts["hours"]
+            rows = []
+            if live_tools.revision(db) is not None:
+                rows = live_tools.recent(db, now, now - hours * 3600, "", "")
+            live_tools.show_status(live_tools.hook_status(rows, hours), as_json)
+        return 0
     if action == "team-grant":
         from . import team_grants
 
