@@ -1432,7 +1432,9 @@ These cover holes through the last stored batch in the 64-position window.
 If `rescan_first` is true, finish downloading, verify folder access and the
 selected grant, then repeat the same folder scan. A deferred batch can give
 an empty range list even while the status is **gap**. Stored progress
-knows about deferred positions but cannot see files skipped on a past scan.
+remembers only the furthest deferred position, so while that position is
+ahead of the accepted prefix and a gap remains, it cannot rule out an earlier
+deferred file. It also cannot see files skipped on a past scan.
 Use the latest folder receipt before contacting the publisher.
 
 After syncing, ask the publisher to check the outbox for each remaining

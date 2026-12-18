@@ -227,7 +227,8 @@ def gap_details(db, scope, cursor, ahead, skipped=0):
         if position > previous + 1:
             ranges.append([previous + 1, position - 1])
         previous = position
-    unresolved = ahead > cursor and ahead not in held
+    # The watermark is one position, so a held watermark cannot rule out an earlier deferred file.
+    unresolved = ahead > cursor and (ahead not in held or bool(ranges))
     return dict(missing_ranges=ranges, rescan_first=bool(skipped or unresolved))
 
 
