@@ -1,5 +1,6 @@
 """Disposable Windows CI only. Never open a user workspace or accept a key or path."""
 
+import base64
 import json
 import os
 import secrets
@@ -35,6 +36,10 @@ def check_acl(directory: bool, protected: bool, grants: list[list]) -> None:
 
 _READ_ACL = r"""
 $ErrorActionPreference = "Stop"
+trap {
+    [Console]::Error.WriteLine("ACL inspection failed at line {0} ({1})", $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().Name)
+    exit 1
+}
 $acl = Get-Acl -LiteralPath $env:DAILIES_DRILL_FILE
 $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -52,10 +57,12 @@ def inspect_permissions(path: Path, *, directory: bool = False) -> None:
     assert not path.is_symlink() and not path.is_junction()
     assert path.is_dir() if directory else path.is_file()
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    # Windows PowerShell parses embedded quotes in -Command a second time.
+    encoded = base64.b64encode(_READ_ACL.encode("utf-16le")).decode("ascii")
     result = subprocess.run(
-        [str(shell), "-NoProfile", "-NonInteractive", "-Command", _READ_ACL],
+        [str(shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
         env=dict(os.environ, DAILIES_DRILL_FILE=str(path)),
-        capture_output=True,
+        stdout=subprocess.PIPE,
         check=True,
         timeout=10,
     )

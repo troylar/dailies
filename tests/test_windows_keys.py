@@ -65,3 +65,26 @@ class WindowsKeys(unittest.TestCase):
                     drill.check_acl(root, root, invalid)
             with self.assertRaises(AssertionError):
                 drill.check_acl(root, not root, grants)
+
+    def test_fixed_inspection_script_and_separate_path(self):
+        import base64
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict(os.environ, SystemRoot=folder),
+            patch.object(Path, "is_junction", return_value=False, create=True),
+            patch.object(drill, "require_runner"),
+            patch.object(drill.subprocess, "run") as run,
+        ):
+            path = Path(folder) / "spaces and [brackets]"
+            path.mkdir()
+            run.return_value.stdout = b'{"protected":true,"grants":[]}'
+            with self.assertRaisesRegex(AssertionError, "Unexpected Windows access list"):
+                drill.inspect_permissions(path, directory=True)
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[-2], "-EncodedCommand")
+            self.assertEqual(base64.b64decode(argv[-1]).decode("utf-16le"), drill._READ_ACL)
+            self.assertEqual(run.call_args.kwargs["env"]["DAILIES_DRILL_FILE"], str(path))
+            self.assertNotIn(str(path), drill._READ_ACL)
