@@ -8,6 +8,7 @@ import stat
 import sys
 import time
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import (
@@ -328,7 +329,29 @@ def scan(folder, grant, recipient):
     return documents, skipped
 
 
-def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority=None, target=None):
+def _stream_stamp(db, scope):
+    """Scheduling hint only. Look up one stream and at most MAX_PENDING future positions."""
+    return db.execute(
+        """SELECT s.epoch,s.grant_hash,s.cursor,s.dispute,h.position,b.digest,
+                  (SELECT count(*) FROM progress_batches AS pending
+                   WHERE pending.scope=s.scope AND pending.position>s.cursor
+                   AND pending.position<=s.cursor+?)
+           FROM progress_streams AS s
+           LEFT JOIN progress_horizon AS h ON h.scope=s.scope
+           LEFT JOIN progress_batches AS b ON b.scope=s.scope AND b.position=s.cursor
+           WHERE s.scope=?""",
+        (MAX_PENDING, scope),
+    ).fetchone()
+
+
+@dataclass
+class _Watch:
+    stamp: tuple | None = None
+
+
+def receive(
+    db, grant, recipient, raw=None, *, file=None, folder=None, authority=None, target=None, watch=None
+):
     """Reconcile membership, then atomically apply authenticated observations."""
 
     def check_authority() -> None:
@@ -420,12 +443,27 @@ def receive(db, grant, recipient, raw=None, *, file=None, folder=None, authority
             from . import team_compare
 
             result["status"] = team_compare.receiver_status(db, grant, scope, cursor, target)
+        if watch is not None:
+            # Capture the same transaction as the receipt. Sampling after commit
+            # could hide an intervening writer until the periodic rescan.
+            watch.stamp = _stream_stamp(db, scope)
         check_authority()
         require(grant["expires"] > time.time(), "Expired progress grant.")
         return result
 
 
-def command(path, grant, recipient_key, file=None, folder=None, *, expected=None, pipe=False, target=None):
+def command(
+    path,
+    grant,
+    recipient_key,
+    file=None,
+    folder=None,
+    *,
+    expected=None,
+    pipe=False,
+    target=None,
+    watch=None,
+):
     require(vault.selected(path), "Select an existing protected receiving workspace.")
     workspace, authority, key = (Path(value).expanduser() for value in (path, grant, recipient_key))
     directory = selected_folders(folder) if folder is not None else None
@@ -455,12 +493,15 @@ def command(path, grant, recipient_key, file=None, folder=None, *, expected=None
             folder=directory,
             authority=(authority, trusted),
             target=target,
+            watch=watch,
         )
 
 
-def _retired_on_disk(path, grant: dict) -> bool:
+def _poll_receiver(path, grant, scope, watch):
     with closing(Store(path, read_only=True).db) as db:
-        return team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"])
+        retired = team_checkpoints.is_retired(db, grant["exchange"], grant["public_key"])
+        changed = watch.stamp is not None and _stream_stamp(db, scope) != watch.stamp
+        return retired, changed
 
 
 def follow(path, grant, recipient_key, folder, interval, *, target=None, deadline=None):
@@ -476,7 +517,8 @@ def follow(path, grant, recipient_key, folder, interval, *, target=None, deadlin
             team.outside_shared(private, shared, "Keep receiver state outside the batch folder.")
     trusted = team.read_regular(authority, team.MAX_TRUST)
     local = policy.load_yaml(trusted.decode())
-    contract(local)
+    scope = contract(local)
+    watch = _Watch()
     if target is not None:
         from . import team_compare
 
@@ -496,14 +538,17 @@ def follow(path, grant, recipient_key, folder, interval, *, target=None, deadlin
         )
         # A local retirement changes neither the grant nor the sync directory.
         # Check on every poll, even when the directory is offline.
-        if _retired_on_disk(path, local):
+        retired, changed = _poll_receiver(path, local, scope, watch)
+        if retired:
             yield {"status": "retired"}
             return
         suspended = not local["enabled"] or local["expires"] <= time.time()
         try:
             current = None if suspended else signature(directory)
-            if suspended or current != previous or time.monotonic() >= refresh:
-                result = command(path, grant, recipient_key, folder=folder, expected=trusted, target=target)
+            if suspended or changed or current != previous or time.monotonic() >= refresh:
+                result = command(
+                    path, grant, recipient_key, folder=folder, expected=trusted, target=target, watch=watch
+                )
                 previous = current
                 refresh = time.monotonic() + 300
             else:

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev91 · Preview
+
+**Catch up when another receiver delivers** · 2026-12-18
+
+### Handoff waits
+
+A waiting receiver now notices new batches, gaps and conflicts in the same vault even when its own folders stay unchanged.
+
+`dailies team-receive --help`
+
+[Follow a delivery](docs/team-dashboard.md#follow-a-progress-folder) · [#561](https://github.com/troylar/dailies/issues/561)
+
 ## 0.5.1.dev90 · Preview
 
 **Find out why calls have no issue** · 2026-12-18

@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev91",
+        date="2026-12-18",
+        status="Preview",
+        title="Catch up when another receiver delivers",
+        issues={"Handoff waits": 561},
+        changes=[
+            (
+                "Handoff waits",
+                "A waiting receiver now notices new batches, gaps and conflicts in the same vault even when its own folders stay unchanged.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev90",
         date="2026-12-18",
         status="Preview",

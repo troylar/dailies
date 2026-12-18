@@ -1534,6 +1534,15 @@ unchanged. A retired signer ends the watch. If retirement occurs during a
 scan, the receiver checks again before saving observations. It cannot undo
 an earlier committed delivery or stop a sender on another device.
 
+If another command receives batches into the same vault and stream,
+both `--follow` and `--until` notice the change on the next poll. For
+example, a second scan can bring in batch 3 while the folder you are
+watching still contains only batch 1. Dailies checks the original folders
+again. The cursor can reach 3 with zero positions advanced by this scan.
+A match confirms the local stream. It does not identify which folder
+delivered a batch. An offline folder or incomplete file still prevents
+a successful wait. A conflict still stops pickup.
+
 Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
 It verifies the whole folder on changes and at the first poll after five
 minutes. Unchanged receipts stay quiet. A conflict or suspension ends the

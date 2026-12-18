@@ -879,7 +879,7 @@ class Batches(unittest.TestCase):
 
         with (
             patch.object(vault, "selected", return_value=True),
-            patch.object(team_batches, "_retired_on_disk", return_value=False),
+            patch.object(team_batches, "_poll_receiver", return_value=(False, False)),
             patch.object(team_batches, "command", side_effect=deliver) as scans,
             patch("time.sleep", side_effect=tick) as sleep,
             patch("time.monotonic", return_value=100) as clock,
