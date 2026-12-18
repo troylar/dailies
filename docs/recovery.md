@@ -23,6 +23,50 @@ Choose a private, local directory that already exists when you run the backup co
 
 **No database yet?** Skip the backup. Use `dailies demo` to explore in memory. A first real plan creates local storage.
 
+## Capture recovery checkpoints
+
+For a team backup, confirm the expected position with each sender first.
+Pause sends, receives, folder watchers and withdrawals. Run
+`dailies backup --help` to confirm your version supports this option.
+
+```sh
+dailies backup "$HOME/Friday.db" --include-checkpoints --json
+```
+
+For a protected workspace use a new absolute destination ending in
+`.backup.vault` instead. The usual backup result includes three extra fields.
+Save them in an independent trusted record with the workspace, date and
+protected `backup_id` when present. Dailies writes no extra file with the backup.
+Omit `--json` for labelled terminal output.
+
+| Keep this field | What it checks | Restore option |
+| --- | --- | --- |
+| `grant_checkpoint` | Stream permissions, queued messages and received history including disputes | `--grant-checkpoint` |
+| `retirement_checkpoint` | Retired publisher keys | `--retirement-checkpoint` |
+| `withdrawal_checkpoint` | External withdrawal receipts checked against the copy | `--withdrawal-checkpoint` |
+
+Dailies reads the staged database before making the backup available.
+Withdrawal receipts live outside SQLite. Keep their private inventory separately
+and keep withdrawals paused through capture. The digests cannot recreate receipts,
+replace key custody or establish whether a peer has newer data. Refresh your
+trusted record as work changes. Never replace a newer record with an older copy.
+
+To rehearse an ordinary restore, supply the values from independent custody
+and choose an unused destination. For protected restores also supply the saved
+`--backup-id` and follow the [encrypted backup guide](#encrypted-backup).
+
+```sh
+DAILIES_DB="$HOME/Verified.db" dailies restore "$HOME/Friday.db" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the streams-v1 value}" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the retirement digest}" \
+  --withdrawal-checkpoint "${SAVED_WITHDRAWALS:?Supply the receipt digest}"
+```
+
+If capture fails or the output is lost, keep the original and check receipt
+access and storage. An encrypted attempt may leave private staged files.
+Use a fresh destination. If a restore disagrees, stop and locate the matching
+backup and current independent record. Never drop a check to force recovery.
+
 ## Upgrade from 0.3
 
 The published 0.3.0 package uses schema 5. Dailies 0.5.0 includes the changes from the 0.4 Git tag. You can upgrade directly.

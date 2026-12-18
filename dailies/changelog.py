@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev85",
+        date="2026-12-18",
+        status="Preview",
+        title="Capture recovery checks with your backup",
+        issues={"Backup checkpoints": 540},
+        changes=[
+            (
+                "Backup checkpoints",
+                "Save stream, retirement and withdrawal checkpoints in one backup command. Keep the results separately to verify a restore.",
+                "dailies backup --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev84",
         date="2026-12-18",
         status="Preview",

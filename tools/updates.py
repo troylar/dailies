@@ -148,6 +148,7 @@ def updates(handbook):
         "Milestone details": ("Inspect one outcome", "milestones.md#follow-an-issue-to-a-milestone"),
         "Work sidebar": ("Filter work", "web.md"),
         "Priority menu": ("Choose an order", "web.md"),
+        "Backup checkpoints": ("Verify a backup", "recovery.md#capture-recovery-checkpoints"),
         "Revoke local access": ("Review access", "hooks.md#revoke-reads-and-writes-together"),
         "Writer audiences": ("Separate local writers", "hooks.md#separate-writers-by-audience"),
         "Writer receipts": ("Check a request", "hooks.md#did-the-note-arrive"),

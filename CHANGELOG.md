@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev85 · Preview
+
+**Capture recovery checks with your backup** · 2026-12-18
+
+### Backup checkpoints
+
+Save stream, retirement and withdrawal checkpoints in one backup command. Keep the results separately to verify a restore.
+
+`dailies backup --help`
+
+[Verify a backup](docs/recovery.md#capture-recovery-checkpoints) · [#540](https://github.com/troylar/dailies/issues/540)
+
 ## 0.5.1.dev84 · Preview
 
 **Review and revoke local reads and writes together** · 2026-12-18

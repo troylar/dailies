@@ -33,6 +33,7 @@ def copy(
     retirement_records,
     backup_id,
     grant_checkpoint,
+    evidence: dict[str, str] | None,
 ):
     source_file, key = vault.material(source, False, ".snapshot" if restore else ".cipher")
     if backup_id is not None and backup_id != source_file.stem:
@@ -64,6 +65,7 @@ def copy(
         retirement_checkpoint,
         retirement_records,
         grant_checkpoint=grant_checkpoint,
+        evidence=evidence,
     )
     return source_file.stem if restore else published_id
 
@@ -77,6 +79,7 @@ def finish(
     retirement_records=None,
     *,
     grant_checkpoint=None,
+    evidence: dict[str, str] | None = None,
 ):
     store = Store(destination, _staged=True)
     with closing(store.db) as db:
@@ -86,6 +89,8 @@ def finish(
             and fingerprint(db, "main") == expected,
             vault.LOCKED,
         )
+        if evidence is not None:
+            evidence.update(recovery.backup_checkpoints(db))
     if restore:
         recovery.reconcile(
             Store(destination, _staged=True),
@@ -120,6 +125,7 @@ def transfer(
     *,
     backup_id=None,
     grant_checkpoint=None,
+    include_checkpoints: bool = False,
 ):
     require(
         vault.selected(source)
@@ -134,6 +140,7 @@ def transfer(
         and source.resolve() not in destination.resolve().parents,
         "Choose an unused absolute destination outside the source.",
     )
+    evidence: dict[str, str] = {}
     try:
         archive_id = copy(
             source,
@@ -144,6 +151,7 @@ def transfer(
             retirement_records,
             backup_id,
             grant_checkpoint,
+            evidence if include_checkpoints else None,
         )
     except _WrongBackup:
         raise Error(
@@ -158,4 +166,5 @@ def transfer(
         "result": "restored" if restore else "backed up",
         "protected": True,
         "backup_id": archive_id,
+        **evidence,
     }

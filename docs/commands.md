@@ -2,7 +2,7 @@
 
 Use these 114 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev84 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev85 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -777,7 +777,7 @@ dailies grant-checkpoint [-h] [--include-streams | --include-outbox] [--save-blo
 Back up to a new file or a .backup.vault directory for protected workspaces.
 
 ```text
-dailies backup [-h] [--json] file
+dailies backup [-h] [--include-checkpoints] [--json] file
 ```
 
 Read the selected database without upgrading it. Choose a new destination. [Before an upgrade](recovery.md#before-an-upgrade).

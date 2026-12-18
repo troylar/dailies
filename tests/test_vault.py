@@ -430,6 +430,23 @@ class Vault(unittest.TestCase):
                 self.command("restore", "plain.db", "--backup-id", latest_id)
             self.assertFalse(target.with_suffix(".db").exists())
 
+    def test_capture_recovery_checkpoints_before_archive_publication(self):
+        backup = self.root.with_name("copy.backup.vault")
+        saved = json.loads(self.command("backup", str(backup), "--include-checkpoints", "--json"))
+        args = []
+        for name in ("grant", "retirement", "withdrawal"):
+            flags = ["--include-streams"] if name == "grant" else []
+            expected = json.loads(self.command(name + "-checkpoint", *flags, "--json"))
+            self.assertEqual(saved[name + "_checkpoint"], expected["checkpoint"])
+            args.extend(["--" + name + "-checkpoint", expected["checkpoint"]])
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("verified.vault"))):
+            self.command("restore", str(backup), "--backup-id", saved["backup_id"], *args)
+        failed = self.root.with_name("failed.backup.vault")
+        with patch("dailies.recovery.backup_checkpoints", side_effect=Error("private detail")):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("backup", str(failed), "--include-checkpoints")
+        self.assertFalse(list(failed.glob("*.snapshot")))
+
     def test_encrypted_backup(self):
         backup = self.root.with_name("daily.backup.vault")
         target = self.root.with_name("restored.vault")

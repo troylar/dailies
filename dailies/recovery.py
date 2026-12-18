@@ -9,11 +9,23 @@ from .storage import SCHEMA_VERSION, Store
 from .tracker import require
 
 
+def backup_checkpoints(db: sqlite3.Connection) -> dict[str, str]:
+    """Read only the staged copy, before its name becomes visible to the operator."""
+    from . import team_checkpoints
+
+    return {
+        "grant_checkpoint": team_checkpoints.grant_checkpoint(db, include_streams=True)["checkpoint"],
+        "retirement_checkpoint": team_checkpoints.retirement_checkpoint(db)["checkpoint"],
+        "withdrawal_checkpoint": withdrawals.checkpoint(db, list(withdrawals.receipts(db)))["checkpoint"],
+    }
+
+
 def snapshot(
     source,
     destination,
     *,
     restore=False,
+    include_checkpoints: bool = False,
     withdrawal_checkpoint=None,
     retirement_checkpoint=None,
     retirement_records=None,
@@ -22,6 +34,7 @@ def snapshot(
     recipient_blocks=None,
     disabled_grants=None,
 ):
+    require(not (restore and include_checkpoints), "Capture checkpoints only during backup.")
     require(
         backup_id is None or (restore and vault.archive(source)),
         "A backup ID applies only to a protected archive restore.",
@@ -53,6 +66,7 @@ def snapshot(
             retirement_checkpoint,
             retirement_records,
             backup_id=backup_id,
+            include_checkpoints=include_checkpoints,
             grant_checkpoint=grant_checkpoint,
         )
     source = Path(source).expanduser().resolve()
@@ -62,6 +76,8 @@ def snapshot(
         not any(Path(str(destination) + suffix).exists() for suffix in ("", "-wal", "-shm", "-journal")),
         "Choose an unused destination. Existing files are never replaced.",
     )
+
+    evidence: dict[str, str] = {}
 
     def copy(tmp):
         with (
@@ -82,6 +98,8 @@ def snapshot(
                 target.execute("PRAGMA integrity_check").fetchall() == [("ok",)],
                 "Database integrity check failed.",
             )
+            if include_checkpoints:
+                evidence.update(backup_checkpoints(target))
         if restore:
             store = Store(tmp)
             reconcile(
@@ -95,7 +113,7 @@ def snapshot(
             )
 
     rollouts.private_file(destination, copy)
-    result = {"file": str(destination), "result": "restored" if restore else "backed up"}
+    result = {"file": str(destination), "result": "restored" if restore else "backed up", **evidence}
     if restore:
         result["publication"] = "paused · review with dailies sharing status"
     return result
