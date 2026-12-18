@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev82 · Preview
+
+**Verify Windows directory identities during local review** · 2026-12-17
+
+### Quarantine recovery
+
+The offline Windows drill now holds directory handles through consent and checks cleanup after cancellation. Team receipt and export stay disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev81 · Preview
 
 **Hold selected folders during local review** · 2026-12-17

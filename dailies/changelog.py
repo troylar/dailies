@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev82",
+        date="2026-12-17",
+        status="Preview",
+        title="Verify Windows directory identities during local review",
+        issues={"Quarantine recovery": 195},
+        changes=[
+            (
+                "Quarantine recovery",
+                "The offline Windows drill now holds directory handles through consent and checks cleanup after cancellation. Team receipt and export stay disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev81",
         date="2026-12-17",
         status="Preview",

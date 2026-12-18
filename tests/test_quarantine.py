@@ -1,5 +1,6 @@
 """Only synthetic, opaque payloads enter the disconnected staging store."""
 
+import ctypes
 import hashlib
 import os
 import sqlite3
@@ -11,12 +12,13 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from dailies import file_grants as grants
 from dailies import quarantine as q
+from dailies import windows_directory
 from dailies.tracker import Error
 
 
@@ -548,6 +550,107 @@ class Quarantine(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b"")
         self.assertIsNone(self.review(self.consent))
 
+    def windows_api(self):
+        api = Mock()
+        api.CreateFileW.return_value = 2**34 + 1
+        api.CloseHandle.return_value = 1
+
+        def query(handle, field, buffer, size):
+            self.assertEqual(handle, api.CreateFileW.return_value)
+            if field == 9:
+                self.assertEqual(size, 8)
+                buffer.raw = stat.FILE_ATTRIBUTE_DIRECTORY.to_bytes(4, "little") + bytes(4)
+            else:
+                self.assertEqual((field, size), (18, 24))
+                buffer.raw = bytes(range(24))
+            return 1
+
+        api.GetFileInformationByHandleEx.side_effect = query
+        return api
+
+    def test_windows_directory_lifetime(self):
+        self.prepare_review()
+        api = self.windows_api()
+        count = len(self.target.parents)
+
+        def check(request):
+            self.assertEqual(api.CreateFileW.call_count, count)
+            api.CloseHandle.assert_not_called()
+            return self.consent(request)
+
+        with (
+            patch.object(q.sys, "platform", "win32"),
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+        ):
+            self.review(check)
+            self.assertEqual(api.CloseHandle.call_count, 2 * count)
+            for call in api.CreateFileW.call_args_list:
+                self.assertEqual(call.args[1:], (128, 3, None, 3, 0x02200000, None))
+
+    def test_windows_handle_errors(self):
+        self.prepare_review()
+        for value in (None, windows_directory.INVALID_HANDLE):
+            api = self.windows_api()
+            api.CreateFileW.return_value = value
+            with (
+                patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=api),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+            api.CloseHandle.assert_not_called()
+        for tags in (
+            None,
+            bytes(8),
+            bytes.fromhex("1004000000000000"),
+            bytes.fromhex("1000000001000000"),
+            bytes.fromhex("1000000000000000"),
+        ):
+            api = self.windows_api()
+
+            def invalid(handle, field, buffer, size, tags=tags):
+                if tags is None:
+                    return 0
+                buffer.raw = tags if field == 9 else bytes(24)
+                return 1
+
+            api.GetFileInformationByHandleEx.side_effect = invalid
+            with (
+                patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=api),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+            api.CloseHandle.assert_called_once_with(api.CreateFileW.return_value)
+        api = self.windows_api()
+        api.CloseHandle.return_value = 0
+        with (
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+            self.assertRaises(OSError),
+            ExitStack() as stack,
+        ):
+            windows_directory.pin(self.target.parent, stack)
+
+    def test_windows_identity_change(self):
+        self.prepare_review()
+        api = self.windows_api()
+
+        def change(request):
+            def replacement(handle, field, buffer, size):
+                buffer.raw = bytes.fromhex("1000000000000000") if field == 9 else b"x" * 24
+                return 1
+
+            api.GetFileInformationByHandleEx.side_effect = replacement
+            return self.consent(request)
+
+        with (
+            patch.object(q.sys, "platform", "win32"),
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+            self.assertRaisesRegex(Error, "destination"),
+        ):
+            self.review(change)
+        self.assertEqual(api.CloseHandle.call_count, 2 * len(self.target.parents))
+
     def test_review_rejects_redirected_parent(self):
         self.prepare_review()
         original = os.lstat
@@ -562,6 +665,7 @@ class Quarantine(unittest.TestCase):
 
             with (
                 patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=self.windows_api()),
                 patch.object(os, "lstat", side_effect=inspect),
                 self.assertRaisesRegex(Error, "destination"),
             ):
@@ -644,10 +748,8 @@ class Quarantine(unittest.TestCase):
             self.review(redirect)
         self.assertEqual(self.target.read_bytes(), b"")
 
-    def test_metadata_review_and_unsupported_platform(self):
+    def test_unsupported_platform(self):
         self.prepare_review()
-        with patch.object(q.sys, "platform", "win32"):
-            self.review(self.consent)
         with patch.object(q.sys, "platform", "other"), self.assertRaisesRegex(Error, "destination"):
             self.review(self.fail)
 

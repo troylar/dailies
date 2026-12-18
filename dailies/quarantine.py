@@ -301,7 +301,7 @@ def hold(
     return True
 
 
-EXPORT_REVIEW = b"dailies.local-export-review.v4"
+EXPORT_REVIEW = b"dailies.local-export-review.v5"
 REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
 
 
@@ -312,8 +312,11 @@ def _directory_chain(path: Path, handles: ExitStack) -> tuple[tuple, int | None]
     chain = []
     descriptor = None
     for parent in reversed(path.parents):
+        native_id = None
         if sys.platform == "win32":
-            # Metadata-only rehearsal. Never fall back to this on a failed POSIX walk.
+            from . import windows_directory
+
+            native_id = windows_directory.pin(parent, handles)
             entry = os.lstat(parent)
         else:
             require(sys.platform in ("darwin", "linux"), REVIEW_ERROR)
@@ -329,7 +332,7 @@ def _directory_chain(path: Path, handles: ExitStack) -> tuple[tuple, int | None]
             REVIEW_ERROR,
         )
         # Exclude timestamps. An unrelated sibling can change a directory's mtime.
-        chain.append((entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid, entry.st_gid))
+        chain.append((entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid, entry.st_gid, native_id))
     return tuple(chain), descriptor
 
 
@@ -347,7 +350,7 @@ class LocalChoice:
             return self.pin(handles)
 
     def pin(self, handles: ExitStack) -> bytes:
-        """Keep the observed POSIX ancestors alive in the caller's stack until review ends."""
+        """Keep the observed ancestors alive in the caller's stack until review ends."""
         file = self.reservation
         require(type(file) is io.FileIO and not file.closed and file.mode == "xb", REVIEW_ERROR)
         path = file.name

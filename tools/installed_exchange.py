@@ -356,7 +356,7 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
             initial, descriptor = quarantine._directory_chain(first, handles)
             if sys.platform == "win32":
                 assert descriptor is None
-                print("Verified Windows metadata-only directory review")
+                assert all(len(item[-1]) == 24 for item in initial)
             else:
                 assert descriptor is not None and not os.get_inheritable(descriptor)
                 assert os.path.samestat(os.fstat(descriptor), child.stat())
@@ -375,6 +375,47 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
             exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed)
         assert first.read_bytes() == b"local edit" and second.read_bytes() == b""
         print("Verified live file reservation and refusal after a local edit")
+
+
+def check_windows_consent(review, choice):
+    """Observe real Win32 handles without replacing any operating system calls."""
+    from dailies import windows_directory as native
+
+    live = {}
+    released = []
+    inspected = False
+    read = native._read
+    close = native._close
+
+    def remember(api, handle, field, size):
+        value = read(api, handle, field, size)
+        if field == native.FILE_ID_INFO:
+            assert handle not in live
+            live[handle] = (api, value)
+        return value
+
+    def release(api, handle):
+        close(api, handle)
+        del live[handle]
+        released.append(handle)
+
+    def cancel(request):
+        nonlocal inspected
+        assert len(live) == len(Path(choice.reservation.name).parents)
+        for handle, (api, identity) in live.items():
+            assert read(api, handle, native.FILE_ID_INFO, 24) == identity
+        inspected = True
+        return None
+
+    with patch.object(native, "_read", remember), patch.object(native, "_close", release):
+        try:
+            review(lambda: choice, cancel)
+        except Error as exc:
+            assert str(exc) == quarantine.REVIEW_ERROR
+        else:
+            raise AssertionError("A cancelled decision was accepted")
+    assert inspected and not live and len(released) == len(Path(choice.reservation.name).parents)
+    print("Verified live Windows directory identities and cleanup on cancellation")
 
 
 def exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed):
@@ -398,6 +439,8 @@ def exercise_review(db, witness, key, scope, revision, grant, signature, operato
             decide=decide,
         )
 
+    if sys.platform == "win32":
+        check_windows_consent(review, choice)
     review(lambda: choice, sign)
 
     def edit(request):

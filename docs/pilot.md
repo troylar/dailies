@@ -187,10 +187,12 @@ do not invalidate a selection. Local edits remain intact.
 | Native reader | What the offline drill verifies |
 | --- | --- |
 | macOS and Linux | Open each directory relative to its parent, starting at the root, without following symbolic links. Keep the directory descriptors open through consent. Check the file name relative to the selected parent. Repeat the walk from the root before accepting the decision. |
-| Windows | Compare directory metadata and reject observed reparse points. This path does not hold directory handles through consent. |
+| Windows | Open each existing directory by its local path from the root down. Hold the handles through consent, reject observed reparse points and compare the volume serial and 128-bit file ID on a second walk. The native drill reads all held identities during cancellation and verifies successful handle closure. |
 
-If a required directory cannot be opened, the macOS and Linux check stops.
-It never retries with the metadata-only check. The caller still supplies
+Each platform stops if a required directory cannot be opened or identified.
+Windows requires a filesystem that supplies these IDs. Its opens use full paths,
+so this check does not establish directory-relative confinement.
+There is no metadata-only fallback. The caller still supplies
 the original reservation. Open handles preserve the observed directories,
 but names can move and change between observations.
 
