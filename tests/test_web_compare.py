@@ -50,6 +50,7 @@ class WebCompare(unittest.TestCase):
                 return json.loads(raw)
 
     def test_cli_parity(self):
+        self.view.store.write("WEB-14", "note", "planner", detail="No change", check_in=True)
         self.plan["milestones"][0]["name"] = "Changed & proposed"
         history = self.view.run("history")
         source = yaml.safe_dump(self.plan)

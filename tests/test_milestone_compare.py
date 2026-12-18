@@ -47,6 +47,7 @@ class CompareTests(unittest.TestCase):
         return output.getvalue()
 
     def test_read_only_scope_expansion(self):
+        self.store.write("W", "note", "planner", detail="Daily refresh", check_in=True)
         self.assertIn("Approved none", self.compare())
         self.approve()
         self.plan["milestones"][0]["tasks"]["W"] = [1, 2, 3, 4]

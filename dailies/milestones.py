@@ -338,6 +338,10 @@ def project_tasks(feature, midnight):
     )
 
 
+def _check_in(event):
+    return event["kind"] == "note" and event.get("check_in") is True and not event.get("context")
+
+
 class ProjectScope:
     """Reusable leaf projection without a database connection."""
 
@@ -345,6 +349,7 @@ class ProjectScope:
         self.features = {}
         self.day = None
         self.revision = 0
+        self.review_revision = 0
 
 
 class Project:
@@ -362,6 +367,7 @@ class Project:
         if day != self.scope.day:
             self.scope.day = day
             self.scope.revision = 0
+            self.scope.review_revision = 0
             self.scope.features.clear()
         midnight = datetime.combine(day, datetime.min.time()).timestamp()
         changed = self.db.execute(
@@ -369,7 +375,23 @@ class Project:
             (self.project, self.scope.revision),
         )
         for key, seq in changed:
-            self.scope.features[key] = project_tasks(self.store.read(key), midnight)
+            feature = self.store.read(key)
+            self.scope.features[key] = project_tasks(feature, midnight)
+            # Refresh every event, but only pin proposals to reviewable changes.
+            # Descriptions also use note events with check_in=True.
+            trailing = 0
+            # Every history begins with a plan, so this always reaches a boundary.
+            while _check_in(feature.events[-1 - trailing]):
+                trailing += 1
+            review = seq
+            if trailing:
+                # Sequence numbers interleave across issues. Seek by feature
+                # rather than subtracting the number of notes from the cursor.
+                (review,) = self.db.execute(
+                    "SELECT seq FROM events WHERE feature=? ORDER BY seq DESC LIMIT 1 OFFSET ?",
+                    (key, trailing),
+                ).fetchone()
+            self.scope.review_revision = max(self.scope.review_revision, review)
             self.scope.revision = seq
         require(
             self.scope.features,
@@ -404,7 +426,7 @@ class Project:
         digest.update(json.dumps(goals, sort_keys=True).encode())
         for key in sorted(self.scope.features):
             digest.update(self.scope.features[key].identity)
-        return f"v{active}/{self.scope.revision}/{digest.hexdigest()}"
+        return f"v{active}/{self.scope.review_revision}/{digest.hexdigest()}"
 
     def _retired(self, mapping, leaves):
         """Find live successors of split tasks without assigning unapproved work."""
@@ -471,7 +493,7 @@ class Project:
     def run(
         self, operation="show", *, document=None, draft=None, user="", agent="", now=None, releases=None
     ):
-        """Pin each proposal to both the approved plan and the project event cursor."""
+        """Pin each proposal to both the approved plan and the project review cursor."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
             now = self.store.clock() if now is None else now

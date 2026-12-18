@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev74",
+        date="2026-12-17",
+        status="Preview",
+        title="Keep milestone drafts through routine updates",
+        issues={"Milestone review": 515},
+        changes=[
+            (
+                "Milestone review",
+                "Routine note check-ins stay on the timeline without invalidating a milestone proposal. New context, task changes and newer drafts still require review.",
+                "dailies milestones diff Portal --json",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev73",
         date="2026-12-17",
         status="Preview",

@@ -472,6 +472,45 @@ class MilestoneTest(unittest.TestCase):
                 self.run_action("draft", document=doc)
         self.assertFalse(self.run_action("history")["history"])
 
+    def test_check_ins_keep_review_but_refresh_live_work(self):
+        self.run_action("draft", document=plan())
+        self.run_action("apply", draft="v1")
+        proposal = self.run_action("export")
+        self.write("W", "note", detail="No change", check_in=True)
+        self.run_action("draft", document=proposal)
+        self.write("X", "done", id=1)
+        self.write("A", "note", detail="Routine task", id=2, check_in=True)
+        self.write("W", "note", detail="**Still on track**", check_in=True, markdown=True)
+        with self.assertRaisesRegex(Error, "Selected work changed"):
+            self.project.verify_capture("v1", {"W"})
+        self.assertFalse(self.run_action("diff", draft="v2")["stale_draft"])
+        self.assertEqual(self.run_action("export"), proposal)
+        self.assertEqual(self.store.read("W").events[-1]["detail"], "**Still on track**")
+        self.assertEqual(
+            self.project.scope.revision,
+            self.store.db.execute("SELECT max(revision) FROM summaries WHERE project='Portal'").fetchone()[
+                0
+            ],
+        )
+        fresh = Project(self.store, "Portal")
+        self.assertEqual(fresh.run("export"), proposal)
+        self.assertEqual(fresh.run("apply", draft="v2", user="Riley")["approved"], "v2")
+
+    def test_check_ins_cannot_hide_intervening_changes(self):
+        for action, data in (
+            ("note", dict(detail="New context")),
+            ("describe", dict(description="Scope changed")),
+            ("done", dict(id=2)),
+        ):
+            with self.subTest(action=action):
+                draft = self.run_action("draft", document=plan())["draft"]
+                self.write("W", action, **data)
+                self.write("W", "note", detail="Routine", check_in=True)
+                self.write("A", "note", detail="Routine", check_in=True)
+                self.assertTrue(self.run_action("diff", draft=draft)["stale_draft"])
+                with self.assertRaisesRegex(Error, "Stale"):
+                    Project(self.store, "Portal").run("apply", draft=draft)
+
     def test_stale_or_superseded_proposal(self):
         self.run_action("draft", document=plan())
         other = Store(self.path)

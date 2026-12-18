@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev74 · Preview
+
+**Keep milestone drafts through routine updates** · 2026-12-17
+
+### Milestone review
+
+Routine note check-ins stay on the timeline without invalidating a milestone proposal. New context, task changes and newer drafts still require review.
+
+`dailies milestones diff Portal --json`
+
+[Change the plan safely](docs/milestones.md#change-the-plan-safely) · [#515](https://github.com/troylar/dailies/issues/515)
+
 ## 0.5.1.dev73 · Preview
 
 **See when a Copilot command fails** · 2026-12-17
