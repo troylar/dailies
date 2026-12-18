@@ -1,8 +1,12 @@
 """Inspect selected grant files against one local publisher snapshot."""
 
 import json
+import os
+import shutil
+import stat
+import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from . import team, team_batches, team_blocks, team_grants, vault
@@ -22,6 +26,49 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
+@contextmanager
+def _snapshot(path):
+    """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
+    source = Path(path).expanduser()
+    names = [source, source.with_name(source.name + "-wal")]
+    with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
+        copy = Path(private) / "snapshot.db"
+        for _ in range(3):
+            before = []
+            for original in names:
+                try:
+                    info = original.lstat()
+                except FileNotFoundError:
+                    before.append(None)
+                    continue
+                require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
+                before.append((info.st_size, info.st_mtime_ns, info.st_ino))
+            require(before[0], "Select an existing publishing workspace.")
+            for original, target in zip(names, (copy, Path(str(copy) + "-wal")), strict=True):
+                target.unlink(missing_ok=True)
+                if original.exists():
+                    shutil.copyfile(original, target)
+                    os.chmod(target, 0o600)
+            after = [
+                (info.st_size, info.st_mtime_ns, info.st_ino) if (info := _lstat(original)) else None
+                for original in names
+            ]
+            if before == after:
+                break
+        else:
+            raise Error("Publisher workspace changed during inspection. Try again.")
+        with copy.open("rb") as stream:
+            require(stream.read(16) == b"SQLite format 3\x00", "Select a local publishing workspace.")
+        yield copy
+
+
+def _lstat(path):
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+
+
 def inventory(path, recipient_id, grant):
     """Count every recorded stream. Only exact current matches disclose selected metadata."""
     require(not vault.selected(path), "Select a local publishing workspace.")
@@ -33,7 +80,11 @@ def inventory(path, recipient_id, grant):
     unrelated = 0
     unmatched = []
     items = []
-    with closing(Store(Path(path).expanduser(), read_only=True, existing=True).db) as db, db:
+    with (
+        _snapshot(path) as copy,
+        closing(Store(copy, read_only=True, existing=True).db) as db,
+        db,
+    ):
         db.execute("BEGIN")
         denied = team_blocks.blocked(db, recipient_id)
         source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()

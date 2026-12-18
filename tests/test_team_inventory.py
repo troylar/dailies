@@ -2,9 +2,14 @@
 
 import io
 import json
+import sqlite3
+import sys
+import tempfile
 import unittest
 import uuid
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from dailies import cli, team, team_batches, team_inventory
 from dailies.tracker import Error
@@ -136,3 +141,89 @@ class Inventory(unittest.TestCase):
             db.execute("DROP TABLE progress_outbox")
         with self.assertRaisesRegex(Error, "Incomplete"):
             self.inspect(t.grant)
+
+
+class Snapshot(unittest.TestCase):
+    """Inspection must never create sidecars beside the live publisher store."""
+
+    def setUp(self):
+        t = self.t = test_team_outbox.Outbox()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+        t.send()
+        t.conn.close()
+        self.listing = lambda: sorted(p.name for p in t.root.iterdir())
+
+    def record(self, db, name, **changes):
+        grant = dict(self.t.local, stream=str(uuid.uuid4()), **changes)
+        path = self.t.root / name
+        path.write_text(json.dumps(grant))
+        db.execute(
+            "INSERT INTO progress_grants VALUES (?,?,?)",
+            (team_batches.contract(grant), grant["epoch"], team.digest(grant)),
+        )
+        db.commit()
+        return path
+
+    def inspect(self, *files):
+        args = ["team-grant", "inventory", "--recipient-id", self.t.local["recipient"], "--json"]
+        for file in files:
+            args.extend(["--grant", str(file)])
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(args), 0)
+        return json.loads(out.getvalue())
+
+    def test_closed_checkpointed_store_gains_no_sidecars(self):
+        t = self.t
+        with closing(sqlite3.connect(t.db)) as db:
+            extra = self.record(db, "extra.yaml")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.assertFalse((t.root / "publisher.db-wal").exists() or (t.root / "publisher.db-shm").exists())
+        before, names = t.db.read_bytes(), self.listing()
+        result = self.inspect(t.grant, extra)
+        self.assertEqual((result["recorded"], result["unaccounted"], result["status"]), (2, 0, "accounted"))
+        self.assertEqual([item["file"] for item in result["items"]], [1, 2])
+        self.assertEqual(t.db.read_bytes(), before)
+        self.assertEqual(self.listing(), names)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def test_active_store_reflects_committed_wal_without_changing_it(self):
+        t = self.t
+        with closing(sqlite3.connect(t.db)) as db:
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            extra = self.record(db, "extra.yaml")
+            self.assertGreater((t.root / "publisher.db-wal").stat().st_size, 0)
+            before = t.db.read_bytes()
+            wal = (t.root / "publisher.db-wal").read_bytes()
+            names = self.listing()
+            result = self.inspect(t.grant, extra)
+            self.assertEqual((result["recorded"], result["status"]), (2, "accounted"))
+            self.assertEqual(t.db.read_bytes(), before)
+            self.assertEqual((t.root / "publisher.db-wal").read_bytes(), wal)
+            self.assertEqual(self.listing(), names)
+
+    def test_refusals_through_the_command_line(self):
+        t = self.t
+        base = ["team-grant", "inventory", "--recipient-id", t.local["recipient"], "--grant"]
+        bad = t.root / "bad.yaml"
+        for data in (b"Private task: [", b"X" * (team.MAX_TRUST + 1)):
+            bad.write_bytes(data)
+            with (
+                patch.object(sys, "argv", ["dailies", *base, str(bad)]),
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit) as exit,
+            ):
+                cli.entrypoint()
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(
+                exit.exception.code, "dailies: Check grant file 1. Select a readable local grant YAML file."
+            )
+        many = [*base[:-1], *["--grant", str(bad)] * 1025]
+        with (
+            patch.object(sys, "argv", ["dailies", *many]),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("1024", str(exit.exception.code))
