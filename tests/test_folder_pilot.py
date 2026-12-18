@@ -355,8 +355,8 @@ class FolderPilot(unittest.TestCase):
                 self.assertEqual(
                     (receipt["status"], receipt["cursor"], receipt["advanced"]), ("current", 1, expected)
                 )
-            counts = read(restored, "team-progress", *receive)["counts"]
-            self.assertEqual((counts["done"], counts["total"]), (1, 2))
+                counts = read(restored, "team-progress", *receive)["counts"]
+                self.assertEqual((counts["done"], counts["total"]), (1, 2))
             self.assertEqual(read(restored, "show", "APP-1")["title"], "Receiver owns this")
             self.assertEqual(read(restored, "sharing", "status")["publication"], "disabled")
             self.assertNotEqual(read(restored, "grant-checkpoint")["checkpoint"], grants)
