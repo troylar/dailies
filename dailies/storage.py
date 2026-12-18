@@ -24,21 +24,28 @@ from . import (
 )
 from .observations import Observations
 from .reports import overview
-from .tracker import IDLE, Error, Feature, historical, is_routine, require
+from .tracker import (
+    DESCRIPTION_PREFIX,
+    IDLE,
+    Error,
+    Feature,
+    historical,
+    is_description,
+    is_routine,
+    require,
+)
 
 SCHEMA_VERSION = 6
 
 
-PREFIX = "Issue context · "
+PREFIX = DESCRIPTION_PREFIX
 
 
 def description(feature):
     """Read only dedicated revisions and explicitly marked legacy issue notes."""
     for event in reversed(feature.events):
-        if event["kind"] != "note" or event.get("id") is not None:
-            continue
-        text = event["detail"]
-        if event.get("context") or text.startswith(PREFIX):
+        if is_description(event):
+            text = event["detail"]
             return "" if event.get("withdrawn") or event.get("cleared") else text.removeprefix(PREFIX)
     return ""
 
