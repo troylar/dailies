@@ -212,6 +212,12 @@ observed path at two points in time. It does not establish human approval, a tru
 parent directory, protection after review or OS confinement.
 The drill does not install a picker, open a viewer or enable export.
 
+The installed reader also stops a separate process during simulated approval,
+after it signs the request and saves a local edit. On restart the test preserves
+that edit, rejects the old signature and requires a fresh review. It checks
+both databases byte for byte. This covers a process exit before export.
+Power loss and interrupted writes of received content remain untested here.
+
 Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision
