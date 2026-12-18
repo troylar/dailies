@@ -163,6 +163,27 @@ The preview command `dailies storage-check --json` reports an inventory for the 
 - To check an existing private offline backup, run `DAILIES_DB=/absolute/path/to/backup.db dailies storage-check`. Keep writers stopped. The preview checks for the current schema number and three core tables, then runs SQLite’s quick check on rollback-mode snapshots. This cannot verify every event, establish provenance or prove recovery.
 - An unchecked, inaccessible or unfamiliar file needs investigation. Keep the original. A protected migration still requires a supported provider, key recovery, a verified encrypted backup, a writer lock and tested recovery from interrupted cutover.
 
+### SQLite compatibility
+
+When `storage-check` or `vault-import` reports that SQLite cannot check
+the Dailies hierarchy index, conversion stops. Dailies confirms the specific
+index error using an empty in-memory database with trusted schema disabled.
+This identifies a runtime limitation. The backup still needs an integrity check.
+
+1. Leave the private offline backup unchanged. Do not drop indexes, enable
+   trusted schema, load extensions or remove sidecars.
+2. Use a Python environment with a compatible SQLite library and the same
+   Dailies build. Check the library linked to that interpreter with
+   `python -c "import sqlite3; print(sqlite3.sqlite_version)"`.
+   The separate SQLite shell can use a different library.
+3. Run `DAILIES_DB=/absolute/path/to/backup.db python -m dailies storage-check --json`
+   against the same stopped snapshot. Require the current schema, no sidecars
+   and a passed quick check before following [offline conversion](#offline-conversion).
+   Stop on any other error. A quick check alone cannot authorize migration.
+
+On synthetic Debian fixtures, SQLite 3.40.1 rejected the index and 3.46.1
+passed. These are observed builds, not a minimum version guarantee.
+
 ## Development rehearsal
 
 Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS and x86-64 Ubuntu. It takes no workspace argument and ignores `DAILIES_DB`.

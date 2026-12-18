@@ -105,6 +105,7 @@ def convert(snapshot, directory):
         "Choose an unused absolute .backup.vault directory outside any workspace.",
     )
     report = readiness.inspect(source)
+    require(readiness.INDEX_BLOCKER not in report["blockers"], readiness.INDEX_BLOCKER)
     require(report["integrity"] == "quick-check passed" and not vault.selected(source), INVALID)
     try:
         before, sides = readiness.inventory(source)

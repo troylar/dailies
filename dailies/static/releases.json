@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev86",
+    "date": "2026-12-18",
+    "status": "Preview",
+    "title": "Identify incompatible SQLite builds before conversion",
+    "issues": {
+      "Offline inspection": 542
+    },
+    "changes": [
+      [
+        "Offline inspection",
+        "See when SQLite cannot check the hierarchy index safely. Keep the backup unchanged and retry with a compatible Python build.",
+        "dailies storage-check --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev85",
     "date": "2026-12-18",
     "status": "Preview",

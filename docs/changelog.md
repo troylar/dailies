@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev86 · Preview
+
+**Identify incompatible SQLite builds before conversion** · 2026-12-18
+
+### Offline inspection
+
+See when SQLite cannot check the hierarchy index safely. Keep the backup unchanged and retry with a compatible Python build.
+
+`dailies storage-check --help`
+
+[Check SQLite compatibility](recovery.md#sqlite-compatibility) · [#542](https://github.com/troylar/dailies/issues/542)
+
 ## 0.5.1.dev85 · Preview
 
 **Capture recovery checks with your backup** · 2026-12-18
