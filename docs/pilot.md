@@ -8,13 +8,13 @@ All three steps use one temporary workspace.
 ## Rehearse a handoff in two folders
 
 Can the next shift trust a plan after a sync delay? This independent exercise
-runs in temporary folders on one Mac or Linux machine. It uses synthetic work,
-fresh signing and recipient keys, SQLCipher and simulated key services.
-It needs no personal Dailies database, account or cloud folder.
+runs in temporary folders on one Mac or x86-64 Linux machine. It uses
+synthetic work, fresh signing and recipient keys, SQLCipher and simulated key
+services. It needs no personal Dailies database, account or cloud folder.
 
-From the repository root in a disposable CPython 3.13 environment, use
-the same test provider as CI. The installation steps may download packages.
-The test itself runs offline.
+From the repository root in a disposable CPython 3.13 environment on macOS or
+x86-64 Linux with glibc 2.28 or newer, use the same test provider as CI.
+The installation steps may download packages. The test itself runs offline.
 
 ```sh
 python -m pip install ".[encrypted-team]"
