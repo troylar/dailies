@@ -500,8 +500,10 @@ class MilestoneTest(unittest.TestCase):
         for action, data in (
             ("note", dict(detail="New context")),
             ("describe", dict(description="Scope changed")),
+            ("legacy description", dict(detail="Issue context · Scope changed", check_in=True)),
             ("done", dict(id=2)),
         ):
+            action = "note" if action == "legacy description" else action
             with self.subTest(action=action):
                 draft = self.run_action("draft", document=plan())["draft"]
                 self.write("W", action, **data)
