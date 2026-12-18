@@ -431,6 +431,13 @@ This optional check compares all locally recorded publisher and receiver stream 
 
 ### Verify received work
 
+**Upgrading a team?** Keep the original reader available until you verify
+the replacement. Older clients may only check permissions. If
+`dailies grant-checkpoint --help` lacks `--include-streams`, upgrade before
+recording the checkpoint. Confirm the expected delivery with the sender
+first. A checkpoint taken while batch 2 is missing will faithfully verify
+a backup that still lacks batch 2.
+
 Suppose a teammate sends two versions of batch 2. Dailies marks the
 conflict and shows the agreed progress through batch 1. A backup from
 before the conflict may still match the grant. To detect that older copy,
