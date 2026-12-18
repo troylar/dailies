@@ -1,10 +1,7 @@
 """Disposable Windows CI only. Never open a user workspace or accept a key or path."""
 
-import base64
-import json
 import os
 import secrets
-import subprocess
 import sys
 from contextlib import closing, contextmanager
 from multiprocessing import get_context
@@ -34,40 +31,35 @@ def check_acl(directory: bool, protected: bool, grants: list[list]) -> None:
     assert sorted(grants) == sorted(expected), "Unexpected Windows access list"
 
 
-_READ_ACL = r"""
-$ErrorActionPreference = "Stop"
-trap {
-    [Console]::Error.WriteLine("ACL inspection failed at line {0} ({1})", $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().Name)
-    exit 1
-}
-$acl = Get-Acl -LiteralPath $env:DAILIES_DRILL_FILE
-$raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
-$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-if ($raw.Owner.Value -notin @($user, "S-1-5-32-544")) { throw "Unexpected file owner" }
-$entries = foreach ($ace in $raw.DiscretionaryAcl) {
-    ,@($ace.SecurityIdentifier.Value, [int]$ace.AceType, [int]$ace.AceFlags, $ace.AccessMask)
-}
-@{protected=$acl.AreAccessRulesProtected; grants=@($entries)} | ConvertTo-Json -Compress -Depth 4
-"""
-
-
 def inspect_permissions(path: Path, *, directory: bool = False) -> None:
     """Inspect a disposable runner file without changing its security descriptor."""
     require_runner()
+    import win32api
+    import win32con
+    import win32security as security
+
     assert not path.is_symlink() and not path.is_junction()
     assert path.is_dir() if directory else path.is_file()
-    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    # Windows PowerShell parses embedded quotes in -Command a second time.
-    encoded = base64.b64encode(_READ_ACL.encode("utf-16le")).decode("ascii")
-    result = subprocess.run(
-        [str(shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        env=dict(os.environ, DAILIES_DRILL_FILE=str(path)),
-        stdout=subprocess.PIPE,
-        check=True,
-        timeout=10,
+    descriptor = security.GetNamedSecurityInfo(
+        str(path),
+        security.SE_FILE_OBJECT,
+        security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
     )
-    acl = json.loads(result.stdout)
-    check_acl(directory, acl["protected"], acl["grants"])
+    sid = security.ConvertSidToStringSid
+    token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        user, _ = security.GetTokenInformation(token, security.TokenUser)
+        assert sid(descriptor.GetSecurityDescriptorOwner()) in (sid(user), "S-1-5-32-544")
+    finally:
+        token.Close()
+    control, _ = descriptor.GetSecurityDescriptorControl()
+    acl = descriptor.GetSecurityDescriptorDacl()
+    assert acl is not None
+    grants = []
+    for index in range(acl.GetAceCount()):
+        (kind, flags), mask, principal = acl.GetAce(index)
+        grants.append([sid(principal), kind, flags, mask])
+    check_acl(directory, bool(control & 0x1000), grants)  # SE_DACL_PROTECTED
 
 
 def backend():

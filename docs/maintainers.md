@@ -285,7 +285,7 @@ injected exception. No key or database is uploaded.
 
 Look for **Verified private Windows directory and inherited database, WAL,
 SHM and backup permissions** in the same step. Before creating either database,
-the drill checks the protected access list on a fresh directory created with
+the drill uses CI-only pywin32 to check the protected access list on a fresh directory created with
 [Python 3.13 mode 0o700](https://docs.python.org/3.13/library/os.html#os.mkdir).
 It expects full control for SYSTEM, Administrators and OWNER RIGHTS. It checks
 that the owner is the runner account or Administrators and that each file

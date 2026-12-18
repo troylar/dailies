@@ -3,7 +3,7 @@
 import os
 import unittest
 from importlib.util import find_spec
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import windows_keys as drill
 
@@ -66,25 +66,31 @@ class WindowsKeys(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 drill.check_acl(root, not root, grants)
 
-    def test_fixed_inspection_script_and_separate_path(self):
-        import base64
+    def test_native_descriptor_and_owner_check(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
+        security = Mock(SE_FILE_OBJECT=1, OWNER_SECURITY_INFORMATION=1, DACL_SECURITY_INFORMATION=4)
+        security.ConvertSidToStringSid.side_effect = str
+        security.GetTokenInformation.return_value = ("runner", 0)
+        descriptor = security.GetNamedSecurityInfo.return_value
+        descriptor.GetSecurityDescriptorOwner.return_value = "runner"
+        descriptor.GetSecurityDescriptorControl.return_value = (0x1000, 1)
+        acl = descriptor.GetSecurityDescriptorDacl.return_value
+        acl.GetAceCount.return_value = 3
+        acl.GetAce.side_effect = lambda i: ((0, 3), 0x1F01FF, ("S-1-5-18", "S-1-5-32-544", "S-1-3-4")[i])
+        modules = dict(win32api=Mock(), win32con=Mock(), win32security=security)
         with (
             TemporaryDirectory() as folder,
-            patch.dict(os.environ, SystemRoot=folder),
+            patch.dict("sys.modules", modules),
             patch.object(Path, "is_junction", return_value=False, create=True),
             patch.object(drill, "require_runner"),
-            patch.object(drill.subprocess, "run") as run,
         ):
             path = Path(folder) / "spaces and [brackets]"
             path.mkdir()
-            run.return_value.stdout = b'{"protected":true,"grants":[]}'
-            with self.assertRaisesRegex(AssertionError, "Unexpected Windows access list"):
+            drill.inspect_permissions(path, directory=True)
+            security.GetNamedSecurityInfo.assert_called_once_with(str(path), 1, 5)
+            descriptor.GetSecurityDescriptorOwner.return_value = "other"
+            with self.assertRaises(AssertionError):
                 drill.inspect_permissions(path, directory=True)
-            argv = run.call_args.args[0]
-            self.assertEqual(argv[-2], "-EncodedCommand")
-            self.assertEqual(base64.b64decode(argv[-1]).decode("utf-16le"), drill._READ_ACL)
-            self.assertEqual(run.call_args.kwargs["env"]["DAILIES_DRILL_FILE"], str(path))
-            self.assertNotIn(str(path), drill._READ_ACL)
+            self.assertEqual(security.OpenProcessToken.return_value.Close.call_count, 2)

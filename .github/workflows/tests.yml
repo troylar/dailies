@@ -382,7 +382,7 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
-          python -m pip install --only-binary=:all: keyring==25.7.0
+          python -m pip install --only-binary=:all: keyring==25.7.0 pywin32==310
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I "$env:GITHUB_WORKSPACE/tools/windows_keys.py"
 
