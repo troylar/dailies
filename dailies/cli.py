@@ -172,6 +172,7 @@ Start here
     keygen = sub.add_parser(
         "team-keygen", help="Create an encrypted-folder recipient key with POSIX ownership checks"
     )
+    keygen.description = "Create a private recipient key on a device with POSIX ownership checks."
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
     setup = sub.add_parser(
@@ -426,6 +427,7 @@ Start here
         "team-notice-keygen",
         help="Create a dedicated ML-DSA-65 retirement authority with POSIX ownership checks and print its fingerprint",
     )
+    authority_key.description = "Create a private retirement authority key with POSIX ownership checks."
     authority_key.add_argument("file", type=clean, metavar="PRIVATE_FILE")
     authority_key.add_argument("--json", action="store_true")
     notice = sub.add_parser("team-notice", help="Sign a publisher retirement proposal for other receivers")
@@ -499,6 +501,7 @@ Start here
         "vault-create",
         help="Create a private SQLCipher workspace on macOS or Linux using the OS key service",
     )
+    create.description = "Protected workspaces require macOS or Linux, SQLCipher and the OS key service."
     create.add_argument("directory", type=clean, metavar="DIR.vault")
     conversion = sub.add_parser(
         "vault-import", help="Convert an offline schema 6 snapshot to a new encrypted archive"

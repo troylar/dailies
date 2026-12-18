@@ -13,6 +13,16 @@ from dailies.tracker import Error
 
 
 class ProtectedSetup(unittest.TestCase):
+    def test_help_names_the_required_platform_before_setup(self):
+        for command in (["policy", "keygen"], ["team-keygen"], ["team-notice-keygen"], ["vault-create"]):
+            with self.subTest(command=command), redirect_stdout(io.StringIO()) as output:
+                with self.assertRaises(SystemExit) as done:
+                    cli.main([*command, "--help"])
+                self.assertEqual(done.exception.code, 0)
+                self.assertIn(
+                    "macOS or Linux" if command == ["vault-create"] else "POSIX", output.getvalue()
+                )
+
     def test_no_owner_checks(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
