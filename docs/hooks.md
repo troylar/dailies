@@ -194,6 +194,53 @@ before trying again. Revocation clears pending pages, works during a sharing
 pause and survives a downgrade to an audience-aware client. Copies already
 read by another process remain outside the scope of revocation.
 
+### Revoke reads and writes together
+
+When a local tool stops working on an issue, first inspect its subscriptions
+and writers. A single name can refer to both. **Only the grants you select
+will stop.** A read-only preview lists the audience, operator, names, roles,
+projects, affected issues and pending reads. A subscription without an issue
+covers its project. An audience label cannot authenticate the caller.
+
+In the disposable practice workspace, create a reader and a writer for the
+same issue. The final command only previews the change.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create runner --audience drill --project Dispatch --feature API-12 --kind note --minutes 15
+dailies writer create runner --audience drill --project Dispatch --feature API-12 --minutes 15
+dailies subscription list --audience drill
+dailies writer list --audience drill
+dailies revoke-access --audience drill --subscription runner --writer runner
+```
+
+After checking both rows and getting approval, repeat that exact selection
+with the displayed code in place of `CODE`.
+
+```sh
+dailies revoke-access --audience drill --subscription runner --writer runner --confirm CODE
+```
+
+- Repeat either role flag to select up to 50 distinct grants in total.
+  Choose one labelled group. There is no wildcard or automatic discovery.
+- The code checks the selected records, their status, the operator label
+  and the workspace. It grants no authority. Any change to these inputs,
+  including a new pending read, requires a fresh preview. An error during
+  the transaction leaves every selected grant unchanged.
+- On success the tool clears selected pending reads and keeps previous
+  notes and receipts. Copies already delivered remain outside Dailies.
+  Existing revocations retain their operator and timestamp. New grants
+  under other names can still be created. Check the lists again.
+- After a lost response, repeat the **preview**. With `--json`, expect
+  `dailies.access-revocation.v1`. The `items` describe the state before
+  applying the operation. Status is `review` with a confirmation code,
+  `revoked` after applying, or `already-revoked` when nothing remains.
+  A partial prior revocation leaves only outstanding changes for review.
+- Use the ordinary local CLI outside a bound assistant session. Revocation
+  works during a sharing pause. Protected vaults, unlabelled grants, remote
+  enforcement and a web editor are outside this command. Revocation is
+  permanent. Reauthorize with new names only after a separate decision.
+
 ### Combine approved issues
 
 A dashboard following several issues can ask for one consistent total.

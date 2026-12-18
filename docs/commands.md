@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 113 commands with `dailies` or `python -m dailies`.
+Use these 114 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev83 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev84 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -1131,6 +1131,16 @@ dailies writer [-h] {audiences,list,receipts,create,status,note,revoke} ...
 ```
 
 [Post a progress note](hooks.md#post-a-progress-note)
+
+### revoke-access
+
+Review selected local grants before revoking them together.
+
+```text
+dailies revoke-access [-h] --audience AUDIENCES [--writer WRITER] [--subscription SUBSCRIPTION] [--confirm CONFIRM] [--json]
+```
+
+[Review selected grants](hooks.md#revoke-reads-and-writes-together)
 
 ### record
 

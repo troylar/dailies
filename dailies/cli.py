@@ -19,6 +19,7 @@ from pathlib import Path
 
 from . import (
     __version__,
+    access,
     artifacts,
     assistants,
     changelog,
@@ -60,7 +61,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
-    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer record observe hook-status",
+    "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer revoke-access record observe hook-status",
 }
 
 
@@ -128,6 +129,7 @@ Start here
 
     subscriptions.register(sub, clean)
     writers.register(sub, clean)
+    access.register(sub, clean)
     browser = sub.add_parser("web", help="Open the local, live dashboard (read-only by default)")
     browser.add_argument(
         "--edit", action="store_true", help="enable local links, task timers and wait requests"
@@ -1424,7 +1426,17 @@ def main(args):
         require(vault.selected(path), "Photos require an enabled protected workspace.")
     if vault.selected(path):
         require(
-            action not in ("report", "publish", "share", "events", "hook", "subscription", "writer")
+            action
+            not in (
+                "report",
+                "publish",
+                "share",
+                "events",
+                "hook",
+                "subscription",
+                "writer",
+                "revoke-access",
+            )
             and not (action == "milestones" and (opts["operation"] == "export" or opts.get("html")))
             and not (action == "update" and opts["apply"]),
             "This operation is unavailable for protected workspaces.",
@@ -1519,6 +1531,7 @@ def main(args):
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
+        or (action == "revoke-access" and opts["confirm"] is None)
         or (action == "writer" and opts["operation"] in ("list", "status", "receipts", "audiences"))
         or (action == "subscription" and opts["operation"] in subscriptions.INSPECT)
         or (action == "sharing" and opts["operation"] in ("status", "history"))
@@ -1551,7 +1564,7 @@ def main(args):
         "Create a plan in a persistent database before using dailies events --follow.",
     )
     require(
-        action not in ("sharing", "subscription", "writer") or not memory,
+        action not in ("sharing", "subscription", "writer", "revoke-access") or not memory,
         "Choose an existing workspace. Check dailies info.",
     )
     current_branch = action in ("link", "start") and opts.pop("current_branch")
@@ -1576,7 +1589,7 @@ def main(args):
         read_only=query and not memory and not save_roadmap,
         existing=(save_roadmap and not memory)
         or current_branch
-        or action in ("sharing", "report", "workflow", "subscription", "writer"),
+        or action in ("sharing", "report", "workflow", "subscription", "writer", "revoke-access"),
     )
     store.origin = origin or "CLI"
     if not sample and os.getenv("DAILIES_SESSION") and os.getenv("DAILIES_FEATURE") and action != "run":
@@ -1600,6 +1613,8 @@ def main(args):
 def execute(store, action, key, actor, opts, as_json, argv):
     if action == "workflow":
         return workflow.command(store, key, actor, opts, as_json)
+    if action == "revoke-access":
+        return access.command(store, os.environ.get("DAILIES_USER") or getpass.getuser(), as_json, **opts)
     if action == "writer":
         return writers.command(store, os.environ.get("DAILIES_USER") or getpass.getuser(), as_json, **opts)
     if action == "subscription":

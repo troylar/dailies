@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev84",
+    "date": "2026-12-18",
+    "status": "Preview",
+    "title": "Review and revoke local reads and writes together",
+    "issues": {
+      "Revoke local access": 536
+    },
+    "changes": [
+      [
+        "Revoke local access",
+        "Review selected subscriptions and writers in one audience. Confirm once to stop them together. Changed grants require a fresh review.",
+        "dailies revoke-access --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev83",
     "date": "2026-12-18",
     "status": "Preview",

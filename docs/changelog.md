@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev84 · Preview
+
+**Review and revoke local reads and writes together** · 2026-12-18
+
+### Revoke local access
+
+Review selected subscriptions and writers in one audience. Confirm once to stop them together. Changed grants require a fresh review.
+
+`dailies revoke-access --help`
+
+[Review access](hooks.md#revoke-reads-and-writes-together) · [#536](https://github.com/troylar/dailies/issues/536)
+
 ## 0.5.1.dev83 · Preview
 
 **Keep local writers separate by audience** · 2026-12-18

@@ -99,6 +99,8 @@ def reference():
                 lines.extend(
                     ["[Compare a team dependency](team-dashboard.md#compare-a-team-dependency)", ""]
                 )
+            if name == "revoke-access":
+                lines.extend(["[Review selected grants](hooks.md#revoke-reads-and-writes-together)", ""])
             if name == "writer":
                 lines.extend(["[Post a progress note](hooks.md#post-a-progress-note)", ""])
             if name == "subscription":
