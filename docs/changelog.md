@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev83 · Preview
+
+**Keep local writers separate by audience** · 2026-12-18
+
+### Writer audiences
+
+Two trusted tools can share a writer name while keeping grants, retries and receipts separate. Use the same audience on every command.
+
+`dailies writer audiences --help`
+
+[Separate local writers](hooks.md#separate-writers-by-audience) · [#196](https://github.com/troylar/dailies/issues/196)
+
 ## 0.5.1.dev82 · Preview
 
 **Verify Windows directory identities during local review** · 2026-12-17

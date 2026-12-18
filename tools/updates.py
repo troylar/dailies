@@ -148,6 +148,7 @@ def updates(handbook):
         "Milestone details": ("Inspect one outcome", "milestones.md#follow-an-issue-to-a-milestone"),
         "Work sidebar": ("Filter work", "web.md"),
         "Priority menu": ("Choose an order", "web.md"),
+        "Writer audiences": ("Separate local writers", "hooks.md#separate-writers-by-audience"),
         "Writer receipts": ("Check a request", "hooks.md#did-the-note-arrive"),
         "Local writers": ("Post a progress note", "hooks.md#post-a-progress-note"),
         "Local subscriptions": ("Poll a project", "hooks.md#poll-a-local-subscription"),

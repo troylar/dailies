@@ -72,7 +72,7 @@ def register(sub, clean):
         p.add_argument("--json", action="store_true")
 
 
-def namespace(audiences) -> str:
+def namespace(audiences, *, labelled_prefix=AUDIENCE_PREFIX) -> str:
     """Keep labelled grants outside the range understood by older clients."""
     if audiences is None:
         return PREFIX
@@ -80,8 +80,8 @@ def namespace(audiences) -> str:
         len(audiences) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", audiences[0]),
         "Choose one audience of 1–64 lowercase letters, digits, underscores or hyphens. Start with a letter or digit.",
     )
-    privacy.screen(audiences[0], "subscription audience")
-    return f"{AUDIENCE_PREFIX}{audiences[0]}:"
+    privacy.screen(audiences[0], "audience")
+    return f"{labelled_prefix}{audiences[0]}:"
 
 
 def past_prefix(prefix: str) -> str:
@@ -89,23 +89,23 @@ def past_prefix(prefix: str) -> str:
     return prefix[:-1] + ";"
 
 
-def directory(db, after) -> dict:
+def directory(db, after, *, prefix=AUDIENCE_PREFIX, schema=DIRECTORY) -> dict:
     """Seek once per group, independent of the number of grants inside it."""
-    start = AUDIENCE_PREFIX if after is None else past_prefix(namespace([after]))
+    start = prefix if after is None else past_prefix(namespace([after], labelled_prefix=prefix))
     labels = []
     for _ in range(GROUP_LIMIT + 1):
         row = db.execute(
             "SELECT key FROM metadata WHERE key>=? AND key<? ORDER BY key LIMIT 1",
-            (start, past_prefix(AUDIENCE_PREFIX)),
+            (start, past_prefix(prefix)),
         ).fetchone()
         if not row:
             break
-        label, separator, _ = row[0][len(AUDIENCE_PREFIX) :].partition(":")
-        require(separator, "Incomplete subscription audience key.")
-        start = past_prefix(namespace([label]))
+        label, separator, _ = row[0][len(prefix) :].partition(":")
+        require(separator, "Incomplete audience key.")
+        start = past_prefix(namespace([label], labelled_prefix=prefix))
         labels.append(label)
     return dict(
-        schema=DIRECTORY,
+        schema=schema,
         items=labels[:GROUP_LIMIT],
         next_after=labels[GROUP_LIMIT - 1] if len(labels) > GROUP_LIMIT else None,
     )

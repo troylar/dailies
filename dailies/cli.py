@@ -1519,7 +1519,7 @@ def main(args):
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
         or (action == "shift" and opts["operation"] == "status")
-        or (action == "writer" and opts["operation"] in ("list", "status", "receipts"))
+        or (action == "writer" and opts["operation"] in ("list", "status", "receipts", "audiences"))
         or (action == "subscription" and opts["operation"] in subscriptions.INSPECT)
         or (action == "sharing" and opts["operation"] in ("status", "history"))
         or (action == "withdraw" and not opts["note"])

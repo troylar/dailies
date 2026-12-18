@@ -13,6 +13,8 @@ from .tracker import Error, require
 SCHEMA = "dailies.writer.v1"
 PREFIX = "writer.v1:"
 MAX_NOTES = 120
+LABELLED = "writer.audience.v1:"
+DIRECTORY = "dailies.writer-audiences.v1"
 # Older CLIs reject colons in writer names before they can post a normal note.
 ROUTINE = "check-in:"
 
@@ -20,6 +22,9 @@ ROUTINE = "check-in:"
 def register(sub, clean):
     parser = sub.add_parser("writer", help="Permit a trusted local tool to post progress to one issue")
     commands = parser.add_subparsers(dest="operation", required=True)
+    directory = commands.add_parser("audiences", help="Find writer groups, including past grants")
+    directory.add_argument("--after", type=clean, help="continue after the last audience label")
+    directory.add_argument("--json", action="store_true")
     listing = commands.add_parser("list", help="Inspect 50 writers in name order")
     listing.add_argument("--after", type=clean, help="continue after this writer")
     listing.add_argument("--json", action="store_true")
@@ -47,6 +52,15 @@ def register(sub, clean):
             p.add_argument("--revision", required=True, type=int, help="issue revision from writer status")
             p.add_argument("--check-in", action="store_true", help="keep the current work order")
         p.add_argument("--json", action="store_true")
+    for command in commands.choices.values():
+        if command is directory:
+            continue
+        command.add_argument(
+            "--audience",
+            action="append",
+            dest="audiences",
+            help="one local writer group, independent of unlabelled grants",
+        )
 
 
 def identifier(value: str) -> None:
@@ -55,22 +69,48 @@ def identifier(value: str) -> None:
     )
 
 
-def load(db, name: str) -> dict | None:
-    row = db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + name,)).fetchone()
-    return json.loads(row[0]) if row else None
+def grants(audience: str | None) -> str:
+    return f"{LABELLED}{audience}:" if audience else PREFIX
+
+
+def scope(audience: str | None) -> dict:
+    return {"audience": audience} if audience else {}
+
+
+def actor(name: str, audience: str | None) -> str:
+    return f"writer/{audience}/{name}" if audience else f"writer/{name}"
+
+
+def decode(raw: str, name: str, audience: str | None) -> dict:
+    try:
+        item = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError, TypeError):
+        raise Error(INVALID) from None
+    require(
+        isinstance(item, dict) and item.get("name") == name and item.get("audience") == audience, INVALID
+    )
+    return item
+
+
+def load(db, name: str, audience: str | None = None) -> dict | None:
+    row = db.execute("SELECT value FROM metadata WHERE key=?", (grants(audience) + name,)).fetchone()
+    return decode(row[0], name, audience) if row else None
 
 
 def save(db, item: dict) -> None:
-    db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", (PREFIX + item["name"], json.dumps(item)))
+    db.execute(
+        "INSERT OR REPLACE INTO metadata VALUES(?,?)",
+        (grants(item.get("audience")) + item["name"], json.dumps(item)),
+    )
 
 
-def manage(store, operator: str, operation: str, name: str, **opts) -> dict:
+def manage(store, operator: str, operation: str, name: str, audience=None, **opts) -> dict:
     db = store.db
     with db:
         db.execute("BEGIN" if operation == "status" else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = subscriptions.restore_id(db)
-        item = load(db, name)
+        item = load(db, name, audience)
         if operation == "create":
             sharing.permit(store)
             require(not item, "Writer name already used.")
@@ -86,6 +126,7 @@ def manage(store, operator: str, operation: str, name: str, **opts) -> dict:
                 name=name,
                 project=opts["project"],
                 feature=opts["feature"],
+                **scope(audience),
                 created=now,
                 created_by=operator,
                 expires=now + opts["minutes"] * 60,
@@ -125,14 +166,15 @@ INVALID = "Writer receipts do not match local history. Stop and review the works
 PAGE = 25
 
 
-def receipt_prefix(name: str) -> str:
+def receipt_prefix(name: str, audience: str | None = None) -> str:
     """Keep check-in:daily outside writer check-in's receipt range. Names exclude dots."""
-    return f"writer-receipt.v1:{name.replace(':', '.')}:"
+    prefix = f"writer-receipt.audience.v1:{audience}:" if audience else "writer-receipt.v1:"
+    return f"{prefix}{name.replace(':', '.')}:"
 
 
 def history_keys(db, item: dict) -> list:
     """One indexed range for a writer. A grant never accepts more than 120 notes."""
-    prefix = receipt_prefix(item["name"])
+    prefix = receipt_prefix(item["name"], item.get("audience"))
     rows = db.execute(
         "SELECT key FROM metadata WHERE key>? AND key<? LIMIT ?", (prefix, prefix[:-1] + ";", MAX_NOTES + 1)
     ).fetchall()
@@ -143,7 +185,7 @@ def history_keys(db, item: dict) -> list:
 def verified(db, item: dict, request: str) -> tuple[dict, dict]:
     """Verify the stored receipt and its original note without returning arbitrary metadata."""
     identifier(request)
-    key = receipt_prefix(item["name"]) + request
+    key = receipt_prefix(item["name"], item.get("audience")) + request
     try:
         receipt = json.loads(db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0])
         seq = receipt["revision"]
@@ -155,7 +197,7 @@ def verified(db, item: dict, request: str) -> tuple[dict, dict]:
         event = json.loads(row[0])
         require(
             event["kind"] == "note"
-            and event["actor"] == "writer/" + item["name"]
+            and event["actor"] == actor(item["name"], item.get("audience"))
             and (not item["name"].startswith(ROUTINE) or event.get("check_in") is True)
             and type(event["at"]) in (float, int)
             and item["created"] <= event["at"] < item["expires"],
@@ -170,6 +212,7 @@ def verified(db, item: dict, request: str) -> tuple[dict, dict]:
             project=item["project"],
             feature=item["feature"],
             request=request,
+            **scope(item.get("audience")),
             previous=previous,
             revision=seq,
             note=withdrawals.identity(withdrawals.source(db), seq, item["feature"], event),
@@ -188,14 +231,14 @@ def checked_history(db, item: dict) -> dict[str, tuple[dict, dict]]:
     return history
 
 
-def receipts(store, name: str, request: str | None, after: int | None) -> dict:
+def receipts(store, name: str, request: str | None, after: int | None, audience=None) -> dict:
     """Read one consistent local snapshot. Inspection never renews a grant."""
     if request is not None:
         identifier(request)
     require(after is None or after >= 0, "Use a non-negative revision.")
     with store.db as db:
         db.execute("BEGIN")
-        item = load(db, name)
+        item = load(db, name, audience)
         require(item, "Unknown writer.")
         require(
             item["name"] == name and revision(db, item["project"], item["feature"]) is not None, INVALID
@@ -212,6 +255,7 @@ def receipts(store, name: str, request: str | None, after: int | None) -> dict:
         ]
         return dict(
             schema=RECEIPTS,
+            **scope(audience),
             name=name,
             feature=item["feature"],
             project=item["project"],
@@ -226,6 +270,8 @@ def display_receipts(result: dict, as_json: bool) -> None:
     if as_json:
         print(json.dumps(result))
         return
+    if "audience" in result:
+        print("Audience", result["audience"])
     print(result["name"], "·", result["status"], "·", result["project"], "·", result["feature"])
     if not result["items"]:
         print("No matching receipt in this local history.")
@@ -243,16 +289,17 @@ class Request:
     feature: str
     request: str
     revision: int
+    audience: str | None = None
 
     @property
     def key(self) -> str:
-        return receipt_prefix(self.name) + self.request
+        return receipt_prefix(self.name, self.audience) + self.request
 
     def authorize(self, store, now: float, data: dict) -> dict | None:
         """Inside Store.write's transaction. Reserve capacity only for new notes."""
         sharing.permit(store)
         db = store.db
-        item = load(db, self.name)
+        item = load(db, self.name, self.audience)
         require(
             item and (item["project"], item["feature"]) == (self.project, self.feature),
             "Writer scope mismatch.",
@@ -294,6 +341,7 @@ class Request:
             project=self.project,
             feature=self.feature,
             request=self.request,
+            **scope(self.audience),
             previous=self.revision,
             revision=seq,
             note=uid,
@@ -305,19 +353,39 @@ class Request:
 
 def command(store, operator: str, as_json: bool, operation: str, name: str = "", **opts) -> None:
     require(not store.binding, "Use writers outside a bound assistant session.")
+    if operation == "audiences":
+        with store.db as db:
+            db.execute("BEGIN")
+            result = subscriptions.directory(db, opts["after"], prefix=LABELLED, schema=DIRECTORY)
+        if as_json:
+            print(json.dumps(result))
+        else:
+            print("Writer audiences · includes past grants", *result["items"], sep="\n")
+            if result["next_after"]:
+                print("Continue with --after", result["next_after"])
+            print("For unlabelled grants, run dailies writer list.")
+        return
+    labels = opts.pop("audiences", None)
+    if labels is not None:
+        subscriptions.namespace(labels, labelled_prefix=LABELLED)
+    audience = labels[0] if labels else None
+    prefix = grants(audience)
     if operation == "list":
         with store.db as db:
             db.execute("BEGIN")
             rows = db.execute(
-                "SELECT value FROM metadata WHERE key>? AND key<? ORDER BY key LIMIT 51",
-                (PREFIX + (opts["after"] or ""), "writer.v1;"),
+                "SELECT key,value FROM metadata WHERE key>? AND key<? ORDER BY key LIMIT 51",
+                (prefix + (opts["after"] or ""), subscriptions.past_prefix(prefix)),
             ).fetchall()
             now, restore = store.clock(), subscriptions.restore_id(db)
-            items = [summary(db, json.loads(row[0]), now, restore) for row in rows[:50]]
+            items = [
+                summary(db, decode(raw, key[len(prefix) :], audience), now, restore)
+                for key, raw in rows[:50]
+            ]
         if as_json:
-            print(json.dumps(dict(schema=SCHEMA, items=items, more=len(rows) > 50)))
+            print(json.dumps(dict(schema=SCHEMA, items=items, more=len(rows) > 50, **scope(audience))))
         else:
-            print(len(items), "writers")
+            print(len(items), "writers", *(["· Audience", audience] if audience else []))
             for item in items:
                 print(
                     item["name"],
@@ -336,7 +404,7 @@ def command(store, operator: str, as_json: bool, operation: str, name: str = "",
     require(operator.isprintable() and len(operator) <= 128, "Use a short operator label.")
     privacy.screen((operator, name, opts), "writer")
     if operation == "receipts":
-        return display_receipts(receipts(store, name, **opts), as_json)
+        return display_receipts(receipts(store, name, audience=audience, **opts), as_json)
     if operation == "note":
         identifier(opts["request"])
         detail = sys.stdin.read(2002).removesuffix("\n")
@@ -345,18 +413,20 @@ def command(store, operator: str, as_json: bool, operation: str, name: str = "",
             "Supply one plain line of up to 2,000 characters.",
         )
         check_in = opts.pop("check_in")
-        request = Request(name=name, **opts)
+        request = Request(name=name, audience=audience, **opts)
         store.origin = "Local writer"
         result = store.write(
             request.feature,
             "note",
-            "writer/" + name,
+            actor(name, audience),
             writer_request=request,
             detail=detail,
             check_in=check_in,
         )[0]
     else:
-        result = manage(store, operator, operation, name, **opts)
+        result = manage(store, operator, operation, name, audience=audience, **opts)
+    if audience and not as_json:
+        print("Audience", audience)
     if as_json:
         print(json.dumps(result))
     elif operation == "note":

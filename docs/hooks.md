@@ -279,7 +279,47 @@ dailies writer list
 dailies writer revoke build
 ```
 
-**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused within the same group. Use `writer list --after NAME` after each page of 50 when `more` is true.
+
+### Separate writers by audience
+
+Two trusted tools can both use the writer name `build` and request ID
+`run-1`. Give each tool its own label, such as `desktop` or `release`.
+Check `dailies writer create --help` for `--audience` before upgrading
+a tool. Every operation must send the same label. Omitting it selects
+the separate unlabelled group, which may have a writer with the same name.
+
+Use the practice workspace and an issue you are allowed to update.
+Run grant creation and revocation as the local operator.
+
+<!-- walkthrough -->
+```sh
+dailies writer create build --audience desktop --project Dispatch --feature API-12 --minutes 30
+dailies writer audiences --json
+dailies writer list --audience desktop
+dailies writer status build --audience desktop --json > desktop.json
+revision=$(python -c 'import json; d=json.load(open("desktop.json")); assert (d["audience"],d["project"],d["feature"],d["status"],d["paused"])==("desktop","Dispatch","API-12","active",False); print(d["revision"])')
+printf '%s\n' 'Desktop build passed' | dailies writer note build --audience desktop --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json
+dailies writer receipts build --audience desktop --request run-1 --json
+dailies writer revoke build --audience desktop
+```
+
+Expect `audience` in labelled JSON responses and `writer/desktop/build`
+on the issue timeline. Unlabelled responses keep their previous shape.
+The directory returns `dailies.writer-audiences.v1`, including expired
+and revoked groups. Continue with `--after LABEL` using `next_after`.
+Choose one label of 1–64 lowercase letters, digits, underscores or
+hyphens beginning with a letter or digit. Avoid personal identifiers.
+
+Each grant has its own rate limit and allowance. All tools updating one
+issue still share the same issue revision. Recheck status after a conflict.
+Revoking one writer leaves other groups and read subscriptions unchanged.
+Older clients cannot list labelled grants. Revoke them with a supporting
+version before rolling back. Never remove a label to bypass a refusal.
+
+These labels prevent accidental collisions among trusted local processes.
+Anyone with direct workspace access can select a different group.
+They provide no authentication, encryption or isolation between OS users.
 
 ### Keep scheduled check-ins out of recent work
 
