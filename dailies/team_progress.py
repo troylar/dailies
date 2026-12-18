@@ -217,22 +217,25 @@ def gap_details(db, scope, cursor, ahead, skipped=0):
 
     ranges = []
     previous = cursor
+    held = set()
     for (position,) in db.execute(
         """SELECT position FROM progress_batches WHERE scope=? AND position>? AND position<=?
            ORDER BY position""",
         (scope, cursor, cursor + MAX_PENDING),
     ):
+        held.add(position)
         if position > previous + 1:
             ranges.append([previous + 1, position - 1])
         previous = position
-    return dict(missing_ranges=ranges, rescan_first=bool(skipped or ahead > cursor))
+    unresolved = ahead > cursor and ahead not in held
+    return dict(missing_ranges=ranges, rescan_first=bool(skipped or unresolved))
 
 
 def gap_message(result):
     ranges = result["missing_ranges"]
     summary = ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in ranges)
     if result["rescan_first"]:
-        hint = f" · Known gaps {summary}" if summary else ""
+        hint = f" · Known gaps {summary}" if summary else f" · Next batch needed: {result['missing']}"
         return "Finish downloading and rescan the original folders before requesting replay" + hint
     label = "batch" if ranges == [[result["missing"], result["missing"]]] else "batches"
     return f"Request {label} {summary} from the publisher if still missing after sync"

@@ -381,6 +381,63 @@ class Batches(unittest.TestCase):
         self.assertEqual(conflict["status"], "conflict")
         self.assertNotIn("missing_ranges", conflict)
 
+    def test_held_watermark_stops_rescan_advice(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+
+        def scan():
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        def read():
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2])
+
+        def put(i):
+            (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+
+        put(66)
+        first = scan()
+        self.assertEqual((first["deferred"], first["missing"]), (1, 1))
+        self.assertEqual(first["missing_ranges"], [])
+        self.assertTrue(first["rescan_first"])
+        with redirect_stdout(io.StringIO()) as text:
+            team_progress.display(read(), False)
+        self.assertIn("Next batch needed: 1", text.getvalue())
+        self.assertIn("rescan", text.getvalue())
+        self.assertNotIn("Request batch", text.getvalue())
+        self.assertNotIn("66", text.getvalue())
+        self.assertEqual(read()["missing"], 1)
+        self.assertEqual(read()["missing_ranges"], [])
+        put(1)
+        put(2)
+        for _ in range(2):
+            held = scan()
+            self.assertEqual((held["cursor"], held["skipped"], held["deferred"]), (2, 0, 0))
+            self.assertEqual(held["missing_ranges"], [[3, 65]])
+            self.assertFalse(held["rescan_first"])
+            stored = read()
+            self.assertEqual(stored["missing_ranges"], [[3, 65]])
+            self.assertFalse(stored["rescan_first"])
+            self.assertIn("Request batches 3–65", team_progress.gap_message(stored))
+
+    def test_unreceived_watermark_still_recommends_rescan(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+        (folder / "progress-66.json").write_bytes(self.seal(batches[66]))
+        team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        (folder / "progress-66.json").unlink()
+        for i in (1, 2):
+            (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+        result = team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        self.assertEqual((result["status"], result["cursor"]), ("gap", 2))
+        self.assertTrue(result["rescan_first"])
+        self.assertTrue(team_progress.snapshot(self.db, self.grant, self.receiver[2])["rescan_first"])
+
     def test_deferred_horizon(self):
         def read():
             return team_progress.snapshot(self.db, self.grant, self.receiver[2])
