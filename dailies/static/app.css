@@ -2035,6 +2035,10 @@ body:has(#releases[open]) { overflow: hidden; }
 #hook-status th:first-child { text-align: left; }
 #hook-status p { max-width: 72ch; }
 #hook-status code { white-space: normal; }
+.link-reasons { max-width: 72ch; margin-block: 1rem; }
+.link-reasons ul { padding: 0; list-style: none; margin: .45rem 0; }
+.link-reasons li { display: flex; gap: .7rem; padding: .3rem 0; align-items: baseline; }
+.link-reasons b { flex: 0 0 3ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--tone-warn); }
 .live-tools { margin-block: 1.5rem; }
 .live-tools details { border-bottom: 1px solid var(--line); }
 .live-tools summary { cursor: pointer; padding: .75rem 0; }

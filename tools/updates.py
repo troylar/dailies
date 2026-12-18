@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Missing links": ("Understand unlinked calls", "assistants.md#verify-hook-trust"),
         "Codex activity": ("Check Codex hooks", "assistants.md#native-hooks"),
         "Issue links": ("Attach a related issue", "web.md#task-details"),
         "Status icons": ("Read task status", "web.md#read-task-status"),

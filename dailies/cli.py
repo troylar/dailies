@@ -1265,9 +1265,10 @@ def main(args):
             now = time.time()
             hours = opts["hours"]
             rows = []
+            unlinked = live_tools.link_counts()
             if live_tools.revision(db) is not None:
-                rows = live_tools.recent(db, now, now - hours * 3600, "", "")
-            live_tools.show_status(live_tools.hook_status(rows, hours), as_json)
+                rows = live_tools.recent(db, now, now - hours * 3600, "", "", unlinked=unlinked)
+            live_tools.show_status(live_tools.hook_status(rows, hours, unlinked), as_json)
         return 0
     if action == "team-grant":
         from . import team_grants

@@ -495,6 +495,20 @@ def check_agent_groups(page):
         assert link.get_attribute("id")
         assert link.evaluate("el => document.getElementById(el.id) === el")
     page.locator(".live-tools").evaluate("el => el.remove()")
+    page.evaluate("""() => {
+        const report = {limit:100, providers:[{name:"Codex", calls:7, ended:6, linked:1}],
+          unlinked:{noEvidence:1, noMatch:2, multiple:3}};
+        document.querySelector(".activity-ledger").insertAdjacentHTML("beforebegin", hookStatus(report));
+    }""")
+    reasons = page.locator("#hook-status .link-reasons li:visible")
+    assert not reasons.count()
+    page.locator("#hook-status-toggle").press("Enter")
+    assert [item.inner_text().split(" · ")[0].split() for item in reasons.all()] == [
+        ["1", "No", "branch", "or", "PR"],
+        ["2", "No", "matching", "issue"],
+        ["3", "Multiple", "issues"],
+    ]
+    page.locator("#hook-status").evaluate("el => el.remove()")
 
 
 def capture_comparison(browser, sample):

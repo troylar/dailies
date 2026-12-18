@@ -219,6 +219,16 @@ Choose 1, 4, 8 or 24 hours. Both views use the same sample of up to 100 native t
 - **Ended** counts calls with a recorded finish, including failures. A gap can mean work is running or the end callback never arrived.
 - **Linked** counts calls attributed to an issue, including calls still running. With three calls, two endings and one link, two calls have no issue. Check the dedicated branch below. Late branch or PR evidence can resolve a link without rewriting history.
 
+For calls without an issue, **Assistant hooks** and `dailies hook-status` show the same breakdown across the sample. The JSON `unlinked` object includes all three counts, even when zero.
+
+| Reason | JSON field | Next step |
+| --- | --- | --- |
+| No branch or PR | `noEvidence` | Check the tool's working directory. For work outside Git, use an explicit session. |
+| No matching issue | `noMatch` | Verify the dedicated checkout and intended issue before linking. A branch name alone is insufficient. |
+| Multiple issues | `multiple` | Check conflicting branch and PR links. Use an explicit session on a shared branch. |
+
+Each call counts once. These counts plus linked calls equal the sample size. A previously unlinked call may move into the linked count when new evidence arrives. A call linked at the start keeps that issue. The report never changes assignments.
+
 ### Connect a feature branch
 
 If **Agent activity** shows calls but the issue is empty, check whether the

@@ -459,6 +459,46 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(len(self.store.read("UI-127").events), 2)
             self.assertEqual(self.store.read("UI-126").events, before)
 
+    def test_hook_attribution_reasons(self):
+        first = "https://github.com/sample/demo/tree/hidden"
+        conflict = "https://github.com/sample/demo/tree/competing"
+        self.store.write("UI-127", "plan", "Sam", title="Second", project="Portal")
+        for key in ("UI-126", "UI-127"):
+            self.store.write(key, "link", "Sam", refs=[conflict], category="branch")
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("time.time", return_value=self.now),
+        ):
+            for i, refs in enumerate(([], [first], [first], [conflict])):
+                payload = dict(toolName="Bash", sessionId="private", toolUseId=str(i))
+                with patch.object(live_tools, "branch_refs", return_value=refs):
+                    self.send("before", payload, "claude")
+                    if i:
+                        self.send("after", dict(payload, exit_code=1), "claude")
+
+            def check(missing, unmatched, ambiguous, linked):
+                raw = self.cmd("hook-status", "--json")
+                report = json.loads(raw)
+                self.assertEqual(
+                    report["unlinked"], dict(noEvidence=missing, noMatch=unmatched, multiple=ambiguous)
+                )
+                self.assertEqual(
+                    report["providers"][0], dict(name="Claude Code", calls=4, ended=3, linked=linked)
+                )
+                self.assertEqual(
+                    report, web.view(self.db, "view=activity", None, False)[2]["activity"]["hookStatus"]
+                )
+                text = self.cmd("hook-status")
+                for marker in ("private", "github.com", "UI-126", "hidden", "competing"):
+                    self.assertNotIn(marker, raw + text)
+                self.assertIn("No branch or PR", text)
+                self.assertIn("Multiple issues", text)
+                self.assertEqual("No matching issue" in text, bool(unmatched))
+
+            check(1, 2, 1, 0)
+            self.store.write("UI-126", "link", "Sam", refs=[first], category="branch")
+            check(1, 0, 1, 2)
+
     def test_hook_status_sample(self):
         missing = self.path / "missing.db"
         with patch.dict(os.environ, DAILIES_DB=str(missing)), self.assertRaises(Error):

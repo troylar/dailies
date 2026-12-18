@@ -489,13 +489,14 @@ def view(
             data["activity"] = (activity or web_activity.ActivityCache()).read(
                 store, project, search, hours, int(params.get("page", 0)), now, source
             )
+            unlinked = None if sample or project or search else live_tools.link_counts()
             if live_revision is not None:
                 data["activity"]["live"] = live_tools.recent(
-                    store.db, now, now - hours * 3600, project, search
+                    store.db, now, now - hours * 3600, project, search, unlinked=unlinked
                 )
-            if not (sample or project or search):
+            if unlinked is not None:
                 data["activity"]["hookStatus"] = live_tools.hook_status(
-                    data["activity"].get("live", []), hours
+                    data["activity"].get("live", []), hours, unlinked
                 )
         if mode in ("portfolio", "briefing"):
             if mode == "portfolio":

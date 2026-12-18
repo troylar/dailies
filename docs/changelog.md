@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev90 · Preview
+
+**Find out why calls have no issue** · 2026-12-18
+
+### Missing links
+
+Open Assistant hooks in Agents to see which calls have no branch or PR, no matching issue or multiple matches.
+
+`dailies hook-status --hours 4`
+
+[Understand unlinked calls](assistants.md#verify-hook-trust) · [#553](https://github.com/troylar/dailies/issues/553)
+
 ## 0.5.1.dev89 · Preview
 
 **Recognize tests and builds from Codex** · 2026-12-18

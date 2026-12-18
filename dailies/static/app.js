@@ -2583,7 +2583,7 @@ function liveTools(rows, inIssue = false) {
           <span class="tool-count">${calls.length} ${calls.length === 1 ? "call" : "calls"}</span>
         </span></summary>
         <p class="quiet">Session ${esc(latest.scope)} · ${issue || "Calls by status, newest first within each status"}</p>
-        ${!inIssue && !latest.issue ? `<p class="quiet">The branch or pull request didn’t match a single issue. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
+        ${!inIssue && !latest.issue ? `<p class="quiet">Dailies couldn’t identify one issue for these calls. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
         <ul id="${id}-calls">${ordered.map(row => `<li>
           <span>${esc(stamp(row.started).toLocaleTimeString())}</span>
           <strong>${esc(row.name)}</strong>
@@ -2605,11 +2605,20 @@ function hookStatus(report) {
   const calls = report.providers.reduce((count, row) => count + row.calls, 0);
   const linked = report.providers.reduce((count, row) => count + row.linked, 0);
   const summary = calls ? `${linked} of ${calls} calls linked to issues` : "No calls observed";
+  const reasons = [
+    ["noEvidence", "No branch or PR", "Check the tool’s working directory."],
+    ["noMatch", "No matching issue", "Check the issue’s branch and PR links."],
+    ["multiple", "Multiple issues", "Check conflicting links. Use a session on shared branches."]
+  ].filter(([key]) => report.unlinked?.[key]);
   return `<details id="hook-status" ${open ? "open" : ""}>
     <summary id="hook-status-toggle"><strong>Assistant hooks</strong> · ${summary}</summary>
     <table><thead><tr><th scope="col">Assistant</th><th scope="col">Calls</th><th scope="col">Ended</th><th scope="col">Linked</th></tr></thead>
     <tbody>${report.providers.map(row => `<tr><th scope="row">${esc(row.name)}</th><td>${row.calls}</td><td>${row.ended}</td><td>${row.linked}</td></tr>`).join("")}</tbody></table>
     <p class="quiet">Up to ${report.limit} calls across all projects in this window. Ended includes failures. Linked means Dailies could identify the issue.</p>
+    ${reasons.length ? `<section class="link-reasons" aria-label="Why calls have no issue">
+      <strong>Why calls have no issue</strong>
+      <ul>${reasons.map(([key, label, action]) => `<li><b>${esc(report.unlinked[key])}</b><span><strong>${label}</strong> · ${action}</span></li>`).join("")}</ul>
+    </section>` : ""}
     <p><strong>Missing calls?</strong> Check the installation with <code>dailies integrate --check</code> or add <code>--user</code> for home settings. Review Codex in <code>/hooks</code>. This sample cannot verify trust.</p>
     <p><strong>Missing links?</strong> Confirm the issue has a dedicated branch, then run <code>dailies link ISSUE --current-branch</code> from that checkout.</p>
   </details>`;
