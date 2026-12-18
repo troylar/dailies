@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev92 · Preview
+
+**Check support before creating keys** · 2026-12-18
+
+### Protected setup
+
+On Windows, Dailies explains the platform requirements before creating a private key or vault. Ordinary local tracking stays available.
+
+`dailies vault-create --help`
+
+[Check platform support](docs/team-dashboard.md#before-protected-setup) · [#565](https://github.com/troylar/dailies/issues/565)
+
 ## 0.5.1.dev91 · Preview
 
 **Catch up when another receiver delivers** · 2026-12-18

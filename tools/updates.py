@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Protected setup": ("Check platform support", "team-dashboard.md#before-protected-setup"),
         "Handoff waits": ("Follow a delivery", "team-dashboard.md#follow-a-progress-folder"),
         "Missing links": ("Understand unlinked calls", "assistants.md#verify-hook-trust"),
         "Codex activity": ("Check Codex hooks", "assistants.md#native-hooks"),

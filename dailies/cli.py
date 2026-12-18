@@ -169,7 +169,9 @@ Start here
         "--recipients", type=clean, metavar="FILE", help="encrypt for a local YAML list of public keys"
     )
     share.add_argument("--json", action="store_true")
-    keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
+    keygen = sub.add_parser(
+        "team-keygen", help="Create an encrypted-folder recipient key with POSIX ownership checks"
+    )
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
     setup = sub.add_parser(
@@ -422,7 +424,7 @@ Start here
     checkpoint.add_argument("--json", action="store_true")
     authority_key = sub.add_parser(
         "team-notice-keygen",
-        help="Create a dedicated ML-DSA-65 retirement authority and print its fingerprint",
+        help="Create a dedicated ML-DSA-65 retirement authority with POSIX ownership checks and print its fingerprint",
     )
     authority_key.add_argument("file", type=clean, metavar="PRIVATE_FILE")
     authority_key.add_argument("--json", action="store_true")
@@ -494,7 +496,8 @@ Start here
     kits.register(sub)
     client_board.register(sub)
     create = sub.add_parser(
-        "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
+        "vault-create",
+        help="Create a private SQLCipher workspace on macOS or Linux using the OS key service",
     )
     create.add_argument("directory", type=clean, metavar="DIR.vault")
     conversion = sub.add_parser(

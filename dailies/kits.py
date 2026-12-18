@@ -140,9 +140,7 @@ def inspect(store, key, manifest, withdrawn, preview, *, collect=None):
 
 def private_key_bytes(file, size):
     path = Path(file).expanduser()
-    owner_id = getattr(os, "getuid", None)
-    require(owner_id, "Local key files need POSIX private-key permissions.")
-    owner = owner_id()
+    owner = rollouts.key_owner()
     original = path.lstat()
     message = "Choose an owner-only regular private key."
     require(

@@ -6,6 +6,19 @@ Riley and Sam each report five items. They share three, so **Everyone** shows se
 
 [![Team dashboard showing 16 of 24 tasks complete, two contributors and one blocked issue](images/web-team.png)](images/web-team.png)
 
+## Before protected setup
+
+Use macOS or Linux for a protected handoff. A vault needs the supported OS
+key service and SQLCipher. Private keys require POSIX ownership checks.
+These requirements apply even if your files sync through OneDrive or Google Drive.
+
+On Windows, `policy keygen`, `team-keygen`, `team-notice-keygen` and
+`vault-create` stop before creating a key or directory. You can still
+track issues locally and read approved public reports. If you need protected
+delivery, switch to an approved supported device and create a fresh key there.
+Keep existing files private. Never copy another recipient’s key, relax the
+checks or put a local database in the shared folder.
+
 ## Connect your team
 
 1. Create a dedicated folder in OneDrive or another file sync service. Share it with your team and keep it available offline on each computer. Each person uses their own local path.

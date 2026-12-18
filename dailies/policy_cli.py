@@ -11,7 +11,7 @@ def register(sub, clean):
     manager = sub.add_parser("policy", help="Sign, preview and apply project rules")
     commands = manager.add_subparsers(dest="operation", required=True)
     for name, description in {
-        "keygen": "Create a private Ed25519 key file and print its public key",
+        "keygen": "Create a private Ed25519 key file with POSIX ownership checks and print its public key",
         "sign": "Sign one complete rollout with the maintainer's private key",
         "preview": "Check a signed package and count affected local features without applying it",
         "apply": "Install a signed policy for one local project",

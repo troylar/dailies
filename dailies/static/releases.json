@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev92",
+    "date": "2026-12-18",
+    "status": "Preview",
+    "title": "Check support before creating keys",
+    "issues": {
+      "Protected setup": 565
+    },
+    "changes": [
+      [
+        "Protected setup",
+        "On Windows, Dailies explains the platform requirements before creating a private key or vault. Ordinary local tracking stays available.",
+        "dailies vault-create --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev91",
     "date": "2026-12-18",
     "status": "Preview",

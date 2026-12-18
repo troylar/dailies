@@ -70,6 +70,7 @@ def public_bytes(mlkem_key, x25519_key):
 
 
 def keygen(file):
+    rollouts.key_owner()
     _, mlkem, x25519, _, _ = primitives()
     ml, x = mlkem.MLKEM768PrivateKey.generate(), x25519.X25519PrivateKey.generate()
     raw = public_bytes(ml, x)

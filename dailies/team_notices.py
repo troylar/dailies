@@ -40,6 +40,7 @@ def _pin(raw: bytes) -> str:
 
 def generate(file: str) -> dict:
     """Use a typed private key so raw Ed25519 seeds cannot be mistaken for ML-DSA."""
+    rollouts.key_owner()
     with _ml_dsa() as provider:
         key = provider.MLDSA65PrivateKey.generate()
         raw = key.private_bytes(
