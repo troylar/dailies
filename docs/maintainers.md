@@ -249,7 +249,7 @@ On Windows, watch commands print one snapshot. Background web commands require m
 
 ### Windows encrypted database rehearsal
 
-The final Windows CLI step runs the same synthetic SQLCipher exercise as
+The Windows CLI job runs the same synthetic SQLCipher exercise as
 Linux and macOS against the installed Dailies wheel. To repeat it in a
 disposable Windows x64 CPython 3.13 environment, install the candidate wheel
 and run these commands in PowerShell from the repository root.
@@ -268,6 +268,26 @@ rename, and checks writer contention and journal files. The keys and data
 are temporary. This tests the database driver only. Windows vault access,
 account permissions, key custody and encrypted team delivery remain
 unqualified.
+
+### Windows account key rehearsal
+
+Only the disposable GitHub-hosted Windows runner should run
+`tools/windows_keys.py`. Leave the runner guards intact. The step uses the
+Windows keyring backend with local machine persistence for the runner
+account and random test names. Each new Python process requests its own
+key from that backend. The drill accepts no workspace or key arguments.
+
+Check the step **Verify temporary Windows key custody across processes**.
+SQLCipher exports the synthetic database to a copy with an independent
+key. That copy must still open after the first key is replaced and then
+deleted. A fresh process verifies absence after cleanup, including an
+injected exception. No key or database is uploaded.
+
+The two copies are synthetic. This checks the account backend within one
+runner session. It does not qualify Windows filesystem permissions, account
+isolation, reboot persistence, real backup recovery or the Dailies vault.
+An interrupted runner may never reach cleanup. Never run this in a user
+profile or on a self-hosted machine.
 
 ### Diagnose a dashboard startup failure
 

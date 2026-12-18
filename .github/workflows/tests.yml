@@ -374,6 +374,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I "$env:GITHUB_WORKSPACE/tools/storage_drill.py"
 
+      - name: Verify temporary Windows key custody across processes
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 3
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          python -m pip install --only-binary=:all: keyring==25.7.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I "$env:GITHUB_WORKSPACE/tools/windows_keys.py"
+
   exchange:
     name: Read all native reports (${{ matrix.os }})
     needs: [package, test, windows]
