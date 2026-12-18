@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import policy, privacy, sharing
-from .tracker import IDLE, Feature, combine_estimates, require, scoped_eta, task_history
+from .tracker import IDLE, Feature, combine_estimates, is_description, require, scoped_eta, task_history
 
 
 def load_plan(path):
@@ -339,7 +339,7 @@ def project_tasks(feature, midnight):
 
 
 def _check_in(event):
-    return event["kind"] == "note" and event.get("check_in") is True and not event.get("context")
+    return event["kind"] == "note" and event.get("check_in") is True and not is_description(event)
 
 
 class ProjectScope:
