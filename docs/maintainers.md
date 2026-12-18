@@ -283,9 +283,19 @@ key. That copy must still open after the first key is replaced and then
 deleted. A fresh process verifies absence after cleanup, including an
 injected exception. No key or database is uploaded.
 
-The two copies are synthetic. This checks the account backend within one
-runner session. It does not qualify Windows filesystem permissions, account
-isolation, reboot persistence, real backup recovery or the Dailies vault.
+Look for **Verified private Windows directory and inherited database, WAL,
+SHM and backup permissions** in the same step. Before creating either database,
+the drill checks the protected access list on a fresh directory created with
+[Python 3.13 mode 0o700](https://docs.python.org/3.13/library/os.html#os.mkdir).
+It expects full control for SYSTEM, Administrators and OWNER RIGHTS. It checks
+that the owner is the runner account or Administrators and that each file
+inherits exactly those grants. The live write-ahead log and shared memory
+file are inspected before the connection closes. A mismatch fails the job.
+The drill never changes permissions to make a check pass.
+
+The two copies are synthetic. This checks one runner session and its local
+filesystem. It does not qualify access from a second account, reboot
+persistence, real backup recovery or the Dailies vault.
 An interrupted runner may never reach cleanup. Never run this in a user
 profile or on a self-hosted machine.
 

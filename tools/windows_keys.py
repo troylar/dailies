@@ -1,7 +1,9 @@
 """Disposable Windows CI only. Never open a user workspace or accept a key or path."""
 
+import json
 import os
 import secrets
+import subprocess
 import sys
 from contextlib import closing, contextmanager
 from multiprocessing import get_context
@@ -21,6 +23,44 @@ def require_runner():
         and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
     ):
         raise SystemExit("Requires isolated Python with assertions on a disposable hosted Windows runner.")
+
+
+def check_acl(directory: bool, protected: bool, grants: list[list]) -> None:
+    """Require CPython 3.13's private directory grants or their exact file inheritance."""
+    assert protected is directory
+    flags = 3 if directory else 16  # Object + container inheritance, or inherited file ACE.
+    expected = [[sid, 0, flags, 0x1F01FF] for sid in ("S-1-5-18", "S-1-5-32-544", "S-1-3-4")]
+    assert sorted(grants) == sorted(expected), "Unexpected Windows access list"
+
+
+_READ_ACL = r"""
+$ErrorActionPreference = "Stop"
+$acl = Get-Acl -LiteralPath $env:DAILIES_DRILL_FILE
+$raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if ($raw.Owner.Value -notin @($user, "S-1-5-32-544")) { throw "Unexpected file owner" }
+$entries = foreach ($ace in $raw.DiscretionaryAcl) {
+    ,@($ace.SecurityIdentifier.Value, [int]$ace.AceType, [int]$ace.AceFlags, $ace.AccessMask)
+}
+@{protected=$acl.AreAccessRulesProtected; grants=@($entries)} | ConvertTo-Json -Compress -Depth 4
+"""
+
+
+def inspect_permissions(path: Path, *, directory: bool = False) -> None:
+    """Inspect a disposable runner file without changing its security descriptor."""
+    require_runner()
+    assert not path.is_symlink() and not path.is_junction()
+    assert path.is_dir() if directory else path.is_file()
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    result = subprocess.run(
+        [str(shell), "-NoProfile", "-NonInteractive", "-Command", _READ_ACL],
+        env=dict(os.environ, DAILIES_DRILL_FILE=str(path)),
+        capture_output=True,
+        check=True,
+        timeout=10,
+    )
+    acl = json.loads(result.stdout)
+    check_acl(directory, acl["protected"], acl["grants"])
 
 
 def backend():
@@ -77,9 +117,15 @@ def probe(service, path, action, source=None):
             db.execute("SELECT sqlcipher_export('main','original')").fetchall()
             db.execute("DETACH DATABASE original")
         if action == "create":
+            assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
             db.execute("CREATE TABLE synthetic (message TEXT)")
             db.execute("INSERT INTO synthetic VALUES (?)", (MARKER,))
             db.commit()
+            for suffix in ("-wal", "-shm"):
+                inspect_permissions(path.with_name(path.name + suffix))
+            assert db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        if action in ("create", "backup"):
+            inspect_permissions(path)
         assert db.execute("SELECT * FROM synthetic").fetchall() == [(MARKER,)]
         assert db.execute("PRAGMA cipher_status").fetchone() == ("1",)
         assert not db.execute("PRAGMA cipher_integrity_check").fetchall()
@@ -105,7 +151,9 @@ def exercise():
     require_runner()
     ring = backend()
     with TemporaryDirectory() as folder:
-        root = Path(folder)
+        root = Path(folder) / "private"
+        root.mkdir(mode=0o700)
+        inspect_permissions(root, directory=True)
         active, backup = root / "active", root / "backup"
         try:
             with temporary_key(ring) as interrupted:
@@ -132,4 +180,5 @@ def exercise():
 
 if __name__ == "__main__":
     exercise()
+    print("Verified private Windows directory and inherited database, WAL, SHM and backup permissions")
     print("Windows synthetic key checks passed across processes, replacement, removal and cleanup")
