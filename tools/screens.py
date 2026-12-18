@@ -832,6 +832,15 @@ def capture(pages, sample):
                         && node.textContent.includes("1 unknown (no stages)")
                         && !node.querySelector("progress");
                 }""")
+            if name == "web":
+                # The demo hides editing controls. Exercise the read-only CLI preview.
+                browser_page.evaluate("openEditor('link', 1)")
+                dialog = browser_page.locator("dialog[open]")
+                dialog.locator('[name="category"]').select_option("issue")
+                dialog.locator('[name="url"]').fill("org/repo#23")
+                command = dialog.locator("pre").inner_text()
+                assert "'org/repo#23' --kind issue --task 1" in command
+                dialog.locator("#cancel-edit").press("Enter")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()

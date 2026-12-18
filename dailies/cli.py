@@ -784,7 +784,12 @@ Start here
         "--current-branch", action="store_true", help="link the current dedicated Git branch to this issue"
     )
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
-    a.add_argument("--kind", dest="category", choices=LINK_TYPES)
+    a.add_argument(
+        "--kind",
+        dest="category",
+        choices=LINK_TYPES,
+        help="use issue for a GitHub issue or pr for a pull request when attaching owner/repo#123",
+    )
     a.add_argument("--label", type=clean)
     a = cmd("depends", "Show upstream conditions and blocked issues, or change a private dependency")
     update = a.add_mutually_exclusive_group()

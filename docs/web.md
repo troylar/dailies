@@ -324,11 +324,15 @@ Reading positions are local to the computer, OS account, Dailies viewer and data
 
 ## Task details
 
-In **0.5**, use **Link** beside the issue title or on a task. Select a PR, branch, commit, build, document or general link. Paste an HTTP(S) URL or a GitHub PR reference such as `org/repo#123`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
+Use **Link** beside the issue title or on a task. For a related ticket, select **Issue** and enter `org/repo#123` or a full tracker URL. Choose **Pull request** for a PR. Attachment shorthand still opens a pull request unless you choose **Issue**. Use a full HTTP(S) URL for a branch, commit, build, document or other site.
+
+A related issue link adds context. It does not identify this issue for team rollups or create a dependency. To identify the current issue, use a plain reference without a task, label or type. To record a blocker, use [dependencies](hierarchy.md). Older clients can attach a full issue URL with `--kind link`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
 
 ```sh
 dailies link APP-42 https://example.org/tree/invite --kind branch --task 1 --label "Invitations"
 dailies link APP-42 'org/repo#123' --kind pr
+dailies link APP-42 'org/repo#456' --kind issue --task 1
+dailies link APP-42 https://jira.example.org/browse/OPS-41 --kind issue --label 'Release checklist'
 dailies web --edit
 ```
 

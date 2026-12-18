@@ -48,6 +48,44 @@ class Details(unittest.TestCase):
     def view(self, query="key=A"):
         return web.view(self.path, query, None, False)[2]
 
+    def test_issue_attachments_are_not_pr_or_identity_references(self):
+        target = "https://github.com/org/repo/issues/23"
+        self.cmd("link", "A", "org/repo#23", "--task", "1", "--kind", "issue")
+        self.cmd("link", "A", target, "--kind", "issue", "--label", "Spec #23")
+        jira = "https://jira.example.org/browse/OPS-7"
+        self.cmd("link", "A", jira, "--kind", "issue")
+        issue = self.view()["issue"]
+        self.assertEqual(issue["tasks"][0]["links"], [dict(url=target, category="issue", label="")])
+        self.assertEqual(
+            issue["links"],
+            [
+                dict(url=target, category="issue", label="Spec #23"),
+                dict(url=jira, category="issue", label=""),
+            ],
+        )
+        self.assertIn(target, self.cmd("show", "A"))
+        saved = json.loads(self.cmd("show", "A", "--json"))
+        self.assertEqual(saved["tasks"][0]["links"], issue["tasks"][0]["links"])
+        self.assertFalse(saved["refs"])
+        self.assertFalse(saved["prs"])
+        for invalid in (
+            target,
+            "org/repo#0",
+            "../repo#2",
+            "org/..#1",
+            "https://name@example.org",
+            "https://jira.example.org:abc/browse/T-1",
+            "https://jira.example.org:65536/browse/T-1",
+        ):
+            with self.assertRaises(Error):
+                self.cmd("link", "A", invalid, "--task", "1", "--kind", "issue")
+        self.assertEqual(issue["revision"], 5)
+        self.assertEqual(self.view()["issue"]["revision"], issue["revision"])
+        self.cmd("link", "A", "org/repo#24", "--task", "1")
+        self.assertEqual(
+            self.view()["issue"]["tasks"][0]["links"][-1]["url"], "https://github.com/org/repo/pull/24"
+        )
+
     def test_evidence(self):
         self.assertIsNone(web_url("https://["))
         self.cmd("link", "A", "https://example.org/issue")
@@ -265,6 +303,14 @@ class Details(unittest.TestCase):
         self.assertEqual(post(action="pause", revision=4), 204)
         self.assertEqual(post(action="link", revision=5, task=None, url="https://example.org"), 204)
         self.assertEqual(self.view()["issue"]["events"][0]["origin"], "Web")
+        link = dict(action="link", category="issue", url="org/repo#23", label="Spec #23")
+        self.assertEqual(post(**link, revision=5), 409)
+        self.assertEqual(post(**link, revision=6), 204)
+        self.assertEqual(post(**link, revision=7), 409)
+        self.assertEqual(
+            self.view()["issue"]["tasks"][0]["links"],
+            [dict(url="https://github.com/org/repo/issues/23", category="issue", label="Spec #23")],
+        )
 
     def test_parallel_launches_and_late_updates(self):
         self.cmd("plan", "B", "Settings")

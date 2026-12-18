@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev88 · Preview
+
+**Link a related issue from a task** · 2026-12-18
+
+### Issue links
+
+Choose Issue when attaching a GitHub ticket by number. Open the ticket from the task without adding a pull request or changing delivery status.
+
+`dailies link APP-42 'org/repo#123' --kind issue --task 1`
+
+[Attach a related issue](web.md#task-details) · [#549](https://github.com/troylar/dailies/issues/549)
+
 ## 0.5.1.dev87 · Preview
 
 **Hear each task status once** · 2026-12-18

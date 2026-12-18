@@ -224,6 +224,10 @@ Choose 1, 4, 8 or 24 hours. Both views use the same sample of up to 100 native t
 If **Agent activity** shows calls but the issue is empty, check whether the
 issue has a branch link.
 
+#### Attach context without changing identity
+
+Use `dailies link APP-42 'org/repo#456' --kind issue --task 1` to attach a related issue. Confirm the URL ends in `/issues/456`. Omit the task flag for an issue-level link. For other trackers use an explicit URL. On older versions without the Issue type, use the full URL with `--kind link`. Use `--kind pr` only for pull requests. A plain identity reference and a dependency each have separate effects. See [task details](web.md#task-details).
+
 #### Start on a dedicated branch
 
 When the issue, repository and dedicated branch are confirmed, start the task

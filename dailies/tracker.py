@@ -15,20 +15,27 @@ COMMAND_HEARTBEAT = 5 * 60
 PR_STATES = ("draft", "open", "review", "changes", "approved", "merged", "closed")
 
 
-LINK_TYPES = ("link", "pr", "branch", "commit", "build", "doc")
+LINK_TYPES = ("link", "issue", "pr", "branch", "commit", "build", "doc")
 
 
 def is_routine(event):
     return event["kind"] == "pulse" or event.get("action") == "pulse" or event.get("check_in") is True
 
 
-def web_url(value):
-    """Resolve GitHub PR shorthand or an explicit browser URL, never a guessed remote."""
+def web_url(value, *, issue=False):
+    """Keep explicit URLs intact. Legacy attachment shorthand denotes a PR."""
     match = re.fullmatch(r"([\w.-]+/[\w.-]+)#([0-9]+)", value)
     if match:
+        if issue:
+            if match[2].startswith("0") or any(part in (".", "..") for part in match[1].split("/")):
+                return None
+            return f"https://github.com/{match[1]}/issues/{match[2]}"
         return f"https://github.com/{match[1]}/pull/{match[2]}"
     try:
         url = urlsplit(value)
+        if issue:
+            # urlsplit validates malformed and out-of-range ports on access.
+            _ = url.port
         if (
             url.scheme in ("http", "https")
             and url.hostname
@@ -545,7 +552,7 @@ class Feature:
                 self.task(target)
             if target is not None or data.get("label") or data.get("category"):
                 require(len(data["refs"]) == 1, "Attach one URL at a time.")
-                url = web_url(data["refs"][0])
+                url = web_url(data["refs"][0], issue=data.get("category") == "issue")
                 require(url and len(url) <= 4096, "Use an HTTP(S) URL or owner/repo#123.")
                 category = data.get("category") or "link"
                 require(category in LINK_TYPES, "Unknown link type.")

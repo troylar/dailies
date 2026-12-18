@@ -1495,9 +1495,15 @@ function tickClocks() {
 }
 function attachment(item) {
   const {url, category, label} = item;
-  const match = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/i);
-  const text = match && (!label || label.includes("#") || label === url)
-    ? match[1] + " #" + match[2] : label || (category === "link" ? url.split("/")[2] : category);
+  let text = label;
+  if (category === "issue") {
+    const issue = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)(?:[/?#]|$)/i);
+    text ||= issue ? issue[1] + " issue #" + issue[2] : url;
+  } else {
+    const match = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/i);
+    if (match && (!label || label.includes("#") || label === url)) text = match[1] + " #" + match[2];
+    text ||= category === "link" ? url.split("/")[2] : category;
+  }
   return `<a class="attachment" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${icon(category==="pr" ? "pr" : "link")}${esc(text)} ↗</a>`;
 }
 async function inspectBudget(button,key) {
@@ -3480,8 +3486,8 @@ function openEditor(action,id) {
     <h2>${title}</h2><p>${esc(key)}${task?" · #"+task.id+" "+esc(task.name):""}</p>
     ${action==="correct" ? `<label>Title<input name="title" required maxlength="300" value="${esc(task?.name||data.issue.title)}"></label><label>Reason<input name="reason" required maxlength="300"></label><p>The original title stays in history. Timers and progress stay unchanged.</p>` : ""}
     ${action==="describe" ? `<label>Issue description<textarea name="description" rows="7" maxlength="2000" placeholder="What problem does this solve? Give an example and explain when it’s done.">${esc(data.issue.description || "")}</textarea></label><p>Leave empty to clear. Earlier descriptions stay in note history.</p>` : ""}
-    ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
-      <label>URL or owner/repo#123<input name="url" placeholder="https://…" maxlength="4096" required></label>
+    ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="issue">Issue</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
+      <label>URL or owner/repo#123 (choose Issue for tickets)<input name="url" placeholder="https://…" maxlength="4096" required></label>
       <label>Label (optional)<input name="label" maxlength="200" placeholder="e.g. Feature branch"></label>` : ""}
     ${action==="wait" ? `<label>Waiting on<input name="on" value="${esc(task.waits.at(-1)?.on || data.viewer)}" maxlength="100" placeholder="Leave empty for unassigned"></label>
       <label>What do you need?<input name="reason" maxlength="1000" value="${esc(waiting ? task.detail : "")}" required></label>` : ""}

@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev88",
+    "date": "2026-12-18",
+    "status": "Preview",
+    "title": "Link a related issue from a task",
+    "issues": {
+      "Issue links": 549
+    },
+    "changes": [
+      [
+        "Issue links",
+        "Choose Issue when attaching a GitHub ticket by number. Open the ticket from the task without adding a pull request or changing delivery status.",
+        "dailies link APP-42 'org/repo#123' --kind issue --task 1"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev87",
     "date": "2026-12-18",
     "status": "Preview",

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Issue links": ("Attach a related issue", "web.md#task-details"),
         "Status icons": ("Read task status", "web.md#read-task-status"),
         "Milestone review": ("Change the plan safely", "milestones.md#change-the-plan-safely"),
         "Copilot shell activity": ("Read Copilot activity", "assistants.md#read-copilot-shell-activity"),
