@@ -116,6 +116,16 @@ class Inventory(unittest.TestCase):
             with self.assertRaisesRegex(Error, "Check grant file 2") as exc:
                 self.inspect(t.grant, invalid)
             self.assertNotIn("Private", str(exc.exception))
+        for data in (
+            b"enabled: !!bool SyntheticPrivateValue",
+            b"epoch: !!int ''",
+            b"expires: !!timestamp SyntheticPrivateValue",
+        ):
+            invalid.write_bytes(data)
+            with self.assertRaisesRegex(Error, "Check grant file 2") as exc:
+                self.inspect(t.grant, invalid)
+            self.assertNotIn("Synthetic", str(exc.exception))
+            self.assertIsNone(exc.exception.__cause__)
         with self.assertRaisesRegex(Error, "fingerprint"):
             team_inventory.inventory(t.db, "abc", [t.grant])
         with self.assertRaisesRegex(Error, "publishing"):

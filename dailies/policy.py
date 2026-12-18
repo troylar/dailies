@@ -102,6 +102,8 @@ def load_yaml(text):
         return yaml.load(text, Loader=Loader)
     except (yaml.YAMLError, RecursionError, ValueError) as exc:
         raise ConfigError("Invalid YAML configuration: " + str(exc)) from exc
+    except (KeyError, IndexError, AttributeError):
+        raise ConfigError("Invalid YAML configuration: malformed typed value.") from None
 
 
 def profiles(path):
