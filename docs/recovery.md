@@ -186,7 +186,7 @@ passed. These are observed builds, not a minimum version guarantee.
 
 ## Development rehearsal
 
-Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS and x86-64 Ubuntu. It takes no workspace argument and ignores `DAILIES_DB`.
+Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS, x86-64 Ubuntu and [Windows x64](maintainers.md#windows-encrypted-database-rehearsal). The Windows check exercises the database driver only. Protected workspaces still require macOS or Linux. It takes no workspace argument and ignores `DAILIES_DB`.
 
 ```text
 python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
