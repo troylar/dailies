@@ -227,3 +227,15 @@ class Snapshot(unittest.TestCase):
             cli.entrypoint()
         self.assertEqual(out.getvalue(), "")
         self.assertIn("1024", str(exit.exception.code))
+
+    def test_store_changing_during_the_copy_is_refused(self):
+        t = self.t
+        counter = iter(range(100))
+        changing = type("Info", (), {"st_size": 1, "st_ino": 1})
+
+        def lstat(path):
+            return type("Info", (changing,), {"st_mtime_ns": next(counter)})
+
+        with patch.object(team_inventory, "_lstat", lstat), self.assertRaisesRegex(Error, "changed during"):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
