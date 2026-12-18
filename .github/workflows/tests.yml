@@ -229,10 +229,12 @@ jobs:
               python -c "import secrets; print(secrets.token_hex(32), end=str())" | gnome-keyring-daemon --unlock --components=secrets
               python -B -m tools.native_vault
               python -I tools/installed_progress.py
+              python -I tools/installed_pilot.py --native-replacement
             '
           else
             python -B -m tools.native_vault
             python -I tools/installed_progress.py
+            python -I tools/installed_pilot.py --native-replacement
           fi
       - name: Produce a public synthetic encrypted stream
         if: matrix.python == '3.13'

@@ -138,6 +138,16 @@ class FolderPilot(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(chdir(root))
         self.enterContext(patch.dict(os.environ, {"DAILIES_USER": "Sam"}, clear=True))
+        archives = {}
+        publisher = MemoryProvider()
+
+        def custody(role):
+            provider = publisher if role == "publisher" else MemoryProvider(archives)
+            return patch.object(vault, "backend", return_value=provider)
+
+        self.exercise_replacement(root, invoke, custody)
+
+    def exercise_replacement(self, root, invoke, custody):
         sender, lost, replacement = (root / name for name in ("sender", "lost", "replacement"))
         for folder in (sender, lost, replacement):
             folder.mkdir(mode=0o700)
@@ -146,16 +156,14 @@ class FolderPilot(unittest.TestCase):
         restored = replacement / "restored.vault"
         old_key = lost / "reader.key"
         new_key = replacement / "reader.key"
-        archives = {}
-        publisher = MemoryProvider()
 
         def read(workspace, *args):
             return json.loads(invoke(workspace, *map(str, args), "--json"))
 
-        with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
+        with custody("original"):
             invoke(original, "vault-create", str(original))
             public = read(original, "team-keygen", old_key)["public_key"]
-            with patch.object(vault, "backend", return_value=publisher):
+            with custody("publisher"):
                 progress.publish(sender, db, public, invoke)
             invoke(original, "plan", "APP-1", "Receiver owns this", "--project", "Local")
             incoming = lost / "incoming"
@@ -229,7 +237,7 @@ class FolderPilot(unittest.TestCase):
         signer = sender / "publisher.key"
         out = sender / "fresh"
         out.mkdir()
-        with patch.object(vault, "backend", return_value=publisher):
+        with custody("publisher"):
             inventory = ["team-grant", "inventory", "--recipient-id", prior["recipient"]]
             active = read(db, *inventory, "--grant", old_grant)
             self.assertEqual(active["status"], "accounted")
@@ -285,12 +293,16 @@ class FolderPilot(unittest.TestCase):
             self.assertFalse(error.exception.stdout)
             self.assertEqual(list(out.iterdir()), [])
 
-        with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
+        with custody("replacement"):
+            with self.assertRaises(subprocess.CalledProcessError) as locked:
+                read(original, "show", "APP-1")
+            self.assertFalse(locked.exception.stdout)
+            self.assertIn("Protected workspace locked", locked.exception.stderr)
             read(restored, "restore", copy, "--backup-id", backup, "--grant-checkpoint", checkpoint)
             self.assertEqual(read(restored, *streams)["checkpoint"], checkpoint)
             self.assertFalse(new_key.exists())
             public = read(restored, "team-keygen", new_key)["public_key"]
-            with patch.object(vault, "backend", return_value=publisher):
+            with custody("publisher"):
                 audience = sender / "replacement.yaml"
                 audience.write_text(json.dumps([public]), encoding="utf-8")
                 grant = sender / "fresh.yaml"
@@ -315,7 +327,7 @@ class FolderPilot(unittest.TestCase):
             receive = ["--grant", reviewed, "--recipient-key", new_key]
             checked = read(restored, "team-grant", "check", *receive, "--expect", prepared["digest"])
             self.assertEqual(checked["status"], "matched")
-            with patch.object(vault, "backend", return_value=publisher):
+            with custody("publisher"):
                 invoke(db, "add", "APP-1", "Fresh work")
                 sent = read(db, "team-send", "--grant", grant, *keys, "--folder", out, "--issue", "APP-1")
                 partial = read(db, *inventory, "--grant", disabled)
