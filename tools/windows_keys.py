@@ -128,8 +128,8 @@ def exercise():
             child(second, backup, "read")
         for service in (first, second):
             child(service, active, "missing")
-    print("Windows synthetic key checks passed across processes, replacement, removal and cleanup")
 
 
 if __name__ == "__main__":
     exercise()
+    print("Windows synthetic key checks passed across processes, replacement, removal and cleanup")
