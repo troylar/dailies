@@ -325,6 +325,43 @@ def open_page(browser, url, width, checks, *, outage=False):
         raise AssertionError(startup.describe(width, stage)) from None
 
 
+def luminance(rgb: str) -> float:
+    assert rgb.startswith("rgb("), rgb
+    channels = [int(value) / 255 for value in re.findall(r"\d+", rgb)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
+
+
+def check_label_contrast(browser, url):
+    """Read actual text and nearest opaque background colors in the installed demo."""
+    page = browser.new_page(viewport={"width": 1366, "height": 850}, reduced_motion="reduce")
+    try:
+        page.goto(url.split("#")[0] + "#view=work&issue=GH-52")
+        page.locator('[data-tab="Repositories"]').press("Enter")
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            for selector in ('.issue[aria-current="true"] .running-label', ".repository-branches small"):
+                labels = page.locator(selector)
+                expect(labels.first).to_be_visible()
+                for label in labels.all():
+                    page.mouse.move(0, 0)
+                    for hover in (False, True):
+                        if hover:
+                            label.hover()
+                        colors = label.evaluate("""node => {
+                            let bg = node;
+                            while (getComputedStyle(bg).backgroundColor === "rgba(0, 0, 0, 0)") {
+                                bg = bg.parentElement;
+                            }
+                            return [getComputedStyle(node).color, getComputedStyle(bg).backgroundColor];
+                        }""")
+                        low, high = sorted(map(luminance, colors))
+                        ratio = (high + 0.05) / (low + 0.05)
+                        assert ratio >= 4.5, (scheme, selector, hover, colors, ratio)
+    finally:
+        page.close()
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -346,6 +383,9 @@ def exercise(root, browser):
                 encoding="utf-8",
             )
         )
+
+    with dashboard(root, env, "--demo") as url:
+        check_label_contrast(browser, url)
 
     cli("plan", "Manila handoff", "--project", "Portal")
     cli("add", "Verify receipt")

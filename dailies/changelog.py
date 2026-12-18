@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev96",
+        date="2026-12-18",
+        status="Preview",
+        title="Read running work and branch labels more easily",
+        issues={"Status icons": 573},
+        changes=[
+            (
+                "Status icons",
+                "The selected issue’s Running label and the source and target labels in Repositories now stand out more clearly against their backgrounds.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev95",
         date="2026-12-18",
         status="Preview",

@@ -1512,7 +1512,7 @@ header .views button[aria-current="page"] {
   border-radius: 6px;
   min-width: 0;
 }
-.repository-branches div small { color: var(--muted); }
+.repository-branches div small { color: var(--selected-ink); }
 .repository-branches div span { font-size: 13px; }
 .repository-fact {
   display: flex;
@@ -1863,6 +1863,7 @@ main .update-evidence { color: var(--reading-ink); margin: 2px 0 0; }
 .issue-state { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:6px; font-size:12px; font-weight:600; }
 .rail-status { color:var(--tone,var(--muted)); text-transform:capitalize; }
 .running-label { display:inline-flex; gap:6px; align-items:center; color:var(--tone-live); }
+.issue[aria-current="true"] .running-label { color:var(--selected-ink); }
 .running-label .live-ring { width:12px; height:12px; }
 .issue:has(.running-label) { box-shadow:inset 3px 0 var(--tone-live); }
 .unread { font-size:11px; font-weight:650; border-radius:4px; padding:1px 6px; background:var(--tint-live); color:var(--tone-live); }

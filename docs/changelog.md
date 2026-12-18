@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev96 · Preview
+
+**Read running work and branch labels more easily** · 2026-12-18
+
+### Status icons
+
+The selected issue’s Running label and the source and target labels in Repositories now stand out more clearly against their backgrounds.
+
+`dailies web --demo`
+
+[Read task status](web.md#read-task-status) · [#573](https://github.com/troylar/dailies/issues/573)
+
 ## 0.5.1.dev95 · Preview
 
 **Check the exact publisher list before reading a guide** · 2026-12-18

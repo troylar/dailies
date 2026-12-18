@@ -10,6 +10,8 @@ In Portfolio, select milestones and [check issue delivery](milestones.md#check-i
 
 ## Read task status
 
+In the issue list, **Running** stays visible on the selected issue even with reduced motion. In the demo, select **GH-52** and open **Repositories** to compare the source and target labels in either theme.
+
 Open an issue and select **Tasks**. The number beside the selected tab shows its count in both themes. Each row shows its status in words beside the task name. Under **Delivery**, read the result next to each step or check. Screen readers can skip the decorative icons in these rows. A completed task can still have a pending delivery check.
 
 ## Background dashboard
