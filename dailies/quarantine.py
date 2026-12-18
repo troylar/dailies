@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -299,8 +300,26 @@ def hold(
     return True
 
 
-EXPORT_REVIEW = b"dailies.local-export-review.v2"
+EXPORT_REVIEW = b"dailies.local-export-review.v3"
 REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
+
+
+def _directory_chain(path: Path) -> tuple:
+    """Bind observed local directory identities. This is not a sandbox or an export primitive."""
+    require(path.is_absolute() and ".." not in path.parts and len(path.parts) <= 128, REVIEW_ERROR)
+    require(not path.anchor.startswith(("//", r"\\")), REVIEW_ERROR)
+    chain = []
+    for parent in reversed(path.parents):
+        entry = os.lstat(parent)
+        require(
+            stat.S_ISDIR(entry.st_mode)
+            and not (getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            and entry.st_ino != 0,
+            REVIEW_ERROR,
+        )
+        # Exclude timestamps. An unrelated sibling can change a directory's mtime.
+        chain.append((entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid, entry.st_gid))
+    return tuple(chain)
 
 
 @dataclass(frozen=True)
@@ -319,6 +338,7 @@ class LocalChoice:
         path = file.name
         require(type(path) is str and os.path.isabs(path), REVIEW_ERROR)
         try:
+            chain = _directory_chain(Path(path))
             held = os.fstat(file.fileno())
             named = os.lstat(path)
         except (OSError, ValueError):
@@ -327,6 +347,7 @@ class LocalChoice:
             stat.S_ISREG(held.st_mode)
             and stat.S_ISREG(named.st_mode)
             and not getattr(named, "st_reparse_tag", 0)
+            and not (getattr(named, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
             and held.st_ino != 0
             and os.path.samestat(held, named)
             and held.st_nlink == named.st_nlink == 1
@@ -335,7 +356,7 @@ class LocalChoice:
         )
         # File identifiers may be wider than 64 bits. Keep the local name and
         # platform metadata out of the signed message and any remote fixture.
-        facts = (held.st_dev, held.st_ino, held.st_mode, held.st_mtime_ns, held.st_ctime_ns)
+        facts = (chain, held.st_dev, held.st_ino, held.st_mode, held.st_mtime_ns, held.st_ctime_ns)
         return hashlib.sha256(
             EXPORT_REVIEW + os.fsencode(path) + b"\0" + repr(facts).encode("ascii")
         ).digest()

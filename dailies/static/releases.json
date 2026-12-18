@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.5.1.dev80",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Recheck the folders around a selected file",
+    "issues": {
+      "Quarantine recovery": 195
+    },
+    "changes": [
+      [
+        "Quarantine recovery",
+        "The offline review drill stops if a parent folder changes during approval. Team file receipt and export stay disabled.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev79",
     "date": "2026-12-17",
     "status": "Preview",

@@ -3,12 +3,14 @@
 import hashlib
 import os
 import sqlite3
+import stat
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -467,7 +469,8 @@ class Quarantine(unittest.TestCase):
     def prepare_review(self):
         self.stage()
         self.approver = mldsa.MLDSA65PrivateKey.generate()
-        self.target = self.path.with_name("reserved.bin")
+        self.target = self.path.parent.resolve() / "review" / "local" / "reserved.bin"
+        self.target.parent.mkdir(parents=True)
         self.file = self.enterContext(self.target.open("xb", buffering=0))
         self.choice = q.LocalChoice(
             self.file, os.urandom(32), self.approver.public_key().public_bytes_raw()
@@ -526,6 +529,47 @@ class Quarantine(unittest.TestCase):
             self.review(
                 self.fail, resolve=lambda: q.LocalChoice(existing, self.choice.policy, self.choice.approver)
             )
+
+    @unittest.skipIf(os.name == "nt", "Moving a parent of an open file is platform dependent")
+    def test_review_rejects_changed_ancestor(self):
+        self.prepare_review()
+
+        def move(request):
+            parent = self.target.parent
+            old = parent.parent.with_name("previous")
+            parent.parent.rename(old)
+            parent.parent.mkdir()
+            (old / parent.name).rename(parent)
+            self.assertTrue(os.path.samestat(os.fstat(self.file.fileno()), self.target.stat()))
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(move)
+        self.assertEqual(self.target.read_bytes(), b"")
+        self.assertIsNone(self.review(self.consent))
+
+    def test_review_rejects_redirected_parent(self):
+        self.prepare_review()
+        original = os.lstat
+        parent = self.target.parent.parent
+        for mode, flags in ((stat.S_IFLNK, 0), (stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+
+            def inspect(path, mode=mode, flags=flags):
+                self.assertNotEqual(Path(path), self.target.parent)
+                if Path(path) == parent:
+                    return SimpleNamespace(st_mode=mode, st_file_attributes=flags)
+                return original(path)
+
+            with (
+                patch.object(os, "lstat", side_effect=inspect),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+
+    def test_directory_scope(self):
+        for path in (Path("relative"), self.path / ".." / "reserved", self.path / Path(*(["x"] * 129))):
+            with self.assertRaisesRegex(Error, "destination"):
+                q._directory_chain(path)
 
     def test_review_checks_live_destination(self):
         self.prepare_review()

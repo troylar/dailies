@@ -346,8 +346,20 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
     operator = mldsa.MLDSA65PrivateKey.generate()
     public = operator.public_key().public_bytes_raw()
     with tempfile.TemporaryDirectory() as tmp:
-        first = Path(tmp) / "reserved.bin"
-        second = Path(tmp) / "alternate.bin"
+        root = Path(tmp).resolve()
+        selected = root / "selected"
+        child = selected / "local"
+        child.mkdir(parents=True)
+        first = child / "reserved.bin"
+        second = child / "alternate.bin"
+        initial = quarantine._directory_chain(first)
+        previous = root / "previous"
+        selected.rename(previous)
+        selected.mkdir()
+        (previous / "local").rename(child)
+        updated = quarantine._directory_chain(first)
+        assert initial[-1] == updated[-1] and initial != updated
+        print("Verified directory identity change above the selected parent")
         with first.open("xb", buffering=0) as handle, second.open("xb", buffering=0) as alternate:
             choice = quarantine.LocalChoice(handle, os.urandom(32), public)
             changed = quarantine.LocalChoice(alternate, choice.policy, public)
