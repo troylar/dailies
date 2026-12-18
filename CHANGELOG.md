@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev89 · Preview
+
+**Recognize tests and builds from Codex** · 2026-12-18
+
+### Codex activity
+
+See direct test and build commands from Codex exec_command under their activity labels. Direct Dailies commands stay out of the feed.
+
+`dailies integrate codex --user --check`
+
+[Check Codex hooks](docs/assistants.md#native-hooks) · [#551](https://github.com/troylar/dailies/issues/551)
+
 ## 0.5.1.dev88 · Preview
 
 **Link a related issue from a task** · 2026-12-18

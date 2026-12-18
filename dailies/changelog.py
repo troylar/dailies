@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev89",
+        date="2026-12-18",
+        status="Preview",
+        title="Recognize tests and builds from Codex",
+        issues={"Codex activity": 551},
+        changes=[
+            (
+                "Codex activity",
+                "See direct test and build commands from Codex exec_command under their activity labels. Direct Dailies commands stay out of the feed.",
+                "dailies integrate codex --user --check",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev88",
         date="2026-12-18",
         status="Preview",

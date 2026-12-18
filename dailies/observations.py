@@ -88,7 +88,10 @@ def normalize(session, phase, data, *, provider):
         args = json.loads(args)
     name = group
     if group == "Shell":
-        name = classify(args.get("command", ""))
+        command = args.get("command", "")
+        if provider == "codex" and tool == "exec_command" and "command" not in args:
+            command = args.get("cmd", "")
+        name = classify(command)
         if not name:
             return None
     call = native_call(data)

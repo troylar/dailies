@@ -995,6 +995,21 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(rows, self.view()["live"])
             self.assertNotIn("shellId", json.dumps(rows))
 
+    def test_codex_exec_command_input(self):
+        def observe(provider="codex", tool="exec_command", **args):
+            data = dict(tool_name=tool, tool_input=args)
+            return observations.normalize("session", "before", data, provider=provider)
+
+        self.assertEqual(observe(cmd="pytest private-marker")["name"], "Tests")
+        self.assertNotIn("private-marker", json.dumps(observe(cmd="pytest private-marker")))
+        self.assertEqual(observe()["name"], "Shell")
+        self.assertEqual(observe(cmd="gh pr create")["name"], "Pull request")
+        self.assertEqual(observe(cmd="go build")["name"], "Build")
+        self.assertIsNone(observe(cmd="dailies show UI-126"))
+        self.assertEqual(observe(command="pytest", cmd="go build")["name"], "Tests")
+        self.assertEqual(observe(provider="claude", cmd="pytest")["name"], "Shell")
+        self.assertEqual(observe(tool="Bash", cmd="pytest")["name"], "Shell")
+
     def test_lifecycle(self):
         for provider, tool in [
             ("codex", "Bash"),
