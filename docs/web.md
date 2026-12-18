@@ -1017,9 +1017,30 @@ withdrawn: []
 ```sh
 dailies policy keygen ./kit-authority.key
 dailies kit-roster roster.yaml --signing-key ./kit-authority.key --output roster-1.json
-dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
-  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1
 ```
+
+From 0.5.1.dev95, `kit-roster` prints the SHA-256 fingerprint of the signed JSON
+file (`roster_sha256` in JSON). Send the revision and fingerprint through a trusted
+channel independent of the shared folder. Keep the signed bytes intact, including
+whitespace and line endings.
+
+On the reviewer’s machine, replace both public keys below and set `ROSTER_SHA256`
+to the independently confirmed 64 lowercase hexadecimal characters.
+
+```sh
+dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
+  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1 \
+  --expect-roster "${ROSTER_SHA256:?Confirm the signed roster fingerprint}"
+```
+
+Two valid lists can share a revision. A different fingerprint stops review
+before any guide text appears. Confirm the current file with your team before
+retrying. Keep `--expect` for the separate kit bundle fingerprint.
+
+With a roster, `kit-review --json` reports `roster_sha256` and `roster_pinned`.
+Require `roster_pinned: true` when your team requires an exact match. Omitting
+`--expect-roster` preserves revision-only review. A match cannot prove freshness,
+grant project roles or authorize installation of skills, hooks or plugins.
 
 A new revision can add or remove publishers, including withdrawing all publishers
 with `publishers: []`. Keep known withdrawn key, bundle, manifest and resource digests

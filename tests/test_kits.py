@@ -216,6 +216,66 @@ class Kits(unittest.TestCase):
         ):
             kits.sealing_key(key)
 
+    def test_same_revision_roster_pin(self):
+        from hashlib import sha256
+
+        from dailies import rollouts
+
+        _, publisher, bundle, receipt = self.signing_fixture()
+        authority = self.root / "authority.key"
+        public = rollouts.generate(authority)["public_key"]
+        source = self.root / "team.yaml"
+        first, other = self.root / "first.json", self.root / "other.json"
+        spec = dict(project="Store", revision=2, expires="2090-10-21", publishers=[publisher], withdrawn=[])
+        sign = ("kit-roster", str(source), "--signing-key", str(authority), "--output")
+        review = (
+            "kit-review",
+            str(bundle),
+            "--project",
+            "Store",
+            "--trust",
+            publisher,
+            "--expect",
+            receipt["bundle_digest"],
+            "--preview",
+            "start",
+        )
+        options = ("--authority", public, "--checkpoint", "2", "--roster")
+        store = self.root / "absent.db"
+        with patch.dict(os.environ, DAILIES_DB=str(store)):
+            source.write_text(json.dumps(spec))
+            signed = json.loads(self.cmd(*sign, str(first), "--json"))
+            digest = sha256(first.read_bytes()).hexdigest()
+            self.assertEqual(signed["roster_sha256"], digest)
+            pin = ("--expect-roster", digest)
+            args = (*review, *options, str(first))
+            checked = json.loads(self.cmd(*args, *pin, "--json"))
+            self.assertIs(checked["roster_pinned"], True)
+            self.assertEqual(checked["roster_sha256"], digest)
+            self.assertIn("First line", checked["text"])
+            self.assertIn("Roster SHA-256 " + digest + " (matched)", self.cmd(*args, *pin))
+            spec["publishers"].append(rollouts.generate(self.root / "additional.key")["public_key"])
+            source.write_text(json.dumps(spec))
+            other_hash = self.cmd(*sign, str(other))
+            self.assertIn(sha256(other.read_bytes()).hexdigest(), other_hash)
+            alternative = (*review, *options, str(other))
+            self.assertIs(json.loads(self.cmd(*alternative, "--json"))["roster_pinned"], False)
+            self.assertIn("(not pinned)", self.cmd(*alternative))
+            for command, message in (
+                ((*alternative, *pin), "roster digest mismatch"),
+                ((*review, *pin), "with --roster"),
+                ((*args, "--expect-roster", ""), "roster digest mismatch"),
+                ((*args, "--expect-roster", "bad"), "roster digest mismatch"),
+                ((*args, *pin, "--withdrawn", receipt["bundle_digest"]), "Withdrawn kit bundle"),
+                ((*args, *pin, "--checkpoint", "3"), "checkpoint"),
+                ((*args, *pin, "--authority", publisher), "verification failed"),
+            ):
+                with self.subTest(message=message), redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(Error, message):
+                        cli.main(list(command))
+                    self.assertEqual(output.getvalue(), "")
+            self.assertFalse(store.exists())
+
     def test_publisher_roster_offline_review(self):
         from dailies import rollouts
 

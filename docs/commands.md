@@ -2,7 +2,7 @@
 
 Use these 114 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev94 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev95 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -169,7 +169,7 @@ dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--exp
 Verify a portable passive kit without opening a workspace.
 
 ```text
-dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--roster ROSTER] [--authority PUBLIC_KEY] [--checkpoint REVISION] [--json] file
+dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--expect-roster SHA256] [--roster ROSTER] [--authority PUBLIC_KEY] [--checkpoint REVISION] [--json] file
 ```
 
 ### kit-roster

@@ -33,6 +33,11 @@ def register(sub):
         "--trust", metavar="PUBLIC_KEY", help="require a signature from this exact Ed25519 key"
     )
     review.add_argument("--expect", metavar="SHA256", help="expected exact bundle digest")
+    review.add_argument(
+        "--expect-roster",
+        metavar="SHA256",
+        help="expected lowercase SHA-256 of the exact signed roster file",
+    )
     review.add_argument("--roster", help="signed project publisher roster")
     review.add_argument("--authority", metavar="PUBLIC_KEY", help="trusted team authority key")
     review.add_argument("--checkpoint", type=int, metavar="REVISION", help="expected exact roster revision")
@@ -221,10 +226,18 @@ def sign_roster(file, signing_key, output, as_json):
     require(path.suffix.lower() == ".json", "Choose a new .json roster file.")
     raw = rollouts.encoded(dict(roster=body, signature=signature.hex()))
     rollouts.private_file(path, lambda temporary: temporary.write_bytes(raw))
+    digest = hashlib.sha256(raw).hexdigest()
     if as_json:
-        print(json.dumps(dict(project=body["project"], revision=body["revision"], file=str(path))))
+        print(
+            json.dumps(
+                dict(
+                    project=body["project"], revision=body["revision"], file=str(path), roster_sha256=digest
+                )
+            )
+        )
     else:
         print("Saved kit roster", body["revision"], "for", body["project"], "to", path)
+        print("Roster SHA-256", digest)
 
 
 def verify_roster(file, project, authority, checkpoint, trust):
@@ -257,7 +270,7 @@ def verify_roster(file, project, authority, checkpoint, trust):
     require(
         authority != trust and trust in body["publishers"], "Publisher is outside the trusted kit roster."
     )
-    return body["withdrawn"]
+    return body["withdrawn"], hashlib.sha256(raw).hexdigest()
 
 
 def seal(bundle, key):
@@ -329,6 +342,11 @@ def show(result, as_json):
     print("Local kit ·", result["project"], "· expires", result["expires"], "UTC")
     if result.get("roster_revision"):
         print("Kit roster revision", result["roster_revision"])
+        print(
+            "Roster SHA-256",
+            result["roster_sha256"],
+            "(matched)" if result["roster_pinned"] else "(not pinned)",
+        )
     if result.get("file"):
         print("Saved", result["file"])
     if result.get("bundle_digest"):
@@ -357,13 +375,17 @@ def review(
     as_json,
     *,
     roster=None,
+    expect_roster=None,
     authority=None,
     checkpoint=None,
 ):
     validate_withdrawn(withdrawn)
     if roster:
-        withdrawn = [*withdrawn, *verify_roster(roster, project, authority, checkpoint, trust)]
+        revoked, roster_digest = verify_roster(roster, project, authority, checkpoint, trust)
+        require(expect_roster is None or expect_roster == roster_digest, "Kit roster digest mismatch.")
+        withdrawn = [*withdrawn, *revoked]
     else:
+        require(expect_roster is None, "Use --expect-roster with --roster.")
         require(authority is None and checkpoint is None, "Use --authority and --checkpoint with --roster.")
     with Path(file).expanduser().open("rb") as stream:
         body = stream.read(MAX_BUNDLE + 1)
@@ -405,7 +427,9 @@ def review(
             "Signature verified with the supplied key. Check project authority and current withdrawals."
         )
     if roster:
-        result["roster_revision"] = checkpoint
+        result.update(
+            roster_revision=checkpoint, roster_sha256=roster_digest, roster_pinned=expect_roster is not None
+        )
         result["notice"] = (
             "Publisher verified against the supplied roster checkpoint. Confirm that checkpoint is current."
         )

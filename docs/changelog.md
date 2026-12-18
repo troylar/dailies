@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev95 · Preview
+
+**Check the exact publisher list before reading a guide** · 2026-12-18
+
+### Kit roster
+
+Two signed lists can share a revision. Confirm the roster fingerprint with your team and pass it to kit-review with --expect-roster before opening a guide or checklist.
+
+`dailies kit-review --help`
+
+[Verify the publisher list](web.md#review-against-a-signed-publisher-roster) · [#571](https://github.com/troylar/dailies/issues/571)
+
 ## 0.5.1.dev94 · Preview
 
 **See why assistant calls have no issue** · 2026-12-18

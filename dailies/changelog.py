@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev95",
+        date="2026-12-18",
+        status="Preview",
+        title="Check the exact publisher list before reading a guide",
+        issues={"Kit roster": 571},
+        changes=[
+            (
+                "Kit roster",
+                "Two signed lists can share a revision. Confirm the roster fingerprint with your team and pass it to kit-review with --expect-roster before opening a guide or checklist.",
+                "dailies kit-review --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev94",
         date="2026-12-18",
         status="Preview",
