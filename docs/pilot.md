@@ -91,10 +91,16 @@ an archive after every copy of its key is lost.
 `attach` command manages local evidence. Never use it as a sync importer.
 Reports and issue plans do not authorize attachment delivery.
 
-The installed exchange drill runs on macOS, Windows and Linux. It stages
-the same six public synthetic report bodies as opaque bytes, using locally
-generated test identities. The receiver signs the synthetic fixtures locally
-to exercise admission. It stops a child process after insertion and
+The installed exchange drill runs on macOS, Windows and Linux. Each
+publisher signs its second synthetic report with a temporary ML-DSA-65 key.
+Each reader checks the public key against a separate CI job output, signs a
+local permission decision, refuses a modified copy and stages the original
+exactly once. It verifies the stored revision again after reopening. These
+nine checks exercise the installed wheel within one CI run. They do not
+establish trust between people or grant access to a real folder.
+
+A separate crash test stages all six public report bodies as opaque bytes
+using locally generated test identities. It stops a child process after insertion and
 before commit, checks that no partial row survived, retries, verifies
 every revision after reopening and checks that a nearby edit is intact.
 It then revokes the sender, reopens the store and rejects a delayed duplicate.

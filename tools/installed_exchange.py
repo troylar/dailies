@@ -193,6 +193,7 @@ def publish(destination, owner):
                     assert hashlib.sha256(content).hexdigest() not in report
                     assert base64.b64encode(content).decode() not in report
                 (destination / Path(result["file"]).name).write_bytes(data)
+        publish_proof(destination, owner, data)
         check_export_recovery(root, revisions)
         check_exports(root, revisions)
         print(f"{owner} verified interrupted exports before and after publication")
@@ -242,6 +243,81 @@ def interrupt_hold(path, record, key, scope, revision, body, grant, signature, s
             byte_budget=10485760,
             slots=10,
         )
+
+
+def sender_fields(owner, public, body):
+    scope = hashlib.sha256(f"native-sender-v1/{owner}".encode()).digest()
+    revision = hashlib.sha256(scope + b"/2").digest()
+    grant = file_grants.Grant(1, 4102444800, public)
+    return scope, revision, grant, hashlib.sha256(body).digest()
+
+
+def publish_proof(destination, owner, body):
+    """The public key travels with the report. Its pin travels through job outputs."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    sender = mldsa.MLDSA65PrivateKey.generate()
+    public = sender.public_key().public_bytes_raw()
+    scope, revision, grant, digest = sender_fields(owner, public, body)
+    signature = sender.sign(grant.revision(scope, revision, digest), file_grants.REVISION)
+    with (destination / f"proof-{owner}.bin").open("xb") as stream:
+        stream.write(public + signature)
+    output = f"{owner.lower()}_pin={file_grants.fingerprint(public).hex()}"
+    print(output)
+    if "GITHUB_OUTPUT" in os.environ:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+            print(output, file=stream)
+
+
+def check_sender(source, owner, body):
+    """Exercise admission without access to the publisher's signing key."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    proof = source / f"proof-{owner}.bin"
+    assert not proof.is_symlink() and proof.is_file()
+    with proof.open("rb") as stream:
+        public, signature = stream.read(1952), stream.read(3310)
+    assert len(signature) == 3309
+    assert file_grants.fingerprint(public).hex() == os.environ[f"{owner.upper()}_PIN"]
+    scope, revision, grant, digest = sender_fields(owner, public, body)
+    issuer = mldsa.MLDSA65PrivateKey.generate()
+    pin = issuer.public_key().public_bytes_raw()
+    key = os.urandom(32)
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as separate:
+        path, record = Path(tmp) / "held.db", Path(separate) / "record.db"
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+            quarantine.initialize(db, key, scope, pin, witness=witness)
+            decision = issuer.sign(grant.message(scope), file_grants.GRANT)
+            assert quarantine.authorize(db, key, scope, pin, grant, decision, witness=witness)
+
+            def stage(payload):
+                return quarantine.hold(
+                    db,
+                    key,
+                    scope,
+                    revision,
+                    hashlib.sha256(payload).digest(),
+                    payload,
+                    grant=grant,
+                    witness=witness,
+                    signature=signature,
+                    max_bytes=1048576,
+                    byte_budget=1048576,
+                    slots=1,
+                )
+
+            try:
+                stage(body + b" ")
+            except Error as exc:
+                assert str(exc) == file_grants.INVALID
+            else:
+                raise AssertionError("Changed report accepted")
+            assert not db.execute("SELECT count(*) FROM held").fetchone()[0]
+            assert stage(body) is True
+            assert stage(body) is False
+        with closing(sqlite3.connect(path)) as db:
+            quarantine.verify(db, key, scope, revision, digest)
+    print(f"Verified {owner} sender proof, changed report refusal, retry and reopen")
 
 
 def check_quarantine(reports):
@@ -391,6 +467,9 @@ def receive(source, root):
         files = first if revision == 1 else second
         files[publisher] = path.read_bytes()
     assert len(first) == len(PLATFORMS) and first.keys() == second.keys()
+    assert set(owners.values()) == set(PLATFORMS.values())
+    for publisher, body in second.items():
+        check_sender(source, owners[publisher], body)
     check_quarantine([*first.values(), *second.values()])
     expected = {}
     for publisher, data in first.items():
