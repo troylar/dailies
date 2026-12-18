@@ -143,6 +143,29 @@ the independent digest and returns only its byte count. This check works
 after sender revocation and confers no permission to view or export.
 Neither check repairs data or detects a simultaneous rollback of both stores.
 
+### Local export review drill
+
+The internal broker checks a proposed export without writing a file.
+Each native reader supplies a temporary local signing key, a policy digest
+and a random identifier for a simulated destination. A real picker would
+need to bind that identifier to a specific open destination and preserve
+local edits. Never derive it from a received name or path.
+
+1. Verify the current sender grant, revision proof, independent recovery
+   record and held bytes. Refuse a sender or grant issuer acting as approver.
+2. Present the exact scope, permission decision, revision, digest, byte
+   count, destination, policy and approver fingerprint for local review.
+   Every request has a new random challenge. The decision expires at the
+   earlier of five minutes or the sender grant deadline.
+3. Release database transactions while the local operator decides. Check
+   the signature and recheck storage, permission, destination, policy and
+   expiry before accepting the review. If anything changes, start again.
+
+A successful check returns no content or reusable permit. The temporary
+test signer simulates consent. It cannot establish human approval, physical
+destination identity or protection against a compromised local broker.
+The drill does not install a picker, open a viewer or enable export.
+
 Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision

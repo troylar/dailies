@@ -8,7 +8,7 @@ import hashlib
 import os
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -295,3 +295,111 @@ def hold(
         db.execute("INSERT INTO main.held VALUES (?,?)", (revision, _seal(key, scope + revision, body)))
         require(time.time() < grant.expires, grants.INVALID)
     return True
+
+
+EXPORT_REVIEW = b"dailies.local-export-review.v1"
+REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
+
+
+@dataclass(frozen=True)
+class LocalChoice:
+    """Trusted broker selection. Bind a live destination handle, never a sender path."""
+
+    destination: bytes
+    policy: bytes
+    approver: bytes
+
+
+@dataclass(frozen=True)
+class ExportRequest:
+    """Ephemeral review metadata. No file contents or permission to perform I/O."""
+
+    nonce: bytes
+    scope: bytes
+    decision: bytes
+    revision: bytes
+    digest: bytes
+    size: int
+    destination: bytes
+    policy: bytes
+    approver_pin: bytes
+    expires: int
+
+    def message(self) -> bytes:
+        """Fixed-width values issued by the local broker, with an exclusive UTC deadline."""
+        return (
+            self.nonce
+            + self.scope
+            + self.decision
+            + self.revision
+            + self.digest
+            + self.size.to_bytes(8, "big")
+            + self.destination
+            + self.policy
+            + self.approver_pin
+            + self.expires.to_bytes(8, "big")
+        )
+
+
+def review_export(
+    db: sqlite3.Connection,
+    key: bytes,
+    scope: bytes,
+    revision: bytes,
+    *,
+    witness: sqlite3.Connection,
+    grant: grants.Grant,
+    signature: bytes,
+    resolve: Callable[[], LocalChoice | None],
+    decide: Callable[[ExportRequest], bytes | None],
+) -> None:
+    """Rehearse local consent, without opening a destination or returning a reusable permit.
+
+    The trusted caller supplies the current policy and local selection independently
+    of the sender. Do not hold a database transaction across the human decision.
+    """
+    _identity(revision)
+    choice = resolve()
+    require(type(choice) is LocalChoice and grant.sender is not None, REVIEW_ERROR)
+    _identity(choice.destination)
+    _identity(choice.policy)
+    approver = grants.fingerprint(choice.approver)
+    require(choice.approver != grant.sender, REVIEW_ERROR)
+    permission = grant.pin(scope)
+
+    def snapshot() -> tuple[bytes, bytes, int]:
+        with _paired(db, witness, write=False):
+            local, current, pins = _read_pair(db, witness, key, scope)
+            require(local == current and revision in pins, RECOVERY)
+            require(current[:32] != approver and current[40:72] == permission, REVIEW_ERROR)
+            digest = pins[revision]
+            size = _lookup(db, key, scope, revision, digest)
+            if size is None:
+                raise Error(RECOVERY)
+            return current, digest, size
+
+    decision, digest, size = snapshot()
+    grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
+    started = int(time.time())
+    deadline = time.monotonic() + 300
+    expires = min(started + 300, grant.expires)
+    require(started < expires, REVIEW_ERROR)
+    request = ExportRequest(
+        os.urandom(32),
+        scope,
+        decision,
+        revision,
+        digest,
+        size,
+        choice.destination,
+        choice.policy,
+        approver,
+        expires,
+    )
+    message = request.message()
+    consent = decide(request)
+    require(consent is not None, REVIEW_ERROR)
+    grants.verify(choice.approver, consent, message, EXPORT_REVIEW)
+    require(resolve() == choice, REVIEW_ERROR)
+    require(snapshot() == (decision, digest, size), REVIEW_ERROR)
+    require(started <= time.time() < expires and time.monotonic() < deadline, REVIEW_ERROR)

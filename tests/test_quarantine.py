@@ -463,3 +463,129 @@ class Quarantine(unittest.TestCase):
             self.inventory()
         with self.assertRaisesRegex(Error, "recovery"):
             q.inventory(self.db, self.key, self.scope, witness=self.db)
+
+    def prepare_review(self):
+        self.stage()
+        self.approver = mldsa.MLDSA65PrivateKey.generate()
+        self.choice = q.LocalChoice(
+            os.urandom(32), os.urandom(32), self.approver.public_key().public_bytes_raw()
+        )
+
+    def consent(self, request):
+        self.assertFalse(self.db.in_transaction or self.witness.in_transaction)
+        return self.approver.sign(request.message(), q.EXPORT_REVIEW)
+
+    def review(self, decide, **overrides):
+        options = dict(
+            witness=self.witness,
+            resolve=lambda: self.choice,
+            decide=decide,
+            **self.proof(self.rev, self.digest),
+        )
+        return q.review_export(self.db, self.key, self.scope, self.rev, **(options | overrides))
+
+    def test_explicit_review(self):
+        self.prepare_review()
+        signed = []
+
+        def approve(request):
+            self.assertEqual(request.revision, self.rev)
+            self.assertEqual(request.digest, self.digest)
+            self.assertEqual(request.size, len(self.body))
+            self.assertEqual(request.destination, self.choice.destination)
+            self.assertNotIn(self.body, request.message())
+            signed.append(self.consent(request))
+            return signed[-1]
+
+        before = [p.read_bytes() for p in (self.path, self.record)]
+        self.assertIsNone(self.review(approve))
+        self.assertEqual(before, [p.read_bytes() for p in (self.path, self.record)])
+        with self.assertRaises(Error):
+            self.review(lambda _: signed[0])
+        with self.assertRaises(Error):
+            self.review(lambda _: None)
+
+    def test_review_requires_local_choice(self):
+        self.prepare_review()
+        for choice in (
+            None,
+            q.LocalChoice(b"path", bytes(32), self.choice.approver),
+            q.LocalChoice(bytes(32), bytes(32), self.pin),
+            q.LocalChoice(bytes(32), bytes(32), self.grant.sender),
+        ):
+            with self.assertRaises(Error):
+                self.review(self.fail, resolve=lambda choice=choice: choice)
+        with self.assertRaises(Error):
+            self.review(self.fail, signature=bytes(3309))
+        with self.assertRaises(Error):
+            self.review(self.fail, grant=grants.Grant(2, 0, None))
+        with self.assertRaises(Error):
+            self.review(lambda request: self.sender.sign(request.message(), q.EXPORT_REVIEW))
+
+    def test_selection_changes_during_review(self):
+        self.prepare_review()
+        for replacement in (
+            None,
+            q.LocalChoice(os.urandom(32), self.choice.policy, self.choice.approver),
+            q.LocalChoice(self.choice.destination, os.urandom(32), self.choice.approver),
+        ):
+            with self.assertRaises(Error):
+                self.review(self.consent, resolve=iter((self.choice, replacement)).__next__)
+
+        def revoke(request):
+            self.apply(grants.Grant(2, 0, None))
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(revoke)
+        with self.assertRaises(Error):
+            self.review(self.fail)
+
+    def test_review_expiry_and_loss(self):
+        self.prepare_review()
+        with patch.object(q.time, "monotonic", side_effect=[0, 300]), self.assertRaises(Error):
+            self.review(self.consent)
+        with patch.object(q.time, "time", return_value=self.grant.expires), self.assertRaises(Error):
+            self.review(self.fail)
+
+        def remove(request):
+            with self.db:
+                self.db.execute("DELETE FROM held")
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(remove)
+
+    def test_review_binds_exact_fields(self):
+        from dataclasses import replace
+
+        self.prepare_review()
+        for field in ("scope", "revision", "digest", "destination", "policy", "nonce", "approver_pin"):
+            with self.subTest(field=field), self.assertRaises(Error):
+                self.review(
+                    lambda request, field=field: self.consent(replace(request, **{field: os.urandom(32)}))
+                )
+        with self.assertRaises(Error):
+            self.review(lambda request: self.consent(replace(request, size=request.size + 1)))
+        with self.assertRaises(Error):
+            self.review(lambda request: self.consent(replace(request, expires=request.expires + 1)))
+        with patch.object(q.time, "time", side_effect=[100, 400]), self.assertRaises(Error):
+            self.review(self.consent)
+        with patch.object(q.time, "time", side_effect=[100, 99]), self.assertRaises(Error):
+            self.review(self.consent)
+
+    def test_revoked_during_destination_recheck(self):
+        self.prepare_review()
+        lookups = 0
+
+        def resolve():
+            nonlocal lookups
+            lookups += 1
+            if lookups == 2:
+                self.assertFalse(self.db.in_transaction or self.witness.in_transaction)
+                self.apply(grants.Grant(2, 0, None))
+            return self.choice
+
+        with self.assertRaisesRegex(Error, "Export review"):
+            self.review(self.consent, resolve=resolve)
+        self.assertEqual(lookups, 2)

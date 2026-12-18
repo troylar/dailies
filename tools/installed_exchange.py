@@ -325,7 +325,50 @@ def check_sender(source, owner, body):
             )
             assert quarantine.verified_size(db, key, scope, revision, witness=witness) == len(body)
             print(f"Verified {owner} read-only inventory and byte count")
+            check_local_review(db, witness, key, scope, revision, grant, signature)
+            print(f"Verified {owner} local review, destination change and replay refusal")
     print(f"Verified {owner} sender proof, changed report refusal, retry and reopen")
+
+
+def check_local_review(db, witness, key, scope, revision, grant, signature):
+    """A fixed local test operator. No path, private material or approval crosses runners."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    operator = mldsa.MLDSA65PrivateKey.generate()
+    public = operator.public_key().public_bytes_raw()
+    choice = quarantine.LocalChoice(os.urandom(32), os.urandom(32), public)
+    changed = quarantine.LocalChoice(os.urandom(32), choice.policy, public)
+    approvals = []
+
+    def sign(request):
+        assert request.destination == choice.destination
+        approvals.append(operator.sign(request.message(), quarantine.EXPORT_REVIEW))
+        return approvals[-1]
+
+    def review(resolve, decide):
+        quarantine.review_export(
+            db,
+            key,
+            scope,
+            revision,
+            witness=witness,
+            grant=grant,
+            signature=signature,
+            resolve=resolve,
+            decide=decide,
+        )
+
+    review(lambda: choice, sign)
+    for resolve, decide in (
+        (lambda: choice, lambda _: approvals[0]),
+        (iter((choice, changed)).__next__, sign),
+    ):
+        try:
+            review(resolve, decide)
+        except Error as exc:
+            assert str(exc) in {file_grants.INVALID, quarantine.REVIEW_ERROR}
+        else:
+            raise AssertionError("Local review accepted a replay or a changed destination")
 
 
 def check_quarantine(reports):
