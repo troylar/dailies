@@ -184,6 +184,16 @@ local test directory. It rejects observed symbolic links, reparse points,
 parent traversal and paths over 128 components. Unrelated sibling edits
 do not invalidate a selection. Local edits remain intact.
 
+| Native reader | What the offline drill verifies |
+| --- | --- |
+| macOS and Linux | Open each directory relative to its parent, starting at the root, without following symbolic links. Keep the directory descriptors open through consent. Check the file name relative to the selected parent. Repeat the walk from the root before accepting the decision. |
+| Windows | Compare directory metadata and reject observed reparse points. This path does not hold directory handles through consent. |
+
+If a required directory cannot be opened, the macOS and Linux check stops.
+It never retries with the metadata-only check. The caller still supplies
+the original reservation. Open handles preserve the observed directories,
+but names can move and change between observations.
+
 1. Verify the current sender grant, revision proof, independent recovery
    record and held bytes. Refuse a sender or grant issuer acting as approver.
 2. Present the exact scope, permission decision, revision, digest, byte
@@ -196,7 +206,7 @@ do not invalidate a selection. Local edits remain intact.
 
 A successful check returns no content or reusable permit. The temporary
 test signer simulates consent. The check only covers the
-observed path at two points in time. Changes between checks can go undetected. It does not establish human approval, a trusted
+observed path at two points in time. It does not establish human approval, a trusted
 parent directory, protection after review or OS confinement.
 The drill does not install a picker, open a viewer or enable export.
 

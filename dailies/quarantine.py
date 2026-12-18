@@ -9,9 +9,10 @@ import io
 import os
 import sqlite3
 import stat
+import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -300,17 +301,27 @@ def hold(
     return True
 
 
-EXPORT_REVIEW = b"dailies.local-export-review.v3"
+EXPORT_REVIEW = b"dailies.local-export-review.v4"
 REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
 
 
-def _directory_chain(path: Path) -> tuple:
+def _directory_chain(path: Path, handles: ExitStack) -> tuple[tuple, int | None]:
     """Bind observed local directory identities. This is not a sandbox or an export primitive."""
     require(path.is_absolute() and ".." not in path.parts and len(path.parts) <= 128, REVIEW_ERROR)
     require(not path.anchor.startswith(("//", r"\\")), REVIEW_ERROR)
     chain = []
+    descriptor = None
     for parent in reversed(path.parents):
-        entry = os.lstat(parent)
+        if sys.platform == "win32":
+            # Metadata-only rehearsal. Never fall back to this on a failed POSIX walk.
+            entry = os.lstat(parent)
+        else:
+            require(sys.platform in ("darwin", "linux"), REVIEW_ERROR)
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            component = parent.anchor if descriptor is None else parent.name
+            descriptor = os.open(component, flags, dir_fd=descriptor)
+            handles.callback(os.close, descriptor)
+            entry = os.fstat(descriptor)
         require(
             stat.S_ISDIR(entry.st_mode)
             and not (getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
@@ -319,7 +330,7 @@ def _directory_chain(path: Path) -> tuple:
         )
         # Exclude timestamps. An unrelated sibling can change a directory's mtime.
         chain.append((entry.st_dev, entry.st_ino, entry.st_mode, entry.st_uid, entry.st_gid))
-    return tuple(chain)
+    return tuple(chain), descriptor
 
 
 @dataclass(frozen=True)
@@ -332,15 +343,19 @@ class LocalChoice:
 
     @property
     def destination(self) -> bytes:
-        """Identify a live broker-owned reservation. Never open, reopen or write its path."""
+        with ExitStack() as handles:
+            return self.pin(handles)
+
+    def pin(self, handles: ExitStack) -> bytes:
+        """Keep the observed POSIX ancestors alive in the caller's stack until review ends."""
         file = self.reservation
         require(type(file) is io.FileIO and not file.closed and file.mode == "xb", REVIEW_ERROR)
         path = file.name
         require(type(path) is str and os.path.isabs(path), REVIEW_ERROR)
         try:
-            chain = _directory_chain(Path(path))
+            chain, parent = _directory_chain(Path(path), handles)
             held = os.fstat(file.fileno())
-            named = os.lstat(path)
+            named = os.lstat(path) if parent is None else os.lstat(Path(path).name, dir_fd=parent)
         except (OSError, ValueError):
             raise Error(REVIEW_ERROR) from None
         require(
@@ -413,7 +428,6 @@ def review_export(
     _identity(revision)
     choice = resolve()
     require(type(choice) is LocalChoice and grant.sender is not None, REVIEW_ERROR)
-    destination = choice.destination
     _identity(choice.policy)
     approver = grants.fingerprint(choice.approver)
     require(choice.approver != grant.sender, REVIEW_ERROR)
@@ -430,29 +444,31 @@ def review_export(
                 raise Error(RECOVERY)
             return current, digest, size
 
-    decision, digest, size = snapshot()
-    grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
-    started = int(time.time())
-    deadline = time.monotonic() + 300
-    expires = min(started + 300, grant.expires)
-    require(started < expires, REVIEW_ERROR)
-    request = ExportRequest(
-        os.urandom(32),
-        scope,
-        decision,
-        revision,
-        digest,
-        size,
-        destination,
-        choice.policy,
-        approver,
-        expires,
-    )
-    message = request.message()
-    consent = decide(request)
-    require(consent is not None, REVIEW_ERROR)
-    grants.verify(choice.approver, consent, message, EXPORT_REVIEW)
-    require(resolve() == choice, REVIEW_ERROR)
-    require(snapshot() == (decision, digest, size), REVIEW_ERROR)
-    require(choice.destination == destination, REVIEW_ERROR)
-    require(started <= time.time() < expires and time.monotonic() < deadline, REVIEW_ERROR)
+    with ExitStack() as handles:
+        destination = choice.pin(handles)
+        decision, digest, size = snapshot()
+        grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
+        started = int(time.time())
+        deadline = time.monotonic() + 300
+        expires = min(started + 300, grant.expires)
+        require(started < expires, REVIEW_ERROR)
+        request = ExportRequest(
+            os.urandom(32),
+            scope,
+            decision,
+            revision,
+            digest,
+            size,
+            destination,
+            choice.policy,
+            approver,
+            expires,
+        )
+        message = request.message()
+        consent = decide(request)
+        require(consent is not None, REVIEW_ERROR)
+        grants.verify(choice.approver, consent, message, EXPORT_REVIEW)
+        require(resolve() == choice, REVIEW_ERROR)
+        require(snapshot() == (decision, digest, size), REVIEW_ERROR)
+        require(choice.destination == destination, REVIEW_ERROR)
+        require(started <= time.time() < expires and time.monotonic() < deadline, REVIEW_ERROR)

@@ -10,7 +10,7 @@ import os
 import sqlite3
 import sys
 import tempfile
-from contextlib import closing, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -352,12 +352,21 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
         child.mkdir(parents=True)
         first = child / "reserved.bin"
         second = child / "alternate.bin"
-        initial = quarantine._directory_chain(first)
+        with ExitStack() as handles:
+            initial, descriptor = quarantine._directory_chain(first, handles)
+            if sys.platform == "win32":
+                assert descriptor is None
+                print("Verified Windows metadata-only directory review")
+            else:
+                assert descriptor is not None and not os.get_inheritable(descriptor)
+                assert os.path.samestat(os.fstat(descriptor), child.stat())
+                print("Verified descriptor-relative directory review")
         previous = root / "previous"
         selected.rename(previous)
         selected.mkdir()
         (previous / "local").rename(child)
-        updated = quarantine._directory_chain(first)
+        with ExitStack() as handles:
+            updated, _ = quarantine._directory_chain(first, handles)
         assert initial[-1] == updated[-1] and initial != updated
         print("Verified directory identity change above the selected parent")
         with first.open("xb", buffering=0) as handle, second.open("xb", buffering=0) as alternate:

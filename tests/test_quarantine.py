@@ -7,7 +7,7 @@ import stat
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
@@ -561,15 +561,101 @@ class Quarantine(unittest.TestCase):
                 return original(path)
 
             with (
+                patch.object(q.sys, "platform", "win32"),
                 patch.object(os, "lstat", side_effect=inspect),
                 self.assertRaisesRegex(Error, "destination"),
             ):
                 self.review(self.fail)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_anchors_remain_open_through_consent(self):
+        self.prepare_review()
+        original = os.open
+        handles = []
+
+        def observe(name, flags, *, dir_fd=None):
+            self.assertTrue(flags & os.O_NOFOLLOW and flags & os.O_DIRECTORY)
+            if dir_fd is not None:
+                self.assertEqual(dir_fd, handles[-1])
+                self.assertNotIn("/", name)
+            fd = original(name, flags, dir_fd=dir_fd)
+            handles.append(fd)
+            return fd
+
+        def inspect(request):
+            self.assertEqual(len(handles), len(self.target.parents))
+            for fd, parent in zip(handles, reversed(self.target.parents), strict=True):
+                self.assertTrue(os.path.samestat(os.fstat(fd), parent.stat()))
+                self.assertFalse(os.get_inheritable(fd))
+            return self.consent(request)
+
+        def interrupt(request):
+            inspect(request)
+            raise KeyboardInterrupt
+
+        with patch.object(os, "open", side_effect=observe):
+            self.review(inspect)
+            self.assertEqual(len(handles), 2 * len(self.target.parents))
+            for fd in handles:
+                with self.assertRaises(OSError):
+                    os.fstat(fd)
+            handles.clear()
+            with self.assertRaises(KeyboardInterrupt):
+                self.review(interrupt)
+            for fd in handles:
+                with self.assertRaises(OSError):
+                    os.fstat(fd)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_partial_walk_releases_anchors(self):
+        self.prepare_review()
+        original = os.open
+        handles = []
+
+        def refuse(name, flags, *, dir_fd=None):
+            if dir_fd is not None:
+                raise OSError("private directory")
+            handles.append(original(name, flags))
+            return handles[-1]
+
+        with (
+            patch.object(os, "open", side_effect=refuse),
+            self.assertRaisesRegex(Error, "destination") as err,
+        ):
+            self.review(self.fail)
+        self.assertNotIn("private directory", str(err.exception))
+        self.assertEqual(len(handles), 1)
+        with self.assertRaises(OSError):
+            os.fstat(handles[0])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_redirect_during_review(self):
+        self.prepare_review()
+
+        def redirect(request):
+            parent = self.target.parent
+            moved = parent.with_name("moved")
+            parent.rename(moved)
+            parent.symlink_to(moved, target_is_directory=True)
+            self.assertTrue(os.path.samestat(os.fstat(self.file.fileno()), self.target.stat()))
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(redirect)
+        self.assertEqual(self.target.read_bytes(), b"")
+
+    def test_metadata_review_and_unsupported_platform(self):
+        self.prepare_review()
+        with patch.object(q.sys, "platform", "win32"):
+            self.review(self.consent)
+        with patch.object(q.sys, "platform", "other"), self.assertRaisesRegex(Error, "destination"):
+            self.review(self.fail)
+
     def test_directory_scope(self):
         for path in (Path("relative"), self.path / ".." / "reserved", self.path / Path(*(["x"] * 129))):
             with self.assertRaisesRegex(Error, "destination"):
-                q._directory_chain(path)
+                with ExitStack() as handles:
+                    q._directory_chain(path, handles)
 
     def test_review_checks_live_destination(self):
         self.prepare_review()
