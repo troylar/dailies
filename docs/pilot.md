@@ -170,6 +170,10 @@ Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision
 and destination. No viewer or export path connects to the holding area.
+The [local revision comparison](web.md#file-history) uses a separate
+interpreter for small text files. The native jobs verify that local
+comparison works and that protected comparisons return metadata only.
+These checks do not certify a sandbox for files received from teammates.
 
 ## Support matrix
 

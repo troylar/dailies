@@ -124,6 +124,15 @@ def check_revision_recovery(root, owner):
                 assert events[-1]["topic"] == artifacts.TOPIC
                 assert events[-1]["payload"] == {"action": "revised", "attachment": current["id"]}
                 assert artifacts.verified(store.db, "APP-1", current["id"]) == b"replacement"
+                for protected in (True, False):
+                    with redirect_stdout(io.StringIO()) as output:
+                        artifacts.compare(
+                            store.db, "APP-1", [base, current["id"]], True, metadata_only=protected
+                        )
+                    expected = f"--- {base}\n+++ {current['id']}\n@@ -1 +1 @@\n-original\n+replacement"
+                    assert json.loads(output.getvalue())["diff"] == (None if protected else expected)
+                assert artifacts.text_diff("a", "b", b"example", b"\x1b[31m") is None
+                print(f"Verified {owner} isolated local comparison and protected metadata fallback")
 
 
 def private_revisions(root, store, owner):

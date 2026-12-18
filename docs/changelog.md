@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev77 · Preview
+
+**Compare local revisions in a separate process** · 2026-12-17
+
+### File history
+
+Small text comparisons now run in a separate process. Protected files and unavailable previews show metadata only.
+
+`dailies attach --help`
+
+[Review revisions](web.md#file-history) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev76 · Preview
 
 **Check a file decision before export** · 2026-12-17

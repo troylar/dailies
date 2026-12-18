@@ -49,6 +49,7 @@ def register(sub, clean):
 # First package release containing each byte-identical skill. Keep historical
 # digests so upgrades can skip releases without trusting editable front matter.
 SKILL_VERSIONS = {
+    "041c304521bf92d19874e031de3266594318982e7b7823ba40bd79a24bf584e1": "0.5.1.dev77",
     "27b1367969c6c2710c97f37c390fbc1a1602c7c1faa17b2955f3d5c740c805a9": "0.5.1.dev76",
     "b3cc93ce6737e3160e290692544ac7b3b1f529c200fed74834b6ea9d762d6908": "0.5.1.dev75",
     "0931d4c88271a54fa0700b121c2c384290e6a5c2c97309fd356b4263722e08f2": "0.5.1.dev74",

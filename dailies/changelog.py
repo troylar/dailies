@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev77",
+        date="2026-12-17",
+        status="Preview",
+        title="Compare local revisions in a separate process",
+        issues={"File history": 195},
+        changes=[
+            (
+                "File history",
+                "Small text comparisons now run in a separate process. Protected files and unavailable previews show metadata only.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev76",
         date="2026-12-17",
         status="Preview",
