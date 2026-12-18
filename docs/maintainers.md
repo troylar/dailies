@@ -247,6 +247,28 @@ To match the Windows runner, use a disposable Python 3.13 environment. In PowerS
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 
+### Windows encrypted database rehearsal
+
+The final Windows CLI step runs the same synthetic SQLCipher exercise as
+Linux and macOS against the installed Dailies wheel. To repeat it in a
+disposable Windows x64 CPython 3.13 environment, install the candidate wheel
+and run these commands in PowerShell from the repository root.
+
+```powershell
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+if ($LASTEXITCODE) { throw "SQLCipher installation failed" }
+python -I tools/storage_drill.py
+if ($LASTEXITCODE) { throw "Storage rehearsal failed" }
+```
+
+Require **Synthetic storage rehearsal passed** and a successful exit.
+The drill checks the restored event history in a separate process, rejects
+the wrong key and plain SQLite, interrupts replacement before and after the
+rename, and checks writer contention and journal files. The keys and data
+are temporary. This tests the database driver only. Windows vault access,
+account permissions, key custody and encrypted team delivery remain
+unqualified.
+
 ### Diagnose a dashboard startup failure
 
 The installed test pins an issue at 1366 pixels, then opens an independent

@@ -367,6 +367,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I tools/handbook.py site
 
+      - name: Rehearse encrypted database recovery on Windows x64
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r "$env:GITHUB_WORKSPACE/tools/storage-drill-requirements.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I "$env:GITHUB_WORKSPACE/tools/storage_drill.py"
+
   exchange:
     name: Read all native reports (${{ matrix.os }})
     needs: [package, test, windows]

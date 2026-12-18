@@ -1,6 +1,7 @@
-# CPython 3.13, macOS and x86-64 Linux. Synthetic rehearsal only.
+# CPython 3.13, macOS, x86-64 Linux and Windows x64. Synthetic rehearsal only.
 sqlcipher3==0.6.5 \
     --hash=sha256:e01d703bf8e43a6063ca4f4ae72ec0f326bd5a0345f2d78e4e626df275cd2d8f \
     --hash=sha256:2062a51a1198c14d7ac1b60a2e7a6c2dfed6b4111b9abce9d739269759ac1fa6 \
     --hash=sha256:3914559cb648a1473953b475259dc8049c617415525978d52b29ba9d9f81173a \
-    --hash=sha256:117363b0b758be8c585fa91b3e181e2d4727174fad71d877ba45509ab1feb1a8
+    --hash=sha256:117363b0b758be8c585fa91b3e181e2d4727174fad71d877ba45509ab1feb1a8 \
+    --hash=sha256:c3b5f2afc45a64d987dde007c8ef7d21f47014dcf85633c29cccdd764cdedec3
