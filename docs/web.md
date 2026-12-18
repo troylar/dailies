@@ -156,6 +156,7 @@ A status filter changes only what you see. It cannot finish a task or approve a 
 A release can show all tasks done while shipment remains unknown. In
 **Issues → More**, choose **Tasks done** and set **Delivery** to **No stages**.
 Select **Apply filters**. Leave the status boxes empty to check every issue.
+Cancel or press Escape to discard edits. Reopening immediately shows the last applied selection.
 The result includes only issues matching both filters.
 
 ![Delivery filter with Tasks done and No stages selected](images/web-delivery-filter.png)

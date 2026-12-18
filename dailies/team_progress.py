@@ -211,6 +211,33 @@ def read_stream(db, grant: dict, recipient: str, schema: str, stream: str | None
     return Stream(scope, cursor, dispute, body, pending, ahead, status)
 
 
+def gap_details(db, scope, cursor, ahead, skipped=0):
+    """Describe holes only between the accepted prefix and stored, verified batches."""
+    from .team_batches import MAX_PENDING
+
+    ranges = []
+    previous = cursor
+    for (position,) in db.execute(
+        """SELECT position FROM progress_batches WHERE scope=? AND position>? AND position<=?
+           ORDER BY position""",
+        (scope, cursor, cursor + MAX_PENDING),
+    ):
+        if position > previous + 1:
+            ranges.append([previous + 1, position - 1])
+        previous = position
+    return dict(missing_ranges=ranges, rescan_first=bool(skipped or ahead > cursor))
+
+
+def gap_message(result):
+    ranges = result["missing_ranges"]
+    summary = ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in ranges)
+    if result["rescan_first"]:
+        hint = f" · Known gaps {summary}" if summary else ""
+        return "Finish downloading and rescan the original folders before requesting replay" + hint
+    label = "batch" if ranges == [[result["missing"], result["missing"]]] else "batches"
+    return f"Request {label} {summary} from the publisher if still missing after sync"
+
+
 def snapshot(
     db, grant: dict, recipient: str, after: str | None = None, *, dependency: list[str] | None = None
 ) -> dict:
@@ -263,6 +290,7 @@ def snapshot(
         cursor=cursor,
         dispute=dispute,
         missing=cursor + 1 if status == "gap" else None,
+        **(gap_details(db, scope, cursor, ahead) if status == "gap" else {}),
         counts=dict(**counts, left=counts["total"] - counts["done"]),
         items=items,
         next_after=f"{stamp}.{items[-1]['seq']}" if len(rows) > PAGE else None,
@@ -357,7 +385,7 @@ def display(result: dict, as_json: bool) -> None:
     c = result["counts"]
     print(result["project"], "· Accepted through batch", result["cursor"])
     if status == "gap":
-        print("Gap · Request batch", result["missing"])
+        print("Gap ·", gap_message(result))
     elif status == "conflict":
         print("Conflict · Review batch", result["dispute"])
     else:

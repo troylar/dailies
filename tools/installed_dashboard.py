@@ -116,6 +116,32 @@ def check_team_notices(page, url):
     expect(page.locator(".team-report")).not_to_contain_text("1 own tasks")
 
 
+def check_filter_reopen(page):
+    """Reopen in the same turn, before the browser dispatches the previous close event."""
+    for action, expected in (("cancel", ""), ("apply", "unknown")):
+        observed = page.evaluate(
+            """action => {
+                const trigger = document.querySelector("#pick-status");
+                trigger.focus();
+                trigger.click();
+                const prior = document.querySelector("#status-dialog");
+                prior.querySelector("select").value = "unknown";
+                prior.close(action);
+                trigger.click();
+                return [document.querySelectorAll("#status-dialog").length,
+                        document.querySelectorAll("#delivery-filter").length,
+                        document.querySelector("#delivery-filter").value];
+            }""",
+            action,
+        )
+        assert observed == [1, 1, expected], (action, observed)
+        expect(page.locator("#status-dialog [data-open-only]")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(page.locator("#pick-status")).to_be_focused()
+    page.locator("#current-status").press("Enter")
+    expect(page.locator("#current-status")).to_be_hidden()
+
+
 def check_work_browser(page):
     """Keyboard-only navigation stays visible at both sides of the sidebar breakpoint."""
     menu = page.locator("#menu")
@@ -130,6 +156,7 @@ def check_work_browser(page):
     expect(page.locator("#dismiss")).to_be_focused()
     page.keyboard.press("Shift+Tab")
     expect(last).to_be_focused()
+    check_filter_reopen(page)
     page.locator("#pick-status").press("Enter")
     expect(page.locator("#status-dialog")).to_be_visible()
     page.keyboard.press("Escape")
@@ -269,6 +296,7 @@ def exercise(root, browser):
         assert cli("show")["event_count"] == initial
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("0 of 2 done")
+        check_filter_reopen(page)
         check_work_browser(phone)
         cli("wait", "2", "Review the receipt", "--on", "Sam")
         cli("begin", "verify", "--lane", "checks", "--task", "1")

@@ -4,6 +4,38 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev60 · Preview
+
+**Find streams affected by a lost device** · 2026-12-17
+
+### Delivery filters
+
+Reopen the status filter immediately after closing it. Cancel discards edits and Apply keeps your delivery selection.
+
+`dailies web --help`
+
+[Filter issues by delivery](web.md#filter-issues-by-delivery) · [#488](https://github.com/troylar/dailies/issues/488)
+
+### Grant inventory
+
+Compare current local grants with the publisher’s records. See which streams match a recipient and where evidence is missing before deciding what to suspend.
+
+`dailies team-grant inventory --help`
+
+[Find affected streams](team-dashboard.md#find-affected-streams) · [#486](https://github.com/troylar/dailies/issues/486)
+
+## 0.5.1.dev59 · Preview
+
+**Find missing updates after reconnecting** · 2026-12-17
+
+### Sync gaps
+
+Review missing batch ranges together. When files were skipped or deferred, finish downloading and rescan before asking for a replay.
+
+`dailies team-receive --help`
+
+[Find missing updates](team-dashboard.md#read-the-scan-result) · [#482](https://github.com/troylar/dailies/issues/482)
+
 ## 0.5.1.dev58 · Preview
 
 **See which issues still need delivery evidence** · 2026-12-17

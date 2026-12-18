@@ -1,5 +1,43 @@
 [
   {
+    "version": "0.5.1.dev60",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Find streams affected by a lost device",
+    "issues": {
+      "Grant inventory": 486,
+      "Delivery filters": 488
+    },
+    "changes": [
+      [
+        "Delivery filters",
+        "Reopen the status filter immediately after closing it. Cancel discards edits and Apply keeps your delivery selection.",
+        "dailies web --help"
+      ],
+      [
+        "Grant inventory",
+        "Compare current local grants with the publisher’s records. See which streams match a recipient and where evidence is missing before deciding what to suspend.",
+        "dailies team-grant inventory --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev59",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Find missing updates after reconnecting",
+    "issues": {
+      "Sync gaps": 482
+    },
+    "changes": [
+      [
+        "Sync gaps",
+        "Review missing batch ranges together. When files were skipped or deferred, finish downloading and rescan before asking for a replay.",
+        "dailies team-receive --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev58",
     "date": "2026-12-17",
     "status": "Preview",

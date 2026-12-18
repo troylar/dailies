@@ -170,7 +170,9 @@ Start here
     keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
-    setup = sub.add_parser("team-grant", help="Prepare a new folder grant or check a receiver copy offline")
+    setup = sub.add_parser(
+        "team-grant", help="Prepare grants, check a receiver copy or inventory publisher streams"
+    )
     grant_ops = setup.add_subparsers(dest="operation", required=True)
     prepare = grant_ops.add_parser(
         "prepare",
@@ -195,6 +197,22 @@ Start here
         "--allow-pipe", action="store_true", help="Authorize process pipes in addition to folders"
     )
     prepare.add_argument("--json", action="store_true")
+    inventory = grant_ops.add_parser(
+        "inventory",
+        help="Compare reviewed local grant files with recorded publisher streams",
+        description="Find streams for a recipient in one publishing workspace without changing grants",
+    )
+    inventory.add_argument(
+        "--recipient-id", type=clean, required=True, help="full recipient fingerprint from a trusted grant"
+    )
+    inventory.add_argument(
+        "--grant",
+        type=clean,
+        action="append",
+        required=True,
+        help="local grant YAML file, repeat in review order",
+    )
+    inventory.add_argument("--json", action="store_true")
     verify = grant_ops.add_parser(
         "check",
         help="Compare a local grant with an independently verified digest",
@@ -1172,7 +1190,13 @@ def main(args):
     if action == "team-grant":
         from . import team_grants
 
-        operation = team_grants.prepare if opts.pop("operation") == "prepare" else team_grants.check
+        name = opts.pop("operation")
+        if name == "inventory":
+            from . import team_inventory
+
+            team_inventory.display(team_inventory.inventory(path, **opts), as_json)
+            return 0
+        operation = team_grants.prepare if name == "prepare" else team_grants.check
         return team_grants.display(operation(path, **opts), as_json)
     if action == "team-plan":
         from . import team_plans
@@ -1257,7 +1281,12 @@ def main(args):
             if as_json:
                 print(json.dumps(result))
             else:
-                policy_cli.show({k: v for k, v in result.items() if k != "recent"}, False)
+                hidden = {"recent", "missing_ranges", "rescan_first"}
+                policy_cli.show({k: v for k, v in result.items() if k not in hidden}, False)
+                if "missing_ranges" in result:
+                    from . import team_progress
+
+                    print("Gap ·", team_progress.gap_message(result))
                 for item in result.get("recent", []):
                     print(f"  {item['project']} · {item['key']} · {item['done']}/{item['total']} done")
             sys.stdout.flush()

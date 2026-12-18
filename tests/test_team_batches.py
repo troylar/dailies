@@ -229,7 +229,7 @@ class Batches(unittest.TestCase):
         self.assertEqual(page()["items"], [])
         with redirect_stdout(io.StringIO()) as text:
             team_progress.display(page(), False)
-        self.assertIn("Request batch 1", text.getvalue())
+        self.assertIn("Request batches 1–2", text.getvalue())
         self.accept(self.one)
         self.assertEqual(page()["counts"]["done"], 1)
         self.accept(self.two)
@@ -295,6 +295,54 @@ class Batches(unittest.TestCase):
         self.accept(self.two)
         self.assertEqual(read()["counts"], dict(issues=1, unplanned=0, done=2, total=10, left=8))
 
+    def test_folder_gap_ranges_and_repair(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        batches = [None, self.one, self.two, self.three]
+        for i in range(4, 8):
+            batches.append(self.batch(i, batches[-1]))
+
+        def scan(*positions):
+            for i in positions:
+                (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        receipt = scan(7, 2, 5)
+        self.assertEqual(receipt["missing_ranges"], [[1, 1], [3, 4], [6, 6]])
+        self.assertFalse(receipt["rescan_first"])
+        self.assertIn("Request batches 1, 3–4, 6", team_progress.gap_message(receipt))
+        with (
+            patch.object(team_batches, "command", return_value=receipt),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(
+                cli.main(
+                    ["team-receive", "--grant", "local", "--recipient-key", "key", "--folder", str(folder)]
+                ),
+                0,
+            )
+        self.assertIn("Request batches 1, 3–4, 6", out.getvalue())
+        self.assertNotIn("[[1", out.getvalue())
+        read = team_progress.snapshot(self.db, self.grant, self.receiver[2])
+        self.assertEqual(read["missing_ranges"], receipt["missing_ranges"])
+        self.assertEqual(read["items"], [])
+        (folder / "progress-bad.json").write_bytes(b"bad")
+        partial = scan(1)
+        self.assertEqual(partial["cursor"], 2)
+        self.assertEqual(partial["missing_ranges"], [[3, 4], [6, 6]])
+        self.assertTrue(partial["rescan_first"])
+        self.assertIn("rescan", team_progress.gap_message(partial))
+        (folder / "progress-bad.json").unlink()
+        self.assertEqual(scan(4)["missing_ranges"], [[3, 3], [6, 6]])
+        self.assertIn("Request batch 6 ", team_progress.gap_message(scan(3)))
+        complete = scan(6)
+        self.assertEqual((complete["status"], complete["cursor"]), ("current", 7))
+        self.assertNotIn("missing_ranges", complete)
+        (folder / "progress-other.json").write_bytes(self.seal(self.batch(2, self.one, done=0)))
+        conflict = scan()
+        self.assertEqual(conflict["status"], "conflict")
+        self.assertNotIn("missing_ranges", conflict)
+
     def test_deferred_horizon(self):
         def read():
             return team_progress.snapshot(self.db, self.grant, self.receiver[2])
@@ -306,6 +354,9 @@ class Batches(unittest.TestCase):
         with patch.object(team_batches, "MAX_PENDING", 1):
             team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
         self.assertEqual(read()["missing"], 2)
+        self.assertEqual(read()["missing_ranges"], [])
+        self.assertTrue(read()["rescan_first"])
+        self.assertIn("rescan", team_progress.gap_message(read()))
         self.assertEqual(self.accept(self.two)["status"], "gap")
         self.assertEqual(read()["missing"], 3)
         self.accept(self.three)

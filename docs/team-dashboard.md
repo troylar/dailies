@@ -487,7 +487,7 @@ dailies team-receive --grant grant.yaml --recipient-key reader.key --json
 ```
 
 - **Current** means all observed positions are contiguous. The receiver cannot tell whether the publisher has newer work offline.
-- **Gap** means delivery is out of order. Request the position immediately after the cursor. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
+- **Gap** means delivery is out of order. Check the [scan result](#read-the-scan-result) before requesting replay. On the sender, replace the issue selection with `--replay 2` to resend position 2 from the encrypted outbox. Identical observations count once.
 - **Conflict** holds the disputed position and all later positions. Verify the publishing device and reconcile the disagreement before issuing a new grant.
 - **Retired** means this receiver has [retired the signing key](#retire-a-lost-publisher-on-this-receiver) for the exchange. JSON returns only `{"status":"retired"}`. Earlier records stay stored but are withheld from the receiver output. A new stream or higher epoch with that key remains blocked. Verify a replacement signing key independently before issuing a new grant with a higher epoch. Preserve required records first.
 - **Suspended** means the local grant expired or was disabled. Distribute a higher epoch with `enabled: false` to both sides and reconcile it locally. A higher epoch retires the prior stream data from the active tables and starts again at position 1. Preserve required records under your retention policy first. Existing copies in folders and backups require separate management.
@@ -819,6 +819,48 @@ This local check cannot reconstruct discarded batch bodies, detect later edits,
 revalidate stored files or prove identity, receipt or delivery. Codes reveal
 positions and can link repeated checks. Keep them out of public logs and
 treat them as data. Comparing never authorizes or triggers a replay.
+
+### Find affected streams
+
+When a receiving device goes missing, check each publisher before deciding
+which grants to suspend. Use the full 64-character lowercase `recipient`
+fingerprint from an independently verified grant for that device. Never
+supply a private key. Select the regular publishing workspace and reviewed
+local grant files, including plan grants and disabled grants.
+
+```sh
+dailies team-grant inventory --recipient-id "${RECIPIENT_ID:?Verify the recipient fingerprint}" \
+  --grant counts.yaml --grant plan.yaml --grant mobile.yaml
+```
+
+For example, if the first two files match the lost device and the third
+belongs to another recipient, the command lists files **1** and **2**.
+If four streams are recorded, **one remains unaccounted for**. Find the
+remaining current file and repeat the check. The publisher stores grant
+fingerprints, so it cannot identify the recipient of an unmatched stream.
+
+| Result | Operator action |
+| --- | --- |
+| Enabled | Verify the project, exchange, stream and file number. Review [suspension](#suspend-an-offline-publisher) separately for each affected stream. |
+| Expired or suspended | Check the latest decision and recovery checkpoint before any reactivation. |
+| Unmatched file | Check for a stale epoch, different workspace, edited file or grant prepared but never used. |
+| Unaccounted stream | Obtain its current grant before ruling out additional exposure. |
+
+Append `--json` for `dailies.team-grant-inventory.v1`. Each matching stream
+appears once in `items`, with the first matching one-based file number.
+`recorded` equals the number of items plus `other_streams` and
+`unaccounted`. A nonzero `unaccounted` count or any `unmatched_files`
+sets `status` to `review`. A successful command can still require review.
+`accounted` means the supplied files cover this publisher’s recorded grants.
+It says nothing about other publishers, unpublished grants, cloud access
+or the identity of whoever holds a key.
+
+The command reads up to 1,024 explicit files of at most 128 KiB each and
+compares their source, stream scope, epoch and digest against one local
+snapshot. A malformed file stops the report. Larger sets require separate
+reviews, each showing its own incomplete coverage. No folders are scanned,
+keys opened, grants changed or messages sent. Keep output private and
+repeat after any change. Check offline publishers when they return.
 
 ### Suspend an offline publisher
 
@@ -1291,11 +1333,29 @@ undergoes verification and can raise a dispute.
 | --- | --- |
 | Verified | Authenticated files for this grant, including replays. |
 | Advanced | Positions gained since the previous contiguous cursor. |
-| Missing | First position needed to close a gap. Request a replay and scan again. |
+| Missing | First position after the accepted prefix during a gap. Check rescan guidance first. |
 | Withheld | Positions stored beyond the visible cursor. |
 | Deferred | Files beyond the 64-position receive window. Keep them available for the next scan. |
 | Skipped | Unreadable, invalid or out-of-scope files. Check local availability and the selected grant. |
 | Dispute | Earliest conflicting position. Resolve it with the publisher before relying on later progress. |
+
+**Coming back online.** Suppose your shared folder has batches 2, 5 and 7.
+The folder receipt and `team-progress` show **1, 3–4, 6** as missing.
+After batch 1 arrives and you scan again, the receiver accepts through 2
+and shows **3–4, 6**. Later batches stay out of the totals until the gaps close.
+
+In JSON, `missing_ranges` contains inclusive pairs such as `[[3,4],[6,6]]`.
+These cover holes through the last stored batch in the 64-position window.
+If `rescan_first` is true, finish downloading, verify folder access and the
+selected grant, then repeat the same folder scan. A deferred batch can give
+an empty range list even while the status is **gap**. Stored progress
+knows about deferred positions but cannot see files skipped on a past scan.
+Use the latest folder receipt before contacting the publisher.
+
+After syncing, ask the publisher to check the outbox for each remaining
+position and confirm membership before approving individual replays with
+`team-send --replay N` under the same grant and epoch. Scan again to verify.
+A conflict takes precedence over gaps. Stop and resolve the dispute first.
 
 **Review** means the verified sequence is contiguous but some candidate files
 were skipped. Gaps and conflicts take precedence. An empty scan gives the

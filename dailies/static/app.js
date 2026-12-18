@@ -117,6 +117,10 @@ function applyStatuses(states, delivery=""){
   filter();
 }
 function pickStatuses(){
+  // Native close restores focus before the queued close event runs.
+  const previous=$("#status-dialog");
+  if(previous?.open) return;
+  if(previous) previous.onclose();
   const dialog=document.createElement("dialog");
   dialog.id="status-dialog";
   dialog.setAttribute("aria-labelledby","status-title");
@@ -152,12 +156,13 @@ function pickStatuses(){
   dialog.querySelector("[data-open-only]").onclick=()=>boxes.forEach(b=>b.checked=b.value!=="delivered");
   dialog.querySelector("[data-reset]").onclick=()=>{ boxes.forEach(b=>b.checked=false); setDelivery(""); };
   dialog.onclose=()=>{
+    dialog.onclose=null;
+    dialog.remove();
     if(dialog.returnValue==="apply"){
       const selected=boxes.filter(b=>b.checked).map(b=>b.value);
       const group=Object.keys(statusGroups).find(k=>statusGroups[k].join()===selected.join());
       applyStatuses(group?[group]:selected.length===boxes.length?[]:selected, delivery.value);
     }
-    dialog.remove();
   };
   document.body.append(dialog);
   dialog.showModal();

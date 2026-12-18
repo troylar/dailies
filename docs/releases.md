@@ -17,6 +17,33 @@ Linux jobs install that same wheel on Python 3.11 through 3.15. macOS runs Pytho
 
 The aggregate check fails if any dependency fails, is cancelled or is skipped. After the workflow first runs, make **Dailies CI** a required check for main in the repository rules. Keep the issue reference in the final squash or merge message.
 
+## Verify the installed handoff
+
+The Linux and macOS Python 3.13 jobs run the [offline folder pilot](pilot.md#rehearse-a-handoff-in-two-folders)
+from the installed wheel. Reproduce the check from the repository root
+using a disposable CPython 3.13 environment with the candidate wheel installed.
+
+```sh
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+python -I tools/installed_pilot.py
+```
+
+The check requires isolated mode, enabled assertions, the matching installed
+package files and both pilot tests. Missing SQLCipher makes the check fail
+even if the test runner reports skipped tests as OK.
+
+The replacement exercise receives batch 3 before 1 and 2. It checks that
+the missing range shrinks from 1–2 to 2 and disappears after repair. It
+then checks the [grant inventory](team-dashboard.md#find-affected-streams)
+before suspension and after the first replacement delivery. The stale
+grant must leave a stream unaccounted for. The two current files must
+identify a suspended stream for the old recipient and a separate stream
+for the replacement.
+
+Record the exact candidate commit and both platform results. This check
+uses synthetic folders and simulated key custody. Real tenant permissions,
+provider delivery and independent key recovery require separate evidence.
+
 ## Rehearse an upgrade
 
 On Linux and macOS, the Python 3.13 jobs install the public 0.5.0 wheel in a fresh virtual environment, create two issues and back up their history. The check replaces that installation with the candidate and verifies the active task, the original events and backup, and a new pause. It refreshes managed skills and hooks twice in a temporary home to catch unexpected changes on retry. This checks configuration files. Verify discovery inside each assistant separately.
