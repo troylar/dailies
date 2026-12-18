@@ -1561,7 +1561,10 @@ def main(args):
             and not (opts["source"] or opts["github"] or opts["bitbucket_dc"] or opts["bitbucket_cloud"])
         )
         or (action == "preflight" and not opts.get("source"))
-        or (action == "milestones" and opts["operation"] in ("history", "show", "compare"))
+        or (
+            action == "milestones"
+            and opts["operation"] in ("history", "show", "compare", "diff", "export", "watch")
+        )
         or (action == "policy" and opts["operation"] == "status")
     )
     # An empty installation can still show the onboarding hints. Never create

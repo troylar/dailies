@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Milestone checks": ("Inspect a milestone plan", "milestones.md#inspect-a-milestone-plan"),
         "Protected setup": ("Check platform support", "team-dashboard.md#before-protected-setup"),
         "Handoff waits": ("Follow a delivery", "team-dashboard.md#follow-a-progress-folder"),
         "Missing links": ("Understand unlinked calls", "assistants.md#verify-hook-trust"),

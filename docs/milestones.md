@@ -2,6 +2,12 @@
 
 Organize work across issues by the outcomes you want to demonstrate. Keep your original task trees, timers and delivery history intact.
 
+## Inspect a milestone plan
+
+Use `dailies milestones diff Portal` to review changes, `dailies milestones export Portal` to print YAML or `dailies milestones watch Portal` to follow progress. From 0.5.1.dev93 these commands open an existing database read-only. They require a matching schema and leave missing databases absent.
+
+Keep your rollback backup untouched. Use a disposable copy for inspection, especially with older clients. Saving a draft, applying a plan and publishing HTML are separate operations.
+
 ## Check issue delivery
 
 In **Portfolio**, choose a project and select one or more milestones. Choose **No stages** to find issues whose delivery is unknown, **Pending** for unfinished stages or **Delivered** for completed stages. Open a row to see Delivery. Browser Back restores your selection.

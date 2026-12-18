@@ -55,6 +55,44 @@ class MilestoneTest(unittest.TestCase):
     def run_action(self, operation="show", **kwargs):
         return self.project.run(operation, now=NOW, user="Riley", agent="planner", **kwargs)
 
+    def test_inspection_preserves_backup(self):
+        self.run_action("draft", document=plan())
+        snapshot = self.path.with_name("backup.db")
+        db = sqlite3.connect(snapshot)
+        try:
+            self.store.db.backup(db)
+            db.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            db.close()
+        original = snapshot.read_bytes()
+        for operation in ("diff", "export", "watch"):
+            path = self.path.with_name(operation + ".db")
+
+            def inspect(*extra, path=path, operation=operation):
+                with patch.dict(os.environ, DAILIES_DB=str(path)), redirect_stdout(io.StringIO()):
+                    return cli.main(["milestones", operation, "Portal", *extra])
+
+            with self.subTest(operation=operation):
+                path.write_bytes(original)
+                self.assertIn(inspect(), (0, None))
+                self.assertTrue(original == path.read_bytes())
+                if operation != "watch":
+                    with self.assertRaises(Error):
+                        inspect("--draft", "v99")
+                    self.assertTrue(original == path.read_bytes())
+                path.unlink()
+                with self.assertRaises(Error):
+                    inspect()
+                self.assertFalse(path.exists())
+                path.write_bytes(original)
+                with sqlite3.connect(path) as db:
+                    db.execute("PRAGMA user_version=5")
+                db.close()
+                previous = path.read_bytes()
+                with self.assertRaises(Error):
+                    inspect()
+                self.assertTrue(previous == path.read_bytes())
+
     def test_offline_roadmap(self):
         output = self.path.with_suffix(".html")
         doc = plan()

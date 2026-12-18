@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev93 · Preview
+
+**Review milestones without changing the database** · 2026-12-18
+
+### Milestone checks
+
+Compare drafts, export YAML or watch a project without changing the database journal mode or upgrading its schema.
+
+`dailies milestones diff --help`
+
+[Inspect a milestone plan](milestones.md#inspect-a-milestone-plan) · [#567](https://github.com/troylar/dailies/issues/567)
+
 ## 0.5.1.dev92 · Preview
 
 **Check support before creating keys** · 2026-12-18
