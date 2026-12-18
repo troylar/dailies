@@ -132,7 +132,16 @@ database, replay the current signed decision or a newer one. Missing revisions
 block new work until an authorized sender supplies identical copies. If the
 record is missing or its freshness is uncertain, stop. Restoring both files
 together can silently undo revocation. There is no automatic recovery.
-Stores created before this preview allow verification only.
+Stores created before independent recovery records allow verification only.
+
+The internal recovery inventory compares up to 200 opaque revision IDs
+with the independent record. It lists present and missing IDs without
+decrypting any file bodies. A present ID alone says nothing about file
+integrity. If the permission decision is behind, reconcile it first.
+To check one file, the broker authenticates the selected revision against
+the independent digest and returns only its byte count. This check works
+after sender revocation and confers no permission to view or export.
+Neither check repairs data or detects a simultaneous rollback of both stores.
 
 Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem

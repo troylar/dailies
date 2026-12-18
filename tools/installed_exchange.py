@@ -315,8 +315,16 @@ def check_sender(source, owner, body):
             assert not db.execute("SELECT count(*) FROM held").fetchone()[0]
             assert stage(body) is True
             assert stage(body) is False
-        with closing(sqlite3.connect(path)) as db:
+        with (
+            closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db,
+            closing(sqlite3.connect(record.as_uri() + "?mode=ro", uri=True)) as witness,
+        ):
             quarantine.verify(db, key, scope, revision, digest)
+            assert quarantine.inventory(db, key, scope, witness=witness) == quarantine.Inventory(
+                False, (revision,), ()
+            )
+            assert quarantine.verified_size(db, key, scope, revision, witness=witness) == len(body)
+            print(f"Verified {owner} read-only inventory and byte count")
     print(f"Verified {owner} sender proof, changed report refusal, retry and reopen")
 
 
@@ -352,6 +360,9 @@ def check_quarantine(reports):
             )
         with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
             assert db.execute("SELECT count(*) FROM held").fetchone() == (0,)
+            assert quarantine.inventory(db, key, scope, witness=witness) == quarantine.Inventory(
+                False, (), (pins[0][0],)
+            )
             # The independent record reserved the interrupted revision.
             try:
                 quarantine.hold(

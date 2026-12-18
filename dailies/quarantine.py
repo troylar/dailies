@@ -10,6 +10,7 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -59,7 +60,7 @@ def _open(key: bytes, context: bytes, sealed: bytes) -> bytes:
 
 
 @contextmanager
-def _paired(db: sqlite3.Connection, witness: sqlite3.Connection) -> Iterator[None]:
+def _paired(db: sqlite3.Connection, witness: sqlite3.Connection, *, write: bool = True) -> Iterator[None]:
     """The independent witness commits first. Exact retries can finish a split commit."""
     main = db.execute("PRAGMA database_list").fetchone()[2]
     other = witness.execute("PRAGMA database_list").fetchone()[2]
@@ -70,7 +71,7 @@ def _paired(db: sqlite3.Connection, witness: sqlite3.Connection) -> Iterator[Non
         and witness.execute("PRAGMA main.journal_mode").fetchone()[0] not in ("off", "memory"),
         RECOVERY,
     )
-    with _transaction(db, True), _transaction(witness, True):
+    with _transaction(db, write), _transaction(witness, write):
         yield
 
 
@@ -172,7 +173,7 @@ def authorize(
     return True
 
 
-def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> bool:
+def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> int | None:
     _identity(revision)
     _identity(digest)
     row = db.execute(
@@ -180,17 +181,62 @@ def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, d
         (MAX_BYTES + OVERHEAD, revision),
     ).fetchone()
     if row is None:
-        return False
+        return None
     body = _open(key, scope + revision, row[0])
     require(hashlib.sha256(body).digest() == digest, INVALID)
-    return True
+    return len(body)
 
 
 def verify(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> None:
     """Check an independently pinned revision without returning its contents."""
     with _transaction(db, False):
         _decision(db, key, scope)
-        require(_lookup(db, key, scope, revision, digest), INVALID)
+        require(_lookup(db, key, scope, revision, digest) is not None, INVALID)
+
+
+def _present(db: sqlite3.Connection, pins: dict[bytes, bytes]) -> set[bytes]:
+    existing = {
+        row[0]
+        for row in db.execute(
+            "SELECT CASE WHEN typeof(revision)='blob' AND length(revision)=32 THEN revision END FROM main.held LIMIT ?",
+            (MAX_SLOTS + 1,),
+        )
+    }
+    require(existing <= pins.keys(), RECOVERY)
+    return existing
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """Opaque IDs in byte order. Presence alone never verifies content."""
+
+    decision_behind: bool
+    present: tuple[bytes, ...]
+    missing: tuple[bytes, ...]
+
+
+def inventory(
+    db: sqlite3.Connection, key: bytes, scope: bytes, *, witness: sqlite3.Connection
+) -> Inventory:
+    """Compare at most 200 revision IDs to independent custody without opening bodies."""
+    with _paired(db, witness, write=False):
+        local, current, pins = _read_pair(db, witness, key, scope)
+        present = _present(db, pins)
+        return Inventory(local != current, tuple(sorted(present)), tuple(sorted(pins.keys() - present)))
+
+
+def verified_size(
+    db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, *, witness: sqlite3.Connection
+) -> int:
+    """Verify one revision against custody and return only its plaintext byte count."""
+    _identity(revision)
+    with _paired(db, witness, write=False):
+        local, current, pins = _read_pair(db, witness, key, scope)
+        require(local == current and revision in pins, RECOVERY)
+        size = _lookup(db, key, scope, revision, pins[revision])
+        if size is None:
+            raise Error(RECOVERY)
+        return size
 
 
 def hold(
@@ -225,17 +271,10 @@ def hold(
         local, current, pins = _read_pair(db, witness, key, scope)
         require(local == current, RECOVERY)
         require(current[40:72] == grant.pin(scope) and time.time() < grant.expires, grants.INVALID)
-        existing = {
-            row[0]
-            for row in db.execute(
-                "SELECT CASE WHEN typeof(revision)='blob' AND length(revision)=32 THEN revision END FROM main.held LIMIT ?",
-                (MAX_SLOTS + 1,),
-            )
-        }
-        require(existing <= pins.keys(), RECOVERY)
+        existing = _present(db, pins)
         if revision in pins:
             require(pins[revision] == digest, INVALID)
-        if _lookup(db, key, scope, revision, digest):
+        if _lookup(db, key, scope, revision, digest) is not None:
             return False
         # After restore allow exact repair of missing revisions before new work.
         require(revision in pins or existing == pins.keys(), RECOVERY)

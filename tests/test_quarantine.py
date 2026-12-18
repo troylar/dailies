@@ -407,3 +407,59 @@ class Quarantine(unittest.TestCase):
             self.stage()
         self.assertTrue(self.apply(revoked))
         self.assertFalse(self.apply(revoked))
+
+    def inventory(self):
+        return q.inventory(self.db, self.key, self.scope, witness=self.witness)
+
+    def size(self, revision):
+        return q.verified_size(self.db, self.key, self.scope, revision, witness=self.witness)
+
+    def test_inventory_restore(self):
+        self.assertEqual(self.inventory(), q.Inventory(False, (), ()))
+        other = b"Z" * 32
+        self.stage(other)
+        before = self.snapshot()
+        self.stage()
+        self.assertEqual(self.inventory(), q.Inventory(False, tuple(sorted([self.rev, other])), ()))
+        revoked = grants.Grant(2, 0, None)
+        self.apply(revoked)
+        before.backup(self.db)
+        self.assertEqual(self.inventory(), q.Inventory(True, (other,), (self.rev,)))
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.size(other)
+        self.apply(revoked)
+        self.assertEqual(self.inventory(), q.Inventory(False, (other,), (self.rev,)))
+        self.assertEqual(self.size(other), len(self.body))
+        for rev in (self.rev, bytes(32), b"bad"):
+            with self.assertRaises(Error):
+                self.size(rev)
+
+    def test_inventory_read_only(self):
+        self.stage()
+        paths = self.path, self.record
+        before = [p.read_bytes() for p in paths]
+        with (
+            closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db,
+            closing(sqlite3.connect(self.record.as_uri() + "?mode=ro", uri=True)) as witness,
+        ):
+            self.assertEqual(
+                q.inventory(db, self.key, self.scope, witness=witness), q.Inventory(False, (self.rev,), ())
+            )
+            self.assertEqual(
+                q.verified_size(db, self.key, self.scope, self.rev, witness=witness), len(self.body)
+            )
+        self.assertEqual(before, [p.read_bytes() for p in paths])
+
+    def test_inventory_does_not_claim_integrity(self):
+        self.stage()
+        with self.db:
+            self.db.execute("UPDATE held SET sealed=zeroblob(48)")
+        self.assertEqual(self.inventory().present, (self.rev,))
+        with self.assertRaises(Error):
+            self.size(self.rev)
+        with self.db:
+            self.db.execute("INSERT INTO held VALUES(?,?)", (bytes(32), b"unknown"))
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.inventory()
+        with self.assertRaisesRegex(Error, "recovery"):
+            q.inventory(self.db, self.key, self.scope, witness=self.db)
