@@ -193,6 +193,9 @@ class FolderPilot(unittest.TestCase):
                     if number == 1:
                         self.assertEqual(receipt["cursor"], 1)
                         gap_checkpoint = read(original, *streams)["checkpoint"]
+                        gap_counts = read(
+                            original, "team-progress", "--grant", old_reviewed, "--recipient-key", old_key
+                        )["counts"]
                         incomplete_id = read(original, "backup", incomplete)["backup_id"]
                 else:
                     self.assertEqual((receipt["status"], receipt["cursor"]), ("current", 3))
@@ -223,6 +226,15 @@ class FolderPilot(unittest.TestCase):
             baseline = lost / "gap-control.vault"
             read(baseline, "restore", incomplete, *identity, gap_checkpoint)
             self.assertEqual(read(baseline, *streams)["checkpoint"], gap_checkpoint)
+            gap_progress = read(
+                baseline, "team-progress", "--grant", old_reviewed, "--recipient-key", old_key
+            )
+            self.assertEqual(
+                (gap_progress["status"], gap_progress["cursor"], gap_progress["missing"]), ("gap", 1, 2)
+            )
+            self.assertEqual(gap_progress["missing_ranges"], [[2, 2]])
+            self.assertFalse(gap_progress["rescan_first"])
+            self.assertEqual(gap_progress["counts"], gap_counts)
             archive = lost / "snapshot.backup.vault"
             backup = read(original, "backup", archive)["backup_id"]
             copy = replacement / "snapshot.backup.vault"
