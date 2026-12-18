@@ -16,6 +16,20 @@ from .tracker import require
 
 # Trust only known complete files, never a plugin's editable version comment.
 PLUGIN_VERSIONS = {
+    "d7766f6ae8ff65e42f2f1159f0675fa813262bd6e637e776baf8cc4d09fe130a": "0.5.1.dev74",
+    "6956739b50f83269d8fd30b78299dd2f2de9861d55352e8c53f0db0e5f3c6b85": "0.5.1.dev73",
+    "dc68aa4d72c4c528f2e737b7f890709645a546cdaa8d2c94d4cd95a72db92d38": "0.5.1.dev72",
+    "4e0453af55b7dac9046d72bc4edda2ee6279ad0714e21c1888719cb0eb97edcc": "0.5.1.dev71",
+    "edfa9bf6892e4319d5db0dfe9b184b73992fd2cd7d6ba0c6e5be0bb1f939494b": "0.5.1.dev70",
+    "7354a24e939ddc34cd74550094a000493504c498ff8697bc81d6bfaf27f9346d": "0.5.1.dev69",
+    "372d125754f3f90f677f90b320469802080d6bd0d8237de7e36408670c67149a": "0.5.1.dev68",
+    "b58f6c1e0d9588c1c19e6834a5f1f162075d188cbd734cbba94d0d12284e7a16": "0.5.1.dev67",
+    "12e808c0f7cba88ab7f37aaae3a38f1b5e189d8278143dfa5f914ffff0ba07ec": "0.5.1.dev66",
+    "cfd3caab2d854fbf8831081fd0ae78812fa262bda53585ed9bbb00925015deaf": "0.5.1.dev65",
+    "5b543155e17ab8f4822225fc8f5f074d403065d37fb1eca2823d8db7f961a0cb": "0.5.1.dev64",
+    "ac7e54453fda587053db49da83d22dfb7baa7e98084dd8c0e651805147c1d0d2": "0.5.1.dev63",
+    "be6f26984e79e1aa36b18cf92e23cb3ee2a33eb36dc70c3ed1d5b36f6c91e2ad": "0.5.1.dev62",
+    "6891cb709351fb1c80ce8d8875780187f0f35eeaec5fc3ee2c20b89cb39bcf41": "0.5.1.dev61",
     "3c3043207a9a1fcaf0c05d2f76234cfcc50facc8e4530be98a4044f0f1d5b3bc": "0.5.1.dev60",
     "76b18dcc6b4a06989b78b3f1f1ad85794ea678cd1313027c999ba71168feca0d": "0.5.1.dev59",
     "a97823cca56d60155c9629114af2f4c39be1eecd88054fe262ca42058cecbd37": "0.5.1.dev58",
@@ -285,7 +299,11 @@ def setup(providers, path, user, install, check, snippet, merge=False):
         if name == "opencode":
             installed = __version__ if state in ("ready", "installed", "upgraded") else plugin_version
             detail = f" · installed {installed or '—'} · bundled {__version__}"
-        print(f"  {PROVIDERS[name].name:<16} {state:<10} {relative}{detail}")
+        label = "configured" if state == "ready" else state
+        print(f"  {PROVIDERS[name].name:<16} {label:<12} {relative}{detail}")
+    print("File check only. Client trust and hook execution are unverified.")
+    if "codex" in names:
+        print("In Codex CLI, open /hooks to review the Dailies commands. Untrusted hooks are skipped.")
     if conflict:
         print("No files written. Review one snippet with dailies integrate ASSISTANT --print.")
     elif updates and not merge:

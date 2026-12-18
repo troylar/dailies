@@ -171,7 +171,7 @@ Start here
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
     setup = sub.add_parser(
-        "team-grant", help="Prepare grants, check a receiver copy or inventory publisher streams"
+        "team-grant", help="Prepare and inspect grants or block a recipient on this publisher"
     )
     grant_ops = setup.add_subparsers(dest="operation", required=True)
     prepare = grant_ops.add_parser(
@@ -197,6 +197,16 @@ Start here
         "--allow-pipe", action="store_true", help="Authorize process pipes in addition to folders"
     )
     prepare.add_argument("--json", action="store_true")
+    block = grant_ops.add_parser(
+        "block-recipient",
+        description="Preview a permanent block on this publisher. Confirm only after independently verifying both IDs. Existing copies and other publishers are unaffected",
+        help="Permanently stop encrypted team publication to a lost key on this publisher",
+    )
+    block.add_argument(
+        "--recipient-id", type=clean, required=True, help="independently verified full fingerprint"
+    )
+    block.add_argument("--confirm", type=clean, help="token from the reviewed local preview")
+    block.add_argument("--json", action="store_true")
     inventory = grant_ops.add_parser(
         "inventory",
         help="Compare reviewed local grant files with recorded publisher streams",
@@ -269,6 +279,11 @@ Start here
     )
     suspend.add_argument("--previous", type=clean, required=True, help="previous enabled grant file")
     suspend.add_argument("--grant", type=clean, required=True, help="newer disabled grant file")
+    suspend.add_argument(
+        "--before-first-send",
+        action="store_true",
+        help="record a suspension only for a prepared, unregistered stream",
+    )
     suspend.add_argument("--confirm", type=clean, help="token from the reviewed preview")
     suspend.add_argument("--json", action="store_true")
     outbox = sub.add_parser(
@@ -380,9 +395,20 @@ Start here
         type=clean,
         help="Scan progress batches together (repeat for up to 8 folders)",
     )
-    receive.add_argument(
-        "--follow", action="store_true", help="Watch a folder until interrupted or suspended"
+    mode = receive.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--until",
+        type=clean,
+        metavar="CODE",
+        help="Receive until the exact publisher comparison code matches a clean folder scan",
     )
+    receive.add_argument(
+        "--timeout",
+        type=int,
+        metavar="SECONDS",
+        help="Wait budget for --until (1–3600 seconds, default 120)",
+    )
+    mode.add_argument("--follow", action="store_true", help="Watch a folder until interrupted or suspended")
     receive.add_argument("--interval", type=int, help="Seconds between folder polls (1–3600, default 10)")
     receive.add_argument("--json", action="store_true")
     checkpoint = sub.add_parser(
@@ -494,7 +520,26 @@ Start here
         "withdrawal-checkpoint", help="Check local withdrawal receipts and print their recovery digest"
     )
     checkpoint.add_argument("--json", action="store_true")
-    grants = sub.add_parser("grant-checkpoint", help="Print a recovery digest for local team stream grants")
+    grants = sub.add_parser(
+        "grant-checkpoint", help="Print a recovery digest for local team grants and blocked recipients"
+    )
+    coverage = grants.add_mutually_exclusive_group()
+    coverage.add_argument(
+        "--include-streams",
+        action="store_true",
+        help="Check publisher batches and received progress, including gaps, plans and conflicts",
+    )
+    coverage.add_argument(
+        "--include-outbox",
+        action="store_true",
+        help="Include every local encrypted publisher batch in the checkpoint for restore or storage-check",
+    )
+    grants.add_argument(
+        "--save-blocks",
+        type=clean,
+        metavar="FILE",
+        help="Save recipient fingerprints from a regular publisher to a new private file",
+    )
     grants.add_argument("--json", action="store_true")
     retirements = sub.add_parser(
         "retirement-checkpoint", help="Print a recovery digest for local publisher retirements"
@@ -566,7 +611,10 @@ Start here
                 choices=DELIVERY_FILTERS,
                 help="show contributing issues for selected releases",
             )
-            op.add_argument("--page", type=int, help="delivery issue page, starting at 1")
+            op.add_argument(
+                "--remaining", action="store_true", help="list unfinished tasks in selected releases"
+            )
+            op.add_argument("--page", type=int, help="remaining task or delivery issue page, starting at 1")
             scope = op.add_mutually_exclusive_group()
             scope.add_argument(
                 "--release",
@@ -804,7 +852,13 @@ Start here
                 action="store_true",
                 help="save a task note without changing status or timers. Include what ran and what remains",
             )
-        if verb != "start":
+        if verb == "start":
+            a.add_argument(
+                "--current-branch",
+                action="store_true",
+                help="link this dedicated Git branch and start the task together",
+            )
+        else:
             if verb in ("note", "wait", "drop"):
                 a.add_argument("detail", type=clean)
             else:
@@ -1191,6 +1245,11 @@ def main(args):
         from . import team_grants
 
         name = opts.pop("operation")
+        if name == "block-recipient":
+            from . import team_blocks
+
+            team_blocks.display(team_blocks.command(path, **opts), as_json)
+            return 0
         if name == "inventory":
             from . import team_inventory
 
@@ -1271,6 +1330,18 @@ def main(args):
 
         args = (path, opts["grant"], opts["recipient_key"])
         interval = opts["interval"]
+        if opts["until"]:
+            from . import team_wait
+
+            result = team_wait.wait(
+                *args,
+                opts["folder"],
+                opts["until"],
+                interval=10 if interval is None else interval,
+                timeout=120 if opts["timeout"] is None else opts["timeout"],
+            )
+            return team_wait.display(result, as_json)
+        require(opts["timeout"] is None, "--timeout requires --until.")
         require(not (opts["pipe"] and opts["follow"]), "Use --follow only with a folder.")
         if opts["follow"]:
             receipts = team_batches.follow(*args, opts["folder"], 10 if interval is None else interval)
@@ -1363,12 +1434,24 @@ def main(args):
             details=opts["breakdown"],
         )
     if action in ("retirement-checkpoint", "grant-checkpoint"):
+        require(
+            not opts.get("save_blocks") or not vault.selected(path),
+            "Export recipient blocks only from a regular publisher.",
+        )
         from . import team_checkpoints
 
         with closing(Store(path, read_only=True, existing=True).db) as db:
             db.execute("BEGIN")
             if action == "grant-checkpoint":
-                return policy_cli.show(team_checkpoints.grant_checkpoint(db), as_json)
+                return policy_cli.show(
+                    team_checkpoints.grant_checkpoint(
+                        db,
+                        save_blocks=opts["save_blocks"],
+                        include_outbox=opts["include_outbox"],
+                        include_streams=opts["include_streams"],
+                    ),
+                    as_json,
+                )
             return policy_cli.show(team_checkpoints.retirement_checkpoint(db, save=opts["save"]), as_json)
     if action == "withdrawal-checkpoint":
         from . import withdrawals
@@ -1450,10 +1533,11 @@ def main(args):
         action not in ("sharing", "subscription", "writer") or not memory,
         "Choose an existing workspace. Check dailies info.",
     )
-    current_branch = action == "link" and opts.pop("current_branch")
+    current_branch = action in ("link", "start") and opts.pop("current_branch")
     if current_branch:
         require(
-            not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category")),
+            action == "start"
+            or (not opts["refs"] and all(opts[k] is None for k in ("id", "label", "category"))),
             "Use --current-branch alone with the issue key.",
         )
         refs = live_tools.branch_refs(os.getcwd(), for_link=True)
@@ -1461,7 +1545,9 @@ def main(args):
             refs,
             "Use a dedicated branch with a known origin and origin/HEAD, or link a verified URL explicitly.",
         )
-        opts.update(refs=[refs[0]], category="branch", branch_candidates=refs)
+        opts["branch_candidates"] = refs
+        if action == "link":
+            opts.update(refs=[refs[0]], category="branch")
     elif action == "link":
         require(opts["refs"], "Supply a reference or --current-branch.")
     store = Store(
@@ -1655,7 +1741,14 @@ def execute(store, action, key, actor, opts, as_json, argv):
         releases = opts.pop("release", None)
         delivery_filter = opts.pop("delivery", None)
         issue_page = opts.pop("page", None)
-        require(issue_page is None or delivery_filter, "Use --page with --delivery.")
+        remaining = opts.pop("remaining", False)
+        require(
+            issue_page is None or delivery_filter or remaining, "Use --page with --delivery or --remaining."
+        )
+        require(
+            not remaining or (releases and not opts.get("html")),
+            "Use --remaining with --release and without --html.",
+        )
         require(
             not delivery_filter or (releases and not opts.get("html")),
             "Use --delivery with --release and without --html.",
@@ -1671,6 +1764,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
                 releases,
                 as_json,
                 delivery_filter=delivery_filter,
+                remaining=remaining,
                 page=1 if issue_page is None else issue_page,
                 titles={k: v.title for k, v in view.scope.features.items()} if delivery_filter else None,
             )

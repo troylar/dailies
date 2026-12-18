@@ -22,6 +22,16 @@ def is_routine(event):
     return event["kind"] == "pulse" or event.get("action") == "pulse" or event.get("check_in") is True
 
 
+DESCRIPTION_PREFIX = "Issue context · "
+
+
+def is_description(event):
+    """True for dedicated revisions and legacy prefixed issue notes (never task notes)."""
+    if event["kind"] != "note" or event.get("id") is not None:
+        return False
+    return bool(event.get("context")) or event["detail"].startswith(DESCRIPTION_PREFIX)
+
+
 def web_url(value):
     """Resolve GitHub PR shorthand or an explicit browser URL, never a guessed remote."""
     match = re.fullmatch(r"([\w.-]+/[\w.-]+)#([0-9]+)", value)

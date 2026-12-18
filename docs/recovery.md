@@ -406,6 +406,13 @@ dailies grant-checkpoint --json
 
 Save the latest `checkpoint` independently with the workspace identity and date, then make a fresh backup. The `publishers` and `receivers` numbers count stream grant records, including disabled decisions. Two sets with identical counts can have different permissions.
 
+The checkpoint also covers [blocked recipient keys](team-dashboard.md#block-a-lost-recipient-key).
+When at least one is present, JSON includes `blocked_recipients`. The digest
+stays compatible with earlier workspaces that have no blocks. An older
+backup without the block fails comparison with the latest independent
+checkpoint. Without this comparison you can restore access accidentally.
+Never reconnect an earlier client that does not enforce the block.
+
 Use a new destination when recovering. Set `SAVED_GRANTS` from the trusted record for this workspace. Add any required withdrawal and [retirement checks](#check-publisher-retirements-before-restoring) to the same command.
 
 ```sh
@@ -421,6 +428,153 @@ DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Tuesday.backup.vault" 
 A mismatch stops publication of the restored workspace. A failed encrypted copy can leave a private staging directory. Preserve the original and use a fresh destination after confirming the correct backup and record. Do not retry by dropping the check or copying a value from the disputed backup.
 
 This optional check compares all locally recorded publisher and receiver stream grants, including their scope, direction, epoch and grant digest. The checkpoint is tied to the workspace identity. Routine batch arrivals and cursor changes do not change it. The check cannot detect a decision that never reached this workspace or confirm message completeness. Without the flag, restore keeps its previous behavior. Verify the latest grants with the team before reconnecting. The original key service is still required for encrypted backups.
+
+### Verify received work
+
+**Upgrading a team?** Keep the original reader available until you verify
+the replacement. Older clients may only check permissions. If
+`dailies grant-checkpoint --help` lacks `--include-streams`, upgrade before
+recording the checkpoint. Confirm the expected delivery with the sender
+first. A checkpoint taken while batch 2 is missing will faithfully verify
+a backup that still lacks batch 2.
+
+Suppose a teammate sends two versions of batch 2. Dailies marks the
+conflict and shows the agreed progress through batch 1. A backup from
+before the conflict may still match the grant. To detect that older copy,
+pause sends, receives and folder watchers on the current workspace.
+Run the following before making a fresh backup.
+
+```sh
+dailies grant-checkpoint --include-streams --json
+```
+
+Keep the whole `streams-v1:` value in an independent trusted record with
+the workspace, date and backup ID. Refresh it when local stream state
+changes. Select one scope per command.
+
+| Option | What the checkpoint covers |
+| --- | --- |
+| None | Workspace identity, stream permissions and blocked recipient keys |
+| `--include-outbox` | All of the above plus encrypted queued publisher messages |
+| `--include-streams` | All of the above plus received positions, known gaps and disputes, stored batch digests, pending data, retained plans, observations and progress summaries |
+
+`received_batches` counts stored positions, including out-of-order batches
+awaiting a gap. It excludes deferred messages beyond the receive window.
+The furthest known deferred position is still covered. `queued_batches`
+counts local outbound batches. A duplicate delivery adds no new position.
+
+Set `SAVED_STREAMS` and `SAVED_BACKUP_ID` from the trusted record.
+Verify the archive offline, then restore to a fresh destination with
+the same checks. Include the required retirement and withdrawal checks
+for your team.
+
+```sh
+DAILIES_DB="$HOME/Team.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Verify the saved archive ID}" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the complete streams checkpoint}"
+DAILIES_DB="$HOME/Recovered.vault" dailies restore "$HOME/Team.backup.vault" \
+  --backup-id "${SAVED_BACKUP_ID:?Verify the saved archive ID}" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the complete streams checkpoint}"
+```
+
+Stop on any failure. Preserve the original and locate the matching archive
+and trusted record. Never remove the prefix or downgrade the comparison.
+An encrypted failure may leave a private staging directory. A successful
+restore retains known gaps and conflicts. Reconfirm local dependency matches,
+which recovery deliberately clears. Verify policy and retirement records
+separately. The comparison proves agreement with the recorded local state
+only. [Compare positions with your teammate](team-dashboard.md#compare-offline-positions)
+before relying on the recovered view.
+
+### Verify the encrypted publisher queue
+
+A backup from 9 AM and one from noon can have identical permissions even
+if you sent ten updates in between. To catch a missing or altered batch,
+**pause publisher writes** and run the following on the current workspace
+before making a fresh backup.
+
+```sh
+dailies grant-checkpoint --include-outbox --json
+```
+
+Save the entire `checkpoint` value including `outbox-v1:` in a separate trusted
+location. Pair it with this backup and its workspace identity. Refresh it
+after queue or permission changes. The command reads each local encrypted
+batch in order, without opening shared folders or printing messages.
+`queued_batches` counts stored batches across all streams. It cannot tell
+you which reached a colleague. Without this flag the existing checkpoint
+continues to cover grant decisions and blocked recipients only.
+
+Set `SAVED_QUEUE` from the independent record. Keep any required withdrawal
+and retirement checks on the same command. For a regular workspace use a
+fresh destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Noon.db" \
+  --grant-checkpoint "${SAVED_QUEUE:?Supply the complete outbox checkpoint}"
+```
+
+For an encrypted backup, check the archive before restoring. Supply the
+same two values to `restore` with a new protected destination.
+
+```sh
+DAILIES_DB="$HOME/Noon.backup.vault" dailies storage-check \
+  --backup-id "${SAVED_BACKUP_ID:?Supply the independently saved ID}" \
+  --grant-checkpoint "${SAVED_QUEUE:?Supply the complete outbox checkpoint}"
+```
+
+A mismatch stops recovery. Preserve the original. Find the matching backup
+and independent record. Never retry with a weaker checkpoint. An encrypted
+failure can leave a private staging directory. Choose a fresh destination.
+Restoring missing restrictions can still succeed if every queued batch
+matches. It cannot fill a gap in the queue. Verify remote positions
+separately before resuming. A matching checkpoint cannot establish whether
+another publisher has sent more recent work.
+
+### Restore missing publisher restrictions
+
+If Monday’s backup is your only copy and you blocked a lost laptop on Tuesday,
+you can recover Monday’s work while keeping Tuesday’s restrictions. This
+applies to regular publishers only. Protected workspaces use the encrypted
+backup procedure above.
+
+**Prepare while the publisher is available.** After each restriction change,
+stop concurrent edits. Save a new private file in a trusted directory and
+make a fresh backup. Retain the reviewed disabled grant YAML for each
+suspended stream. Keep the latest checkpoint separately under independent
+control, with the publisher identity and date.
+
+```sh
+dailies grant-checkpoint --save-blocks "$HOME/Tuesday.blocks" --json
+```
+
+The file contains a publisher identifier digest and blocked fingerprints.
+Keep it private. The header helps detect mistakes. Only the independently
+trusted checkpoint verifies the resulting decisions. Existing files stay intact.
+
+**Recover offline.** Isolate the original publisher. Set `SAVED_GRANTS`
+from the latest independent record. Include any required withdrawal and
+retirement checks in the same restore. Use a new destination.
+
+```sh
+DAILIES_DB="$HOME/Recovered.db" dailies restore "$HOME/Monday.db" \
+  --grant-checkpoint "${SAVED_GRANTS:?Verify the latest publisher checkpoint}" \
+  --recipient-blocks "$HOME/Tuesday.blocks" \
+  --disabled-grant "$HOME/Tuesday-disabled.yaml"
+DAILIES_DB="$HOME/Recovered.db" dailies sharing status
+```
+
+Supply only the missing types of restrictions. Repeat `--disabled-grant`
+once per affected stream (up to 1,024). Supply the complete block file
+(up to 100,000 fingerprints) when restoring blocks. A conflict, an enabled
+grant or any remaining checkpoint mismatch stops the restore. Find the
+correct records or a current backup. Never remove the checkpoint to proceed.
+
+**Leave sharing paused.** Recovery preserves the backup’s event history
+and encrypted queue. It cannot reconstruct later work or prove the last
+sent sequence. Verify each position against independent records before
+resuming. If uncertain, retire the old stream and provision a new one
+with verified recipients. Keep old clients and duplicate publishers offline.
 
 ## Check publisher retirements before restoring
 

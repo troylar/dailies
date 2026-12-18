@@ -27,11 +27,16 @@ ACTIONS = {
 }
 
 
-def _compare(db, grant, scope, side, position, expected):
-    def tag(role, number):
-        return team.digest([SCHEMA, grant, role, number])[:32]
+def _tag(grant: dict, role: str, number: int) -> str:
+    return team.digest([SCHEMA, grant, role, number])[:32]
 
-    if expected and expected[3] != tag(expected[1], int(expected[2])):
+
+def same_grant(grant: dict, expected: re.Match[str]) -> bool:
+    return expected[3] == _tag(grant, expected[1], int(expected[2]))
+
+
+def _compare(db, grant, scope, side, position, expected):
+    if expected and not same_grant(grant, expected):
         return {"status": "wrong-grant"}
     require(type(position) is int and 0 <= position <= team_batches.MAX_BATCHES, "Invalid batch position.")
     if not position:
@@ -61,7 +66,7 @@ def _compare(db, grant, scope, side, position, expected):
         return team.digest([SCHEMA, number, row[0]])
 
     current = stamp(position)
-    code = f"dc1-{side[0]}-{position}-{tag(side[0], position)}-{current}"
+    code = f"dc1-{side[0]}-{position}-{_tag(grant, side[0], position)}-{current}"
     result = dict(status="ready", position=position, code=code)
     if expected:
         other = int(expected[2])
@@ -102,10 +107,14 @@ def parse_expected(side, expect):
     return expected
 
 
+def receiver_status(db, grant: dict, scope: str, cursor: int, expected: re.Match[str]) -> str:
+    """Compare the accepted prefix in the caller's transaction. Never return a code."""
+    return _compare(db, grant, scope, "receiver", cursor, expected)["status"]
+
+
 def require_match(db, grant, stream, expected):
     """Compare inside the plan reader's existing transaction."""
-    result = _compare(db, grant, stream.scope, "receiver", stream.cursor, expected)
-    status = result["status"]
+    status = receiver_status(db, grant, stream.scope, stream.cursor, expected)
     require(status == "matched", f"Receiver comparison failed ({status}). {ACTIONS[status]}")
 
 

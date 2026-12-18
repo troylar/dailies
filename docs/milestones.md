@@ -162,15 +162,17 @@ Run `dailies milestones watch Portal` to see updates. In another terminal, set `
 
 ## Change the plan safely
 
-1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `source` and `base` values unchanged. They identify the database, approved revision, latest project event and task tree.
+1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `source` and `base` values unchanged. They identify the database, approved revision, latest project change requiring review and task tree.
 2. Rename a milestone by keeping its ID and changing the name. To move a task, remove it from the old list and add it to the new one. Remove an empty feature entry. A plan replaces the whole prior plan.
 3. Draft again. Check the moves, removals and unassigned work with `dailies milestones diff Portal`. Apply the exact new draft ID. Review earlier versions with `history` and `export --draft vN`.
 
-A newer proposal or any new event in that project makes an earlier draft stale. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft. Applying a managed rollout can append a policy event to every open feature. If a rollout arrives during review, check the draft again before applying it. A policy revision and a milestone draft number are independent.
+A routine `dailies note APP-42 --check-in "No change"` stays in the timeline and leaves the proposal valid. This also works for task check-ins. Use an ordinary note for new information that a reviewer should see.
+
+A newer proposal or any other event in that project makes an earlier draft stale. That includes ordinary notes, description edits, task updates and policy changes. A check-in after a change cannot undo the need for review. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft. Applying a managed rollout can append a policy event to every open feature. If a rollout arrives during review, check the draft again before applying it. A policy revision and a milestone draft number are independent.
 
 ### Moving a plan between machines
 
-Each developer has independent task IDs. A YAML export from a different database is rejected even if both projects have identical names and task numbers. Independently edited copies with different task trees or approved plans also fail the base check. Export the destination project, compare its task names with `dailies milestones show PROJECT`, then map the intended outcomes to local IDs and review the diff. Re-export plans and redraft pending proposals created before 0.2.0. Approved history remains readable.
+Each developer has independent task IDs. A YAML export from a different database is rejected even if both projects have identical names and task numbers. Independently edited copies with different task trees or approved plans also fail the base check. Export the destination project, compare its task names with `dailies milestones show PROJECT`, then map the intended outcomes to local IDs and review the diff. If an older client saved a pending proposal immediately after a check-in, it may still use the earlier event numbering rule. If flagged stale after upgrade, re-export and review once. Re-export plans and redraft pending proposals created before 0.2.0. Approved history remains readable.
 
 A handwritten starter plan like the example can omit both `source` and `base` before the first approval. Verify the actual task names in the proposed plan before applying it. Keep both fields on every exported plan.
 
@@ -199,6 +201,28 @@ tasks:
 Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
 
 ## Release roadmap
+
+### Inspect remaining tasks
+
+In **Portfolio**, select **First sign-in** and **Profile ready** on the demo roadmap.
+Choose **2 left** to see the two tasks behind the combined percentage.
+The inbox check is waiting and the profile test is active. Open either row
+to inspect the issue’s **Tasks** tab. The issue can also contain tasks
+outside the selection.
+
+![Two remaining tasks in the selected milestones](images/web-remaining.png)
+
+```sh
+dailies milestones show --demo --release access --release profile --remaining
+```
+
+Use `--page 2` for the next 20 tasks. Add `--json` to read
+`roadmap.remaining_page` with its count, current page, total pages and items.
+Each row includes a milestone, issue key, local task number, name and status.
+Completing tasks can shorten the list. Recheck the first page if work changes
+while you read. Review any missing or changed milestones before relying on
+the count. Use `--delivery` separately for issue stages.
+
 
 Open **Portfolio**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
 

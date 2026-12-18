@@ -4,6 +4,174 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev74 · Preview
+
+**Keep milestone drafts through routine updates** · 2026-12-17
+
+### Milestone review
+
+Routine note check-ins stay on the timeline without invalidating a milestone proposal. New context, task changes and newer drafts still require review.
+
+`dailies milestones diff Portal --json`
+
+[Change the plan safely](milestones.md#change-the-plan-safely) · [#515](https://github.com/troylar/dailies/issues/515)
+
+## 0.5.1.dev73 · Preview
+
+**See when a Copilot command fails** · 2026-12-17
+
+### Copilot shell activity
+
+A completed Copilot tool call can contain a failed shell command. Dailies now recognizes the command’s exit status without saving the output.
+
+`dailies activity APP-42 --json`
+
+[Read Copilot activity](assistants.md#read-copilot-shell-activity) · [#512](https://github.com/troylar/dailies/issues/512)
+
+## 0.5.1.dev72 · Preview
+
+**Start work with the right issue** · 2026-12-17
+
+### Branch at task start
+
+Start a task and link its dedicated Git branch in one command. If another issue owns the branch, the timer stays off.
+
+`dailies start --help`
+
+[Link a task at start](assistants.md#start-on-a-dedicated-branch) · [#510](https://github.com/troylar/dailies/issues/510)
+
+## 0.5.1.dev71 · Preview
+
+**Know when the next shift can start** · 2026-12-17
+
+### Handoff wait
+
+Wait for an exact publisher position across synced folders. A gap, late match or conflicting update keeps automation from proceeding.
+
+`dailies team-receive --help`
+
+[Wait for a handoff](team-dashboard.md#wait-for-a-specific-handoff) · [#508](https://github.com/troylar/dailies/issues/508)
+
+## 0.5.1.dev70 · Preview
+
+**Keep a dispute visible after recovery** · 2026-12-17
+
+### Receiver recovery
+
+Check sent and received progress together before restoring. Detect a backup from before a missing batch, a disputed update or a newer plan.
+
+`dailies grant-checkpoint --help`
+
+[Verify received work](recovery.md#verify-received-work) · [#506](https://github.com/troylar/dailies/issues/506)
+
+## 0.5.1.dev69 · Preview
+
+**Catch missing sends before restoring** · 2026-12-17
+
+### Publisher queue
+
+Include the encrypted outbox in your recovery checkpoint. Detect a backup with missing or changed batches even when permissions stayed the same.
+
+`dailies grant-checkpoint --help`
+
+[Verify the outbox](recovery.md#verify-the-encrypted-publisher-queue) · [#504](https://github.com/troylar/dailies/issues/504)
+
+## 0.5.1.dev68 · Preview
+
+**Recover work after a device loss** · 2026-12-17
+
+### Publisher recovery
+
+Recover an older publisher backup with missing key blocks and suspended grants. Verify the latest independent checkpoint and keep sharing paused while you check the queue.
+
+`dailies restore --help`
+
+[Restore restrictions](recovery.md#restore-missing-publisher-restrictions) · [#502](https://github.com/troylar/dailies/issues/502)
+
+## 0.5.1.dev67 · Preview
+
+**Stop sending to a lost device** · 2026-12-17
+
+### Recipient block
+
+Block a verified recipient key on each local publisher, even with the folder offline. Existing shared copies remain accessible to anyone who still has the key.
+
+`dailies team-grant block-recipient --help`
+
+[Block a lost key](team-dashboard.md#block-a-lost-recipient-key) · [#500](https://github.com/troylar/dailies/issues/500)
+
+## 0.5.1.dev66 · Preview
+
+**See what’s left across milestones** · 2026-12-17
+
+### Remaining tasks
+
+Select milestones in Portfolio and open the remaining count to see each unfinished task and its issue. The CLI lists the same tasks in plan order.
+
+`dailies milestones show --demo --release profile --remaining`
+
+[Inspect remaining tasks](milestones.md#inspect-remaining-tasks) · [#498](https://github.com/troylar/dailies/issues/498)
+
+## 0.5.1.dev65 · Preview
+
+**Keep old backups from restoring access** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill rejects a revoked sender after an older database is restored. It requires a separate current recovery record. Team file receipt stays disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev64 · Preview
+
+**Check who can send a file** · 2026-12-17
+
+### Sender permissions
+
+The offline rehearsal checks signed permissions and rejects delayed files after a sender loses access. Team file receipt remains disabled.
+
+`dailies attach --help`
+
+[Check sender permissions](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev63 · Preview
+
+**Test file isolation before team use** · 2026-12-17
+
+### File quarantine
+
+Native tests now stage synthetic revisions in a separate encrypted holding area and verify recovery after interruption. Team file receipt stays disabled.
+
+`dailies attach --help`
+
+[Check isolation limits](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev62 · Preview
+
+**Stop a grant before the first update** · 2026-12-17
+
+### Prepared grants
+
+If a device goes missing before delivery, review and suspend its prepared grant on the offline publisher.
+
+`dailies team-suspend --help`
+
+[Suspend before sending](team-dashboard.md#before-the-first-send) · [#493](https://github.com/troylar/dailies/issues/493)
+
+## 0.5.1.dev61 · Preview
+
+**Review hook trust after setup** · 2026-12-17
+
+### Hook setup
+
+Setup now distinguishes configured files from runtime trust. Open /hooks in Codex CLI to review the Dailies commands.
+
+`dailies integrate --user --check`
+
+[Verify hook trust](assistants.md#verify-hook-trust) · [#491](https://github.com/troylar/dailies/issues/491)
+
 ## 0.5.1.dev60 · Preview
 
 **Find streams affected by a lost device** · 2026-12-17

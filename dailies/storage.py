@@ -24,21 +24,28 @@ from . import (
 )
 from .observations import Observations
 from .reports import overview
-from .tracker import IDLE, Error, Feature, historical, is_routine, require
+from .tracker import (
+    DESCRIPTION_PREFIX,
+    IDLE,
+    Error,
+    Feature,
+    historical,
+    is_description,
+    is_routine,
+    require,
+)
 
 SCHEMA_VERSION = 6
 
 
-PREFIX = "Issue context · "
+PREFIX = DESCRIPTION_PREFIX
 
 
 def description(feature):
     """Read only dedicated revisions and explicitly marked legacy issue notes."""
     for event in reversed(feature.events):
-        if event["kind"] != "note" or event.get("id") is not None:
-            continue
-        text = event["detail"]
-        if event.get("context") or text.startswith(PREFIX):
+        if is_description(event):
+            text = event["detail"]
             return "" if event.get("withdrawn") or event.get("cleared") else text.removeprefix(PREFIX)
     return ""
 
@@ -314,7 +321,8 @@ class Store:
                 )
             if (expected := data.pop("expected_events", None)) is not None:
                 require(expected == len(feature.events), "Issue changed. Refresh and try again.")
-            if action == "link" and (candidates := data.pop("branch_candidates", None)):
+            new_branch = None
+            if action in ("link", "start") and (candidates := data.pop("branch_candidates", None)):
                 from .live_tools import MATCH
 
                 # Match and append under the same writer lock, including alternate URL spellings.
@@ -323,7 +331,10 @@ class Store:
                     require(
                         owners == [(key,)], "Branch already linked to another issue. Check the assignment."
                     )
-                    return []
+                    if action == "link":
+                        return []
+                elif action == "start":
+                    new_branch = candidates[0]
             if action == "correct":
                 require(type(expected) is int, "Supply the current issue revision.")
             t = self.clock() if now is None else now
@@ -465,7 +476,13 @@ class Store:
                 )
                 changes[0].update(planning=True, detail="Roadmap updated")
             else:
-                changes = feature.change(action, t, actor, **data)
+                # Stage both events in memory. A rejected start cannot persist a partial link.
+                changes = []
+                if new_branch:
+                    changes = feature.change(
+                        "link", t, actor, data.get("user", ""), refs=[new_branch], category="branch"
+                    )
+                changes += feature.change(action, t, actor, **data)
             if action == "result" and changes[0]["kind"] == "note":
                 action = "note"
             if action == "note":

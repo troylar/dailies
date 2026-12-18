@@ -13,6 +13,202 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev74",
+        date="2026-12-17",
+        status="Preview",
+        title="Keep milestone drafts through routine updates",
+        issues={"Milestone review": 515},
+        changes=[
+            (
+                "Milestone review",
+                "Routine note check-ins stay on the timeline without invalidating a milestone proposal. New context, task changes and newer drafts still require review.",
+                "dailies milestones diff Portal --json",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev73",
+        date="2026-12-17",
+        status="Preview",
+        title="See when a Copilot command fails",
+        issues={"Copilot shell activity": 512},
+        changes=[
+            (
+                "Copilot shell activity",
+                "A completed Copilot tool call can contain a failed shell command. Dailies now recognizes the command’s exit status without saving the output.",
+                "dailies activity APP-42 --json",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev72",
+        date="2026-12-17",
+        status="Preview",
+        title="Start work with the right issue",
+        issues={"Branch at task start": 510},
+        changes=[
+            (
+                "Branch at task start",
+                "Start a task and link its dedicated Git branch in one command. If another issue owns the branch, the timer stays off.",
+                "dailies start --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev71",
+        date="2026-12-17",
+        status="Preview",
+        title="Know when the next shift can start",
+        issues={"Handoff wait": 508},
+        changes=[
+            (
+                "Handoff wait",
+                "Wait for an exact publisher position across synced folders. A gap, late match or conflicting update keeps automation from proceeding.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev70",
+        date="2026-12-17",
+        status="Preview",
+        title="Keep a dispute visible after recovery",
+        issues={"Receiver recovery": 506},
+        changes=[
+            (
+                "Receiver recovery",
+                "Check sent and received progress together before restoring. Detect a backup from before a missing batch, a disputed update or a newer plan.",
+                "dailies grant-checkpoint --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev69",
+        date="2026-12-17",
+        status="Preview",
+        title="Catch missing sends before restoring",
+        issues={"Publisher queue": 504},
+        changes=[
+            (
+                "Publisher queue",
+                "Include the encrypted outbox in your recovery checkpoint. Detect a backup with missing or changed batches even when permissions stayed the same.",
+                "dailies grant-checkpoint --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev68",
+        date="2026-12-17",
+        status="Preview",
+        title="Recover work after a device loss",
+        issues={"Publisher recovery": 502},
+        changes=[
+            (
+                "Publisher recovery",
+                "Recover an older publisher backup with missing key blocks and suspended grants. Verify the latest independent checkpoint and keep sharing paused while you check the queue.",
+                "dailies restore --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev67",
+        date="2026-12-17",
+        status="Preview",
+        title="Stop sending to a lost device",
+        issues={"Recipient block": 500},
+        changes=[
+            (
+                "Recipient block",
+                "Block a verified recipient key on each local publisher, even with the folder offline. Existing shared copies remain accessible to anyone who still has the key.",
+                "dailies team-grant block-recipient --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev66",
+        date="2026-12-17",
+        status="Preview",
+        title="See what’s left across milestones",
+        issues={"Remaining tasks": 498},
+        changes=[
+            (
+                "Remaining tasks",
+                "Select milestones in Portfolio and open the remaining count to see each unfinished task and its issue. The CLI lists the same tasks in plan order.",
+                "dailies milestones show --demo --release profile --remaining",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev65",
+        date="2026-12-17",
+        status="Preview",
+        title="Keep old backups from restoring access",
+        issues={"Quarantine recovery": 195},
+        changes=[
+            (
+                "Quarantine recovery",
+                "The offline drill rejects a revoked sender after an older database is restored. It requires a separate current recovery record. Team file receipt stays disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev64",
+        date="2026-12-17",
+        status="Preview",
+        title="Check who can send a file",
+        issues={"Sender permissions": 195},
+        changes=[
+            (
+                "Sender permissions",
+                "The offline rehearsal checks signed permissions and rejects delayed files after a sender loses access. Team file receipt remains disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev63",
+        date="2026-12-17",
+        status="Preview",
+        title="Test file isolation before team use",
+        issues={"File quarantine": 195},
+        changes=[
+            (
+                "File quarantine",
+                "Native tests now stage synthetic revisions in a separate encrypted holding area and verify recovery after interruption. Team file receipt stays disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev62",
+        date="2026-12-17",
+        status="Preview",
+        title="Stop a grant before the first update",
+        issues={"Prepared grants": 493},
+        changes=[
+            (
+                "Prepared grants",
+                "If a device goes missing before delivery, review and suspend its prepared grant on the offline publisher.",
+                "dailies team-suspend --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev61",
+        date="2026-12-17",
+        status="Preview",
+        title="Review hook trust after setup",
+        issues={"Hook setup": 491},
+        changes=[
+            (
+                "Hook setup",
+                "Setup now distinguishes configured files from runtime trust. Open /hooks in Codex CLI to review the Dailies commands.",
+                "dailies integrate --user --check",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev60",
         date="2026-12-17",
         status="Preview",

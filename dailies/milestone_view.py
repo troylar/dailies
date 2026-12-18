@@ -98,6 +98,12 @@ def release_summary(report: dict, releases: list[str], as_json: bool, **options)
         )
     else:
         print("No issues in current scope")
+    if tasks := summary.get("remaining_page"):
+        print(f"Remaining tasks · {tasks['count']} left · Page {tasks['page']} of {tasks['pages']}")
+        for item in tasks["items"]:
+            print(
+                f"  {item['milestone_name']} · {item['key']} #{item['task']} · {item['status']} · {item['name']}"
+            )
     if section := summary.get("delivery_page"):
         label = {"unknown": "No stages", "pending": "Pending", "delivered": "Delivered"}[section["filter"]]
         print(f"{label} · {section['count']} issues · Page {section['page']} of {section['pages']}")

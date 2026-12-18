@@ -196,13 +196,39 @@ Before replacing a shared file, Dailies saves a private, byte-for-byte backup al
 | [Codex](https://developers.openai.com/codex/hooks/) | `.codex/hooks.json` | Same relative path | PreToolUse and PostToolUse |
 | [OpenCode](https://opencode.ai/docs/build/plugins/server/) | `.opencode/plugins/dailies/index.ts` | `.config/opencode/plugins/dailies/index.ts` | Server plugin with V2 tool hooks and a V1 object entry point |
 
+### Verify hook trust
+
+`configured` means the expected entries are present. A successful `--check` verifies files only. The client may still skip hooks.
+
+In [Codex CLI](https://developers.openai.com/codex/hooks/), open `/hooks`. Compare the source, matcher and commands for **PreToolUse** and **PostToolUse** with `dailies integrate codex --print`. Review each definition before deciding whether to trust it. Changed definitions can require a fresh review. Leave unexpected commands disabled. After setup, check **Agent activity** for a new event from a harmless local command in a practice project.
+
 Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
 
 ### Connect a feature branch
 
 If **Agent activity** shows calls but the issue is empty, check whether the
-issue has a branch link. From the checkout dedicated to that issue, confirm
-the repository and issue, then run
+issue has a branch link.
+
+#### Start on a dedicated branch
+
+When the issue, repository and dedicated branch are confirmed, start the task
+from that checkout. For example, to start task 1 of APP-42, run
+
+```sh
+dailies start APP-42 1 --current-branch
+dailies activity APP-42 --json
+```
+
+Dailies reads the current checkout at invocation. Keep the checkout on that
+branch while the command runs. The link and start are saved together. JSON
+returns the usual start event. A previously linked branch on this issue is
+reused. A rejected start or conflicting owner leaves both unchanged. Check
+the issue and checkout before retrying. For a planning session without a
+dedicated branch, use plain `dailies start APP-42 1`.
+
+#### Link a task already in progress
+
+From the confirmed checkout, link the issue without restarting the timer.
 
 ```sh
 dailies link APP-42 --current-branch
@@ -249,6 +275,19 @@ calls can appear in recent history with timing marked stale.
 An assistant must report a session identifier. With a call identifier, Dailies can time parallel invocations independently. For clients that omit call identifiers, it times sequential callbacks and marks overlapping calls as timing unavailable. A finished tool call is a timing observation. Test results and delivery commands record reported outcomes. A local checkout match confirms revisions and cleanliness only. Bind a Preflight receipt to a tracked PR with `--pr` when available and verify CI independently.
 
 Raw tool commands, outputs, filesystem paths and vendor session identifiers stay out of the activity store. Dailies retains candidate repository branch links for attribution. It uses the local checkout and the existing local tracker. No database is created by a callback. After a direct GitHub CLI PR change on a GitHub checkout, Dailies uses the authenticated GitHub CLI to verify the unique same-repository PR on that branch in the background. The feed shows verified PR state and can use an existing PR link for attribution. Cross-repository or ambiguous PRs require separate evidence.
+
+#### Read Copilot shell activity
+
+Copilot CLI can report a successful Bash tool call when the command itself
+exits with a nonzero status. If no structured exit is available, Dailies checks
+the final line of the Copilot result for a completion marker such as
+`<shellId: 1 completed with exit code 1>`. Exit codes 1 through 255 there
+mark the call **Failed**. Earlier lines are ignored. Dailies discards the
+output. Existing observations are unchanged.
+
+This hint comes from text and can be misleading. **Finished** means the tool
+returned without a recognized failure. Always verify the test runner’s result
+before recording a verdict. Activity alone cannot pass or fail a gate.
 
 ### Follow a run
 

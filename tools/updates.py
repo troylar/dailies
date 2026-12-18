@@ -15,6 +15,23 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Milestone review": ("Change the plan safely", "milestones.md#change-the-plan-safely"),
+        "Copilot shell activity": ("Read Copilot activity", "assistants.md#read-copilot-shell-activity"),
+        "Branch at task start": ("Link a task at start", "assistants.md#start-on-a-dedicated-branch"),
+        "Handoff wait": ("Wait for a handoff", "team-dashboard.md#wait-for-a-specific-handoff"),
+        "Receiver recovery": ("Verify received work", "recovery.md#verify-received-work"),
+        "Publisher queue": ("Verify the outbox", "recovery.md#verify-the-encrypted-publisher-queue"),
+        "Publisher recovery": (
+            "Restore restrictions",
+            "recovery.md#restore-missing-publisher-restrictions",
+        ),
+        "Recipient block": ("Block a lost key", "team-dashboard.md#block-a-lost-recipient-key"),
+        "Remaining tasks": ("Inspect remaining tasks", "milestones.md#inspect-remaining-tasks"),
+        "Quarantine recovery": ("Restore a holding database", "pilot.md#team-file-isolation"),
+        "Sender permissions": ("Check sender permissions", "pilot.md#team-file-isolation"),
+        "File quarantine": ("Check isolation limits", "pilot.md#team-file-isolation"),
+        "Prepared grants": ("Suspend before sending", "team-dashboard.md#before-the-first-send"),
+        "Hook setup": ("Verify hook trust", "assistants.md#verify-hook-trust"),
         "Grant inventory": ("Find affected streams", "team-dashboard.md#find-affected-streams"),
         "Sync gaps": ("Find missing updates", "team-dashboard.md#read-the-scan-result"),
         "Release issues": ("Check issue delivery", "milestones.md#check-issue-delivery"),

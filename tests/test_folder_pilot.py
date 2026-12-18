@@ -87,7 +87,9 @@ class FolderPilot(unittest.TestCase):
             self.assertFalse((reader / "publisher.key").exists())
             unchanged = progress.verify(reader, workspace, inbox, invoke, sys.platform, plans=True)
             progress.verify_plan(reader, workspace, inbox, invoke, sys.platform, unchanged)
-            checkpoint = json.loads(invoke(workspace, "grant-checkpoint", "--json"))["checkpoint"]
+            checkpoint = json.loads(invoke(workspace, "grant-checkpoint", "--include-streams", "--json"))[
+                "checkpoint"
+            ]
             backup = reader / "latest.backup.vault"
             identity = json.loads(invoke(workspace, "backup", str(backup), "--json"))["backup_id"]
 
@@ -121,7 +123,8 @@ class FolderPilot(unittest.TestCase):
         with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
             self.assertEqual(json.loads(invoke(fresh, *restore))["backup_id"], identity)
             self.assertEqual(
-                json.loads(invoke(fresh, "grant-checkpoint", "--json"))["checkpoint"], checkpoint
+                json.loads(invoke(fresh, "grant-checkpoint", "--include-streams", "--json"))["checkpoint"],
+                checkpoint,
             )
             self.assertEqual(
                 json.loads(invoke(fresh, "show", "APP-1", "--json"))["title"], "Receiver owns this"
@@ -168,6 +171,8 @@ class FolderPilot(unittest.TestCase):
                 "--folder",
                 incoming,
             ]
+            streams = ["grant-checkpoint", "--include-streams"]
+            incomplete = lost / "incomplete.backup.vault"
             for number, expected in ((3, [[1, 2]]), (1, [[2, 2]]), (2, [])):
                 shutil.copyfile(
                     sender / "vector" / f"batch-{number}.json", incoming / f"progress-{number}.json"
@@ -177,10 +182,39 @@ class FolderPilot(unittest.TestCase):
                     self.assertEqual(receipt["status"], "gap")
                     self.assertEqual(receipt["missing_ranges"], expected)
                     self.assertFalse(receipt["rescan_first"])
+                    if number == 1:
+                        self.assertEqual(receipt["cursor"], 1)
+                        gap_checkpoint = read(original, *streams)["checkpoint"]
+                        incomplete_id = read(original, "backup", incomplete)["backup_id"]
                 else:
                     self.assertEqual((receipt["status"], receipt["cursor"]), ("current", 3))
                     self.assertNotIn("missing_ranges", receipt)
-            checkpoint = read(original, "grant-checkpoint")["checkpoint"]
+            # The grant is still current even though the older copy lacks batch 2.
+            grants = read(original, "grant-checkpoint")["checkpoint"]
+            identity = ["--backup-id", incomplete_id, "--grant-checkpoint"]
+            control = read(incomplete, "storage-check", *identity, grants)
+            self.assertTrue(control["backup_id_matches"] and control["grant_checkpoint_matches"])
+            checkpoint = read(original, *streams)["checkpoint"]
+            self.assertNotEqual(gap_checkpoint, checkpoint)
+            with self.assertRaises(subprocess.CalledProcessError) as stale:
+                read(incomplete, "storage-check", *identity, checkpoint)
+            self.assertFalse(stale.exception.stdout)
+            self.assertIn("independent grant checkpoint", stale.exception.stderr)
+            rejected = replacement / "incomplete.vault"
+            with self.assertRaises(subprocess.CalledProcessError) as stale:
+                read(rejected, "restore", incomplete, *identity, checkpoint)
+            self.assertFalse(stale.exception.stdout)
+            self.assertIn("Encrypted copy failed", stale.exception.stderr)
+            # Failed validation may leave private staging files, never a usable workspace.
+            self.assertFalse(list(rejected.glob("*.cipher")))
+            with self.assertRaises(subprocess.CalledProcessError) as locked:
+                read(rejected, "show", "APP-1")
+            self.assertFalse(locked.exception.stdout)
+            self.assertIn("locked", locked.exception.stderr)
+            # Positive control only. Never fall back to an older checkpoint in recovery.
+            baseline = lost / "gap-control.vault"
+            read(baseline, "restore", incomplete, *identity, gap_checkpoint)
+            self.assertEqual(read(baseline, *streams)["checkpoint"], gap_checkpoint)
             archive = lost / "snapshot.backup.vault"
             backup = read(original, "backup", archive)["backup_id"]
             copy = replacement / "snapshot.backup.vault"
@@ -202,6 +236,8 @@ class FolderPilot(unittest.TestCase):
             self.assertEqual(
                 [(row["stream"], row["state"]) for row in active["items"]], [(prior["stream"], "enabled")]
             )
+            before_loss = sender / "before-loss.db"
+            read(db, "backup", before_loss)
             suspend = ["team-suspend", "--previous", old_grant, "--grant", disabled]
             token = read(db, *suspend)["confirmation"]
             self.assertTrue(read(db, *suspend, "--confirm", token)["changed"])
@@ -225,10 +261,33 @@ class FolderPilot(unittest.TestCase):
                     read(db, *stale, *args)
                 self.assertIn("Stale", error.exception.stderr)
                 self.assertFalse(error.exception.stdout)
+            deny = ["team-grant", "block-recipient", "--recipient-id", prior["recipient"]]
+            confirmation = read(db, *deny)["confirmation"]
+            self.assertTrue(read(db, *deny, "--confirm", confirmation)["changed"])
+            self.assertTrue(read(db, *inventory, "--grant", disabled)["recipient_blocked"])
+            records = sender / "blocks.txt"
+            pin = read(db, "grant-checkpoint", "--include-outbox", "--save-blocks", records)["checkpoint"]
+            recovered = sender / "recovered.db"
+            repair = ["restore", before_loss, "--grant-checkpoint", pin, "--disabled-grant", disabled]
+            with self.assertRaises(subprocess.CalledProcessError):
+                read(recovered, *repair)
+            self.assertFalse(recovered.exists())
+            read(recovered, *repair, "--recipient-blocks", records)
+            self.assertTrue(read(recovered, "sharing", "status")["pauses"])
+            decisions = read(recovered, *inventory, "--grant", disabled)
+            self.assertTrue(decisions["recipient_blocked"])
+            self.assertEqual(decisions["items"], read(db, *inventory, "--grant", disabled)["items"])
+            later = sender / "later.yaml"
+            later.write_text(yaml.safe_dump(dict(prior, epoch=prior["epoch"] + 2)), encoding="utf-8")
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                read(db, "team-send", "--grant", later, *stale[3:], "--issue", "APP-1")
+            self.assertIn("key blocked", error.exception.stderr)
+            self.assertFalse(error.exception.stdout)
             self.assertEqual(list(out.iterdir()), [])
 
         with patch.object(vault, "backend", return_value=MemoryProvider(archives)):
             read(restored, "restore", copy, "--backup-id", backup, "--grant-checkpoint", checkpoint)
+            self.assertEqual(read(restored, *streams)["checkpoint"], checkpoint)
             self.assertFalse(new_key.exists())
             public = read(restored, "team-keygen", new_key)["public_key"]
             with patch.object(vault, "backend", return_value=publisher):
@@ -272,7 +331,7 @@ class FolderPilot(unittest.TestCase):
                 )
                 with self.assertRaises(subprocess.CalledProcessError) as replay:
                     read(db, *stale, "--replay", "1")
-                self.assertIn("Stale", replay.exception.stderr)
+                self.assertIn("key blocked", replay.exception.stderr)
                 self.assertFalse(replay.exception.stdout)
                 self.assertEqual(list(out.iterdir()), [Path(sent["file"])])
             inbox = replacement / "inbox"
@@ -288,7 +347,8 @@ class FolderPilot(unittest.TestCase):
             self.assertEqual((counts["done"], counts["total"]), (1, 2))
             self.assertEqual(read(restored, "show", "APP-1")["title"], "Receiver owns this")
             self.assertEqual(read(restored, "sharing", "status")["publication"], "disabled")
-            self.assertNotEqual(read(restored, "grant-checkpoint")["checkpoint"], checkpoint)
+            self.assertNotEqual(read(restored, "grant-checkpoint")["checkpoint"], grants)
+            self.assertNotEqual(read(restored, *streams)["checkpoint"], checkpoint)
 
         # Inspect both synthetic envelopes independently. Neither device receives the other's key.
         for path, authority, excluded in (

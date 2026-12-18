@@ -120,8 +120,13 @@ class NativeHooks(unittest.TestCase):
         self.assertEqual(claude.read_text(), "{}")
         claude.unlink()
         self.assertEqual(generate("--install").count(" installed  "), 5)
-        self.assertEqual(generate("--check").count("ready"), 5)
-        self.assertEqual(generate("--install").count("ready"), 5)
+        report = generate("--check")
+        self.assertEqual(report.count("configured"), 5)
+        self.assertIn("Client trust and hook execution are unverified", report)
+        self.assertIn("/hooks", report)
+        self.assertNotIn("open /hooks", generate("claude", "--check"))
+        self.assertIn("PreToolUse", json.loads(generate("codex", "--print"))["hooks"])
+        self.assertEqual(generate("--install").count("configured"), 5)
         kiro = self.path / integrations.PROJECT["kiro"]
         config = json.loads(kiro.read_text())
         self.assertEqual(config["version"], "v1")
@@ -166,8 +171,8 @@ class NativeHooks(unittest.TestCase):
                 self.assertEqual(merged["hooks"][event], original["hooks"].get(event, []) + groups)
             self.assertEqual(merged["model"], "custom")
             self.assertEqual(merged["hooks"]["Stop"], original["hooks"]["Stop"])
-            self.assertEqual(setup("--check").count("ready"), 5)
-            self.assertEqual(setup("--install", "--merge").count("ready"), 5)
+            self.assertEqual(setup("--check").count("configured"), 5)
+            self.assertEqual(setup("--install", "--merge").count("configured"), 5)
             (backup,) = dest.parent.glob("*.bak")
             self.assertEqual(backup.read_bytes(), raw)
             self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
@@ -316,6 +321,94 @@ class NativeHooks(unittest.TestCase):
             return web.view(self.db, "view=activity&hours=4", None, False, activity=self.cache)[2][
                 "activity"
             ]
+
+    def test_start_on_dedicated_branch(self):
+        def git(*args):
+            subprocess.run(["git", *args], capture_output=True, check=True)
+
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            chdir(self.path),
+            patch("dailies.storage.time.time", return_value=self.now),
+            patch("dailies.web.time.time", return_value=self.now),
+        ):
+            for key in ("UI-126", "UI-127"):
+                if key == "UI-127":
+                    self.cmd("plan", key, "Next", "--project", "Portal")
+                self.cmd("add", key, "Check")
+            args = ("--current-branch", "--json")
+
+            def start(key="UI-126", task="1"):
+                return json.loads(self.cmd("start", key, task, *args))
+
+            original = self.store.read("UI-126").events
+            with self.assertRaisesRegex(Error, "dedicated"):
+                start()
+            git("init", "--initial-branch=main")
+            git("remote", "add", "origin", "https://github.com/sample/demo.git")
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            with self.assertRaisesRegex(Error, "dedicated"):
+                start()
+            git("symbolic-ref", "HEAD", "refs/heads/demo/one")
+            body = dict(tool_name="bash", session_id="same", tool_use_id="first", cwd=str(self.path))
+            self.send("before", body, "claude")
+            self.assertIsNone(self.view()["live"][0]["issue"])
+            with self.assertRaises(Error):
+                start(task="99")
+            with patch.dict(os.environ, DAILIES_SESSION="kiro-bad", DAILIES_FEATURE="UI-126"):
+                with self.assertRaisesRegex(Error, "session"):
+                    start()
+            self.assertEqual(self.store.read("UI-126").events, original)
+            self.assertEqual(start()["kind"], "start")
+            events = self.store.read("UI-126").events
+            self.assertEqual([e["kind"] for e in events[-2:]], ["link", "start"])
+            self.assertEqual(
+                events[-2]["attachment"]["url"], "https://github.com/sample/demo/tree/demo/one"
+            )
+            self.assertEqual(self.view()["live"][0]["issue"], "UI-126")
+            self.assertEqual(len(json.loads(self.cmd("activity", "UI-126", "--json"))["live"]), 1)
+            with self.assertRaisesRegex(Error, "another issue"):
+                start("UI-127")
+            self.assertEqual(len(self.store.read("UI-127").events), 2)
+            self.cmd("pause", "UI-126", "1")
+            start()
+            self.assertEqual(len(self.store.read("UI-126").events), len(events) + 2)
+            git("symbolic-ref", "HEAD", "refs/heads/demo/two")
+            with self.assertRaisesRegex(Error, "Already running"):
+                start()
+            start("UI-127")
+            self.send("before", dict(body, tool_use_id="second"), "claude")
+            self.assertEqual([r["issue"] for r in self.view()["live"]], ["UI-127", "UI-126"])
+
+    def test_competing_branch_starts(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.store.write("UI-127", "plan", "Sam", title="Next")
+        keys = ["UI-126", "UI-127"]
+        for key in keys:
+            self.store.write(key, "add", "Sam", name="Check")
+        barrier = threading.Barrier(2)
+
+        def claim(key):
+            store = Store(self.db)
+            with closing(store.db):
+                barrier.wait(timeout=10)
+                try:
+                    store.write(
+                        key,
+                        "start",
+                        "Sam",
+                        id=1,
+                        branch_candidates=["https://github.com/sample/demo/tree/claim"],
+                    )
+                except Error as error:
+                    self.assertIn("another issue", str(error))
+                    return 0
+                return 1
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(claim, keys)), 1)
+        self.assertEqual(sorted(len(self.store.read(k).events) for k in keys), [2, 4])
 
     def test_dedicated_branch_link(self):
         def git(*args):
@@ -786,6 +879,83 @@ class NativeHooks(unittest.TestCase):
         rows = json.loads(self.cmd("activity", "UI-126", "--json"))["observations"]
         self.assertEqual([r["outcome"] for r in rows], ["stopped", "stopped", "finished"])
         self.assertEqual((rows[-1]["name"], rows[-1]["seconds"]), ("Build", 3))
+
+    def test_copilot_exit_hint_in_session(self):
+        self.session("copilot-test")
+        trailer = "<shellId: 1 completed with exit code 1>"
+
+        def body(text, **fields):
+            return dict(resultType="success", textResultForLlm=text, **fields)
+
+        cases = [
+            (body("private-test-output\n" + trailer), "failed"),
+            (body(trailer.replace("code 1", "code 0")), "finished"),
+            (body("x" * 4096 + "\r\n" + trailer.replace("code 1", "code 127")), "failed"),
+            (body(trailer + "\n<shellId: 2 completed with exit code 0>"), "finished"),
+            (body("prefix" + trailer), "finished"),
+            (body("x" * 128 + trailer), "finished"),
+            (body(trailer + "more"), "finished"),
+            (body(trailer.replace("code 1", "code 99999999999999")), "finished"),
+            (body(trailer, exitCode=0), "finished"),
+            (body(trailer, exit_code=None, exitCode=0), "finished"),
+            (body(trailer.replace("code 1", "code 255")), "failed"),
+            (body(trailer.replace("code 1", "code 256")), "finished"),
+            (body(None), "finished"),
+            (body("unknown", exit_code=2), "failed"),
+            (dict(resultType="error", textResultForLlm=""), "failed"),
+        ]
+        for i, (result, expected) in enumerate(cases):
+            with self.subTest(i=i):
+                payload = dict(
+                    toolName="bash", toolArgs=dict(command="private-test-command"), toolCallId=str(i)
+                )
+                self.send("before", payload)
+                self.now += 1
+                self.send("after", dict(payload, toolResult=result))
+                self.send("after", dict(payload, toolResult=result))
+                row = self.view()["lanes"][0]["attempts"][-1]
+                self.assertEqual(row["outcome"], expected)
+        events = self.store.read("UI-126").events
+        self.assertEqual(sum(bool(e.get("native")) for e in events), 2 * len(cases))
+        self.assertNotIn("private-test", json.dumps(events))
+        self.assertNotIn("shellId", json.dumps(events))
+
+    def test_copilot_exit_hint_is_scoped(self):
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("dailies.web.time.time", return_value=self.now),
+            patch("dailies.storage.time.time", return_value=self.now),
+        ):
+            self.cmd("link", "UI-126", "https://github.com/sample/demo/tree/demo", "--kind", "branch")
+            with patch(
+                "dailies.live_tools.branch_refs", return_value=["https://github.com/sample/demo/tree/demo"]
+            ):
+                for i, (provider, tool) in enumerate(
+                    [("copilot", "bash"), ("copilot", "edit"), ("claude", "bash")]
+                ):
+                    entry = dict(
+                        toolName=tool,
+                        sessionId="local",
+                        toolCallId=str(i),
+                        toolArgs=dict(command="printf test"),
+                    )
+                    self.send("before", entry, provider)
+                    self.now += 1
+                    self.send(
+                        "after",
+                        dict(
+                            entry,
+                            toolResult=dict(
+                                resultType="success",
+                                textResultForLlm="\n<shellId: 2 completed with exit code 1>",
+                            ),
+                        ),
+                        provider,
+                    )
+            rows = json.loads(self.cmd("activity", "UI-126", "--json"))["live"]
+            self.assertEqual([r["outcome"] for r in rows], ["finished", "finished", "failed"])
+            self.assertEqual(rows, self.view()["live"])
+            self.assertNotIn("shellId", json.dumps(rows))
 
     def test_lifecycle(self):
         for provider, tool in [

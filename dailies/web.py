@@ -507,12 +507,16 @@ def view(
                         key,
                         lambda leaves: web_overview.milestone_tasks(store, leaves, key, task_page, now),
                     )
+                remaining = "releaseRemaining" in params
                 require(
-                    "releasePage" not in params or "releaseDelivery" in params,
-                    "Choose delivery before paging.",
+                    not remaining or params["releaseRemaining"] == "1", "Invalid remaining task filter."
+                )
+                inspecting = remaining or "releaseDelivery" in params
+                require(
+                    "releasePage" not in params or inspecting, "Choose tasks or delivery before paging."
                 )
                 require(
-                    "releaseDelivery" not in params or (project and params.get("release")),
+                    not inspecting or (project and params.get("release")),
                     "Choose a project and release.",
                 )
                 data["overview"] = web_overview.portfolio_data(
@@ -523,6 +527,7 @@ def view(
                     task_scope,
                     revisions=revisions,
                     releases=parse_qs(query).get("release", []),
+                    remaining=remaining,
                     delivery_filter=params.get("releaseDelivery"),
                     delivery_page=int(params.get("releasePage", 1)),
                 )

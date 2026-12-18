@@ -9,7 +9,18 @@ from pathlib import Path
 
 import yaml
 
-from . import kits, policy, rollouts, sharing, team, team_batches, team_checkpoints, team_crypto, vault
+from . import (
+    kits,
+    policy,
+    rollouts,
+    sharing,
+    team,
+    team_batches,
+    team_blocks,
+    team_checkpoints,
+    team_crypto,
+    vault,
+)
 from .storage import Store
 from .tracker import Error, require
 
@@ -82,6 +93,7 @@ def prepare(
         with db:
             db.execute("BEGIN")
             generation, source = _publisher(store, project)
+            team_blocks.permit(db, next(iter(audience)))
         grant = dict(
             format=team_batches.FORMAT,
             exchange=exchange,
@@ -115,6 +127,7 @@ def prepare(
             require(
                 _publisher(store, project, generation)[1] == source, "Publisher changed. Prepare again."
             )
+            team_blocks.permit(db, grant["recipient"])
             require(expiration > time.time(), EXPIRED)
 
         try:

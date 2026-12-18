@@ -2,7 +2,7 @@
 
 Use these 112 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev60 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev74 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -219,7 +219,7 @@ See [project milestones](milestones.md) for a working YAML example.
 Show approved milestones, task IDs and unassigned work.
 
 ```text
-dailies milestones show [-h] [--demo] [--html FILE] [--delivery {unknown,pending,delivered}] [--page PAGE] [--release ID | --milestone ID] [--json] [PROJECT]
+dailies milestones show [-h] [--demo] [--html FILE] [--delivery {unknown,pending,delivered}] [--remaining] [--page PAGE] [--release ID | --milestone ID] [--json] [PROJECT]
 ```
 
 #### dailies milestones watch
@@ -367,7 +367,7 @@ Use `--group` to nest tasks in a feature. `--milestone` remains an alias for `--
 Claim or resume a task.
 
 ```text
-dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK
+dailies start [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--current-branch] FEATURE TASK
 ```
 
 ### note
@@ -766,10 +766,10 @@ dailies retirement-checkpoint [-h] [--save FILE] [--json]
 
 ### grant-checkpoint
 
-Print a recovery digest for local team stream grants.
+Print a recovery digest for local team grants and blocked recipients.
 
 ```text
-dailies grant-checkpoint [-h] [--json]
+dailies grant-checkpoint [-h] [--include-streams | --include-outbox] [--save-blocks FILE] [--json]
 ```
 
 ### backup
@@ -787,7 +787,7 @@ Read the selected database without upgrading it. Choose a new destination. [Befo
 Restore a backup to an unused DAILIES_DB path.
 
 ```text
-dailies restore [-h] [--backup-id ID] [--grant-checkpoint DIGEST] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
+dailies restore [-h] [--backup-id ID] [--grant-checkpoint DIGEST] [--recipient-blocks FILE] [--disabled-grant FILE] [--retirement-records FILE] [--retirement-checkpoint DIGEST] [--withdrawal-checkpoint DIGEST] [--json] file
 ```
 
 The argument is the backup. Set `DAILIES_DB` to a new destination before running this command. [Restore a database](recovery.md#recover-a-real-database).
@@ -924,10 +924,10 @@ dailies team-retire [-h] --exchange EXCHANGE [--notice FILE] [--authority AUTHOR
 
 ### team-grant
 
-Prepare grants, check a receiver copy or inventory publisher streams.
+Prepare and inspect grants or block a recipient on this publisher.
 
 ```text
-dailies team-grant [-h] {prepare,inventory,check} ...
+dailies team-grant [-h] {prepare,block-recipient,inventory,check} ...
 ```
 
 [Set up one stream](team-dashboard.md#set-up-one-stream)
@@ -938,6 +938,14 @@ Write a new local YAML file for one project and one recipient. Expiry is at the 
 
 ```text
 dailies team-grant prepare [-h] --project PROJECT --exchange EXCHANGE --signing-key SIGNING_KEY --recipients RECIPIENTS --output OUTPUT [--plan-issue PLAN_ISSUE] --expires YYYY-MM-DD [--allow-pipe] [--json]
+```
+
+#### dailies team-grant block-recipient
+
+Preview a permanent block on this publisher. Confirm only after independently verifying both IDs. Existing copies and other publishers are unaffected.
+
+```text
+dailies team-grant block-recipient [-h] --recipient-id RECIPIENT_ID [--confirm CONFIRM] [--json]
 ```
 
 #### dailies team-grant inventory
@@ -977,7 +985,7 @@ dailies team-send [-h] --grant GRANT --signing-key SIGNING_KEY --recipients RECI
 Receive an encrypted progress batch in a protected workspace.
 
 ```text
-dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--follow] [--interval INTERVAL] [--json]
+dailies team-receive [-h] --grant GRANT --recipient-key RECIPIENT_KEY [--pipe | --file FILE | --folder FOLDER] [--until CODE] [--timeout SECONDS] [--follow] [--interval INTERVAL] [--json]
 ```
 
 ### team-outbox
@@ -1005,7 +1013,7 @@ dailies team-compare [-h] --grant GRANT [--recipient-key RECIPIENT_KEY] [--expec
 Preview or apply a disabled grant on one offline publisher.
 
 ```text
-dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--confirm CONFIRM] [--json]
+dailies team-suspend [-h] --previous PREVIOUS --grant GRANT [--before-first-send] [--confirm CONFIRM] [--json]
 ```
 
 [Suspend an offline publisher](team-dashboard.md#suspend-an-offline-publisher)

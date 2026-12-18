@@ -33,8 +33,14 @@ package files and both pilot tests. Missing SQLCipher makes the check fail
 even if the test runner reports skipped tests as OK.
 
 The replacement exercise receives batch 3 before 1 and 2. It checks that
-the missing range shrinks from 1–2 to 2 and disappears after repair. It
-then checks the [grant inventory](team-dashboard.md#find-affected-streams)
+the missing range shrinks from 1–2 to 2 and disappears after repair.
+An encrypted backup taken while batch 2 is missing still matches the
+permissions after repair. The [full stream checkpoint](recovery.md#verify-received-work)
+must reject that copy during both offline verification and restore.
+The same copy must pass with its original checkpoint in isolation.
+The replacement must recover the repaired checkpoint before accepting new work.
+
+The exercise also checks the [grant inventory](team-dashboard.md#find-affected-streams)
 before suspension and after the first replacement delivery. The stale
 grant must leave a stream unaccounted for. The two current files must
 identify a suspended stream for the old recipient and a separate stream

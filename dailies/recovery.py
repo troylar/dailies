@@ -19,11 +19,22 @@ def snapshot(
     retirement_records=None,
     backup_id=None,
     grant_checkpoint=None,
+    recipient_blocks=None,
+    disabled_grants=None,
 ):
     require(
         backup_id is None or (restore and vault.archive(source)),
         "A backup ID applies only to a protected archive restore.",
     )
+    if recipient_blocks is not None or disabled_grants:
+        require(
+            restore and grant_checkpoint is not None,
+            "Use publisher restrictions with restore and --grant-checkpoint.",
+        )
+        require(
+            not vault.selected(source) and not vault.selected(destination),
+            "Recover publisher restrictions only in a regular workspace.",
+        )
     require(grant_checkpoint is None or restore, "Grant checkpoints apply only to restores.")
     require(withdrawal_checkpoint is None or restore, "Withdrawal checkpoints apply only to restores.")
     require(retirement_checkpoint is None or restore, "Retirement checkpoints apply only to restores.")
@@ -79,6 +90,8 @@ def snapshot(
                 retirement_checkpoint,
                 retirement_records,
                 grant_checkpoint=grant_checkpoint,
+                recipient_blocks=recipient_blocks,
+                disabled_grants=disabled_grants,
             )
 
     rollouts.private_file(destination, copy)
@@ -95,16 +108,15 @@ def reconcile(
     retirement_records=None,
     *,
     grant_checkpoint=None,
+    recipient_blocks=None,
+    disabled_grants=None,
 ):
     with closing(store.db), store.db:
         store.db.execute("BEGIN IMMEDIATE")
         if grant_checkpoint is not None:
-            from .team_checkpoints import grant_checkpoint as current_grants
+            from . import publisher_recovery
 
-            require(
-                current_grants(store.db)["checkpoint"] == grant_checkpoint,
-                "Stream grant checkpoint mismatch. Verify the approved backup and grant decisions.",
-            )
+            publisher_recovery.reconcile(store.db, recipient_blocks, disabled_grants, grant_checkpoint)
         if retirement_records is not None:
             from .team_checkpoints import recover_retirements
 

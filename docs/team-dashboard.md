@@ -785,6 +785,9 @@ There is no browser view of these files.
 
 ### Compare offline positions
 
+Before moving a receiver to another device, [save a stream checkpoint](recovery.md#verify-received-work)
+so recovery can detect missing local history, pending batches and disputes.
+
 **Did the last update arrive?** A receiver can show **Current** after four
 batches while a fifth is still on the publisher’s laptop. Compare the two
 local records without opening the exchange folder.
@@ -819,6 +822,49 @@ This local check cannot reconstruct discarded batch bodies, detect later edits,
 revalidate stored files or prove identity, receipt or delivery. Codes reveal
 positions and can link repeated checks. Keep them out of public logs and
 treat them as data. Comparing never authorizes or triggers a replay.
+
+### Block a lost recipient key
+
+After blocking a key, [save the recovery records](recovery.md#restore-missing-publisher-restrictions) so an older regular publisher backup can retain the restriction.
+
+If a receiving device is lost, follow your incident process and remove its
+shared-folder access. Stop all older publishers. Use the updated CLI on
+**each publishing workspace**. Verify the full lowercase 64-character
+recipient fingerprint independently against a trusted enrollment record.
+The command accepts a public fingerprint. Keep private key files out of it.
+
+1. Select the local publishing database and check `dailies info --json`.
+2. Preview the permanent decision. The folder can be offline. No grant file
+   or recipient device is needed.
+
+```sh
+dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lost key}" --json
+```
+
+3. Check `publisher` and `recipient` separately before confirming. A valid
+   fingerprint can be blocked even if it has never been used here. With
+   approval for this exact pair, set `TOKEN` to the preview’s `confirmation`.
+
+```sh
+dailies team-grant block-recipient --recipient-id "${RECIPIENT_ID:?Verify the lost key}" --confirm "${TOKEN:?Review the preview}"
+dailies grant-checkpoint --include-outbox --json
+```
+
+4. Keep the complete [encrypted queue checkpoint](recovery.md#verify-the-encrypted-publisher-queue), including its prefix. Save the [checkpoint independently](recovery.md#check-stream-grants-before-restoring)
+   and make a new backup. Repeat on every publisher. Review the inventory
+   below, including plan grants, and suspend affected grants individually.
+   Verify a new key and prepare new grants for a replacement device.
+
+**What stops here** · Encrypted counts, plans, retries, pipe sends, new
+grants and any encrypted snapshot that includes that fingerprint. A new
+stream or higher epoch cannot override the block. Confirmation can be
+repeated safely. There is no unblock command. Inventory reports
+`recipient_blocked` separately from the original states of individual grants.
+
+**What remains** · A write already holding the publication lock can finish
+before confirmation takes effect. Existing copies, queued bytes, other
+publishers and plaintext exports remain. Older clients ignore the block.
+The local decision cannot establish the owner of a key or erase a lost device.
 
 ### Find affected streams
 
@@ -912,6 +958,30 @@ A restored backup may predate the suspension. Keep sharing paused while
 you verify the latest membership and reconcile the restored state. If
 the previous grant is unavailable, keep the publisher paused and recover
 the approved files with your team.
+
+#### Before the first send
+
+A device can go missing after a grant is prepared but before the publisher
+registers its stream. First verify the workspace, recipient, exchange, stream
+and both approved grant files independently. Check your record of prepared
+grants as well as the inventory. An unknown stream could also mean you
+selected the wrong database or restored an older backup.
+
+```sh
+dailies team-suspend --previous prepared.yaml --grant disabled.yaml --before-first-send --json
+```
+
+Expect `status=preview`, `before_first_send=true`, `previous_epoch=null`
+and zero retained batches. Only after authorization, repeat the same command
+with `--confirm TOKEN`, keeping `--before-first-send`. Confirmation records
+the disabled epoch and fingerprint even while sharing is paused. Save the
+new checkpoint and backup. Repeating the same confirmation is safe.
+
+If a send registers the stream first, stop and review the recorded grant
+using the standard procedure. Never automatically retry an unknown stream
+with this option. This decision covers one stream on this publisher.
+Check every other prepared grant separately, including issue plans.
+A newer authorized epoch can still resume publication.
 
 ### Inspect received issues
 
@@ -1395,6 +1465,56 @@ watch reports **offline** and retries the whole set. A one-time scan fails.
 No new batches from that partial scan are applied. Local membership and
 retirement decisions still apply. A folder present on disk does not establish
 that its sync service is online.
+
+### Wait for a specific handoff
+
+Suppose Manila is ready to pick up batch 3, but only batch 1 has reached
+the synced folder. A normal scan can say **current** because nothing
+locally observed proves batch 2 or 3 exists. Use an independently verified
+publisher position to wait for a particular handoff.
+
+1. The sender runs `dailies team-compare publisher --grant grant.yaml` after
+   publishing. Send the complete `dc1-p-` comparison code over an approved
+   private channel. A code grants no permissions.
+2. On the receiving device, verify the grant and publisher separately.
+   Select the protected receiving vault and keep the grant and recipient
+   key outside all shared folders. Only proceed with approval to import
+   from those folders. For read-only checks use `team-compare receiver`.
+3. Set `PUBLISHER_CODE` from the private channel. Treat arguments as
+   visible to local process inspection. Keep codes out of logs and tickets.
+   Use a dedicated folder per stream. Repeat `--folder` for additional
+   approved copies of that stream, up to eight.
+
+```sh
+dailies team-receive --grant grant.yaml --recipient-key reader.key \
+  --folder ./exchange --until "${PUBLISHER_CODE:?Verify the publisher position}" \
+  --interval 5 --timeout 120 --json
+```
+
+**Only exit 0 and `matched` permit the next step.** The wait compares the
+local position and history in the receiving transaction. For a plan,
+[check the position again at pickup](#check-for-an-update-still-on-the-other-computer)
+with `--expect-stream` and the independently saved plan pin. Another receipt
+may have arrived since the command returned.
+
+| Result | What to do |
+| --- | --- |
+| `matched` | A clean scan matched the exact position and history within budget. Check the plan before acting. |
+| `timeout` | Check `last_status`. For offline or partial delivery, check sync, repair skipped files or request replay. A `late-match` finished outside the budget. Verify again. |
+| `ahead` | More work arrived. Confirm a fresh position with the publisher. |
+| `different` or `conflict` | Preserve both copies. Resolve the disagreement before continuing. |
+| `retired` or `suspended` | Stop and review membership. A comparison code cannot reactivate access. |
+
+The default wait is 120 seconds, polling every 10 seconds. Both accept
+1–3,600 seconds. Use a poll interval shorter than your timeout if you need
+a retry. A scan already running may finish after the deadline. Valid
+receipts persist even when the wait fails. Changed authority or invalid
+input stops the command with an error. Never retry with a weaker check.
+
+The command returns one `dailies.team-wait.v1` result for a completed wait.
+`position` is the requested batch. `elapsed_ms` includes scanning and waiting.
+`delivery` remains `unknown`. No acknowledgement is sent and no cloud API
+is contacted. File, pipe and continuous follow modes are separate.
 
 ### Follow a progress folder
 

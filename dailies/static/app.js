@@ -172,15 +172,18 @@ let projectName = route.get("project") || "";
 const releaseScopes = new Map();
 if (projectName && !protectedWorkspace) releaseScopes.set(projectName, new Set(route.getAll("release").filter(Boolean)));
 const releaseDrills = new Map();
-if (projectName && !protectedWorkspace && roadmapScope().size && Object.hasOwn(deliveryLabels, route.get("releaseDelivery"))) {
+const remainingRoute = route.get("releaseRemaining") === "1";
+if (projectName && !protectedWorkspace && roadmapScope().size &&
+    (remainingRoute || Object.hasOwn(deliveryLabels, route.get("releaseDelivery")))) {
   const page = Number(route.get("releasePage"));
-  releaseDrills.set(projectName, {filter:route.get("releaseDelivery"), page:Number.isSafeInteger(page) && page>0 ? page : 1});
+  releaseDrills.set(projectName, {filter:remainingRoute ? "remaining" : route.get("releaseDelivery"), page:Number.isSafeInteger(page) && page>0 ? page : 1});
 }
 function appendReleaseScope(params) {
   roadmapScope().forEach(id => params.append("release", id));
   const drill = releaseDrills.get(projectName);
   if (drill && roadmapScope().size) {
-    params.set("releaseDelivery", drill.filter);
+    if (drill.filter === "remaining") params.set("releaseRemaining", "1");
+    else params.set("releaseDelivery", drill.filter);
     if (drill.page > 1) params.set("releasePage", drill.page);
   }
 }
@@ -2205,6 +2208,30 @@ function comparePlan() {
   dialog.showModal();
 }
 
+function releasePager(section) {
+  return section.pages > 1 ? `<div class="release-pager">
+        <button id="release-prev" data-release-page="${section.page-1}" ${section.page===1?"disabled":""}>Previous</button>
+        <span>Page ${section.page} of ${section.pages}</span>
+        <button id="release-next" data-release-page="${section.page+1}" ${section.page===section.pages?"disabled":""}>Next</button>
+      </div>` : "";
+}
+
+function remainingTasks(section) {
+  if (!section) return "";
+  const rows = section.items.map(t => {
+    const status = statusLabels[t.status] || (t.status === "todo" ? "To do" : t.status);
+    return `<button class="release-issue open-milestone-issue" data-remaining-task="${esc(t.key)}:${Number(t.task)}" data-cross-project
+      data-issue-project="${esc(projectName)}" data-key="${esc(t.key)}">
+      <span><small>${esc(t.milestone_name)} · ${esc(t.key)} #${Number(t.task)}</small>
+      <b>${esc(t.name)}</b></span><small class="${tone(t.status)}">${esc(status)}</small>
+      <span aria-hidden="true">→</span></button>`;
+  }).join("");
+  return `<div class="release-results remaining-tasks">
+    <p>${section.count ? "Remaining tasks · Open an issue to see its tasks" : "No unfinished tasks in the current selection."}</p>
+    ${rows}${releasePager(section)}
+  </div>`;
+}
+
 function releaseIssues(roadmap) {
   const delivery = roadmap.delivery;
   if (!delivery) return "";
@@ -2222,11 +2249,7 @@ function releaseIssues(roadmap) {
     list = `<div class="release-results">
       <p>${Number(section.count)} matching · Tasks in selection · Delivery for the whole issue</p>
       ${rows || '<p class="quiet">No matching issues in this selection.</p>'}
-      ${section.pages > 1 ? `<div class="release-pager">
-        <button id="release-prev" data-release-page="${section.page-1}" ${section.page===1?"disabled":""}>Previous</button>
-        <span>Page ${section.page} of ${section.pages}</span>
-        <button id="release-next" data-release-page="${section.page+1}" ${section.page===section.pages?"disabled":""}>Next</button>
-      </div>` : ""}
+      ${releasePager(section)}
     </div>`;
   }
   return `<div class="release-inspector">
@@ -2252,11 +2275,12 @@ function releaseRoadmap({plan, roadmap}) {
       ${review ? '<p class="attention">Review scope · Missing or changed milestones. Counts cover current tasks only.</p>' : ""}
       <div class="journey-score">
         <div><strong>${roadmap.percent == null ? "—" : roadmap.percent+"%"}</strong><span>Tasks done</span></div>
-        <div><b>${roadmap.done} of ${roadmap.total} tasks · <span class="release-count">${roadmap.left} left</span> · <span class="release-count">${roadmap.blocked} blocked</span></b>
+        <div><b>${roadmap.done} of ${roadmap.total} tasks · <button class="release-count" id="release-remaining" data-release-filter="remaining" aria-expanded="${!!roadmap.remaining_page}" aria-label="Show remaining tasks, ${roadmap.left} left">${roadmap.left} left</button> · <span class="release-count">${roadmap.blocked} blocked</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
           <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} active · ${roadmap.stale} stale</span>
           <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""}</span></div>
       </div>
+      ${remainingTasks(roadmap.remaining_page)}
       ${delivery ? `<div class="release-delivery">
         ${!delivery.issues ? "No issues in current scope" : delivery.issues === delivery.unplanned
           ? `<b>Delivery unknown</b><span>${delivery.issues} without stages</span>`
@@ -3106,7 +3130,7 @@ async function load(force = false) {
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);
       $("#my-waits").hidden=true;
-      const drill = next.overview?.roadmap?.delivery_page;
+      const drill = next.overview?.roadmap?.remaining_page || next.overview?.roadmap?.delivery_page;
       if (drill) releaseDrills.set(projectName, {filter:drill.filter, page:drill.page});
       if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");
@@ -3115,7 +3139,7 @@ async function load(force = false) {
       const inBrowser = workBrowser.contains(focus);
       const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-open-blocked", "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-remaining-task", "data-open-blocked", "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -3135,9 +3159,10 @@ async function load(force = false) {
         for (const n of document.querySelectorAll("[data-evidence]")) n.open = expandedEvidence.has(n.dataset.evidence);
       }
       if (focusAttribute && (sameScope || !disclosureFocus.includes(focusAttribute))) {
-        [...document.querySelectorAll("[" + focusAttribute + "]")]
-          .find((b) => b.getAttribute(focusAttribute) === restore)
-          ?.focus({ preventScroll: true });
+        const target = [...document.querySelectorAll("[" + focusAttribute + "]")]
+          .find((b) => b.getAttribute(focusAttribute) === restore);
+        if (!target && focusAttribute === "data-remaining-task") $("#release-remaining")?.focus();
+        else target?.focus({ preventScroll: true });
       } else if (onHeading && sameScope) {
         focusWorkHeading();
       } else if (focusId) {

@@ -243,6 +243,7 @@ def browser_sample():
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
                 "web-milestones": "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24&release=access&release=profile",
+                "web-remaining": "view=portfolio&project=Portal&release=access&release=profile&releaseRemaining=1",
                 "web-release-issues": "view=portfolio&project=Portal&release=access&release=profile&releaseDelivery=unknown",
                 "web-briefing": "view=briefing&project=Portal",
                 "briefing-week": "view=briefing&project=Portal&days=7",
@@ -520,6 +521,8 @@ def capture_comparison(browser, sample):
             key = (
                 "web-release-issues" if "releaseDelivery=unknown" in route.request.url else "web-milestones"
             )
+            if "releaseRemaining=1" in route.request.url:
+                key = "web-remaining"
             route.fulfill(json=dict(json.loads(sample[key]), demo=False))
         else:
             route.abort()
@@ -541,10 +544,22 @@ def capture_comparison(browser, sample):
     page.keyboard.press("Escape")
     dialog.wait_for(state="detached")
     assert button.evaluate("x=>x===document.activeElement")
+    remaining = page.locator("#release-remaining")
+    remaining.press("Enter")
+    tasks = page.locator(".remaining-tasks .release-issue")
+    tasks.nth(1).wait_for()
+    assert tasks.count() == 2 and "releaseRemaining=1" in page.url
+    assert "API-24 #5" in tasks.first.inner_text() and "QA-12 #2" in tasks.last.inner_text()
+    assert page.locator(".remaining-tasks").evaluate("x=>x.scrollWidth<=x.clientWidth")
+    page.locator(".release-roadmap").screenshot(path=IMAGES / "web-remaining.png")
+    tasks.last.focus()
+    page.evaluate("() => document.querySelector('#refresh').onclick()")
+    assert tasks.last.evaluate("x=>x===document.activeElement")
     toggle = page.locator("#release-unknown")
     toggle.press("Enter")
     rows = page.locator(".release-issue")
     rows.nth(2).wait_for()
+    assert tasks.count() == 0 and "releaseRemaining" not in page.url
     assert rows.count() == 3
     assert "releaseDelivery=unknown" in page.url
     inspector = page.locator(".release-inspector")
@@ -1052,6 +1067,7 @@ def main():
         {**assets, "blocked": sample["forecast-blocked"], "scenario": sample["web-forecast"]},
         sort_keys=True,
     )
+    pages["web-remaining"] = json.dumps([pages["web-milestones"], sample["web-remaining"]])
     pages["web-release-issues"] = json.dumps([pages["web-milestones"], sample["web-release-issues"]])
     pages["web-comparison"] = json.dumps([pages["web-milestones"], sample["comparison"]])
     pages["web-dark"] = json.dumps({"scheme": "dark", "board": pages["web-milestones"]}, sort_keys=True)

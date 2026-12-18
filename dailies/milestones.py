@@ -5,11 +5,12 @@ import json
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from itertools import islice
 from pathlib import Path
 from typing import NamedTuple
 
 from . import policy, privacy, sharing
-from .tracker import IDLE, Feature, combine_estimates, require, scoped_eta, task_history
+from .tracker import IDLE, Feature, combine_estimates, is_description, require, scoped_eta, task_history
 
 
 def load_plan(path):
@@ -117,7 +118,16 @@ def changes(old, new):
 RELEASE_PAGE_SIZE = 20
 
 
-def roadmap(report: dict, releases: list[str], *, delivery_filter=None, page=1, titles=None) -> dict:
+def _page_bounds(count: int, page: int) -> tuple[int, int, int]:
+    require(1 <= page <= 10**7, "Invalid release issue page.")
+    pages = max(1, (count + RELEASE_PAGE_SIZE - 1) // RELEASE_PAGE_SIZE)
+    page = min(page, pages)
+    return page, pages, (page - 1) * RELEASE_PAGE_SIZE
+
+
+def roadmap(
+    report: dict, releases: list[str], *, delivery_filter=None, remaining=False, page=1, titles=None
+) -> dict:
     """Aggregate disjoint approved milestones in plan order without replaying tasks."""
     wanted = set(releases)
     groups = [g for g in report["milestones"] if g["id"] in wanted]
@@ -141,16 +151,31 @@ def roadmap(report: dict, releases: list[str], *, delivery_filter=None, page=1, 
     result = dict(
         included=included, missing=missing, changed=changed, percent=percent, delivery=delivery, **counts
     )
+    if remaining:
+        require(delivery_filter is None, "Choose remaining tasks or issue delivery.")
+        page, pages, offset = _page_bounds(counts["left"], page)
+        leaves = ((group, task) for group in groups for task in group["tasks"] if task["status"] != "done")
+        items = [
+            dict(
+                milestone=g["id"],
+                milestone_name=g["name"],
+                key=t["feature"],
+                task=t["task"],
+                name=t["name"],
+                status=t["status"],
+            )
+            for g, t in islice(leaves, offset, offset + RELEASE_PAGE_SIZE)
+        ]
+        result["remaining_page"] = dict(
+            filter="remaining", page=page, pages=pages, count=counts["left"], items=items
+        )
     if delivery_filter is not None:
         from .reports import DELIVERY_FILTERS
 
         require(delivery_filter in DELIVERY_FILTERS, "Unknown delivery filter.")
-        require(1 <= page <= 10**7, "Invalid release issue page.")
         wanted_state = "unplanned" if delivery_filter == "unknown" else delivery_filter
         matches = [key for key, state in issues.items() if state == wanted_state]
-        pages = max(1, (len(matches) + RELEASE_PAGE_SIZE - 1) // RELEASE_PAGE_SIZE)
-        page = min(page, pages)
-        offset = (page - 1) * RELEASE_PAGE_SIZE
+        page, pages, offset = _page_bounds(len(matches), page)
         # Preserve first occurrence in approved order. Count only selected leaves.
         rows = {
             key: dict(key=key, title=titles[key], done=0, total=0)
@@ -313,6 +338,10 @@ def project_tasks(feature, midnight):
     )
 
 
+def _check_in(event):
+    return event["kind"] == "note" and event.get("check_in") is True and not is_description(event)
+
+
 class ProjectScope:
     """Reusable leaf projection without a database connection."""
 
@@ -320,6 +349,7 @@ class ProjectScope:
         self.features = {}
         self.day = None
         self.revision = 0
+        self.review_revision = 0
 
 
 class Project:
@@ -337,6 +367,7 @@ class Project:
         if day != self.scope.day:
             self.scope.day = day
             self.scope.revision = 0
+            self.scope.review_revision = 0
             self.scope.features.clear()
         midnight = datetime.combine(day, datetime.min.time()).timestamp()
         changed = self.db.execute(
@@ -344,7 +375,23 @@ class Project:
             (self.project, self.scope.revision),
         )
         for key, seq in changed:
-            self.scope.features[key] = project_tasks(self.store.read(key), midnight)
+            feature = self.store.read(key)
+            self.scope.features[key] = project_tasks(feature, midnight)
+            # Refresh every event, but only pin proposals to reviewable changes.
+            # Descriptions also use note events with check_in=True.
+            trailing = 0
+            # Every history begins with a plan, so this always reaches a boundary.
+            while _check_in(feature.events[-1 - trailing]):
+                trailing += 1
+            review = seq
+            if trailing:
+                # Sequence numbers interleave across issues. Seek by feature
+                # rather than subtracting the number of notes from the cursor.
+                (review,) = self.db.execute(
+                    "SELECT seq FROM events WHERE feature=? ORDER BY seq DESC LIMIT 1 OFFSET ?",
+                    (key, trailing),
+                ).fetchone()
+            self.scope.review_revision = max(self.scope.review_revision, review)
             self.scope.revision = seq
         require(
             self.scope.features,
@@ -379,7 +426,7 @@ class Project:
         digest.update(json.dumps(goals, sort_keys=True).encode())
         for key in sorted(self.scope.features):
             digest.update(self.scope.features[key].identity)
-        return f"v{active}/{self.scope.revision}/{digest.hexdigest()}"
+        return f"v{active}/{self.scope.review_revision}/{digest.hexdigest()}"
 
     def _retired(self, mapping, leaves):
         """Find live successors of split tasks without assigning unapproved work."""
@@ -446,7 +493,7 @@ class Project:
     def run(
         self, operation="show", *, document=None, draft=None, user="", agent="", now=None, releases=None
     ):
-        """Pin each proposal to both the approved plan and the project event cursor."""
+        """Pin each proposal to both the approved plan and the project review cursor."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
             now = self.store.clock() if now is None else now

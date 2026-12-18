@@ -248,6 +248,97 @@ class Vault(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Invalid local stream grant record"):
             checkpoint()
 
+    def test_stream_recovery(self):
+        from dailies import team_batches, team_progress
+        from tests import test_team_batches
+
+        t = test_team_batches.Batches()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+
+        def accept(doc):
+            with closing(Store(self.root).db) as db:
+                return team_batches.receive(db, t.grant, t.receiver, t.seal(doc))
+
+        def pin():
+            return json.loads(self.command("grant-checkpoint", "--include-streams", "--json"))["checkpoint"]
+
+        def backup(name):
+            path = self.root.with_name(name + ".backup.vault")
+            return path, json.loads(self.command("backup", str(path), "--json"))["backup_id"]
+
+        accept(t.one)
+        accept(t.two)
+        before = pin()
+        old, old_id = backup("before")
+        self.assertEqual(accept(t.batch(2, t.one, done=0))["status"], "conflict")
+        latest = pin()
+        self.assertNotEqual(latest, before)
+        current, current_id = backup("after")
+        check = ("--grant-checkpoint", latest)
+        with patch.dict(os.environ, DAILIES_DB=str(old)):
+            with self.assertRaisesRegex(Error, "independent grant checkpoint"):
+                self.command("storage-check", "--backup-id", old_id, *check)
+        failed = self.root.with_name("rejected.vault")
+        with patch.dict(os.environ, DAILIES_DB=str(failed)):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(old), "--backup-id", old_id, *check)
+            self.assertFalse(list(failed.glob("*.cipher")))
+        with patch.dict(os.environ, DAILIES_DB=str(current)):
+            self.assertTrue(
+                json.loads(self.command("storage-check", "--backup-id", current_id, *check, "--json"))[
+                    "grant_checkpoint_matches"
+                ]
+            )
+        target = self.root.with_name("replacement.vault")
+        with patch.dict(os.environ, DAILIES_DB=str(target)):
+            self.command("restore", str(current), "--backup-id", current_id, *check)
+            self.assertEqual(pin(), latest)
+            with closing(Store(target).db) as db:
+                result = team_progress.snapshot(db, t.grant, t.receiver[2])
+                self.assertEqual(result["status"], "conflict")
+                self.assertEqual((result["cursor"], result["dispute"]), (1, 2))
+                self.assertEqual([item["seq"] for item in result["items"]], [1])
+                dependency = team_progress.snapshot(
+                    db, t.grant, t.receiver[2], dependency=["LOCAL", "target", t.grant["stream"], "P-9"]
+                )
+                self.assertEqual(
+                    dependency, dict(schema=team_progress.DEPENDENCY, status="conflict", batch=2)
+                )
+
+    def test_queue_checkpoint(self):
+        from dailies import team_batches
+
+        archive = self.root.with_name("queue.backup.vault")
+        args = ("grant-checkpoint", "--include-outbox", "--json")
+        scope = "a" * 64
+        with closing(Store(self.root).db) as db, db:
+            team_batches.publisher_tables(db)
+            db.execute("INSERT INTO progress_grants VALUES (?,?,?)", (scope, 1, "b" * 64))
+            db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", (scope, 1, "c" * 64, b"one"))
+        saved = json.loads(self.command(*args))["checkpoint"]
+        backup_id = json.loads(self.command("backup", str(archive), "--json"))["backup_id"]
+        with closing(Store(self.root).db) as db, db:
+            db.execute("INSERT INTO progress_outbox VALUES (?,?,?,?)", (scope, 2, "d" * 64, b"two"))
+        later = json.loads(self.command(*args))["checkpoint"]
+        (snapshot,) = archive.glob("*.snapshot")
+        original = snapshot.read_bytes()
+        flags = ("--backup-id", backup_id, "--grant-checkpoint")
+        with patch.dict(os.environ, DAILIES_DB=str(archive)):
+            with self.assertRaisesRegex(Error, "independent grant checkpoint"):
+                self.command("storage-check", *flags, later)
+            checked = self.command("storage-check", *flags, saved, "--json")
+            self.assertTrue(json.loads(checked)["grant_checkpoint_matches"])
+            self.assertNotIn(saved, checked)
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("wrong.vault"))):
+            with self.assertRaisesRegex(Error, "Encrypted copy failed"):
+                self.command("restore", str(archive), *flags, later)
+            self.assertFalse(list(self.root.with_name("wrong.vault").glob("*.cipher")))
+            self.assertEqual(snapshot.read_bytes(), original)
+        with patch.dict(os.environ, DAILIES_DB=str(self.root.with_name("match.vault"))):
+            self.command("restore", str(archive), *flags, saved)
+            self.assertEqual(json.loads(self.command(*args))["checkpoint"], saved)
+
     def test_offline_archive_check(self):
         from dailies import readiness
 

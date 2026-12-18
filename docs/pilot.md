@@ -51,6 +51,8 @@ The rehearsal models these operator decisions for **one counts stream**.
 
 1. Remove the lost device’s access to the shared folder. Identify every
    publisher and stream that used the key, including separate plan grants.
+   [Block the verified lost key](team-dashboard.md#block-a-lost-recipient-key)
+   on every updated publisher. Keep older clients offline.
    [Check the local grant inventory](team-dashboard.md#find-affected-streams)
    on each publisher and investigate every unaccounted stream.
    [Suspend each affected grant](team-dashboard.md#suspend-an-offline-publisher)
@@ -74,10 +76,62 @@ can still read that history. Recovery of a backup can also restore previously
 received records. Suspension does not erase a lost device or update another
 publisher automatically.
 
+For the next shift, [wait for a specific handoff](team-dashboard.md#wait-for-a-specific-handoff)
+with the publisher’s comparison code. The installed plan exercise verifies
+the exact position before pickup, including after incomplete file delivery.
+
 **Before a team pilot**, repeat the handoff on two approved devices using
 a real sync provider and independently managed backup custody. This local
 test cannot verify cloud behavior, identify the human behind a key or recover
 an archive after every copy of its key is lost.
+
+## Team file isolation
+
+**Team file receipt remains disabled on every platform.** The existing
+`attach` command manages local evidence. Never use it as a sync importer.
+Reports and issue plans do not authorize attachment delivery.
+
+The installed exchange drill runs on macOS, Windows and Linux. It stages
+the same six public synthetic report bodies as opaque bytes, using locally
+generated test identities. The receiver signs the synthetic fixtures locally
+to exercise admission. It stops a child process after insertion and
+before commit, checks that no partial row survived, retries, verifies
+every revision after reopening and checks that a nearby edit is intact.
+It then revokes the sender, reopens the store and rejects a delayed duplicate.
+It also restores a pre-revocation backup and checks that access stays revoked.
+A separate crash drill stops between the two database commits and verifies
+that a retry repairs only the original revision.
+Run `python -m unittest tests.test_quarantine` with the `encrypted-team` extra
+for the storage and permission checks.
+
+| Boundary | What the internal storage code does |
+| --- | --- |
+| Input | Accepts bytes, a local scope, an opaque revision ID and an expected SHA-256 digest. No sender filename, output path, URL or renderer enters the interface. |
+| Authority | A trusted local caller pins a separate ML-DSA-65 authority at creation. Its signed decision selects one sender for a locally assigned scope and epoch. Without a decision, writes fail. |
+| Sender | The sender signs the scoped decision digest, immutable revision ID and content digest. The writer checks that the same decision is current under the database lock and checks expiry against the local clock. |
+| Revocation | A higher signed epoch with no sender stops new deliveries and retries. Older or conflicting decisions fail. Previously held revisions remain verifiable. Earlier unsigned test stores support verification only. |
+| Storage | Requires a dedicated, trusted local SQLite database and a separate random 32-byte key supplied by the caller. AES-GCM binds the encrypted body to its scope and revision. IDs, sizes and row counts stay visible. |
+| Capacity | Applies explicit local limits for individual bytes, total payload bytes and revision slots inside the write transaction. Physical space for journals and database overhead is additional. |
+| Retry | Verifies the held content before accepting a duplicate. A conflicting digest, incorrect key or failed verification stops the operation. Verification returns no file contents. |
+
+The synthetic keys demonstrate local authorization, not human identity.
+The caller must bind a unique scope to the intended workspace and recipient.
+An offline machine cannot know about a revocation until it receives the
+decision.
+
+**Recovery in the offline drill** requires a second trusted local SQLite
+file outside the holding database backup set. It commits the encrypted
+permission decision and revision digests first. After restoring the holding
+database, replay the current signed decision or a newer one. Missing revisions
+block new work until an authorized sender supplies identical copies. If the
+record is missing or its freshness is uncertain, stop. Restoring both files
+together can silently undo revocation. There is no automatic recovery.
+Stores created before this preview allow verification only.
+
+Before enabling receipt, independently verify identity and
+decision distribution, key custody, rollback protection, native process and filesystem
+isolation, retention, and explicit approval bound to an immutable revision
+and destination. No viewer or export path connects to the holding area.
 
 ## Support matrix
 
@@ -176,6 +230,8 @@ echo "Recovery verified. Synthetic files remain in $pilot"
 ```
 
 ## If something goes wrong
+
+If a publisher backup predates a device loss, [restore missing publisher restrictions](recovery.md#restore-missing-publisher-restrictions) before considering any further sends.
 
 1. Stop affected writers and publishers. Confirm the path with `dailies info`.
    Run `dailies sharing pause` outside assistant sessions and retain its ID.

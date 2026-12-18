@@ -18,7 +18,7 @@ from dailies import cli, milestone_view, policy
 from dailies.dashboard import ESC, width
 from dailies.demo import milestone_demo
 from dailies.milestones import Project
-from dailies.storage import Store
+from dailies.storage import Store, description
 from dailies.tracker import Error
 
 NOW = datetime(2026, 12, 11, 15).timestamp()
@@ -219,6 +219,63 @@ class MilestoneTest(unittest.TestCase):
         self.write("A", "stage", name="Deploy", reopen=True, detail="Retry")
         check(0, 1)
 
+    def test_remaining_tasks_in_selected_releases(self):
+        from dailies import web
+
+        doc = plan()
+        doc["milestones"][1]["tasks"] = {"A": [2]}
+        self.write("A", "add", name="Outside")
+        self.run_action("draft", document=doc)
+        self.run_action("apply", draft="v1")
+        self.write("W", "done", id=2)
+        base = (
+            "view=portfolio&project=Portal&release=pilot&release=profile&release=profile&releaseRemaining=1"
+        )
+
+        def run(*args):
+            with patch.dict(os.environ, DAILIES_DB=str(self.path)), redirect_stdout(io.StringIO()) as out:
+                cli.main(["milestones", "show", "Portal", "--remaining", *args])
+            return out.getvalue()
+
+        def check(page):
+            args = ["--release", "pilot", "--release", "profile", "--page", str(page)]
+            summary = json.loads(run(*args, "--json"))["roadmap"]
+            url = base + f"&releasePage={page}"
+            self.assertEqual(web.view(self.path, url, None, True)[2]["overview"]["roadmap"], summary)
+            section = summary["remaining_page"]
+            self.assertEqual(section["count"], summary["left"])
+            self.assertIn(f"{summary['left']} left · Page", run(*args))
+            self.assertNotIn("delivery_page", summary)
+            return section
+
+        items = check(1)["items"]
+        self.assertEqual(
+            [(i["milestone"], i["key"], i["task"]) for i in items], [("profile", "A", 1), ("pilot", "A", 2)]
+        )
+        self.assertIn("A #2", run("--release", "pilot"))
+        self.assertNotIn("Outside", run("--release", "pilot"))
+        with patch("dailies.milestones.RELEASE_PAGE_SIZE", 1):
+            self.assertEqual(check(2)["items"], items[1:])
+            self.write("A", "done", id=1)
+            self.assertEqual(check(2)["page"], 1)
+            self.write("A", "result", id=2, outcome="pass", detail="OK")
+            self.assertEqual(check(1)["items"], [])
+        for args in (
+            [],
+            ["--release", "pilot", "--delivery", "pending"],
+            ["--release", "pilot", "--html", "a.html"],
+        ):
+            with self.assertRaises(Error):
+                run(*args)
+        for query in (
+            base + "&releaseDelivery=pending",
+            base + "&releasePage=0",
+            base[:-1] + "9",
+            "view=portfolio&project=Portal&releaseRemaining=1",
+        ):
+            with self.assertRaises(Error):
+                web.view(self.path, query, None, False)
+
     def test_release_issue_pages_share_scope_and_clamp_after_delivery(self):
         from dailies import web
 
@@ -414,6 +471,68 @@ class MilestoneTest(unittest.TestCase):
             with self.assertRaises(Error):
                 self.run_action("draft", document=doc)
         self.assertFalse(self.run_action("history")["history"])
+
+    def test_check_ins_keep_review_but_refresh_live_work(self):
+        self.run_action("draft", document=plan())
+        self.run_action("apply", draft="v1")
+        proposal = self.run_action("export")
+        self.write("W", "note", detail="No change", check_in=True)
+        self.run_action("draft", document=proposal)
+        self.write("X", "done", id=1)
+        self.write("A", "note", detail="Routine task", id=2, check_in=True)
+        self.write("W", "note", detail="**Still on track**", check_in=True, markdown=True)
+        with self.assertRaisesRegex(Error, "Selected work changed"):
+            self.project.verify_capture("v1", {"W"})
+        self.assertFalse(self.run_action("diff", draft="v2")["stale_draft"])
+        self.assertEqual(self.run_action("export"), proposal)
+        self.assertEqual(self.store.read("W").events[-1]["detail"], "**Still on track**")
+        self.assertEqual(
+            self.project.scope.revision,
+            self.store.db.execute("SELECT max(revision) FROM summaries WHERE project='Portal'").fetchone()[
+                0
+            ],
+        )
+        fresh = Project(self.store, "Portal")
+        self.assertEqual(fresh.run("export"), proposal)
+        self.assertEqual(fresh.run("apply", draft="v2", user="Riley")["approved"], "v2")
+
+    def test_check_ins_cannot_hide_intervening_changes(self):
+        for action, data in (
+            ("note", dict(detail="New context")),
+            ("describe", dict(description="Scope changed")),
+            ("done", dict(id=2)),
+        ):
+            with self.subTest(action=action):
+                draft = self.run_action("draft", document=plan())["draft"]
+                self.write("W", action, **data)
+                self.write("W", "note", detail="Routine", check_in=True)
+                self.write("A", "note", detail="Routine", check_in=True)
+                self.assertTrue(self.run_action("diff", draft=draft)["stale_draft"])
+                with self.assertRaisesRegex(Error, "Stale"):
+                    Project(self.store, "Portal").run("apply", draft=draft)
+
+    def test_legacy_description_check_in_makes_draft_stale(self):
+        for label, detail, key in (
+            ("legacy description", "Issue context · Scope changed", "W"),
+            ("issue check-in", "Still on track", "W"),
+            ("task check-in", "Issue context · Task detail", "A"),
+        ):
+            with self.subTest(label):
+                draft = self.run_action("draft", document=plan())["draft"]
+                data = dict(detail=detail, check_in=True)
+                if key == "A":
+                    data["id"] = 2
+                self.write(key, "note", **data)
+                self.write("W", "note", detail="Routine", check_in=True)
+                changed = label == "legacy description"
+                if changed:
+                    self.assertEqual(description(self.store.read("W")), "Scope changed")
+                for reader in (self.project, Project(self.store, "Portal")):
+                    self.assertEqual(reader.run("diff", now=NOW, draft=draft)["stale_draft"], changed)
+                if changed:
+                    for reader in (self.project, Project(self.store, "Portal")):
+                        with self.assertRaisesRegex(Error, "Stale"):
+                            reader.run("apply", now=NOW, user="Riley", draft=draft)
 
     def test_stale_or_superseded_proposal(self):
         self.run_action("draft", document=plan())
