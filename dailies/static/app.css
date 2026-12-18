@@ -732,7 +732,7 @@ h1 {
   border-color: var(--green);
 }
 .tabs button[aria-pressed="true"] span {
-  background: #d8f0e7;
+  background: var(--selected);
   color: var(--success-ink);
 }
 .group,

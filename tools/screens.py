@@ -693,6 +693,29 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name in {"web", "web-review", "web-picker"}:
+                badge = browser_page.locator('.tabs button[aria-pressed="true"] span')
+                contrast = badge.evaluate("""element => {
+                    const luminance = rgb => {
+                        const [r, g, b] = rgb.match(/\\d+/g).map(value => {
+                            const c = Number(value) / 255;
+                            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    };
+                    const style = getComputedStyle(element);
+                    const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+                    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+                }""")
+                assert contrast >= 4.5, (name, scheme, contrast)
+            if name in {"web", "web-review"}:
+                markers = browser_page.locator("#detail .task > :is(.mark, .live-ring)")
+                assert markers.count() > 0
+                assert markers.evaluate_all("""icons => icons.every(icon =>
+                    icon.getAttribute("aria-hidden") === "true" && !icon.hasAttribute("aria-label") &&
+                    (icon.parentElement.querySelector(".task-first strong") ||
+                     icon.parentElement.querySelector(":scope > small"))?.innerText.trim()
+                )""")
             if name == "web-changelog":
                 browser_page.locator("#whats-new").click()
                 browser_page.locator(".edition").first.wait_for()

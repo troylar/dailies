@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev87 · Preview
+
+**Hear each task status once** · 2026-12-18
+
+### Status icons
+
+Read the selected tab count in both themes. Screen readers can skip decorative icons beside task, step and gate results.
+
+`dailies web --demo`
+
+[Read task status](web.md#read-task-status) · [#546](https://github.com/troylar/dailies/issues/546) · [#547](https://github.com/troylar/dailies/issues/547)
+
 ## 0.5.1.dev86 · Preview
 
 **Identify incompatible SQLite builds before conversion** · 2026-12-18

@@ -15,6 +15,7 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Status icons": ("Read task status", "web.md#read-task-status"),
         "Milestone review": ("Change the plan safely", "milestones.md#change-the-plan-safely"),
         "Copilot shell activity": ("Read Copilot activity", "assistants.md#read-copilot-shell-activity"),
         "Branch at task start": ("Link a task at start", "assistants.md#start-on-a-dedicated-branch"),

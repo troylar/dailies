@@ -13,6 +13,21 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev87",
+        date="2026-12-18",
+        status="Preview",
+        title="Hear each task status once",
+        issues={"Status icons": 546},
+        fixes={"Status icons": [547]},
+        changes=[
+            (
+                "Status icons",
+                "Read the selected tab count in both themes. Screen readers can skip decorative icons beside task, step and gate results.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev86",
         date="2026-12-18",
         status="Preview",

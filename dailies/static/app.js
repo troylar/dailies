@@ -1434,7 +1434,7 @@ function summary(issue) {
   </section>`;
 }
 function statusMark(status) {
-  if (status === "active" || status === "running") return liveMark;
+  if (status === "active" || status === "running") return '<i class="live-ring" aria-hidden="true"></i>';
   const image = {
     done: "check",
     ok: "check",
@@ -1445,7 +1445,7 @@ function statusMark(status) {
     waiting: "alert",
     stale: "clock",
   }[status];
-  return `<i class="mark ${tone(status)}" title="${esc(status)}" aria-label="${esc(status)}">${image ? icon(image) : ""}</i>`;
+  return `<i class="mark ${tone(status)}" title="${esc(status)}" aria-hidden="true">${image ? icon(image) : ""}</i>`;
 }
 const when = (at) => stamp(at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit"});
 const instant = (at) => '<time title="'+esc(stamp(at).toLocaleString())+'">'+esc(when(at))+'</time>';

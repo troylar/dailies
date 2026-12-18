@@ -8,6 +8,10 @@ dailies web --demo
 
 In Portfolio, select milestones and [check issue delivery](milestones.md#check-issue-delivery) to see which issues still need evidence.
 
+## Read task status
+
+Open an issue and select **Tasks**. The number beside the selected tab shows its count in both themes. Each row shows its status in words beside the task name. Under **Delivery**, read the result next to each step or check. Screen readers can skip the decorative icons in these rows. A completed task can still have a pending delivery check.
+
 ## Background dashboard
 
 On macOS and Linux, start the dashboard once and close the terminal. The web address stays on this machine.
