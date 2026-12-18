@@ -459,8 +459,29 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(len(self.store.read("UI-127").events), 2)
             self.assertEqual(self.store.read("UI-126").events, before)
 
+    def test_common_branch_names(self):
+        for host, route in (("github.com", "tree"), ("bitbucket.org", "branch")):
+            for branch in (
+                "main",
+                "Master",
+                "TRUNK",
+                "develop",
+                "development",
+                "topic/main",
+                "release",
+                "main/feature",
+            ):
+                refs = json.dumps([f"https://{host}/org/demo/{route}/{branch}"])
+                self.assertEqual(
+                    live_tools._common_branch(refs),
+                    branch in ("main", "Master", "TRUNK", "develop", "development"),
+                )
+        for refs in ("[]", "[null]"):
+            self.assertFalse(live_tools._common_branch(refs))
+
     def test_hook_attribution_reasons(self):
-        first = "https://github.com/sample/demo/tree/hidden"
+        first = "https://github.com/sample/demo/tree/hidden/main"
+        shared = "https://github.com/sample/demo/tree/main"
         conflict = "https://github.com/sample/demo/tree/competing"
         self.store.write("UI-127", "plan", "Sam", title="Second", project="Portal")
         for key in ("UI-126", "UI-127"):
@@ -469,7 +490,7 @@ class NativeHooks(unittest.TestCase):
             patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
             patch("time.time", return_value=self.now),
         ):
-            for i, refs in enumerate(([], [first], [first], [conflict])):
+            for i, refs in enumerate(([], [first], [first], [conflict], [shared])):
                 payload = dict(toolName="Bash", sessionId="private", toolUseId=str(i))
                 with patch.object(live_tools, "branch_refs", return_value=refs):
                     self.send("before", payload, "claude")
@@ -483,21 +504,24 @@ class NativeHooks(unittest.TestCase):
                     report["unlinked"], dict(noEvidence=missing, noMatch=unmatched, multiple=ambiguous)
                 )
                 self.assertEqual(
-                    report["providers"][0], dict(name="Claude Code", calls=4, ended=3, linked=linked)
+                    report["providers"][0], dict(name="Claude Code", calls=5, ended=4, linked=linked)
                 )
                 self.assertEqual(
                     report, web.view(self.db, "view=activity", None, False)[2]["activity"]["hookStatus"]
                 )
                 text = self.cmd("hook-status")
+                self.assertEqual(report["noMatchBreakdown"], dict(commonBranch=1, other=unmatched - 1))
+                self.assertIn("Common branch name · 1", text)
+                self.assertIn("dailies run ISSUE", text)
                 for marker in ("private", "github.com", "UI-126", "hidden", "competing"):
                     self.assertNotIn(marker, raw + text)
                 self.assertIn("No branch or PR", text)
                 self.assertIn("Multiple issues", text)
-                self.assertEqual("No matching issue" in text, bool(unmatched))
+                self.assertEqual("No matching issue" in text, bool(unmatched - 1))
 
-            check(1, 2, 1, 0)
+            check(1, 3, 1, 0)
             self.store.write("UI-126", "link", "Sam", refs=[first], category="branch")
-            check(1, 0, 1, 2)
+            check(1, 1, 1, 2)
 
     def test_hook_status_sample(self):
         missing = self.path / "missing.db"

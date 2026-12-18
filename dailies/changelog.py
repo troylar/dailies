@@ -13,6 +13,20 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev94",
+        date="2026-12-18",
+        status="Preview",
+        title="See why assistant calls have no issue",
+        issues={"Assistant hooks": 569},
+        changes=[
+            (
+                "Assistant hooks",
+                "The Assistant hooks panel and CLI separate common branch names from other unmatched calls. Check whether to start an issue session or link a dedicated checkout.",
+                "dailies hook-status",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev93",
         date="2026-12-18",
         status="Preview",

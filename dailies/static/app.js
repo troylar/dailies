@@ -2605,11 +2605,13 @@ function hookStatus(report) {
   const calls = report.providers.reduce((count, row) => count + row.calls, 0);
   const linked = report.providers.reduce((count, row) => count + row.linked, 0);
   const summary = calls ? `${linked} of ${calls} calls linked to issues` : "No calls observed";
+  const counts = {other: report.unlinked?.noMatch, ...report.unlinked, ...report.noMatchBreakdown};
   const reasons = [
     ["noEvidence", "No branch or PR", "Check the tool’s working directory."],
-    ["noMatch", "No matching issue", "Check the issue’s branch and PR links."],
+    ["commonBranch", "Common branch name", "If shared, use <code>dailies run ISSUE ASSISTANT</code> for the next session."],
+    ["other", "No matching issue", "Verify the issue and its branch or PR before linking."],
     ["multiple", "Multiple issues", "Check conflicting links. Use a session on shared branches."]
-  ].filter(([key]) => report.unlinked?.[key]);
+  ].filter(([key]) => counts[key]);
   return `<details id="hook-status" ${open ? "open" : ""}>
     <summary id="hook-status-toggle"><strong>Assistant hooks</strong> · ${summary}</summary>
     <table><thead><tr><th scope="col">Assistant</th><th scope="col">Calls</th><th scope="col">Ended</th><th scope="col">Linked</th></tr></thead>
@@ -2617,7 +2619,7 @@ function hookStatus(report) {
     <p class="quiet">Up to ${report.limit} calls across all projects in this window. Ended includes failures. Linked means Dailies could identify the issue.</p>
     ${reasons.length ? `<section class="link-reasons" aria-label="Why calls have no issue">
       <strong>Why calls have no issue</strong>
-      <ul>${reasons.map(([key, label, action]) => `<li><b>${esc(report.unlinked[key])}</b><span><strong>${label}</strong> · ${action}</span></li>`).join("")}</ul>
+      <ul>${reasons.map(([key, label, action]) => `<li><b>${esc(counts[key])}</b><span><strong>${label}</strong> · ${action}</span></li>`).join("")}</ul>
     </section>` : ""}
     <p><strong>Missing calls?</strong> Check the installation with <code>dailies integrate --check</code> or add <code>--user</code> for home settings. Review Codex in <code>/hooks</code>. This sample cannot verify trust.</p>
     <p><strong>Missing links?</strong> Confirm the issue has a dedicated branch, then run <code>dailies link ISSUE --current-branch</code> from that checkout.</p>

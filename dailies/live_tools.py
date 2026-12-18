@@ -12,6 +12,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from . import github_evidence, privacy, vault
 from .tracker import IDLE, Error
 
+COMMON_BRANCHES = frozenset({"main", "master", "trunk", "develop", "development"})
 MAX_ROWS = 100
 RETRY_WINDOW = 4096
 # Use the same predicate in the partial index and in the reader.
@@ -68,7 +69,7 @@ def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
             if (
                 not default.startswith("refs/remotes/origin/")
                 or default == f"refs/remotes/origin/{branch}"
-                or branch.casefold() in {"main", "master", "trunk", "develop", "development"}
+                or branch.casefold() in COMMON_BRANCHES
             ):
                 return []
         remote = git(directory, "config", "--local", "--get", "remote.origin.url")
@@ -295,8 +296,19 @@ def worker(path, attempt):
         return
 
 
-def link_counts():
-    return dict(noEvidence=0, noMatch=0, multiple=0)
+def _common_branch(refs: str) -> bool:
+    """Recognize common names in the first generated URL without guessing ownership."""
+    urls = json.loads(refs)
+    if not urls or not isinstance(urls[0], str):
+        return False
+    # The first URL uses /tree/ or Bitbucket Cloud's /branch/. Do not
+    # classify a nested branch such as feature/main from its last segment.
+    match = re.fullmatch(r"https?://[^/]+/[^/]+/[^/]+/(?:tree|branch)/([^/]+)", urls[0])
+    return bool(match and match[1].casefold() in COMMON_BRANCHES)
+
+
+def link_counts() -> dict[str, int]:
+    return dict(noEvidence=0, noMatch=0, multiple=0, commonBranch=0)
 
 
 def hook_status(rows, hours, unlinked):
@@ -314,7 +326,13 @@ def hook_status(rows, hours, unlinked):
                 linked=sum(bool(row["issue"]) for row in seen),
             )
         )
-    return dict(hours=hours, limit=MAX_ROWS, providers=providers, unlinked=unlinked)
+    counts = unlinked.copy()
+    common = counts.pop("commonBranch")
+    breakdown = dict(commonBranch=common, other=counts["noMatch"])
+    counts["noMatch"] += common
+    return dict(
+        hours=hours, limit=MAX_ROWS, providers=providers, unlinked=counts, noMatchBreakdown=breakdown
+    )
 
 
 def show_status(report, as_json):
@@ -326,12 +344,18 @@ def show_status(report, as_json):
         print(
             f"{row['name']:<16} {row['calls']:>3} observed   {row['ended']:>3} ended   {row['linked']:>3} linked"
         )
+    counts = {**report["unlinked"], **report["noMatchBreakdown"]}
     for key, label, action in (
         ("noEvidence", "No branch or PR", "Check the tool's working directory."),
-        ("noMatch", "No matching issue", "Check the issue's branch and PR links."),
+        (
+            "commonBranch",
+            "Common branch name",
+            "If shared, use dailies run ISSUE ASSISTANT for the next session.",
+        ),
+        ("other", "No matching issue", "Verify the issue and its branch or PR before linking."),
         ("multiple", "Multiple issues", "Check conflicting links. Use a session on shared branches."),
     ):
-        count = report["unlinked"][key]
+        count = counts[key]
         if count:
             print(f"{label} · {count}  {action}")
     print("Ended includes failures. No calls in this sample does not establish whether a hook is trusted.")
@@ -404,7 +428,10 @@ def recent(db, now, since, project, search, key=None, *, unlinked=None):
         if not issue:
             evidence = (refs, pr_url)
             if evidence not in matches:
-                matches[evidence] = resolve_link(db, *evidence)
+                linked, reason = resolve_link(db, *evidence)
+                if unlinked is not None and reason == "noMatch" and _common_branch(refs):
+                    reason = "commonBranch"
+                matches[evidence] = linked, reason
             issue, reason = matches[evidence]
             if unlinked is not None and reason:
                 unlinked[reason] += 1

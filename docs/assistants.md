@@ -227,6 +227,13 @@ For calls without an issue, **Assistant hooks** and `dailies hook-status` show t
 | No matching issue | `noMatch` | Verify the dedicated checkout and intended issue before linking. A branch name alone is insufficient. |
 | Multiple issues | `multiple` | Check conflicting branch and PR links. Use an explicit session on a shared branch. |
 
+From 0.5.1.dev94 the CLI and Agents view split **No matching issue** into two rows. The JSON field `noMatchBreakdown` gives the same split. Its two values add up to `unlinked.noMatch`. Never add them again to the sample total.
+
+- **Common branch name** (`commonBranch`) counts unmatched calls from a two-part repository path on `main`, `master`, `trunk`, `develop` or `development`, regardless of case. Confirm whether the checkout is shared. If so, start the next session with an explicit issue, such as `dailies run APP-42 claude`. Keep shared branches unassigned.
+- **No matching issue** (`other`) covers the rest, including nested branch names like `feature/main`, deeper repository paths and PR-only evidence. Check the issue and checkout before linking. This count does not establish that a branch is dedicated.
+
+For example, a sample with three unmatched calls on `main` and two on `feature/main` reports five unmatched calls. No branch names appear in the breakdown.
+
 Each call counts once. These counts plus linked calls equal the sample size. A previously unlinked call may move into the linked count when new evidence arrives. A call linked at the start keeps that issue. The report never changes assignments.
 
 ### Connect a feature branch

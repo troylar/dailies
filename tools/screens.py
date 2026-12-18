@@ -497,7 +497,7 @@ def check_agent_groups(page):
     page.locator(".live-tools").evaluate("el => el.remove()")
     page.evaluate("""() => {
         const report = {limit:100, providers:[{name:"Codex", calls:7, ended:6, linked:1}],
-          unlinked:{noEvidence:1, noMatch:2, multiple:3}};
+          unlinked:{noEvidence:1, noMatch:2, multiple:3}, noMatchBreakdown:{commonBranch:1, other:1}};
         document.querySelector(".activity-ledger").insertAdjacentHTML("beforebegin", hookStatus(report));
     }""")
     reasons = page.locator("#hook-status .link-reasons li:visible")
@@ -505,9 +505,12 @@ def check_agent_groups(page):
     page.locator("#hook-status-toggle").press("Enter")
     assert [item.inner_text().split(" · ")[0].split() for item in reasons.all()] == [
         ["1", "No", "branch", "or", "PR"],
-        ["2", "No", "matching", "issue"],
+        ["1", "Common", "branch", "name"],
+        ["1", "No", "matching", "issue"],
         ["3", "Multiple", "issues"],
     ]
+    assert "dailies run ISSUE ASSISTANT" in reasons.nth(1).inner_text()
+    assert page.locator("#hook-status").evaluate("el => el.scrollWidth <= el.clientWidth")
     page.locator("#hook-status").evaluate("el => el.remove()")
 
 

@@ -4,6 +4,18 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev94 · Preview
+
+**See why assistant calls have no issue** · 2026-12-18
+
+### Assistant hooks
+
+The Assistant hooks panel and CLI separate common branch names from other unmatched calls. Check whether to start an issue session or link a dedicated checkout.
+
+`dailies hook-status`
+
+[Check observed calls](assistants.md#did-any-calls-arrive) · [#569](https://github.com/troylar/dailies/issues/569)
+
 ## 0.5.1.dev93 · Preview
 
 **Review milestones without changing the database** · 2026-12-18
