@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -246,6 +248,83 @@ def check_expiring_step(page):
         page.unroute(endpoint, respond)
 
 
+class Startup:
+    """Keep bounded timing evidence without collecting URLs, bodies or browser error text."""
+
+    def __init__(self, page):
+        self.started = time.monotonic()
+        self.events = deque(maxlen=16)
+        self.first_status = {}
+        self.errors = 0
+        page.on("request", lambda request: self.network(request, "start"))
+        page.on("response", lambda response: self.network(response.request, response.status))
+        page.on("requestfinished", lambda request: self.network(request, "finish"))
+        page.on("requestfailed", lambda request: self.network(request, "failed"))
+        page.on("pageerror", self.page_error)
+        page.on("crash", lambda _: self.mark("crash"))
+
+    def mark(self, event):
+        self.events.append((int((time.monotonic() - self.started) * 1000), event))
+
+    def page_error(self, _):
+        self.errors += 1
+        self.mark("script-error")
+
+    def network(self, request, state):
+        url = urlsplit(request.url)
+        if request.is_navigation_request():
+            name = "document"
+        elif url.path == "/app.js":
+            name = "app"
+        elif url.path == "/api/work" and "view=work" in url.query.split("&"):
+            name = "work"
+        else:
+            return
+        if isinstance(state, int):
+            self.first_status.setdefault(name, state)
+        self.mark(f"{name}-{state}")
+
+    def describe(self, width, stage):
+        observations = " ".join(f"{ms}ms/{event}" for ms, event in self.events)
+        first = " ".join(
+            f"{name}={self.first_status.get(name, 'none')}" for name in ("document", "app", "work")
+        )
+        return (
+            f"Dashboard {width}px · {stage} · script errors {self.errors} · first {first} · {observations}"
+        )
+
+
+def open_page(browser, url, width, checks, *, outage=False):
+    page = browser.new_page(
+        viewport={"width": width, "height": 850}, color_scheme="light" if width < 500 else "dark"
+    )
+    startup = Startup(page)
+    checks.append(startup)
+    stage = "navigation"
+    try:
+        if outage:
+            page.route("**/api/work?*", lambda route: route.fulfill(status=503, json={"error": "offline"}))
+        page.goto(url)
+        startup.mark("loaded")
+        if outage:
+            stage = "offline notice"
+            expect(page.locator("#error")).to_be_visible()
+            assert startup.first_status.get("work") == 503
+            page.unroute("**/api/work?*")
+        stage = "issue heading"
+        expect(page.locator("#detail h1")).to_contain_text("Manila handoff", timeout=15000)
+        if outage:
+            stage = "recovery"
+            expect(page.locator("#error")).to_be_hidden()
+            expect(page.locator("#issue-priority")).to_have_value("pinned")
+            assert any(event == "work-200" for _, event in startup.events)
+            print("Verified automatic startup recovery from a synthetic 503 and retained the pin")
+        return page
+    except Exception:
+        # Playwright exception text can include the target URL and actual DOM content.
+        raise AssertionError(startup.describe(width, stage)) from None
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -272,27 +351,19 @@ def exercise(root, browser):
     cli("add", "Verify receipt")
     cli("add", "Confirm delivery")
     initial = cli("show")["event_count"]
-    errors = []
-
-    def open_page(url, width):
-        page = browser.new_page(
-            viewport={"width": width, "height": 850}, color_scheme="light" if width < 500 else "dark"
-        )
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url)
-        expect(page.locator("#detail h1")).to_contain_text("Manila handoff", timeout=15000)
-        return page
+    checks = []
 
     with dashboard(root, env) as url:
-        page = open_page(url, 1366)
+        page = open_page(browser, url, 1366, checks)
         page.locator('[data-action="start"][data-task="1"]').click()
         expect(page.locator("#task-editor [type=submit]")).to_have_text("Copy command")
         page.locator("#cancel-edit").click()
         with page.expect_response("**/api/priority") as saved:
             page.locator("#issue-priority").select_option("pinned")
         assert saved.value.ok
-        phone = open_page(url, 375)
+        phone = open_page(browser, url, 375, checks)
         expect(phone.locator("#issue-priority")).to_have_value("pinned")
+        open_page(browser, url, 375, checks, outage=True).close()
         assert cli("show")["event_count"] == initial
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("0 of 2 done")
@@ -320,14 +391,14 @@ def exercise(root, browser):
             view.close()
 
     with dashboard(root, env, "--edit") as url:
-        page = open_page(url, 1366)
+        page = open_page(browser, url, 1366, checks)
         expect(page.locator("#issue-priority")).to_have_value("pinned")
         page.locator('[data-action="start"][data-task="2"]').click()
         page.get_by_role("button", name="Start timer", exact=True).click()
         expect(page.locator('[data-action="pause"][data-task="2"]')).to_be_visible()
         assert cli("show")["tasks"][1]["status"] == "active"
         page.close()
-    assert not errors, errors
+    assert not any(check.errors for check in checks), "Unexpected dashboard script error"
     print("CLI and foreground dashboard round trip passed at 375 and 1366 pixels")
 
 
