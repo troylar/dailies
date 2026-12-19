@@ -296,14 +296,9 @@ def combined(rows: list[dict]) -> dict:
     )
 
 
-def page(store, item: dict, operation: str, receipt: str | None) -> dict:
-    """Pin the scan length, including filtered rows. Never cache event bodies."""
-    if operation == "ack" and receipt and receipt == item["last"]:
-        return {}
+def scan(store, item: dict) -> tuple[list, list, int, str]:
+    """Rescan the bounded page for a grant without changing it."""
     pending = item["pending"]
-    require(
-        operation == "read" or (pending and pending["receipt"] == receipt), "Unknown or stale page receipt."
-    )
     batch = store.event_batch(item["scanned_through"], pending["count"] if pending else PAGE)
     changes = [
         hooks.change(e)
@@ -316,6 +311,28 @@ def page(store, item: dict, operation: str, receipt: str | None) -> dict:
     digest = hashlib.sha256(
         json.dumps([through, changes], sort_keys=True, allow_nan=False).encode()
     ).hexdigest()
+    return batch, changes, through, digest
+
+
+def verify_pending(store, item: dict) -> None:
+    """Refuse when the saved pending page no longer matches its history. Never advances the cursor."""
+    pending = item["pending"]
+    if pending:
+        require(
+            scan(store, item)[3] == pending["digest"],
+            "Pending page changed. Review the history before replacing the subscription.",
+        )
+
+
+def page(store, item: dict, operation: str, receipt: str | None) -> dict:
+    """Pin the scan length, including filtered rows. Never cache event bodies."""
+    if operation == "ack" and receipt and receipt == item["last"]:
+        return {}
+    pending = item["pending"]
+    require(
+        operation == "read" or (pending and pending["receipt"] == receipt), "Unknown or stale page receipt."
+    )
+    batch, changes, through, digest = scan(store, item)
     if pending:
         require(
             pending["digest"] == digest,
