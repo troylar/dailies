@@ -1,5 +1,6 @@
 """Offline publisher grant reconciliation, including partial inventories."""
 
+import errno
 import io
 import json
 import os
@@ -552,6 +553,118 @@ class TempPlacement(unittest.TestCase):
             out, message = self.command()
         self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
         self.assert_path_free(out, message)
+
+    def test_windows_candidates_follow_the_tempfile_order(self):
+        blank = {"TMPDIR": "", "TEMP": "", "TMP": "", "SYSTEMROOT": "S:\\Win"}
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.dict("os.environ", blank),
+            patch.object(team_inventory.os.path, "expanduser", lambda p: p.replace("~", "U:\\me")),
+            patch.object(
+                team_inventory.os.path, "expandvars", lambda p: p.replace("%SYSTEMROOT%", "S:\\Win")
+            ),
+            patch.object(team_inventory.os.path, "abspath", lambda p: p),
+            patch.object(team_inventory.os, "getcwd", return_value="W:\\cwd"),
+        ):
+            names = team_inventory._temp_candidates(windows=True)
+        self.assertEqual(
+            names,
+            [
+                "U:\\me\\AppData\\Local\\Temp",
+                "S:\\Win\\Temp",
+                "C:\\TEMP",
+                "C:\\TMP",
+                "\\TEMP",
+                "\\TMP",
+                "W:\\cwd",
+            ],
+        )
+
+    def test_profile_temp_folder_is_used_when_the_working_folder_is_the_publisher_folder(self):
+        baseline, _ = self.command()
+        usable = str(self.scratch)
+        candidates = [usable, str(self.t.root)]
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.object(team_inventory, "_temp_candidates", return_value=candidates),
+        ):
+            self.assertEqual(self.command(), (baseline, "0"))
+        self.assertFalse(list(self.scratch.iterdir()))
+
+    def test_allocation_failure_falls_through_to_the_next_outside_candidate(self):
+        baseline, _ = self.command()
+        full = self.scratch / "full"
+        full.mkdir()
+        spare = self.scratch / "spare"
+        spare.mkdir()
+        real = tempfile.TemporaryDirectory
+        seen = []
+
+        def allocate(*args, dir=None, **options):
+            seen.append(dir)
+            if dir == str(full):
+                raise OSError(errno.ENOSPC, "No space", "/private/sentinel")
+            return real(*args, dir=dir, **options)
+
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.object(team_inventory, "_temp_candidates", return_value=[str(full), str(spare)]),
+            patch.object(team_inventory.tempfile, "TemporaryDirectory", allocate),
+        ):
+            self.assertEqual(self.command(), (baseline, "0"))
+        self.assertEqual(seen, [str(full), str(spare)])
+        self.assertFalse(list(spare.iterdir()))
+        self.assertFalse(list(full.iterdir()))
+
+    def test_allocation_failure_then_candidate_inside_the_publisher_folder_is_refused(self):
+        full = self.scratch / "full"
+        full.mkdir()
+        before = self.state(self.t.root)
+
+        def allocate(*args, **options):
+            raise OSError(errno.ENOSPC, "No space", "/private/sentinel")
+
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.object(team_inventory, "_temp_candidates", return_value=[str(full), str(self.t.root)]),
+            patch.object(team_inventory.tempfile, "TemporaryDirectory", allocate),
+        ):
+            out, message = self.command()
+        self.assertEqual(message, f"dailies: {team_inventory.OUTSIDE}")
+        self.assert_path_free(out, message)
+        self.assertEqual(self.state(self.t.root), before)
+
+    def test_allocation_failure_everywhere_is_a_path_free_refusal(self):
+        def allocate(*args, **options):
+            raise OSError(errno.ENOSPC, "No space", "/private/sentinel")
+
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.object(team_inventory, "_temp_candidates", return_value=[str(self.scratch)]),
+            patch.object(team_inventory.tempfile, "TemporaryDirectory", allocate),
+        ):
+            out, message = self.command()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
+
+    def test_a_removed_working_folder_keeps_an_absolute_temp_override(self):
+        baseline, _ = self.command()
+        copies = []
+        real = shutil.copyfile
+
+        def spy(source, target):
+            copies.append(Path(target).parent.parent)
+            return real(source, target)
+
+        with (
+            patch.object(tempfile, "tempdir", None),
+            patch.dict("os.environ", {"TMPDIR": str(self.scratch)}),
+            patch.object(team_inventory.os, "getcwd", side_effect=FileNotFoundError("/private/sentinel")),
+            patch.object(shutil, "copyfile", spy),
+        ):
+            self.assertEqual(self.command(), (baseline, "0"))
+        self.assertEqual(copies, [self.scratch])
+        self.assertFalse(list(self.scratch.iterdir()))
 
     def test_temp_folder_outside_gives_the_normal_result_and_leaves_no_residue(self):
         baseline, _ = self.command()

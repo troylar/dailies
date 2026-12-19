@@ -30,23 +30,36 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
-def _temp_candidates():
+def _temp_candidates(windows=os.name == "nt"):
     """List temporary folders in the order `tempfile` tries them, without probing any by writing."""
     if tempfile.tempdir is not None:
         return [tempfile.tempdir]
     names = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
-    defaults = (
-        ("C:\\TEMP", "C:\\TMP", "\\TEMP", "\\TMP") if os.name == "nt" else ("/tmp", "/var/tmp", "/usr/tmp")
-    )
-    return [os.path.abspath(name) for name in (*names, *defaults, os.getcwd()) if name]
+    if windows:
+        names += [
+            os.path.expanduser(r"~\AppData\Local\Temp"),
+            os.path.expandvars(r"%SYSTEMROOT%\Temp"),
+            "C:\\TEMP",
+            "C:\\TMP",
+            "\\TEMP",
+            "\\TMP",
+        ]
+    else:
+        names += ["/tmp", "/var/tmp", "/usr/tmp"]
+    try:
+        names.append(os.getcwd())
+    except OSError:
+        pass
+    return [os.path.abspath(name) for name in names if name]
 
 
-def _scratch_outside(folder):
-    """Return the first usable temporary folder, refusing when it is the publisher folder or inside it.
+def _scratch_folder(folder):
+    """Create a private scratch folder in the first temporary folder that works.
 
     Candidates are inspected before anything is written to them, because `tempfile.gettempdir()`
-    probes a candidate by creating a file there. Comparing device and inode covers symlinks, `..`
-    and case-insensitive file systems.
+    probes a candidate by creating a file there. A candidate that is the publisher folder or inside
+    it is refused. Comparing device and inode covers symlinks, `..` and case-insensitive file systems.
+    A checked candidate that cannot allocate a folder, such as a full volume, falls through to the next.
     """
     target = os.stat(folder)
     for name in _temp_candidates():
@@ -55,7 +68,10 @@ def _scratch_outside(folder):
         resolved = Path(name).resolve()
         for ancestor in (resolved, *resolved.parents):
             require(not os.path.samestat(os.stat(ancestor), target), OUTSIDE)
-        return Path(name)
+        try:
+            return tempfile.TemporaryDirectory(prefix="dailies-inventory-", dir=name)
+        except OSError:
+            continue
     raise Error(UNREADABLE)
 
 
@@ -84,10 +100,10 @@ def _snapshot(path):
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
     try:
         _stat_store(names)
-        scratch = _scratch_outside(source.parent)
+        scratch = _scratch_folder(source.parent)
     except OSError:
         raise Error(UNREADABLE) from None
-    with tempfile.TemporaryDirectory(prefix="dailies-inventory-", dir=scratch) as private:
+    with scratch as private:
         copy = Path(private) / "snapshot.db"
         try:
             for _ in range(3):
