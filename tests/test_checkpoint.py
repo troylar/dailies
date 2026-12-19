@@ -76,6 +76,7 @@ FILES = {
     "docs/features.md": "# Guide\n\n**Guide build · 0.1.0.dev1 (preview)** Keep.\n",
     "docs/web.md": "# Web\n\n## It\n\n## Alpha\n\n## Other\n\n## New\n\nProse.\n",
     "docs/images/web.png": "png",
+    "docs/images/banner.svg": "<svg/>\n",
     "tools/screens.json": "{}\n",
     "CHANGELOG.md": "old\n",
     "docs/changelog.md": "old\n",
@@ -582,7 +583,9 @@ class GuardTests(Base):
             "dailies/static/releases.json": "[1]\n",
         }
         self.assertEqual(
-            set(edits), set(FILES) - {"dailies/code.py", "docs/web.md", "opencode.ts", "mkdocs.yml"}
+            set(edits),
+            set(FILES)
+            - {"dailies/code.py", "docs/web.md", "opencode.ts", "mkdocs.yml", "docs/images/banner.svg"},
         )
         for index, (path, text) in enumerate(edits.items()):
             head = self.branch(f"b{index}", {path: text, "changes/9001.toml": fragment(9001)})
@@ -2210,6 +2213,81 @@ class ReviewRoundTenTests(Base):
         with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
             code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
         self.assertEqual(code, 0)
+
+
+class ReviewRoundElevenTests(Base):
+    """Regression tests for the review of c192304."""
+
+    def test_a_new_empty_png_with_a_fragment_is_rejected_as_a_generated_change(self):
+        head = self.branch("empty", {"docs/images/new.png": "", "changes/9001.toml": fragment(9001)})
+        kind, violations = self.check(head)
+        self.assertTrue(any(v.startswith("docs/images/new.png") for v in violations), violations)
+
+    def test_deleting_a_tracked_empty_png_is_rejected(self):
+        self.repo.git("checkout", "-q", "-b", "seed", self.base)
+        self.repo.write("docs/images/empty.png", "")
+        seeded = self.repo.commit("Seed (Refs #1)")
+        self.repo.git("checkout", "-q", "-b", "gone", seeded)
+        (self.root / "docs/images/empty.png").unlink()
+        self.repo.write("changes/9001.toml", fragment(9001))
+        head = self.repo.commit("Delete (Refs #9001)")
+        kind, violations = self.check(head, base=seeded)
+        self.assertTrue(any(v.startswith("docs/images/empty.png") for v in violations), violations)
+
+    def test_a_mode_change_to_an_ordinary_image_in_a_checkpoint_is_rejected(self):
+        self.repo.git("checkout", "-q", "-b", "svg", self.base)
+        self.repo.write("CHANGELOG.md", "new\n")
+        (self.root / "docs/images/banner.svg").chmod(0o755)
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        kind, violations = self.check(head)
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any(v.startswith("docs/images/banner.svg") for v in violations), violations)
+
+    def test_an_ordinary_png_refresh_and_feature_edit_still_pass(self):
+        head = self.branch("ok", {"dailies/code.py": "x = 2\n", "changes/9001.toml": fragment(9001)})
+        self.assertEqual(self.check(head), ("feature", []))
+
+    def test_an_undecodable_protected_file_is_a_path_specific_violation(self):
+        self.repo.git("checkout", "-q", "-b", "bad", self.base)
+        (self.root / "docs/features.md").write_bytes(b"\xff\xfe bad\n")
+        self.repo.write("changes/9001.toml", fragment(9001))
+        head = self.repo.commit("Bad (Refs #9001)")
+        kind, violations = self.check(head)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("docs/features.md", violations[0])
+        out = io.StringIO()
+        with (
+            contextlib.chdir(self.root),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = checkpoint.main(["check-pr", "--json", "--base", self.base, "--head", head])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["result"], "fail")
+        self.repo.write(
+            "docs/features.md", "# Guide\n\n**Guide build · 0.1.0.dev1 (preview)** Keep more.\n"
+        )
+        fixed = self.repo.commit("Fix (Refs #9001)")
+        self.assertEqual(self.check(fixed), ("feature", []))
+
+    def test_a_truncated_manifest_is_rebuilt_by_a_refresh_but_fails_a_check(self):
+        folder = self.root / "images"
+        folder.mkdir()
+        (folder / "web.png").write_bytes(b"png")
+        manifest = self.root / "screens.json"
+        manifest.write_text("")
+        pages = {"web": "source"}
+        from tools import screens
+
+        with self.assertRaisesRegex(SystemExit, "not valid JSON"):
+            screens.fingerprints(pages, folder, manifest, refreshed=False, pending=0)
+        fingerprint, unpublished = screens.fingerprints(pages, folder, manifest, refreshed=True, pending=0)
+        self.assertEqual((sorted(fingerprint), unpublished), (["web"], []))
+        manifest.write_text(json.dumps(fingerprint))
+        self.assertEqual(
+            screens.fingerprints(pages, folder, manifest, refreshed=False, pending=0)[0], fingerprint
+        )
 
 
 class ScreenFingerprintTests(unittest.TestCase):

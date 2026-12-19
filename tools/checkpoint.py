@@ -131,9 +131,14 @@ WHOLE = {
 }
 
 
+def whole(path):
+    """True for a file only a checkpoint may touch at all: its presence, bytes and mode."""
+    return path in WHOLE or (path.startswith("docs/images/") and path.endswith(".png"))
+
+
 def split(path, data):
     """Return the part of a file that only a checkpoint may change and the part that anyone may."""
-    if path in WHOLE or (path.startswith("docs/images/") and path.endswith(".png")):
+    if whole(path):
         return data, b""
     if path in PARTS:
         reserved, rest = PARTS[path](data.decode("utf-8"))
@@ -874,7 +879,7 @@ def mode(root, rev, path):
 
 
 def generated(path):
-    return path in WHOLE or path in PARTS or (path.startswith("docs/images/") and path.endswith(".png"))
+    return whole(path) or path in PARTS
 
 
 def blob(root, rev, path):
@@ -891,13 +896,17 @@ def check_pr(root, base, head, *, run=None):
     raw = git(root, "diff", "--name-status", "--no-renames", "-z", merge_base, head).stdout.decode()
     parts = raw.split("\0")[:-1]
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
-    touched, outside, violations = [], [], []
+    touched, outside, violations, undecodable = [], [], [], []
     for path in changed:
         if path.startswith("changes/") and "/" not in path[8:]:
             continue
         old, new = blob(root, merge_base, path), blob(root, head, path)
-        before, after = split(path, old or b""), split(path, new or b"")
-        if before[0] != after[0] or (path in WHOLE and old != new):
+        try:
+            before, after = split(path, old or b""), split(path, new or b"")
+        except UnicodeDecodeError:
+            undecodable.append(path)
+            continue
+        if before[0] != after[0] or (whole(path) and old != new):
             touched.append(path)
         elif (
             generated(path)
@@ -907,6 +916,11 @@ def check_pr(root, base, head, *, run=None):
             touched.append(path)
         if before[1] != after[1]:
             outside.append(path)
+    if undecodable:
+        return "checkpoint" if touched else "feature", [
+            f"{path}: this file is not valid UTF-8, so its generated content cannot be checked"
+            for path in sorted(undecodable)
+        ]
     names = {p[8:]: s for p, s in changed.items() if p.startswith("changes/") and "/" not in p[8:]}
     if touched:
         if merge_base != base:
@@ -1003,8 +1017,7 @@ def _checkpoint(root, base, head, touched, outside, changed, names, run):
             f"{path}: a checkpoint changes only generated content, but this also changes other content"
         )
     for path in sorted(changed):
-        generated = path in PARTS or path in WHOLE or path.startswith("docs/images/")
-        if not generated and not (path.startswith("changes/") and names.get(path[8:]) == "D"):
+        if not generated(path) and not (path.startswith("changes/") and names.get(path[8:]) == "D"):
             violations.append(f"{path}: a checkpoint pull request cannot change this file")
     for path in sorted(touched):
         if None not in (blob(root, base, path), blob(root, head, path)) and mode(root, base, path) != mode(

@@ -1085,7 +1085,14 @@ def fingerprints(pages, images, manifest, *, refreshed, pending=None):
     unpublished while a fragment is pending, because only a checkpoint may add the PNG.
     Every other missing PNG, and any missing PNG after a refresh or with nothing pending, is fatal.
     """
-    known = json.loads(Path(manifest).read_text(encoding="utf-8")) if Path(manifest).exists() else {}
+    known = {}
+    if not refreshed and Path(manifest).exists():
+        try:
+            known = json.loads(Path(manifest).read_text(encoding="utf-8"))
+        except ValueError:
+            raise SystemExit(
+                f"{Path(manifest).name} is not valid JSON. Run python -m tools.screens --refresh"
+            ) from None
     waiting = pending_count(ROOT) if pending is None else pending
     fingerprint, unpublished = {}, []
     for name, source in pages.items():
