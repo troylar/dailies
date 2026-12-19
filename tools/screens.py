@@ -6,6 +6,7 @@ import html
 import io
 import json
 import os
+import sys
 import tempfile
 import time
 from contextlib import closing, redirect_stdout
@@ -32,6 +33,7 @@ from dailies.demo import (
 )
 from dailies.milestones import Project
 from dailies.storage import Store
+from tools.checkpoint import pending_notice
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "docs" / "images"
@@ -1142,7 +1144,9 @@ def main():
     expected = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if expected != fingerprint:
         changed = [k for k in expected.keys() | fingerprint.keys() if expected.get(k) != fingerprint.get(k)]
-        raise SystemExit(f"Stale screenshots {changed}. Run python -m tools.screens --refresh")
+        if not pending_notice(ROOT):
+            raise SystemExit(f"Stale screenshots {changed}. Run python -m tools.screens --refresh")
+        print(f"Stale until the next checkpoint: {sorted(changed)}", file=sys.stderr)
     print(f"Checked {len(pages)} demo screens")
 
 

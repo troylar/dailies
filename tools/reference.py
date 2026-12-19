@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dailies.changelog import RELEASES
 from dailies.cli import GROUPS, parser
+from tools.checkpoint import pending_notice
 from tools.updates import updates
 
 
@@ -153,40 +154,31 @@ def reference():
     return "\n".join(lines)
 
 
-if __name__ == "__main__":
+def main(argv=None, root="."):
+    check = "--check" in (sys.argv[1:] if argv is None else argv)
+    stale = []
+    base = Path(root)
+
+    def sync(name, expected):
+        path = base / name
+        data = expected if isinstance(expected, bytes) else expected.encode("utf-8")
+        if not check:
+            path.write_bytes(data)
+        elif path.read_bytes() != data:
+            stale.append(name)
+
     for name in ["CHANGELOG.md", "docs/changelog.md"]:
-        path = Path(name)
-        expected = updates(name.startswith("docs/"))
-        if "--check" in sys.argv:
-            if path.read_text(encoding="utf-8") != expected:
-                raise SystemExit("Update the changelog with python -m tools.reference")
-        else:
-            path.write_text(expected, encoding="utf-8")
-    archive = Path("dailies/static/releases.json")
-    notes = json.dumps(RELEASES, ensure_ascii=False, indent=2) + "\n"
-    if "--check" in sys.argv:
-        if archive.read_text(encoding="utf-8") != notes:
-            raise SystemExit("Update web release notes with python -m tools.reference")
-    else:
-        archive.write_text(notes, encoding="utf-8")
-    skill = Path("dailies/SKILL.md")
-    source = Path("SKILL.md").read_bytes()
-    if "--check" in sys.argv:
-        if skill.read_bytes() != source:
-            raise SystemExit("Update the packaged skill with python -m tools.reference")
-    else:
-        skill.write_bytes(source)
-    guide = Path("docs/features.md")
-    original = guide.read_text(encoding="utf-8")
-    updated = feature_guide(original)
-    if original != updated:
-        if "--check" in sys.argv:
-            raise SystemExit("Update docs/features.md with python -m tools.reference")
-        guide.write_text(updated, encoding="utf-8")
-    target = Path("docs/commands.md")
-    content = reference()
-    if "--check" in sys.argv:
-        if target.read_text(encoding="utf-8") != content:
-            raise SystemExit("Update docs/commands.md with python -m tools.reference")
-    else:
-        target.write_text(content, encoding="utf-8")
+        sync(name, updates(name.startswith("docs/")))
+    sync("dailies/static/releases.json", json.dumps(RELEASES, ensure_ascii=False, indent=2) + "\n")
+    sync("dailies/SKILL.md", (base / "SKILL.md").read_bytes())
+    guide = (base / "docs/features.md").read_text(encoding="utf-8")
+    sync("docs/features.md", feature_guide(guide))
+    sync("docs/commands.md", reference())
+    if stale:
+        if not pending_notice(base):
+            raise SystemExit(f"Update {', '.join(stale)} with python -m tools.reference")
+        print(f"Stale until the next checkpoint: {', '.join(stale)}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

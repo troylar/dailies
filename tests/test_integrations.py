@@ -33,6 +33,7 @@ from dailies import (
 )
 from dailies.storage import Store
 from dailies.tracker import IDLE, Error
+from tools.checkpoint import pending_count
 
 
 class NativeHooks(unittest.TestCase):
@@ -63,20 +64,41 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual(cli.main(args) or 0, code)
         return out.getvalue()
 
-    def test_bundled_integrations_match_the_package(self):
+    def bundled_integrations(self, pending):
         root = Path(__file__).resolve().parents[1]
         package = tomllib.loads((root / "pyproject.toml").read_text())["project"]
         self.assertEqual(package["version"], __version__)
         self.assertEqual(changelog.RELEASES[0]["version"], __version__)
         skill = Path(assistants.__file__).with_name("SKILL.md").read_bytes()
-        self.assertEqual(assistants.skill_version(skill), __version__)
         meta = yaml.safe_load(skill.decode().split("---", 2)[1])
         self.assertEqual(meta["metadata"]["version"], __version__)
         self.assertIn(f"# Track work with Dailies · {__version__}", skill.decode())
         plugin = integrations.config("opencode")
         self.assertEqual(plugin.splitlines()[0], f"// Dailies plugin {__version__}")
+        if pending:
+            return
+        self.assertEqual(assistants.skill_version(skill), __version__)
         digest = hashlib.sha256(plugin.encode()).hexdigest()
         self.assertEqual(integrations.PLUGIN_VERSIONS[digest], __version__)
+
+    def test_bundled_integrations_match_the_package(self):
+        root = Path(__file__).resolve().parents[1]
+        pending = pending_count(root) > 0
+        self.bundled_integrations(pending)
+
+    def test_bundled_digests_are_required_without_pending_fragments(self):
+        skill = Path(assistants.__file__).with_name("SKILL.md").read_bytes()
+        plugin = integrations.config("opencode").encode()
+        known = {hashlib.sha256(plugin).hexdigest(): __version__}
+        with (
+            patch.dict(assistants.SKILL_VERSIONS, clear=True),
+            patch.dict(integrations.PLUGIN_VERSIONS, known),
+        ):
+            with self.assertRaises(AssertionError):
+                self.bundled_integrations(pending=False)
+            self.bundled_integrations(pending=True)
+            assistants.SKILL_VERSIONS[hashlib.sha256(skill).hexdigest()] = __version__
+            self.bundled_integrations(pending=False)
 
     def test_plugin_version_and_safe_refresh(self):
         path = self.path / integrations.PROJECT["opencode"]
