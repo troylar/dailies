@@ -8,6 +8,7 @@ A checkpoint turns all pending fragments into the next version in one commit.
 Name the file `<issue>.toml`, or `<issue>-<slug>.toml` for a second fragment on one issue. Copy
 `TEMPLATE.toml`. Use `internal = true` with `issues` and a `reason` when nothing user-facing changed.
 A new label's `link` must name a page under `docs/` and a section on it, which the same pull request may add.
+A label that already exists reuses its link exactly. The fragments must cover every issue your commits cite.
 Fragments must be UTF-8.
 
 ```sh

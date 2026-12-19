@@ -8,6 +8,7 @@ Exit codes: 0 pass, 1 rule violation, 2 usage or git error. Messages go to stder
 
 import argparse
 import ast
+import contextlib
 import hashlib
 import html
 import io
@@ -224,7 +225,7 @@ def valid_link(link):
         isinstance(link, list)
         and len(link) == 2
         and all(isinstance(part, str) and part.strip() for part in link)
-        and re.fullmatch(r"[\w./-]+#[\w-]+", link[1]) is not None
+        and re.fullmatch(r"[\w./-]+(?:#[\w-]+)?", link[1]) is not None
     )
 
 
@@ -381,15 +382,19 @@ def missing_issues(root, known, rev="HEAD"):
         windows = [[f"{start}..{rev}"]]
         if len(parents) > 1:
             windows.append([parents[0], "--not", *parents[1:]])
-    log = "".join(
-        git(root, "log", "--format=%B%x00", *window).stdout.decode("utf-8", "replace") for window in windows
-    )
-    cited = set()
+    found = set().union(*(cited(root, *window) for window in windows))
+    return sorted(found - known)
+
+
+def cited(root, *revisions):
+    """Issue numbers that commit messages in a git log range reference, by the commit policy's rule."""
+    log = git(root, "log", "--format=%B%x00", *revisions).stdout.decode("utf-8", "replace")
+    numbers = set()
     for message in log.split("\0"):
         for group in REFERENCES.findall(message):
-            cited.update(int(n) for n in re.findall(r"#([0-9]+)", group))
-        cited.update(int(n) for n in QUALIFIED.findall(message))
-    return sorted(cited - known)
+            numbers.update(int(n) for n in re.findall(r"#([0-9]+)", group))
+        numbers.update(int(n) for n in QUALIFIED.findall(message))
+    return numbers
 
 
 def assigned(text, name):
@@ -416,21 +421,61 @@ def slug(title):
     return re.sub(r"[-\s]+", "-", title)
 
 
+def rendered_lines(text):
+    """The page's lines with code fences and HTML comments as None, since neither renders a section."""
+    fence, comment = None, False
+    for line in text.splitlines():
+        if comment:
+            end = line.find("-->")
+            if end < 0:
+                yield None
+                continue
+            comment, line = False, line[end + 3 :]
+        else:
+            mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
+            if mark:
+                fence = None if fence == mark.group(1)[0] else fence or mark.group(1)[0]
+            if mark or fence:
+                yield None
+                continue
+        line = re.sub(r"<!--.*?-->", "", line)
+        if "<!--" in line:
+            comment, line = True, line[: line.index("<!--")]
+        yield line
+
+
+ATX = re.compile(r"#{1,6}\s*(.*?)\s*#*\s*$")
+
+
+def headings(lines):
+    """Yield (title, None) for each heading and (None, line) for every other rendered line.
+
+    A Setext heading is the first line of a block followed by a line of = or -, as Python-Markdown reads it.
+    """
+    for index, line in enumerate(lines):
+        if line is None:
+            continue
+        atx = ATX.match(line)
+        if atx:
+            yield atx.group(1), None
+            continue
+        before = lines[index - 1] if index else None
+        after = lines[index + 1] if index + 1 < len(lines) else None
+        starts = before is None or not before.strip() or ATX.match(before)
+        underlined = after is not None and re.fullmatch(r"(=+|-+) *", after)
+        if starts and underlined and line.strip() and not re.match(r"\t| {4}", line):
+            yield line.strip(), None
+        else:
+            yield None, line
+
+
 def anchors(text):
     """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids."""
-    found, fence = set(), None
-    for line in text.splitlines():
-        mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if mark:
-            fence = None if fence == mark.group(1)[0] else fence or mark.group(1)[0]
-            continue
-        if fence:
-            continue
-        heading = re.match(r"#{1,6}\s*(.*?)\s*#*\s*$", line)
-        if not heading:
+    found = set()
+    for title, line in headings(list(rendered_lines(text))):
+        if title is None:
             found.update(re.findall(r'\bid="([^"]+)"', line))
             continue
-        title = heading.group(1)
         custom = re.search(r"\{[^}]*#([\w-]+)[^}]*\}$", title)
         if custom:
             found.add(custom.group(1))
@@ -490,7 +535,7 @@ def link_entries(updates, name, changes, page):
             continue
         label, link = change["label"], tuple(change["link"])
         if label not in known:
-            missing = target_problem(page, link[1])
+            missing = target_problem(page, link[1]) if "#" in link[1] else "add #anchor to the link target"
             if missing:
                 problems.append(f"changes/{name}: label {label!r}: {missing}")
             additions += link_text(label, *link)
@@ -612,14 +657,34 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
     """
     root = Path(root)
     info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
-    for path, text in files.items():
-        (root / path).write_bytes(text.encode("utf-8"))
-    (run or generate)(root)
-    if screens:
-        screens(root)
-    for fragment in found:
-        (root / "changes" / fragment["name"]).unlink()
+    consumed = [root / "changes" / fragment["name"] for fragment in found]
+    saved = {}
+    try:
+        for path, text in files.items():
+            (root / path).write_bytes(text.encode("utf-8"))
+        (run or generate)(root)
+        if screens:
+            screens(root)
+        saved = {path: path.read_bytes() for path in consumed}
+        for path in consumed:
+            path.unlink()
+    except OSError as exc:
+        raise Usage(stopped(exc, saved, consumed)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
+
+
+def stopped(exc, saved, consumed):
+    """Put back any fragment already deleted and explain how to return to the checkpoint base."""
+    for path, data in saved.items():
+        if not path.exists():
+            with contextlib.suppress(OSError):
+                path.write_bytes(data)
+    lost = [f"changes/{path.name}" for path in consumed if not path.exists()]
+    state = f"Not put back: {', '.join(lost)}" if lost else "Every pending fragment is still present"
+    return (
+        f"The checkpoint stopped part way: {exc}. {state}."
+        " Run git checkout -- . && git clean -fd changes/ docs/images/, fix the cause and run again"
+    )
 
 
 def head_entry(text):
@@ -695,6 +760,13 @@ def check_pr(root, base, head, *, run=None):
     violations.extend(problems)
     for fragment in found:
         violations.extend(link_entries(updates, fragment["name"], fragment["changes"], page)[1])
+    absent = sorted(cited(root, f"{merge_base}..{head}") - set().union(*(f["covers"] for f in found)))
+    if absent and not problems:
+        numbers = ", ".join(f"#{n}" for n in absent)
+        violations.append(
+            f"Commits in this pull request cite {numbers} but no fragment covers them."
+            " Add each issue to the fragment as a change, a fixes entry or an internal issue"
+        )
     return "feature", violations
 
 
