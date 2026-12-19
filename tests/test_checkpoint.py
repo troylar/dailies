@@ -1955,7 +1955,7 @@ class ReviewRoundEightTests(Base):
         held = self.root / ".checkpoint-x"
         held.mkdir()
         (held / "9001.toml").write_text("saved")
-        message = checkpoint.stopped("boom", [path])
+        message = checkpoint.stopped("boom", [path], [held])
         self.assertIn("cp .checkpoint-x/9001.toml changes/9001.toml", message)
         self.assertNotIn("Not put back", message)
 
@@ -2038,6 +2038,132 @@ class ReviewRoundEightTests(Base):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("Another checkpoint is running in this checkout", err)
         self.assertEqual(self.repo.git("status", "--porcelain"), "?? changes/9002.toml")
+
+
+class ReviewRoundNineTests(Base):
+    """Regression tests for the review of f5b586c."""
+
+    run_main = ReviewRoundEightTests.run_main
+    read = ReviewRoundEightTests.read
+    failed_second_move = ReviewRoundEightTests.failed_second_move
+
+    def stale_recovery(self):
+        stale = self.root / ".checkpoint-aaa"
+        stale.mkdir()
+        (stale / ".gitignore").write_text("*\n")
+        (stale / "9001.toml").write_text("stale bytes")
+        return stale
+
+    def test_recovery_commands_name_only_this_runs_folder(self):
+        stale = self.stale_recovery()
+
+        def unsupported(src, dst):
+            raise OSError(errno.ENOTSUP, "Operation not supported")
+
+        code, out, err = self.failed_second_move(unsupported)
+        self.assertEqual((code, out), (2, ""))
+        (current,) = [p for p in self.root.glob(".checkpoint-*") if p != stale]
+        self.assertIn(f"cp {current.name}/9001.toml changes/9001.toml", err)
+        self.assertNotIn(stale.name, err)
+        shutil.copy(current / "9001.toml", self.root / "changes/9001.toml")
+        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
+        shutil.rmtree(current)
+        self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+        self.repo.git("clean", "-fdq", "docs/images/")
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual(code, 0)
+        (fresh,) = [p for p in self.root.glob(".checkpoint-*") if p != stale]
+        self.assertIn(f"rm -r {fresh.name}", err)
+        self.assertNotIn(stale.name, err)
+        self.assertEqual((stale / "9001.toml").read_text(), "stale bytes")
+
+    def test_a_failed_move_never_offers_an_older_runs_copy(self):
+        stale = self.stale_recovery()
+        path = self.root / "changes/9001.toml"
+        message = checkpoint.stopped("boom", [path], [])
+        self.assertIn("Not put back: changes/9001.toml", message)
+        self.assertNotIn(stale.name, message)
+        self.assertNotIn("cp ", message)
+
+    def test_a_repair_does_not_excuse_a_pull_request_that_changes_code(self):
+        self.repo.write("changes/9001.toml", "title = ")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Merged late (Refs #9001, #9002)")
+        self.base = self.repo.sha()
+        mixed = self.branch(
+            "mixed", {"changes/9001.toml": None, "dailies/code.py": "x = 2\n"}, message="Work (Refs #9002)"
+        )
+        kind, violations = self.check(mixed)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("add a fragment under changes/", violations[0])
+        self.repo.git("checkout", "-q", "main")
+        repair = self.branch("repair", {"changes/9001.toml": None}, message="Repair (Refs #9002)")
+        self.assertEqual(self.check(repair), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        covered = self.branch(
+            "covered",
+            {
+                "changes/9001.toml": None,
+                "dailies/code.py": "x = 2\n",
+                "changes/9003.toml": fragment(9003),
+            },
+            message="Work (Refs #9003)",
+        )
+        self.assertEqual(self.check(covered), ("feature", []))
+
+    def test_a_fragment_added_after_the_last_scan_stops_the_consumption(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        real, calls = os.replace, []
+
+        def adding(src, dst):
+            calls.append(src)
+            real(src, dst)
+            if len(calls) == 1:
+                (self.root / "changes/9002.toml").write_text(internal(9002))
+
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            with patch.object(checkpoint.os, "replace", adding):
+                code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("changes/9002.toml changed while the fragments were being consumed", err)
+        self.assertIn("No fragment was deleted", err)
+        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
+        self.assertEqual(self.read("changes/9002.toml"), internal(9002))
+        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
+        self.repo.git("checkout", "--", ".")
+        self.repo.git("clean", "-fdq")
+        self.repo.write("changes/9002.toml", internal(9002))
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual(code, 0)
+        self.assertIn("Alpha9001", self.read("dailies/changelog.py"))
+
+    def test_preflight_io_errors_are_operational_errors_with_nothing_written(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        denied = PermissionError(13, "Permission denied", "changes/9001.toml")
+        cases = {
+            "preview read": (("preview",), patch.object(checkpoint, "plan", side_effect=denied)),
+            "apply read": (("apply",), patch.object(checkpoint, "plan", side_effect=denied)),
+            "apply lock": (
+                ("apply",),
+                patch.object(checkpoint.os, "open", side_effect=PermissionError(13, "Permission denied")),
+            ),
+            "apply flock": (
+                ("apply",),
+                patch("fcntl.flock", side_effect=OSError(errno.EIO, "Input/output error")),
+            ),
+        }
+        for case, (command, hook) in cases.items():
+            with self.subTest(case), hook:
+                code, out, err = self.run_main(*command, "--date", "2026-12-19")
+                self.assertEqual((code, out), (2, ""))
+                self.assertNotIn("Traceback", err)
+                self.assertIn("No file was written", err)
+                self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
 
 class CommandTests(Base):

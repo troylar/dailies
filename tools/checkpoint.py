@@ -680,7 +680,10 @@ def exclusive(root):
     """Hold this checkout's checkpoint lock for the whole apply, or refuse while another apply holds it."""
     import fcntl
 
-    handle = os.open(root, os.O_RDONLY)
+    try:
+        handle = os.open(root, os.O_RDONLY)
+    except OSError as exc:
+        raise Usage(f"Could not open the checkout to lock it: {exc}. No file was written") from None
     try:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -688,6 +691,8 @@ def exclusive(root):
             raise Usage(
                 "Another checkpoint is running in this checkout. Let it finish, then run again"
             ) from None
+        except OSError as exc:
+            raise Usage(f"Could not lock the checkout: {exc}. No file was written") from None
         yield
     finally:
         os.close(handle)
@@ -701,15 +706,24 @@ def drifted(root, found):
     return sorted(name for name in planned.keys() | now.keys() if planned.get(name) != now.get(name))
 
 
-def apply(root, *, date, version=None, title=None, refs=True, run=None, history=None, screens=None):
+def apply(
+    root, *, date, version=None, title=None, refs=True, run=None, history=None, screens=None, kept=None
+):
     """Write the next version, then the screenshots when asked, and delete the consumed fragments last.
 
     A fragment is deleted only when its bytes are still the ones the release was made from.
     Return the release and the paths that a checkpoint pull request must reproduce exactly.
+    The recovery folder this run created, if any, is appended to `kept`.
     """
     root = Path(root)
+    held = kept if kept is not None else []
     with exclusive(root):
-        info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
+        try:
+            info, files, found = plan(
+                root, date=date, version=version, title=title, refs=refs, history=history
+            )
+        except OSError as exc:
+            raise Usage(f"Could not read the pending fragments: {exc}. No file was written") from None
         consumed = [root / "changes" / fragment["name"] for fragment in found]
         try:
             for path, text in files.items():
@@ -724,15 +738,15 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
                     f"{names} changed while the checkpoint ran, so this release does not match it."
                     " No fragment was deleted"
                 )
-            consume(root, found)
+            consume(root, found, held)
         except OSError as exc:
-            raise Usage(stopped(exc, consumed)) from None
+            raise Usage(stopped(exc, consumed, held)) from None
         except Violation as exc:
-            raise Violation(stopped(exc, consumed)) from None
+            raise Violation(stopped(exc, consumed, held)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
-def consume(root, found):
+def consume(root, found, held=None):
     """Move each fragment aside atomically and keep the moved files until the integrator deletes them.
 
     An editor save after the last scan either lands in the moved file, which then differs from the plan,
@@ -743,6 +757,8 @@ def consume(root, found):
     folder = Path(root) / "changes"
     planned = {fragment["name"]: fragment["raw"] for fragment in found}
     recovery = Path(tempfile.mkdtemp(prefix=".checkpoint-", dir=root))
+    if held is not None:
+        held.append(recovery)
     moved = []
     try:
         (recovery / ".gitignore").write_text("*\n")
@@ -751,6 +767,7 @@ def consume(root, found):
             moved.append(name)
         edited = [n for n in moved if (recovery / n).read_bytes() != planned[n]]
         recreated = [n for n in moved if (folder / n).exists()]
+        recreated += sorted(n for n in pending_names(folder) if n not in planned)
     except OSError as exc:
         kept = restore(folder, recovery, moved)
         if kept:
@@ -765,6 +782,10 @@ def consume(root, found):
         f"{names} changed while the fragments were being consumed, so this release does not match it."
         f" No fragment was deleted.{where}"
     )
+
+
+def pending_names(folder):
+    return {p.name for p in Path(folder).glob("*.toml") if p.name != "TEMPLATE.toml"}
 
 
 def kept_text(recovery, kept):
@@ -798,9 +819,12 @@ def restore(folder, recovery, moved):
     return kept
 
 
-def stopped(exc, consumed):
-    """Explain how to return to the base, keeping every fragment and the folder that holds any moved copy."""
-    folders = sorted(consumed[0].parent.parent.glob(".checkpoint-*")) if consumed else []
+def stopped(exc, consumed, held=()):
+    """Explain how to return to the base, keeping every fragment and the folder that holds any moved copy.
+
+    Only the recovery folders this run created are searched, so an older run's copy is never offered.
+    """
+    folders = list(held)
     saved, lost = [], []
     for path in consumed:
         if path.exists():
@@ -900,7 +924,8 @@ def check_pr(root, base, head, *, run=None):
                 f"changes/{path}: only add new fragments named <issue>.toml. Do not edit, delete or invent files"
             )
     added = [n for n, s in names.items() if s == "A" and n not in MAINTAINED]
-    if not added and not repairs:
+    elsewhere = [p for p in changed if not (p.startswith("changes/") and "/" not in p[8:])]
+    if not added and (not repairs or elsewhere):
         violations.append("add a fragment under changes/ (see changes/README.md)")
     if len(added) > 1:
         extra = ", ".join(f"changes/{n}" for n in sorted(added))
@@ -1044,15 +1069,21 @@ def main(argv=None):
             raise Usage(str(exc)) from None
         print(f"Release date {date}", file=sys.stderr)
         if args.command == "preview":
-            info, files, found = plan(".", date=date, version=args.version, title=args.title)
+            try:
+                info, files, found = plan(".", date=date, version=args.version, title=args.title)
+            except OSError as exc:
+                raise Usage(f"Could not read the pending fragments: {exc}. No file was written") from None
             print(f"{info['version']} ({info['status']}) {info['title']}")
             print("Fragments: " + ", ".join(f["name"] for f in found))
             print("Writes: " + ", ".join([*files, *REFERENCE_OUTPUTS]))
             return 0
         screens = None if args.no_screens else capture
-        info, written = apply(".", date=date, version=args.version, title=args.title, screens=screens)
+        kept = []
+        info, written = apply(
+            ".", date=date, version=args.version, title=args.title, screens=screens, kept=kept
+        )
         print(f"Wrote {info['version']} ({info['status']}) from the pending fragments")
-        for held in sorted(Path(".").glob(".checkpoint-*")):
+        for held in kept:
             print(
                 f"Kept the consumed fragments in {held.name}/. Review the checkpoint, then delete it with"
                 f" rm -r {held.name} once nobody can still save a fragment.",
