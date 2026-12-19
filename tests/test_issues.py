@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -106,10 +107,10 @@ class CommitRanges(unittest.TestCase):
     def publish_main(self):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def shas(self, base, head):
+    def shas(self, base, head, main_push=False):
         stderr = io.StringIO()
         with contextlib.chdir(self.folder), redirect_stderr(stderr):
-            found = [sha for sha, _ in issues.commits(base, head)]
+            found = [sha for sha, _ in issues.commits(base, head, main_push)]
         return found, stderr.getvalue()
 
     def test_force_push_missing_base(self):
@@ -148,7 +149,7 @@ class CommitRanges(unittest.TestCase):
         with (
             contextlib.chdir(self.folder),
             patch("sys.argv", ["issues", "--base", before, "--head", after]),
-            patch.object(issues, "is_issue", lambda number: number == "583"),
+            patch.object(issues, "check", partial(issues.check, lookup=lambda number: number == "583")),
             redirect_stdout(output),
         ):
             issues.main()
@@ -158,7 +159,53 @@ class CommitRanges(unittest.TestCase):
         base = self.commit("Main (Refs #1)")
         head = self.commit("Merge pull request #519 from x/y")
         self.publish_main()
+        self.assertEqual(self.shas(base, head, True), ([head], ""))
+        self.assertEqual(self.shas(base, head), ([], ""))
+
+    def test_topic_fast_forward_onto_main_checks_nothing(self):
+        base = self.commit("Old main (Refs #1)")
+        self.git("branch", "topic")
+        head = self.commit("Merge pull request #586 from x/y")
+        self.publish_main()
+        self.assertEqual(self.shas(base, head), ([], ""))
+        self.assertEqual(self.shas(base, head, True), ([head], ""))
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--main-push", "--base", base, "--head", head]),
+            patch.object(issues, "check", partial(issues.check, lookup=lambda number: number == "583")),
+            self.assertRaisesRegex(SystemExit, "could not confirm"),
+        ):
+            issues.main()
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--base", base, "--head", head]),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            issues.main()
+        self.assertEqual(output.getvalue(), "")
+
+    def test_main_push_with_unusable_base_is_reported(self):
+        self.commit("Main (Refs #1)")
+        head = self.commit("Next (Refs #1)")
+        self.publish_main()
+        with self.assertRaisesRegex(ValueError, "previous main tip"):
+            self.shas("f" * 40, head, True)
+
+    def test_missing_main_ref(self):
+        base = self.commit("Main (Refs #1)")
+        head = self.commit("Branch (Refs #583)")
         self.assertEqual(self.shas(base, head), ([head], ""))
+        with self.assertRaisesRegex(ValueError, "git fetch origin main"):
+            self.shas("f" * 40, head)
+        with self.assertRaisesRegex(ValueError, "git fetch origin main"):
+            self.shas("0" * 40, head)
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--base", "f" * 40, "--head", head]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(SystemExit, "Could not select commits"),
+        ):
+            issues.main()
 
     def test_branch_creation(self):
         self.commit("Main (Refs #1)")

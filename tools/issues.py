@@ -64,24 +64,42 @@ def is_ancestor(older, newer):
     return result.returncode == 0
 
 
-def commits(base, head):
+def has_ref(ref):
+    return (
+        subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], capture_output=True).returncode
+        == 0
+    )
+
+
+def commits(base, head, main_push=False):
     for rev in (base, head) if base else (head,):
         if not re.fullmatch("[a-f0-9]{40}", rev):
             raise ValueError("Expected full git SHAs")
     excludes = []
     if base:
-        if base != ZERO and is_ancestor(base, head):
+        usable = base != ZERO and is_ancestor(base, head)
+        if usable:
             excludes.append(base)
         elif base != ZERO:
             print(
                 f"Base {base} is not an ancestor of the head; checking commits not on origin/main.",
                 file=sys.stderr,
             )
-        # A push to main keeps its own range. Branches skip what main already holds.
-        if not excludes or not is_ancestor(head, MAIN):
+        if main_push:
+            # A push to main checks exactly its own new commits.
+            if not usable:
+                raise ValueError(f"The previous main tip {base} is not an ancestor of {head}.")
+        elif has_ref(MAIN):
+            # Topic pushes, PRs and merge queues skip what main already holds.
             excludes.append(MAIN)
+        elif not usable:
+            raise ValueError(f"{MAIN} is missing; run `git fetch origin main` to bound the range.")
     shas = subprocess.check_output(["git", "rev-list", head, *(f"^{rev}" for rev in excludes)], text=True)
-    for sha in shas.splitlines():
+    return messages(shas.splitlines())
+
+
+def messages(shas):
+    for sha in shas:
         yield sha, subprocess.check_output(["git", "show", "-s", "--format=%B", sha], text=True)
 
 
@@ -90,14 +108,22 @@ def main():
     parser.add_argument("--message", type=Path, help="check a proposed commit message file")
     parser.add_argument("--base")
     parser.add_argument("--head")
+    parser.add_argument(
+        "--main-push",
+        action="store_true",
+        help="the range is a push to main: check it even if main holds it",
+    )
     args = parser.parse_args()
     if args.message:
-        messages = [("commit", args.message.read_text(encoding="utf-8"))]
+        found = [("commit", args.message.read_text(encoding="utf-8"))]
     elif args.head:
-        messages = commits(args.base, args.head)
+        try:
+            found = commits(args.base, args.head, args.main_push)
+        except (ValueError, subprocess.SubprocessError, OSError) as exc:
+            raise SystemExit(f"Could not select commits to check. {exc}") from exc
     else:
         parser.error("Use --message or --head with an optional --base")
-    for sha, message in messages:
+    for sha, message in found:
         try:
             check(sha, message)
         except (ValueError, subprocess.SubprocessError, OSError) as exc:

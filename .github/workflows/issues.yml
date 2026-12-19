@@ -27,6 +27,8 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             python3 -m tools.issues --head "$(git rev-parse HEAD)"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            python3 -m tools.issues --main-push --base "$BASE" --head "$HEAD_SHA"
           else
             python3 -m tools.issues --base "$BASE" --head "$HEAD_SHA"
           fi
