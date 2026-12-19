@@ -92,6 +92,30 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 release.check_tag("v1.2.4", folder)
 
+    def test_a_tag_needs_a_finished_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", *args],
+                    cwd=folder,
+                    text=True,
+                ).strip()
+
+            git("init", "-q", "-b", "main")
+            Path(folder, "pyproject.toml").write_text('version = "1.2.3"\n')
+            git("add", "-A")
+            git("commit", "-qm", "Checkpoint (Refs #1)")
+            release.check_completed(folder)
+            Path(folder, "changes").mkdir()
+            Path(folder, "changes/9.toml").write_text("x")
+            with self.assertRaisesRegex(ValueError, "pending fragment"):
+                release.check_completed(folder)
+            Path(folder, "changes/9.toml").unlink()
+            git("commit", "-q", "--allow-empty", "-m", "Feature (Refs #7)")
+            with self.assertRaisesRegex(ValueError, "#7"):
+                release.check_completed(folder)
+
     def test_distribution_mismatches(self):
         good = b"Name: dailies-tracker\nVersion: 1.2.3\nRequires-Python: >=3.11\n"
         release.verify_metadata(good, "1.2.3", ">=3.11")

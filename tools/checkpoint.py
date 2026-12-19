@@ -17,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from datetime import date as calendar_date
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from tools.issues import QUALIFIED, REFERENCES
 LINE = 108
 FRAGMENT = re.compile(r"[1-9][0-9]*(?:-[a-z0-9]+)*\.toml")
 MAINTAINED = {"README.md", "TEMPLATE.toml"}
-VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d+))?")
+NUMBER = r"(0|[1-9][0-9]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:\.dev{NUMBER})?")
 FILE_KEYS = {"title", "change", "internal", "issues", "reason"}
 CHANGE_KEYS = {"label", "issue", "text", "command", "link", "fixes"}
 REFERENCE_OUTPUTS = (
@@ -69,7 +71,6 @@ PARTS = {
     "pyproject.toml": _cut(r"^version = \"[^\"\n]*\"\n"),
     "dailies/__init__.py": _cut(r"^__version__ = \"[^\"\n]*\"\n"),
     "SKILL.md": _cut(r"^  version: \"[^\"\n]*\"\n", r"^# Track work with Dailies · [^\n]*\n"),
-    "dailies/SKILL.md": _cut(r"^  version: \"[^\"\n]*\"\n", r"^# Track work with Dailies · [^\n]*\n"),
     "dailies/opencode.ts": _cut(r"\A[^\n]*\n"),
     "dailies/assistants.py": _cut(DIGEST),
     "dailies/integrations.py": _cut(DIGEST),
@@ -82,6 +83,7 @@ WHOLE = {
     "docs/changelog.md",
     "docs/commands.md",
     "dailies/static/releases.json",
+    "dailies/SKILL.md",
     "tools/screens.json",
 }
 
@@ -102,6 +104,15 @@ def version_key(version):
         raise Violation(f"{version!r} is not X.Y.Z or X.Y.Z.devN")
     *release, preview = match.groups()
     return tuple(map(int, release)), preview is None, int(preview or 0)
+
+
+def check_date(value):
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError(value)
+        calendar_date.fromisoformat(value)
+    except ValueError:
+        raise Violation(f"{value!r} is not a calendar date. Use YYYY-MM-DD") from None
 
 
 def next_version(current, requested=None):
@@ -161,10 +172,14 @@ def parse(name, text):
     match = re.match(r"[0-9]+", name)
     if match and issues and int(match.group()) not in issues:
         bad(f"the file number {match.group()} must be one of the fragment's issues")
-    labels = [c.get("label") for c in changes]
-    for label in sorted({x for x in labels if labels.count(x) > 1}, key=str):
+    labels = [c["label"] for c in changes if isinstance(c.get("label"), str)]
+    for label in sorted({x for x in labels if labels.count(x) > 1}):
         bad(f"label {label!r} appears more than once")
-    return {"name": name, "data": data, "issues": issues}, problems
+    covers = set(issues)
+    for change in changes:
+        if _numbers(change.get("fixes")):
+            covers.update(change["fixes"])
+    return {"name": name, "data": data, "issues": issues, "covers": covers, "changes": changes}, problems
 
 
 def _numbers(value):
@@ -211,8 +226,8 @@ def fragments(source):
             found.append(fragment)
     labels = {}
     for fragment in found:
-        for change in fragment["data"].get("change", []):
-            if isinstance(change, dict) and isinstance(change.get("label"), str):
+        for change in fragment["changes"]:
+            if isinstance(change.get("label"), str):
                 labels.setdefault(change["label"], []).append(fragment["name"])
     for label, names in sorted(labels.items()):
         if len(names) > 1:
@@ -298,18 +313,20 @@ def git(root, *args, check=True):
     return done
 
 
-def missing_issues(root, known):
+def missing_issues(root, known, rev="HEAD"):
     """Issues cited since the last version change or since fragments began, that no fragment covers."""
-    last = git(root, "log", "-1", "--format=%H", "-G^version = ", "--", "pyproject.toml").stdout
+    last = git(root, "log", "-1", "--format=%H", "-G^version = ", rev, "--", "pyproject.toml").stdout
     start = last.decode().strip()
     # Work that landed before fragments existed has none to cite. Count only what came after.
-    added = git(root, "log", "--diff-filter=A", "--format=%H", "--", "changes/README.md").stdout.split()
+    added = git(
+        root, "log", "--diff-filter=A", "--format=%H", rev, "--", "changes/README.md"
+    ).stdout.split()
     first = added[-1].decode() if added else ""
     if first and (
         not start or git(root, "merge-base", "--is-ancestor", start, first, check=False).returncode == 0
     ):
         start = first
-    window = [f"{start}..HEAD"] if start else ["HEAD"]
+    window = [f"{start}..{rev}"] if start else [rev]
     log = git(root, "log", "--format=%B%x00", *window).stdout.decode("utf-8", "replace")
     cited = set()
     for message in log.split("\0"):
@@ -319,21 +336,48 @@ def missing_issues(root, known):
     return sorted(cited - known)
 
 
-def plan(root, *, date, version=None, title=None, refs=True):
-    """Compute every file the checkpoint writes, without touching the disk."""
+def link_entries(updates, name, changes):
+    """Return the link rows a fragment adds to tools/updates.py and the problems with the ones it reuses."""
+    additions, problems = "", []
+    for change in changes:
+        if not isinstance(change.get("link"), list) or not isinstance(change.get("label"), str):
+            continue
+        label, (action, target) = change["label"], change["link"]
+        wanted = link_text(label, action, target)
+        key = re.escape(quote(label))
+        existing = re.search(
+            rf"^        {key}: \([^\n]*\),\n|^        {key}: \(\n.*?^        \),\n", updates, re.M | re.S
+        )
+        if existing is None:
+            additions += wanted
+        elif existing.group(0) != wanted:
+            problems.append(
+                f"changes/{name}: label {label!r} already has a different link in tools/updates.py."
+                " Choose another label or reuse its link"
+            )
+    return additions, problems
+
+
+def plan(root, *, date, version=None, title=None, refs=True, history=None):
+    """Compute every file the checkpoint writes, without touching the disk.
+
+    history is (git checkout, revision) when root is an unpacked archive of that revision.
+    """
     root = Path(root)
+    check_date(date)
     found, problems = read_fragments(root)
     if problems:
         raise Violation("Fix the fragments first:\n" + "\n".join(problems))
     if not found:
         raise Violation("nothing to release: add a fragment under changes/")
-    known = set().union(*(f["issues"] for f in found))
+    known = set().union(*(f["covers"] for f in found))
     if refs:
-        absent = missing_issues(root, known)
+        repository, rev = history or (root, "HEAD")
+        absent = missing_issues(repository, known, rev)
         if absent:
             numbers = ", ".join(f"#{n}" for n in absent)
             raise Violation(f"Commits cite {numbers} but no fragment covers them. Add or extend a fragment")
-    changes = [c for f in found for c in f["data"].get("change", [])]
+    changes = [c for f in found for c in f["changes"]]
     if not changes:
         raise Violation("only internal fragments are pending; add a user-facing fragment to release")
     titles = [f["data"]["title"] for f in found if "title" in f["data"]]
@@ -376,20 +420,13 @@ def plan(root, *, date, version=None, title=None, refs=True):
         "changelog.py",
     )
     updates = read("tools/updates.py")
-    additions = ""
-    for change in changes:
-        label, (action, target) = change["label"], change["link"]
-        wanted = link_text(label, action, target)
-        key = re.escape(quote(label))
-        existing = re.search(
-            rf"^        {key}: \([^\n]*\),\n|^        {key}: \(\n.*?^        \),\n", updates, re.M | re.S
-        )
-        if existing is None:
-            additions += wanted
-        elif existing.group(0) != wanted:
-            raise Violation(
-                f"Label {label!r} already has a different link in tools/updates.py. Choose another label"
-            )
+    additions, conflicts = "", []
+    for fragment in found:
+        added, problems = link_entries(updates, fragment["name"], fragment["changes"])
+        additions += added
+        conflicts.extend(problems)
+    if conflicts:
+        raise Violation("Fix the fragments first:\n" + "\n".join(conflicts))
     files["tools/updates.py"] = (
         _insert(updates, "    links = {\n", additions, "updates.py") if additions else updates
     )
@@ -417,10 +454,10 @@ def generate(root):
             raise Violation(f"python -m {module} failed. {(done.stderr or done.stdout).strip()}")
 
 
-def apply(root, *, date, version=None, title=None, refs=True, run=None):
+def apply(root, *, date, version=None, title=None, refs=True, run=None, history=None):
     """Write the next version and delete the consumed fragments last. Return the written paths."""
     root = Path(root)
-    info, files, found = plan(root, date=date, version=version, title=title, refs=refs)
+    info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
     for path, text in files.items():
         (root / path).write_bytes(text.encode("utf-8"))
     (run or generate)(root)
@@ -479,25 +516,61 @@ def check_pr(root, base, head, *, run=None):
     names = {p[8:]: s for p, s in changed.items() if p.startswith("changes/") and "/" not in p[8:]}
     if touched:
         return "checkpoint", _checkpoint(root, merge_base, head, touched, outside, changed, names, run)
+    updates = (blob(root, head, "tools/updates.py") or b"").decode("utf-8", "replace")
+    broken = invalid_names(fragment_source(root, merge_base), updates)
+    repairs = []
     for path in sorted(names):
         status = names[path]
         if path in MAINTAINED:
             continue
-        if status != "A" or not FRAGMENT.fullmatch(path):
+        if status in "MD" and path in broken and FRAGMENT.fullmatch(path):
+            repairs.append(path)
+        elif status != "A" or not FRAGMENT.fullmatch(path):
             violations.append(
                 f"changes/{path}: only add new fragments named <issue>.toml. Do not edit, delete or invent files"
             )
     added = [n for n, s in names.items() if s == "A" and n not in MAINTAINED]
-    if not added:
+    if not added and not repairs:
         violations.append("add a fragment under changes/ (see changes/README.md)")
-    listing = git(root, "ls-tree", "--name-only", head, "changes/").stdout.decode().split()
-    source = {}
-    for path in listing:
-        name = path[8:]
-        if name.endswith(".toml") and name != "TEMPLATE.toml":
-            source[name] = blob(root, head, path).decode("utf-8", "replace")
-    violations.extend(fragments(source)[1])
+    source = fragment_source(root, head)
+    found, problems = fragments(source)
+    violations.extend(problems)
+    for fragment in found:
+        violations.extend(link_entries(updates, fragment["name"], fragment["changes"])[1])
     return "feature", violations
+
+
+def fragment_source(root, rev):
+    """Map the name of each fragment at a revision to its text."""
+    listing = git(root, "ls-tree", "--name-only", rev, "changes/").stdout.decode().split()
+    return {
+        path[8:]: blob(root, rev, path).decode("utf-8", "replace")
+        for path in listing
+        if path.endswith(".toml") and path != "changes/TEMPLATE.toml"
+    }
+
+
+def invalid_names(source, updates):
+    """Names of the fragments that break a rule alone or together, so a repair pull request may touch them."""
+    names = set()
+    found = []
+    for name, text in source.items():
+        fragment, problems = parse(name, text)
+        if problems:
+            names.add(name)
+        if fragment:
+            found.append(fragment)
+            if link_entries(updates, name, fragment["changes"])[1]:
+                names.add(name)
+    labels = {}
+    for fragment in found:
+        for change in fragment["changes"]:
+            if isinstance(change.get("label"), str):
+                labels.setdefault(change["label"], set()).add(fragment["name"])
+    for users in labels.values():
+        if len(users) > 1:
+            names.update(users)
+    return names
 
 
 def _checkpoint(root, base, head, touched, outside, changed, names, run):
@@ -530,8 +603,8 @@ def _checkpoint(root, base, head, touched, outside, changed, names, run):
                 date=release["date"],
                 version=release["version"],
                 title=release["title"],
-                refs=False,
                 run=run,
+                history=(root, base),
             )
         except Violation as exc:
             return [f"the checkpoint cannot be reproduced from the base. {exc}"]
@@ -573,8 +646,10 @@ def main(argv=None):
                 print(message, file=sys.stderr)
             return 1 if violations else 0
         date = args.date or datetime.now(timezone.utc).date().isoformat()
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-            raise Usage("Use --date YYYY-MM-DD")
+        try:
+            check_date(date)
+        except Violation as exc:
+            raise Usage(str(exc)) from None
         print(f"Release date {date}", file=sys.stderr)
         if args.command == "preview":
             info, files, found = plan(".", date=date, version=args.version, title=args.title)

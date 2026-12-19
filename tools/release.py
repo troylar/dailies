@@ -59,6 +59,19 @@ def check_tag(tag, cwd="."):
     return git("rev-parse", ref)
 
 
+def check_completed(cwd="."):
+    """Refuse a tag unless the commit is a finished checkpoint: no pending fragments, no uncovered work."""
+    from tools import checkpoint
+
+    pending = checkpoint.pending_count(cwd)
+    if pending:
+        raise ValueError(f"{pending} pending fragment(s) remain. Run a checkpoint before tagging")
+    absent = checkpoint.missing_issues(cwd, set())
+    if absent:
+        numbers = ", ".join(f"#{n}" for n in absent)
+        raise ValueError(f"Work cited since the last checkpoint is not released: {numbers}")
+
+
 def verify_metadata(data, version, requires_python):
     fields = BytesParser().parsebytes(data, headersonly=True)
     if fields["Name"] != "dailies-tracker" or fields["Version"] != version:
@@ -120,7 +133,10 @@ def main():
     args = parser.parse_args()
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
     version = validate_version(project, __version__, RELEASES, args.tag)
-    tag_object = check_tag(args.tag) if args.tag else ""
+    tag_object = ""
+    if args.tag:
+        tag_object = check_tag(args.tag)
+        check_completed()
     if args.dist:
         checksums = verify_dist(args.dist, version, project["requires-python"])
         (args.dist / "SHA256SUMS").write_text(checksums, encoding="ascii")
