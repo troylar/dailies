@@ -27,14 +27,14 @@ Use Python 3.11 or later on macOS or Linux. Run the following commands from the 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e . ruff
+python -m pip install -e . ruff -r docs-requirements.txt
 python -m dailies demo
 python -B -m unittest discover -s tests -t . -v
 ruff check .
 ruff format --check .
 ```
 
-The demo uses memory and the tests in `tests/` use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
+`docs-requirements.txt` supplies the handbook's Markdown renderer, which the change fragment check and its tests use to find link sections. The demo uses memory and the tests in `tests/` use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
 
 ## Exercise assistant integrations
 

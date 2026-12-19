@@ -10,7 +10,6 @@ import argparse
 import ast
 import contextlib
 import hashlib
-import html
 import io
 import json
 import os
@@ -23,6 +22,7 @@ import tomllib
 import unicodedata
 from datetime import date as calendar_date
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 
 from tools.issues import QUALIFIED, REFERENCES
@@ -71,9 +71,46 @@ def _cut(*patterns):
     return split
 
 
+PROJECT_VERSION = re.compile(r'^version = "([^"\n]*)"(?:\n|\Z)', re.M)
+
+
+def project_version(text):
+    """The line of pyproject.toml that sets [project].version, as a match, or None.
+
+    A version setting in another table is not it. Only the one-line form the checkpoint writes counts.
+    """
+    try:
+        version = tomllib.loads(text)["project"]["version"]
+        for match in PROJECT_VERSION.finditer(text):
+            rest = tomllib.loads(text[: match.start()] + text[match.end() :])
+            if match.group(1) == version and "version" not in rest["project"]:
+                return match
+    except (KeyError, TypeError, tomllib.TOMLDecodeError):
+        pass
+    return None
+
+
+def _pyproject(text):
+    match = project_version(text)
+    if match is None:
+        return "", text
+    return match.group(), text[: match.start()] + text[match.end() :]
+
+
+def bump(text, requested=None):
+    """The next version and pyproject.toml with only its [project].version changed."""
+    line = project_version(text)
+    new = line and next_version(line.group(1), requested)
+    updated = new and text[: line.start(1)] + new + text[line.end(1) :]
+    checked = updated and project_version(updated)
+    if not checked or checked.group(1) != new:
+        raise Violation('pyproject.toml: set [project].version on one line, version = "X.Y.Z"')
+    return new, updated
+
+
 DIGEST = r"^    \"[0-9a-f]{64}\": \"[^\"\n]*\",\n"
 PARTS = {
-    "pyproject.toml": _cut(r"^version = \"[^\"\n]*\"\n"),
+    "pyproject.toml": _pyproject,
     "dailies/__init__.py": _cut(r"^__version__ = \"[^\"\n]*\"\n"),
     "SKILL.md": _cut(r"^  version: \"[^\"\n]*\"\n", r"^# Track work with Dailies · [^\n]*\n"),
     "dailies/assistants.py": _cut(DIGEST),
@@ -189,7 +226,8 @@ def parse(name, raw):
     for change in changes:
         if _numbers(change.get("fixes")):
             covers.update(change["fixes"])
-    return {"name": name, "data": data, "issues": issues, "covers": covers, "changes": changes}, problems
+    fragment = {"name": name, "data": data, "issues": issues, "covers": covers, "changes": changes}
+    return {**fragment, "raw": raw}, problems
 
 
 def _numbers(value):
@@ -393,7 +431,14 @@ def version_bump(root, rev):
     A version line under another table, such as a tool's settings, does not count.
     """
     log = git(
-        root, "log", "--first-parent", "--format=%H %P", "-G^version = ", rev, "--", "pyproject.toml"
+        root,
+        "log",
+        "--first-parent",
+        "--format=%H %P",
+        "-Gversion[[:space:]]*=",
+        rev,
+        "--",
+        "pyproject.toml",
     ).stdout.decode()
     for line in log.splitlines():
         commit, *parents = line.split()
@@ -438,133 +483,52 @@ def existing_links(updates):
     return links if isinstance(links, dict) else {}
 
 
-def slug(title):
-    """The id Python-Markdown's toc extension gives a heading."""
-    title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
-    title = re.sub(r"[^\w\s-]", "", title).strip().lower()
-    return re.sub(r"[-\s]+", "-", title)
+MKDOCS_BUILTINS = ("toc", "tables", "fenced_code")
 
 
-def rendered_lines(text):
-    """The page's lines with code fences and HTML comments as None, since neither renders a section.
+def settings(read):
+    """The Markdown extensions and options MkDocs renders the handbook with, from mkdocs.yml.
 
-    As in pymdownx.superfences, only the opening fence's exact indent and marker close it. A fence
-    that never closes hides the rest of the page, which can only make the guard stricter.
+    MkDocs always loads its built-in extensions first and then the configured ones, as here.
     """
-    fence, comment = None, False
-    for line in text.splitlines():
-        if comment:
-            end = line.find("-->")
-            if end < 0:
-                yield None
-                continue
-            comment, line = False, line[end + 3 :]
-        elif fence:
-            if re.fullmatch(re.escape(fence) + r"[ \t]*", line):
-                fence = None
-            yield None
-            continue
-        else:
-            mark = re.match(r" {0,3}(?:`{3,}|~{3,})", line)
-            if mark:
-                fence = mark.group()
-                yield None
-                continue
-        line = re.sub(r"<!--.*?-->", "", line)
-        if "<!--" in line:
-            comment, line = True, line[: line.index("<!--")]
-        yield line
+    import yaml
+
+    config = yaml.safe_load(read("mkdocs.yml") or b"") or {}
+    names, options = list(MKDOCS_BUILTINS), {}
+    for item in config.get("markdown_extensions") or []:
+        name, value = next(iter(item.items())) if isinstance(item, dict) else (item, None)
+        names += [] if name in names else [name]
+        options[name] = value or {}
+    return names, options
 
 
-ATX = re.compile(r"#{1,6}\s*(.*?)\s*#*\s*$")
-
-
-def headings(lines):
-    """Yield (title, None) for each heading and (None, line) for every other rendered line.
-
-    A Setext heading is the first line of a block followed by a line of = or -, as Python-Markdown reads it.
-    """
-    for index, line in enumerate(lines):
-        if line is None:
-            continue
-        atx = ATX.match(line)
-        if atx:
-            yield atx.group(1), None
-            continue
-        before = lines[index - 1] if index else None
-        after = lines[index + 1] if index + 1 < len(lines) else None
-        starts = before is None or not before.strip() or ATX.match(before)
-        underlined = after is not None and re.fullmatch(r"(=+|-+) *", after)
-        if starts and underlined and line.strip() and not re.match(r"\t| {4}", line):
-            yield line.strip(), None
-        else:
-            yield None, line
-
-
-TAG = re.compile(r"<[A-Za-z][\w-]*(?:\s[^<>]*)?>")
-ID = re.compile(r"""\sid\s*=\s*(?:"([^"]*)"|'([^']*)')""")
-
-
-def html_ids(line):
-    """Ids of the HTML elements in one rendered line. Inline code shows tags as text, so it has none."""
-    line = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
-    return {a or b for tag in TAG.findall(line) for a, b in ID.findall(tag) if a or b}
-
-
-def label(text):
-    """A link reference name as Python-Markdown matches it: case and runs of space do not matter."""
-    return re.sub(r"\s+", " ", text).strip().lower()
-
-
-def anchors(text):
-    """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids.
-
-    An indented line is code, or a list continuation this reader does not follow, so its HTML ids
-    are left out. Leaving out an id can only make the guard stricter.
-    """
-    lines = list(rendered_lines(text))
-    defined = {
-        label(m.group(1))
-        for m in (re.match(r" {0,3}\[([^\[\]]+)\]:\s*\S", line or "") for line in lines)
-        if m
-    }
-
-    def reference(match):
-        name = match.group(2) or match.group(1)
-        return match.group(1) if label(name) in defined else match.group()
+def anchors(text, extensions):
+    """Every element id on a handbook page as the handbook renderer produces it."""
+    import markdown
 
     found = set()
-    for title, line in headings(lines):
-        if title is None:
-            if not re.match(r"\t| {4}", line):
-                found.update(html_ids(line))
-            continue
-        custom = re.search(r"\{[^}]*#([\w-]+)[^}]*\}$", title)
-        if custom:
-            found.add(custom.group(1))
-            continue
-        title = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"\{[^}]*\}$", "", title))
-        title = re.sub(r"!?\[([^\]]+)\](?:\[([^\]]*)\])?(?![(\[])", reference, title)
-        base = slug(html.unescape(re.sub(r"<[^>]+>", "", title).replace("`", "")))
-        unique, number = base, 0
-        while unique in found:
-            number += 1
-            unique = f"{base}_{number}"
-        found.add(unique)
+
+    class Ids(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            found.update(value for key, value in attrs if key == "id" and value)
+
+    names, options = extensions
+    Ids().feed(markdown.Markdown(extensions=names, extension_configs=options).convert(text))
     return found
 
 
 def pages(read):
-    """A function from a link path to the text of that handbook page under docs/, or None."""
+    """A function from a link path to the element ids of that rendered handbook page, or None."""
 
     def page(path):
         if not path.endswith(".md") or any(part in ("", ".", "..") for part in path.split("/")):
             return None
         data = read("docs/" + path)
         try:
-            return None if data is None else data.decode("utf-8")
+            text = None if data is None else data.decode("utf-8")
         except UnicodeDecodeError:
             return None
+        return None if text is None else anchors(text, settings(read))
 
     return page
 
@@ -579,10 +543,10 @@ def git_pages(root, rev):
 
 def target_problem(page, target):
     path, anchor = target.split("#", 1)
-    text = page(path)
-    if text is None:
+    ids = page(path)
+    if ids is None:
         return f"link target {path!r} is not a page under docs/"
-    if anchor not in anchors(text):
+    if anchor not in ids:
         return f"link target {path!r} has no section #{anchor}"
     return None
 
@@ -630,7 +594,8 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
         if absent:
             numbers = ", ".join(f"#{n}" for n in absent)
             raise Violation(f"Commits cite {numbers} but no fragment covers them. Add or extend a fragment")
-    changes = [c for f in found for c in f["changes"]]
+    # By issue, then fragment file and order within it: the sort is stable and found is in file order.
+    changes = sorted((c for f in found for c in f["changes"]), key=lambda c: c["issue"])
     titles = [f["data"]["title"] for f in found if "title" in f["data"]]
     title = title or (titles[0] if len(set(titles)) == 1 else None)
     if not title and not changes:
@@ -641,14 +606,9 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
     def read(path):
         return (root / path).read_text(encoding="utf-8")
 
-    current = re.search(r'^version = "([^"]+)"$', read("pyproject.toml"), re.M).group(1)
-    new = next_version(current, version)
+    new, project = bump(read("pyproject.toml"), version)
     status = "Preview" if ".dev" in new else "Released"
-    files = {
-        "pyproject.toml": _sub(
-            read("pyproject.toml"), r'^version = "[^"\n]*"$', f'version = "{new}"', "pyproject.toml"
-        )
-    }
+    files = {"pyproject.toml": project}
     files["dailies/__init__.py"] = _sub(
         read("dailies/__init__.py"), r'^__version__ = "[^"\n]*"$', f'__version__ = "{new}"', "__init__"
     )
@@ -714,42 +674,80 @@ def capture(root):
     modules(root, ["tools.screens", "--refresh"])
 
 
+@contextlib.contextmanager
+def exclusive(root):
+    """Hold this checkout's checkpoint lock for the whole apply, or refuse while another apply holds it."""
+    import fcntl
+
+    handle = os.open(root, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Usage(
+                "Another checkpoint is running in this checkout. Let it finish, then run again"
+            ) from None
+        yield
+    finally:
+        os.close(handle)
+
+
+def drifted(root, found):
+    """Fragment files added, edited or removed since the release was planned from them."""
+    planned = {fragment["name"]: fragment["raw"] for fragment in found}
+    folder = Path(root) / "changes"
+    now = {p.name: p.read_bytes() for p in folder.glob("*.toml") if p.name != "TEMPLATE.toml"}
+    return sorted(name for name in planned.keys() | now.keys() if planned.get(name) != now.get(name))
+
+
 def apply(root, *, date, version=None, title=None, refs=True, run=None, history=None, screens=None):
     """Write the next version, then the screenshots when asked, and delete the consumed fragments last.
 
+    A fragment is deleted only when its bytes are still the ones the release was made from.
     Return the release and the paths that a checkpoint pull request must reproduce exactly.
     """
     root = Path(root)
-    info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
-    consumed = [root / "changes" / fragment["name"] for fragment in found]
-    saved = {}
-    try:
-        for path, text in files.items():
-            (root / path).write_bytes(text.encode("utf-8"))
-        (run or generate)(root)
-        if screens:
-            screens(root)
-        saved = {path: path.read_bytes() for path in consumed}
-        for path in consumed:
-            path.unlink()
-    except OSError as exc:
-        raise Usage(stopped(exc, saved, consumed)) from None
-    except Violation as exc:
-        raise Violation(stopped(exc, saved, consumed)) from None
+    with exclusive(root):
+        info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
+        consumed = [root / "changes" / fragment["name"] for fragment in found]
+        saved = {}
+        try:
+            for path, text in files.items():
+                (root / path).write_bytes(text.encode("utf-8"))
+            (run or generate)(root)
+            if screens:
+                screens(root)
+            moved = drifted(root, found)
+            if moved:
+                names = ", ".join(f"changes/{name}" for name in moved)
+                raise Violation(
+                    f"{names} changed while the checkpoint ran, so this release does not match it."
+                    " No fragment was deleted"
+                )
+            saved = {fragment["name"]: fragment["raw"] for fragment in found}
+            for path in consumed:
+                path.unlink()
+        except OSError as exc:
+            raise Usage(stopped(exc, saved, consumed)) from None
+        except Violation as exc:
+            raise Violation(stopped(exc, saved, consumed)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
 def stopped(exc, saved, consumed):
-    """Put back any fragment already deleted and explain how to return to the checkpoint base."""
-    for path, data in saved.items():
-        if not path.exists():
+    """Put back any fragment already deleted and explain how to return to the base, keeping every fragment."""
+    for path in consumed:
+        if path.name in saved and not path.exists():
             with contextlib.suppress(OSError):
-                path.write_bytes(data)
+                path.write_bytes(saved[path.name])
     lost = [f"changes/{path.name}" for path in consumed if not path.exists()]
-    state = f"Not put back: {', '.join(lost)}" if lost else "Every pending fragment is still present"
+    state = "Every pending fragment is still present"
+    if lost:
+        state = f"Not put back: {', '.join(lost)}. Restore with git checkout -- {' '.join(lost)}"
     return (
         f"The checkpoint stopped part way: {exc}. {state}."
-        " Run git checkout -- . && git clean -fd changes/ docs/images/, fix the cause and run again"
+        " Run git checkout -- . ':(exclude)changes/' && git clean -fd docs/images/ to discard the"
+        " generated files and keep every fragment, fix the cause and run again"
     )
 
 

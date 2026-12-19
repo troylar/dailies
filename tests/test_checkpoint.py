@@ -13,14 +13,16 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from html.parser import HTMLParser
-from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
 
+from dailies import changelog
 from tools import checkpoint, reference, release
+
+ROOT = Path(__file__).resolve().parents[1]
+HANDBOOK = checkpoint.settings(lambda path: (ROOT / path).read_bytes())
 
 SKILL = """---
 name: sample
@@ -78,6 +80,7 @@ FILES = {
     "docs/changelog.md": "old\n",
     "docs/commands.md": "old\n",
     "dailies/static/releases.json": "[]\n",
+    "mkdocs.yml": (ROOT / "mkdocs.yml").read_text(encoding="utf-8"),
 }
 
 
@@ -95,7 +98,7 @@ def internal(issue, reason="No visible change."):
 def stub(root):
     """Stand in for the package generators: derive the outputs from the release notes."""
     notes = (Path(root) / "dailies/changelog.py").read_bytes()
-    version = (Path(root) / "pyproject.toml").read_text().split('version = "')[1].split('"')[0]
+    version = tomllib.loads((Path(root) / "pyproject.toml").read_text())["project"]["version"]
     for name in checkpoint.REFERENCE_OUTPUTS:
         path = Path(root) / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,18 +108,6 @@ def stub(root):
                 r"\*\*Guide build · [^*]+\*\*", f"**Guide build · {version} (preview)**", FILES[name]
             )
         path.write_text(text)
-
-
-def element_ids(rendered):
-    """The id attributes of the parsed elements in rendered HTML, whatever their quotes."""
-    found = set()
-
-    class Ids(HTMLParser):
-        def handle_starttag(self, tag, attrs):
-            found.update(value for key, value in attrs if key == "id" and value)
-
-    Ids().feed(rendered)
-    return found
 
 
 class Repo:
@@ -589,7 +580,9 @@ class GuardTests(Base):
             "docs/commands.md": "new\n",
             "dailies/static/releases.json": "[1]\n",
         }
-        self.assertEqual(set(edits), set(FILES) - {"dailies/code.py", "docs/web.md", "opencode.ts"})
+        self.assertEqual(
+            set(edits), set(FILES) - {"dailies/code.py", "docs/web.md", "opencode.ts", "mkdocs.yml"}
+        )
         for index, (path, text) in enumerate(edits.items()):
             head = self.branch(f"b{index}", {path: text, "changes/9001.toml": fragment(9001)})
             kind, violations = self.check(head)
@@ -1145,7 +1138,7 @@ class ReviewRoundFourTests(Base):
             '<a id="raw"></a>\n#Tight ###\n## Caf\u00e9\n'
         )
         self.assertEqual(
-            checkpoint.anchors(page),
+            checkpoint.anchors(page, HANDBOOK),
             {"title", "run-dailies-web-now", "title_1", "chosen", "linked-more", "raw", "tight", "cafe"},
         )
         unreadable = checkpoint.pages(lambda path: b"\xff")
@@ -1248,32 +1241,30 @@ class ReviewRoundFiveTests(Base):
         self.assertEqual(len(violations), 1)
         self.assertIn("label 'Web view' already has a different link", violations[0])
 
-    @unittest.skipUnless(find_spec("markdown") and find_spec("pymdownx"), "needs docs-requirements.txt")
-    def test_anchors_match_the_mkdocs_rendering(self):
-        import markdown
-
-        root = Path(__file__).resolve().parents[1]
-        names, configs = [], {}
-        for item in yaml.safe_load((root / "mkdocs.yml").read_text(encoding="utf-8"))[
+    def test_anchors_come_from_the_handbook_renderer(self):
+        names, options = HANDBOOK
+        configured = yaml.safe_load((ROOT / "mkdocs.yml").read_text(encoding="utf-8"))[
             "markdown_extensions"
-        ]:
-            name, options = next(iter(item.items())) if isinstance(item, dict) else (item, {})
-            names.append(name)
-            configs[name] = options or {}
+        ]
+        self.assertEqual(names[:3], ["toc", "tables", "fenced_code"])
+        self.assertEqual(
+            names[3:],
+            [
+                n
+                for n in (next(iter(i)) if isinstance(i, dict) else i for i in configured)
+                if n not in names[:3]
+            ],
+        )
+        self.assertEqual(options["toc"], {"permalink": True})
+        self.assertEqual(checkpoint.settings(lambda path: None), (["toc", "tables", "fenced_code"], {}))
         edge = (
             "# Page\n\n<!-- ## Overview -->\n\n<!--\n## Hidden\n-->\n\nSetext\n===\n\nSecond\n---\n\n"
             "Para\nNot a heading\n---\n\n    Indented\n    ---\n\nA <!-- b --> c\n\n"
             "## Noted <!-- x -->\n\n<!-- open\n--> Trail\n\n## Next\nUnder\n---\n\n"
             'Code `<a id="example">` here\n\n<a id=\'single\'></a>\n\nSay ``id="two"`` <span id="inline">x</span>\n'
         )
-        texts = {path.name: path.read_text(encoding="utf-8") for path in (root / "docs").rglob("*.md")}
-        texts["edge"] = edge
-        texts["round seven"] = ReviewRoundSevenTests.PAGE
-        for name, text in texts.items():
-            rendered = markdown.Markdown(extensions=names, extension_configs=configs).convert(text)
-            self.assertEqual(checkpoint.anchors(text), element_ids(rendered), name)
         self.assertEqual(
-            checkpoint.anchors(edge),
+            checkpoint.anchors(edge, HANDBOOK),
             {"page", "setext", "second", "noted", "next", "under", "single", "inline"},
         )
 
@@ -1295,12 +1286,12 @@ class ReviewRoundFiveTests(Base):
         self.assertIn("The checkpoint stopped part way: [Errno 13] Permission denied:", err)
         self.assertIn("changes/9002.toml", err)
         self.assertIn("Every pending fragment is still present", err)
-        self.assertIn("git checkout -- . && git clean -fd changes/ docs/images/", err)
+        self.assertIn("git checkout -- . ':(exclude)changes/' && git clean -fd docs/images/", err)
         self.assertNotIn("Traceback", err)
         self.assertEqual((self.root / "changes/9001.toml").read_text(), fragment(9001))
         self.assertTrue((self.root / "changes/9002.toml").exists())
-        self.repo.git("checkout", "--", ".")
-        self.repo.git("clean", "-fdq", "changes/", "docs/images/")
+        self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+        self.repo.git("clean", "-fdq", "docs/images/")
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
         with patch.object(checkpoint, "generate", stub):
             self.assertEqual(self.run_main("apply", "--date", "2026-12-18", "--no-screens")[0], 0)
@@ -1311,8 +1302,12 @@ class ReviewRoundFiveTests(Base):
 
     def test_a_fragment_that_cannot_be_put_back_is_named(self):
         gone = self.root / "missing" / "9001.toml"
-        message = checkpoint.stopped(OSError("disk full"), {gone: b"x"}, [gone])
-        self.assertIn("stopped part way: disk full. Not put back: changes/9001.toml.", message)
+        message = checkpoint.stopped(OSError("disk full"), {"9001.toml": b"x"}, [gone])
+        self.assertIn(
+            "stopped part way: disk full. Not put back: changes/9001.toml."
+            " Restore with git checkout -- changes/9001.toml.",
+            message,
+        )
 
 
 class ReviewRoundSixTests(Base):
@@ -1474,10 +1469,10 @@ class ReviewRoundSixTests(Base):
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn(f"The checkpoint stopped part way: python -m {step} failed. boom.", err)
                 self.assertIn("Every pending fragment is still present", err)
-                self.assertIn("git checkout -- . && git clean -fd changes/ docs/images/", err)
+                self.assertIn("git checkout -- . ':(exclude)changes/' && git clean -fd docs/images/", err)
                 self.assertIn("0.1.0.dev2", (self.root / "pyproject.toml").read_text())
-                self.repo.git("checkout", "--", ".")
-                self.repo.git("clean", "-fdq", "changes/", "docs/images/")
+                self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+                self.repo.git("clean", "-fdq", "docs/images/")
                 self.assertEqual(self.repo.git("status", "--porcelain"), "")
         with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
             self.assertEqual(self.run_main("apply", "--date", "2026-12-18")[0], 0)
@@ -1486,8 +1481,9 @@ class ReviewRoundSixTests(Base):
 
     def test_html_ids_count_only_real_elements(self):
         page = "# Guide\n\nCode `<a id=\"example\">` here\n\n<a id='single'></a>\n"
-        self.assertEqual(checkpoint.anchors(page), {"guide", "single"})
-        self.assertEqual(checkpoint.html_ids("``<b id='x'>`` <i id=\"\"> <em class='a' id = \"y\">"), {"y"})
+        self.assertEqual(checkpoint.anchors(page, HANDBOOK), {"guide", "single"})
+        inline = "``<b id='x'>`` <i id=\"\"> <em class='a' id = \"y\">"
+        self.assertEqual(checkpoint.anchors(inline, HANDBOOK), {"y"})
         for anchor, problem in (("example", "has no section #example"), ("single", None)):
             with self.subTest(anchor):
                 self.repo.git("checkout", "-q", "main")
@@ -1618,18 +1614,17 @@ class ReviewRoundSevenTests(Base):
         self.assertIsNone(checkpoint.package_version(self.root, "HEAD~99"))
 
     def test_links_into_code_are_rejected_and_reference_headings_accepted(self):
-        self.assertEqual(checkpoint.anchors(self.PAGE), {"guide", "start"})
+        self.assertEqual(checkpoint.anchors(self.PAGE, HANDBOOK), {"guide", "start"})
         for text, expected in {
             "```\n## A\n````\n## B\n```\n\n## C\n": {"c"},
             "~~~\n## T\n```\n~~~\n## U\n": {"u"},
             "## [Go][]\n\n[go]: x\n\n## [Only]\n\n[ONLY]: y\n": {"go", "only"},
             "## [Start][nope]\n\n```\n[nope]: x\n```\n": {"startnope"},
             '\t<a id="tab"></a>\n\n   <a id="three"></a>\n': {"three"},
-            # Never more than the handbook renders: these ids exist there but are not offered here.
-            '- item\n\n    <span id="inlist">x</span>\n': set(),
-            "```\n## Open\n": set(),
+            '- item\n\n    <span id="inlist">x</span>\n': {"inlist"},
+            "```\n## Open\n": {"open"},
         }.items():
-            self.assertEqual(checkpoint.anchors(text), expected, text)
+            self.assertEqual(checkpoint.anchors(text, HANDBOOK), expected, text)
         cases = {"#fake": "no section #fake", "#example": "no section #example", "#start": None}
         for anchor, problem in cases.items():
             self.repo.git("checkout", "-q", "main")
@@ -1645,6 +1640,191 @@ class ReviewRoundSevenTests(Base):
                 self.assertEqual(violations, [])
                 files = checkpoint.plan(self.root, date="2026-12-19", refs=False)[1]
                 self.assertIn('"Alpha9001": ("Read", "guide.md#start")', files["tools/updates.py"])
+
+
+class ReviewRoundEightTests(Base):
+    """Regression tests for the review of 34568a6."""
+
+    PAGE = '# Guide\n\n<pre>\n## Example\n</pre>\n\n## Guide <span id="start">Start</span>\n'
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def read(self, path):
+        return (self.root / path).read_text(encoding="utf-8")
+
+    def releases(self):
+        calls = checkpoint.assigned(self.read("dailies/changelog.py"), "RELEASES").elts
+        return [{k.arg: ast.literal_eval(k.value) for k in call.keywords} for call in calls]
+
+    def test_a_tool_version_before_or_after_project_is_not_the_package_version(self):
+        project = FILES["pyproject.toml"]
+        tool = '[tool.future]\nversion = "2.0"\n'
+        for where, text in (("before", f"{tool}\n{project}"), ("after", project + tool)):
+            with self.subTest(where):
+                self.repo.git("checkout", "-q", "main")
+                head = self.branch(where, {"pyproject.toml": text, "changes/9001.toml": fragment(9001)})
+                code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+                self.assertEqual(
+                    (code, json.loads(out), err),
+                    (0, {"result": "pass", "kind": "feature", "violations": []}, ""),
+                )
+                self.repo.git("checkout", "-q", "-b", f"cp-{where}")
+                info, _ = checkpoint.apply(self.root, date="2026-12-19", run=stub)
+                self.assertEqual(info["version"], "0.1.0.dev2")
+                bumped = text.replace('version = "0.1.0.dev1"', 'version = "0.1.0.dev2"')
+                self.assertEqual(self.read("pyproject.toml"), bumped)
+                self.assertEqual(tomllib.loads(bumped)["tool"]["future"]["version"], "2.0")
+                released = self.repo.commit("Checkpoint (Refs #9001)")
+                self.assertEqual(self.check(released, base=head), ("checkpoint", []))
+                self.assertEqual(checkpoint.version_bump(self.root, released)[0], released)
+
+    def test_only_the_project_version_line_is_reserved_and_rewritten(self):
+        quoted = '[project]\nname = "x"\ndescription = """\nversion = "0.1.0.dev1"\n"""\nversion = "0.1.0.dev1"\n'
+        new, text = checkpoint.bump(quoted)
+        self.assertEqual(new, "0.1.0.dev2")
+        self.assertEqual(text, quoted[: quoted.rindex("dev1")] + 'dev2"\n')
+        self.assertEqual(
+            checkpoint.split("pyproject.toml", quoted.encode()),
+            (b'version = "0.1.0.dev1"\n', quoted[: quoted.rindex("version")].encode()),
+        )
+        self.assertEqual(checkpoint.split("pyproject.toml", b"not toml ["), (b"", b"not toml ["))
+        for text in (
+            '[project]\nversion="0.1.0.dev1"\n',
+            '[tool.x]\nversion = "0.1.0.dev1"\n',
+            "not toml [",
+        ):
+            with (
+                self.subTest(text),
+                self.assertRaisesRegex(checkpoint.Violation, r"set \[project\]\.version"),
+            ):
+                checkpoint.bump(text)
+        self.repo.write("pyproject.toml", FILES["pyproject.toml"].replace("version = ", "version="))
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Unusual version line (Refs #9001)")
+        with self.assertRaisesRegex(checkpoint.Violation, r"set \[project\]\.version"):
+            checkpoint.apply(self.root, date="2026-12-19", run=stub)
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+    def test_links_follow_the_rendered_handbook(self):
+        self.assertEqual(checkpoint.anchors(self.PAGE, HANDBOOK), {"guide", "guide-start", "start"})
+        for anchor, problem in (("example", "has no section #example"), ("start", None)):
+            with self.subTest(anchor):
+                self.repo.git("checkout", "-q", "main")
+                files = {
+                    "docs/guide.md": self.PAGE,
+                    "changes/9001.toml": fragment(9001, link=f'["Read", "guide.md#{anchor}"]'),
+                }
+                violations = self.check(self.branch(anchor, files))[1]
+                self.assertEqual([problem in v for v in violations], [True] if problem else [])
+                code, out, err = self.run_main("preview", "--date", "2026-12-19")
+                if problem:
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn(problem, err)
+                else:
+                    self.assertEqual(code, 0)
+                    files = checkpoint.plan(self.root, date="2026-12-19", refs=False)[1]
+                    self.assertIn('("Read", "guide.md#start")', files["tools/updates.py"])
+
+    def test_a_merged_link_into_raw_html_can_be_repaired(self):
+        self.repo.write("docs/guide.md", self.PAGE)
+        self.repo.write("changes/9001.toml", fragment(9001, link='["Read", "guide.md#example"]'))
+        self.base = self.repo.commit("Merged before the renderer (Refs #9001)")
+        with self.assertRaisesRegex(checkpoint.Violation, "has no section #example"):
+            checkpoint.plan(self.root, date="2026-12-19")
+        fixed = fragment(9001, link='["Read", "guide.md#start"]')
+        self.assertEqual(self.check(self.branch("repair", {"changes/9001.toml": fixed})), ("feature", []))
+
+    def test_changes_are_ordered_by_issue_across_fragments(self):
+        second = (
+            '\n[[change]]\nlabel = "Alpha9001"\nissue = 9001\ntext = "Text 9001."\n'
+            'command = "dailies x"\nlink = ["Read it", "web.md#it"]\n'
+        )
+        self.repo.write("changes/9001.toml", fragment(9003, label="Gamma") + second)
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Fragments (Refs #9001, #9002, #9003)")
+        checkpoint.apply(self.root, date="2026-12-19", run=stub)
+        expected = ["Alpha9001", "Alpha9002", "Gamma9003"]
+        releases = self.releases()
+        self.assertEqual([c[0] for c in releases[0]["changes"]], expected)
+        self.assertEqual(
+            list(releases[0]["issues"].items()), list(zip(expected, (9001, 9002, 9003), strict=True))
+        )
+        out = io.StringIO()
+        with patch.object(changelog, "RELEASES", releases), contextlib.redirect_stdout(out):
+            changelog.show(True, latest=True)
+        latest = json.loads(out.getvalue())["releases"][0]
+        self.assertEqual([c[0] for c in latest["changes"]], expected)
+        with patch.object(reference, "RELEASES", releases), contextlib.redirect_stderr(io.StringIO()):
+            reference.main([], root=self.root)
+        payload = json.loads(self.read("dailies/static/releases.json"))
+        self.assertEqual([c[0] for c in payload[0]["changes"]], expected)
+
+    def test_a_fragment_changed_during_the_capture_is_kept(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Fragments (Refs #9001, #9002)")
+        edited = fragment(9001).replace("Text 9001.", "Edited 9001.")
+        cases = {
+            "edited": (lambda c: (c / "9001.toml").write_text(edited), ["9001.toml"], None),
+            "added": (lambda c: (c / "9003.toml").write_text(internal(9003)), ["9003.toml"], None),
+            "removed": (lambda c: (c / "9002.toml").unlink(), ["9002.toml"], "9002.toml"),
+        }
+        for case, (change, named, lost) in cases.items():
+            with self.subTest(case):
+                with patch.multiple(
+                    checkpoint, generate=stub, capture=lambda root, change=change: change(root / "changes")
+                ):
+                    code, out, err = self.run_main("apply", "--date", "2026-12-19")
+                self.assertEqual((code, out), (1, ""))
+                names = ", ".join(f"changes/{n}" for n in named)
+                self.assertIn(f"{names} changed while the checkpoint ran", err)
+                self.assertIn("No fragment was deleted", err)
+                if lost:
+                    self.assertIn(
+                        f"Not put back: changes/{lost}. Restore with git checkout -- changes/{lost}", err
+                    )
+                else:
+                    self.assertIn("Every pending fragment is still present", err)
+                self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+                self.repo.git("clean", "-fdq", "docs/images/")
+                self.assertIn("0.1.0.dev1", self.read("pyproject.toml"))
+                kept = {"edited": edited, "added": internal(9003), "removed": None}[case]
+                if kept:
+                    self.assertEqual(self.read(f"changes/{named[0]}"), kept)
+                    self.assertTrue((self.root / "changes/9002.toml").exists())
+                self.repo.git("checkout", "--", "changes/")
+                self.repo.git("clean", "-fdq", "changes/")
+                self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.repo.write("changes/9001.toml", edited)
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            self.assertEqual(self.run_main("apply", "--date", "2026-12-19")[0], 0)
+        self.assertIn("Edited 9001.", self.read("dailies/changelog.py"))
+        self.assertEqual(sorted(p.name for p in (self.root / "changes").iterdir()), ["README.md"])
+
+    def test_overlapping_applies_in_one_checkout_are_refused(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        refused = []
+
+        def overlap(root):
+            with self.assertRaisesRegex(checkpoint.Usage, "Another checkpoint is running in this checkout"):
+                checkpoint.apply(root, date="2026-12-19", run=stub)
+            refused.append(root)
+
+        info, _ = checkpoint.apply(self.root, date="2026-12-19", run=stub, screens=overlap)
+        self.assertEqual((info["version"], refused), ("0.1.0.dev2", [self.root]))
+        self.assertEqual([r["version"] for r in self.releases()], ["0.1.0.dev2", "0.1.0.dev1"])
+        self.repo.commit("Checkpoint (Refs #9001)")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        with checkpoint.exclusive(self.root), patch.object(checkpoint, "generate", stub):
+            code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("Another checkpoint is running in this checkout", err)
+        self.assertEqual(self.repo.git("status", "--porcelain"), "?? changes/9002.toml")
 
 
 class CommandTests(Base):
