@@ -4,10 +4,13 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
 REPO = "troylar/dailies"
+MAIN = "refs/remotes/origin/main"
+ZERO = "0" * 40
 # A bare number in ordinary prose could be a row, test case or sample count.
 ISSUE = rf"(?:{re.escape(REPO)})?#[1-9][0-9]*\b"
 REFERENCES = re.compile(
@@ -55,13 +58,29 @@ def check(sha, message, lookup=is_issue):
         raise ValueError(f"{sha}: include a real Dailies issue, e.g. Refs #7. A PR alone does not count.")
 
 
+def is_ancestor(older, newer):
+    # Exit 128 (a missing object) also means the commit cannot bound the range.
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], capture_output=True)
+    return result.returncode == 0
+
+
 def commits(base, head):
     for rev in (base, head) if base else (head,):
         if not re.fullmatch("[a-f0-9]{40}", rev):
             raise ValueError("Expected full git SHAs")
-    # A branch creation push has no previous tip. Compare with the default branch.
-    start = base if base != "0" * 40 else "refs/remotes/origin/main"
-    shas = subprocess.check_output(["git", "rev-list", f"{start}..{head}" if start else head], text=True)
+    excludes = []
+    if base:
+        if base != ZERO and is_ancestor(base, head):
+            excludes.append(base)
+        elif base != ZERO:
+            print(
+                f"Base {base} is not an ancestor of the head; checking commits not on origin/main.",
+                file=sys.stderr,
+            )
+        # A push to main keeps its own range. Branches skip what main already holds.
+        if not excludes or not is_ancestor(head, MAIN):
+            excludes.append(MAIN)
+    shas = subprocess.check_output(["git", "rev-list", head, *(f"^{rev}" for rev in excludes)], text=True)
     for sha in shas.splitlines():
         yield sha, subprocess.check_output(["git", "show", "-s", "--format=%B", sha], text=True)
 

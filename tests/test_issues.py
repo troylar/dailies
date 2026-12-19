@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import runpy
@@ -68,10 +69,104 @@ class CommitReferences(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(issues.commits("unknown", "b" * 40))
         with patch("subprocess.check_output", side_effect=["a\nb\n", "First #4", "Second #5"]) as git:
-            self.assertEqual(
-                list(issues.commits("0" * 40, "a" * 40)), [("a", "First #4"), ("b", "Second #5")]
-            )
-            self.assertIn("refs/remotes/origin/main..", git.call_args_list[0].args[0][2])
+            self.assertEqual(list(issues.commits(None, "a" * 40)), [("a", "First #4"), ("b", "Second #5")])
+            self.assertEqual(git.call_args_list[0].args[0], ["git", "rev-list", "a" * 40])
+
+
+class CommitRanges(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            cwd=self.folder,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+
+    def commit(self, message):
+        self.git("commit", "--allow-empty", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def publish_main(self):
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def shas(self, base, head):
+        stderr = io.StringIO()
+        with contextlib.chdir(self.folder), redirect_stderr(stderr):
+            found = [sha for sha, _ in issues.commits(base, head)]
+        return found, stderr.getvalue()
+
+    def test_force_push_missing_base(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        head = self.commit("Branch (Refs #583)")
+        found, note = self.shas("f" * 40, head)
+        self.assertEqual(found, [head])
+        self.assertIn("is not an ancestor of the head; checking commits not on origin/main.", note)
+
+    def test_force_push_rewritten_base(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        self.git("checkout", "-q", "-b", "topic")
+        old = self.commit("v1 (Refs #583)")
+        self.git("reset", "-q", "--hard", "main")
+        first = self.commit("v2 (Refs #583)")
+        head = self.commit("v2 again (Refs #583)")
+        found, note = self.shas(old, head)
+        self.assertEqual(found, [head, first])
+        self.assertIn(old, note)
+
+    def test_branch_merged_main_skips_main_commits(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        self.git("checkout", "-q", "-b", "topic")
+        before = self.commit("Branch (Refs #583)")
+        self.git("checkout", "-q", "main")
+        self.commit("Merge pull request #519 from x/y")
+        self.publish_main()
+        self.git("checkout", "-q", "topic")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge main (Refs #583)", "main")
+        after = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.shas(before, after), ([after], ""))
+        output = io.StringIO()
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--base", before, "--head", after]),
+            patch.object(issues, "is_issue", lambda number: number == "583"),
+            redirect_stdout(output),
+        ):
+            issues.main()
+        self.assertEqual(output.getvalue(), f"{after} linked\n")
+
+    def test_push_to_main_keeps_base_range(self):
+        base = self.commit("Main (Refs #1)")
+        head = self.commit("Merge pull request #519 from x/y")
+        self.publish_main()
+        self.assertEqual(self.shas(base, head), ([head], ""))
+
+    def test_branch_creation(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        self.git("checkout", "-q", "-b", "topic")
+        first = self.commit("One (Refs #583)")
+        head = self.commit("Two (Refs #583)")
+        self.assertEqual(self.shas("0" * 40, head), ([head, first], ""))
 
     def test_command_checks_each_commit_and_reports_failed_lookup(self):
         self.addCleanup(issues.is_issue.cache_clear)
