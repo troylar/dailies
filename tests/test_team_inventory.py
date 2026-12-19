@@ -398,6 +398,46 @@ class Snapshot(unittest.TestCase):
             self.assertEqual(message, "dailies: Select a local publishing workspace file.")
             self.assert_path_free(out, message)
 
+    def test_unexpandable_store_user_is_refused_without_a_path_or_traceback(self):
+        home = str(Path.home())
+        before = (self.listing(), (self.t.root / "publisher.db").read_bytes(), sorted(Path.cwd().iterdir()))
+        for name in ("~dailies-no-such-user-587/db", "~dailies-no-such-user-587"):
+            for _ in range(2):
+                with patch.dict("os.environ", DAILIES_DB=name):
+                    out, message = self.entrypoint()
+                self.assertEqual(message, "dailies: Select a local publishing workspace file.")
+                self.assert_path_free(out, message, home, "dailies-no-such-user-587", ".py")
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+        after = (self.listing(), (self.t.root / "publisher.db").read_bytes(), sorted(Path.cwd().iterdir()))
+        self.assertEqual(before, after)
+
+    def test_unexpandable_store_user_is_refused_in_text_mode(self):
+        args = ["dailies", "team-grant", "inventory", "--recipient-id", self.t.local["recipient"]]
+        args.extend(["--grant", str(self.t.grant)])
+        with (
+            patch.dict("os.environ", DAILIES_DB="~dailies-no-such-user-587/db"),
+            patch.object(sys, "argv", args),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        message = str(exit.exception.code)
+        self.assertEqual(message, "dailies: Select a local publishing workspace file.")
+        self.assert_path_free(out.getvalue(), message, "dailies-no-such-user-587")
+
+    def test_unexpandable_grant_user_is_refused_without_a_path_or_traceback(self):
+        args = ["dailies", "team-grant", "inventory", "--recipient-id", self.t.local["recipient"]]
+        args.extend(["--json", "--grant", "~dailies-no-such-user-587/g.yaml"])
+        with (
+            patch.object(sys, "argv", args),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        message = str(exit.exception.code)
+        self.assertEqual(message, "dailies: Check grant file 1. Select a readable local grant YAML file.")
+        self.assert_path_free(out.getvalue(), message, "dailies-no-such-user-587")
+
     def test_scratch_directory_creation_failure_is_path_free(self):
         def fail(**_):
             raise OSError(28, "No space left", "/private/sentinel/dailies-inventory-x")
