@@ -102,7 +102,7 @@ python -m tools.checkpoint apply --version 0.6.0 --title "Plan with milestones" 
 python -m tools.screens --refresh             # review every changed image first
 ```
 
-- `apply` writes one `RELEASES` entry for all pending user-facing fragments, ordered by issue number and then file name. With several titled fragments, pass `--title`. Without `--version`, a preview `X.Y.Z.devN` becomes `devN+1` and a stable version needs `--version`. A version that does not sort after the current one is refused.
+- `apply` writes one `RELEASES` entry for all pending user-facing fragments, ordered by issue number and then file name. When fragments have different titles, pass `--title`. Without `--version`, a preview `X.Y.Z.devN` becomes `devN+1` and a stable version needs `--version`. A version that does not sort after the current one is refused.
 - It exits 1 and writes nothing when no fragment is pending, when only internal fragments are pending, or when a commit since the last version change cites an issue that no fragment covers. Add or extend a fragment for that issue. Commits made before `changes/` existed are not counted.
 - It writes the version files, release notes, link table, skill copy, digest maps, `CHANGELOG.md`, `docs/changelog.md`, `dailies/static/releases.json`, `docs/commands.md` and the guide marker, then verifies them with `tools.release` and deletes the consumed fragments last. A second run reports that there is nothing to release.
 - Recovery after a failure: `git checkout -- . && git clean -fd changes/`, fix the cause and run again.

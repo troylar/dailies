@@ -384,6 +384,11 @@ class ApplyTests(Base):
         with self.assertRaisesRegex(checkpoint.Violation, "--title"):
             self.apply()
         self.assertTrue((self.root / "changes/9001.toml").exists())
+        self.repo.write("changes/9002.toml", fragment(9002, title="First"))
+        self.repo.commit("Same title (Refs #9002)")
+        self.assertEqual(checkpoint.plan(self.root, date="2026-12-18", refs=False)[0]["title"], "First")
+        self.repo.write("changes/9002.toml", fragment(9002, title="Second"))
+        self.repo.commit("Different title (Refs #9002)")
         info, _ = self.apply(title="Both", version="0.1.0")
         self.assertEqual((info["version"], info["status"], info["title"]), ("0.1.0", "Released", "Both"))
         notes = self.read("dailies/changelog.py")

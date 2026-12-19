@@ -337,7 +337,7 @@ def plan(root, *, date, version=None, title=None, refs=True):
     if not changes:
         raise Violation("only internal fragments are pending; add a user-facing fragment to release")
     titles = [f["data"]["title"] for f in found if "title" in f["data"]]
-    title = title or (titles[0] if len(titles) == 1 else None)
+    title = title or (titles[0] if len(set(titles)) == 1 else None)
     if not title:
         raise Violation("several fragments have titles. Choose the release title with --title")
 
@@ -557,7 +557,7 @@ def main(argv=None):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("--date", help="release date YYYY-MM-DD. Default is today in UTC")
         sub.add_argument("--version", help="next version, for example 0.6.0. Default is the next devN")
-        sub.add_argument("--title", help="release title. Required with several titled fragments")
+        sub.add_argument("--title", help="release title. Required when fragment titles differ")
     args = parser.parse_args(argv)
     try:
         if args.command == "check-pr":
