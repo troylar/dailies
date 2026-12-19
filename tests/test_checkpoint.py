@@ -1272,17 +1272,17 @@ class ReviewRoundFiveTests(Base):
         self.repo.write("changes/9001.toml", fragment(9001))
         self.repo.write("changes/9002.toml", fragment(9002))
         self.repo.commit("Fragments (Refs #9001, #9002)")
-        real, calls = Path.unlink, []
+        real, calls = os.replace, []
 
-        def flaky(path, *args, **kwargs):
-            calls.append(path.name)
+        def flaky(src, dst):
+            calls.append(Path(src).name)
             if len(calls) == 2:
-                raise PermissionError(13, "Permission denied", str(path))
-            return real(path, *args, **kwargs)
+                raise PermissionError(13, "Permission denied", str(src))
+            return real(src, dst)
 
-        with patch.object(checkpoint, "generate", stub), patch.object(Path, "unlink", flaky):
+        with patch.object(checkpoint, "generate", stub), patch.object(checkpoint.os, "replace", flaky):
             code, out, err = self.run_main("apply", "--date", "2026-12-18", "--no-screens")
-        self.assertEqual((code, out, calls), (2, "", ["9001.toml", "9002.toml"]))
+        self.assertEqual((code, out, calls), (2, "", ["9001.toml", "9002.toml", "9001.toml"]))
         self.assertIn("The checkpoint stopped part way: [Errno 13] Permission denied:", err)
         self.assertIn("changes/9002.toml", err)
         self.assertIn("Every pending fragment is still present", err)
@@ -1290,6 +1290,7 @@ class ReviewRoundFiveTests(Base):
         self.assertNotIn("Traceback", err)
         self.assertEqual((self.root / "changes/9001.toml").read_text(), fragment(9001))
         self.assertTrue((self.root / "changes/9002.toml").exists())
+        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
         self.repo.git("checkout", "--", ".", ":(exclude)changes/")
         self.repo.git("clean", "-fdq", "docs/images/")
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
@@ -1865,28 +1866,6 @@ class ReviewRoundEightTests(Base):
                 self.repo.git("checkout", "--", ".")
                 self.repo.git("clean", "-fdq")
                 self.assertEqual(self.repo.git("status", "--porcelain"), "")
-
-    def test_a_failed_move_restores_the_fragments_already_moved(self):
-        self.repo.write("changes/9001.toml", fragment(9001))
-        self.repo.write("changes/9002.toml", fragment(9002))
-        self.repo.commit("Fragments (Refs #9001, #9002)")
-        real = os.replace
-        calls = []
-
-        def failing(src, dst):
-            calls.append(src)
-            if len(calls) == 2:
-                raise OSError("disk full")
-            real(src, dst)
-
-        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
-            with patch.object(checkpoint.os, "replace", failing):
-                code, _, err = self.run_main("apply", "--date", "2026-12-19")
-        self.assertEqual(code, 2)
-        self.assertIn("disk full", err)
-        self.assertIn("Every pending fragment is still present", err)
-        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
-        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
 
     def test_overlapping_applies_in_one_checkout_are_refused(self):
         self.repo.write("changes/9001.toml", fragment(9001))
