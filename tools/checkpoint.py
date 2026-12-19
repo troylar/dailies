@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -725,13 +726,56 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
                     " No fragment was deleted"
                 )
             saved = {fragment["name"]: fragment["raw"] for fragment in found}
-            for path in consumed:
-                path.unlink()
+            consume(root, found)
         except OSError as exc:
             raise Usage(stopped(exc, saved, consumed)) from None
         except Violation as exc:
             raise Violation(stopped(exc, saved, consumed)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
+
+
+def consume(root, found):
+    """Move each fragment aside atomically, then delete the copies only if they are the planned bytes.
+
+    An editor save after the last scan either lands in the moved file, which then differs from the plan,
+    or recreates the original path. Either way every fragment is put back and the edit is preserved.
+    """
+    folder = Path(root) / "changes"
+    planned = {fragment["name"]: fragment["raw"] for fragment in found}
+    recovery = Path(tempfile.mkdtemp(prefix=".checkpoint-", dir=root))
+    moved = []
+    try:
+        for name in planned:
+            os.replace(folder / name, recovery / name)
+            moved.append(name)
+        edited = [n for n in moved if (recovery / n).read_bytes() != planned[n]]
+        recreated = [n for n in moved if (folder / n).exists()]
+    except OSError:
+        restore(folder, recovery, moved)
+        raise
+    if not edited and not recreated:
+        shutil.rmtree(recovery)
+        return
+    kept = restore(folder, recovery, moved)
+    where = f" Both versions are kept in {recovery.name}/ ({', '.join(kept)})." if kept else ""
+    names = ", ".join(f"changes/{n}" for n in sorted({*edited, *recreated}))
+    raise Violation(
+        f"{names} changed while the fragments were being consumed, so this release does not match it."
+        f" No fragment was deleted.{where}"
+    )
+
+
+def restore(folder, recovery, moved):
+    """Move fragments back to changes/ unless that path was recreated. Return the names left in recovery."""
+    kept = []
+    for name in moved:
+        if (folder / name).exists():
+            kept.append(name)
+        else:
+            os.replace(recovery / name, folder / name)
+    if not kept:
+        recovery.rmdir()
+    return kept
 
 
 def stopped(exc, saved, consumed):
@@ -804,6 +848,8 @@ def check_pr(root, base, head, *, run=None):
             ]
         return "checkpoint", _checkpoint(root, merge_base, head, touched, outside, changed, names, run)
     merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
+    if merged.returncode > 1:
+        raise Usage(f"git merge-tree failed. {merged.stderr.decode('utf-8', 'replace').strip()}")
     if merged.returncode:
         return "feature", [
             "this pull request does not merge cleanly into the target. Merge the target into it and"

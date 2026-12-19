@@ -1382,6 +1382,22 @@ class ReviewRoundSixTests(Base):
         self.assertEqual(len(violations), 1)
         self.assertIn("does not merge cleanly into the target", violations[0])
 
+    def test_a_git_failure_is_not_reported_as_a_conflict(self):
+        head = self.branch("ok", {"changes/9001.toml": fragment(9001)})
+        self.repo.git("checkout", "-q", "main")
+        target = self.repo.commit("Other work (Refs #9009)")
+        real = subprocess.run
+        fatal = subprocess.CompletedProcess([], 129, b"", b"error: unknown option `write-tree'\n")
+
+        def fake(command, *args, **kwargs):
+            return fatal if "merge-tree" in command else real(command, *args, **kwargs)
+
+        with patch.object(checkpoint.subprocess, "run", fake):
+            code, out, err = self.run_main("check-pr", "--json", "--base", target, "--head", head)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("git merge-tree failed. error: unknown option", err)
+        self.assertNotIn("merge cleanly", err)
+
     def test_a_checkpoint_must_start_from_the_current_target(self):
         self.repo.write("changes/9001.toml", fragment(9001))
         self.base = self.repo.commit("Fragment (Refs #9001)")
@@ -1804,6 +1820,73 @@ class ReviewRoundEightTests(Base):
             self.assertEqual(self.run_main("apply", "--date", "2026-12-19")[0], 0)
         self.assertIn("Edited 9001.", self.read("dailies/changelog.py"))
         self.assertEqual(sorted(p.name for p in (self.root / "changes").iterdir()), ["README.md"])
+
+    def test_an_edit_saved_while_fragments_are_consumed_is_never_lost(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Fragments (Refs #9001, #9002)")
+        edited = fragment(9002).replace("Text 9002.", "Edited 9002.")
+        real = os.replace
+        cases = {"before the move": 1, "after the move": 2}
+        for case, after in cases.items():
+            with self.subTest(case):
+                calls = []
+
+                def racing(src, dst, case=case, after=after, calls=calls):
+                    real(src, dst)
+                    calls.append(src)
+                    if len(calls) == after and Path(src).parent.name == "changes":
+                        tmp = self.root / "editor.tmp"
+                        tmp.write_text(edited)
+                        real(tmp, self.root / "changes/9002.toml")
+
+                with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+                    with patch.object(checkpoint.os, "replace", racing):
+                        code, out, err = self.run_main("apply", "--date", "2026-12-19")
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("changes/9002.toml changed while the fragments were being consumed", err)
+                self.assertIn("No fragment was deleted", err)
+                self.assertEqual(self.read("changes/9002.toml"), edited)
+                self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
+                held = sorted(p.name for p in self.root.glob(".checkpoint-*"))
+                self.assertEqual(bool(held), case == "after the move")
+                if held:
+                    self.assertIn(held[0], err)
+                    self.assertEqual((self.root / held[0] / "9002.toml").read_text(), fragment(9002))
+                    shutil.rmtree(self.root / held[0])
+                self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+                self.repo.git("clean", "-fdq", "docs/images/")
+                if case == "before the move":
+                    with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+                        self.assertEqual(self.run_main("apply", "--date", "2026-12-19")[0], 0)
+                    self.assertIn("Edited 9002.", self.read("dailies/changelog.py"))
+                    self.repo.git("checkout", "--", ".")
+                    self.repo.git("clean", "-fdq")
+                self.repo.git("checkout", "--", ".")
+                self.repo.git("clean", "-fdq")
+                self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+    def test_a_failed_move_restores_the_fragments_already_moved(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Fragments (Refs #9001, #9002)")
+        real = os.replace
+        calls = []
+
+        def failing(src, dst):
+            calls.append(src)
+            if len(calls) == 2:
+                raise OSError("disk full")
+            real(src, dst)
+
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            with patch.object(checkpoint.os, "replace", failing):
+                code, _, err = self.run_main("apply", "--date", "2026-12-19")
+        self.assertEqual(code, 2)
+        self.assertIn("disk full", err)
+        self.assertIn("Every pending fragment is still present", err)
+        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
+        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
 
     def test_overlapping_applies_in_one_checkout_are_refused(self):
         self.repo.write("changes/9001.toml", fragment(9001))
