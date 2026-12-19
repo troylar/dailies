@@ -1,11 +1,14 @@
 # Change fragments
 
-Every pull request adds one fragment here. A fragment says what changed for the person using Dailies.
+Every pull request adds exactly one fragment here. A fragment says what changed for the person using Dailies.
+One fragment can hold several `[[change]]` entries and cite several issues.
 Feature pull requests do not change the version, release notes, generated references or screenshots.
 A checkpoint turns all pending fragments into the next version in one commit.
 
 Name the file `<issue>.toml`, or `<issue>-<slug>.toml` for a second fragment on one issue. Copy
 `TEMPLATE.toml`. Use `internal = true` with `issues` and a `reason` when nothing user-facing changed.
+A new label's `link` must name a page under `docs/` and a section on it, which the same pull request may add.
+Fragments must be UTF-8.
 
 ```sh
 python -m tools.checkpoint preview   # show the next release without writing

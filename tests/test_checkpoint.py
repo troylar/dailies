@@ -66,7 +66,7 @@ FILES = {
     "tools/updates.py": UPDATES,
     "dailies/code.py": "x = 1\n",
     "docs/features.md": "# Guide\n\n**Guide build · 0.1.0.dev1 (preview)** Keep.\n",
-    "docs/web.md": "Prose.\n",
+    "docs/web.md": "# Web\n\n## It\n\n## Alpha\n\n## Other\n\n## New\n\nProse.\n",
     "docs/images/web.png": "png",
     "tools/screens.json": "{}\n",
     "CHANGELOG.md": "old\n",
@@ -164,12 +164,12 @@ class Base(unittest.TestCase):
 
 class FragmentTests(unittest.TestCase):
     def problems(self, name, text):
-        return checkpoint.parse(name, text)[1]
+        return checkpoint.parse(name, text.encode())[1]
 
     def test_valid_fragments(self):
-        found, problems = checkpoint.parse("7.toml", fragment(7))
+        found, problems = checkpoint.parse("7.toml", fragment(7).encode())
         self.assertEqual((problems, found["issues"]), ([], {7}))
-        found, problems = checkpoint.parse("7-more.toml", internal(7))
+        found, problems = checkpoint.parse("7-more.toml", internal(7).encode())
         self.assertEqual((problems, found["issues"]), ([], {7}))
         text = fragment(7, extra="fixes = [8, 9]\n")
         self.assertEqual(self.problems("7.toml", text), [])
@@ -218,13 +218,15 @@ class FragmentTests(unittest.TestCase):
             "9-a.toml": fragment(9).replace("Alpha9", "Beta9"),
             "x.toml": "title = ",
         }
-        found, problems = checkpoint.fragments(source)
+        found, problems = checkpoint.fragments({k: v.encode() for k, v in source.items()})
         self.assertEqual([f["name"] for f in found], ["9-a.toml", "9-b.toml", "10.toml"])
         self.assertEqual(len(problems), 2)
         odd = {"7.toml": fragment(7).replace('label = "Alpha7"', "label = 5")}
-        self.assertEqual(len(checkpoint.fragments(odd)[1]), 1)
+        self.assertEqual(len(checkpoint.fragments({k: v.encode() for k, v in odd.items()})[1]), 1)
         clash = {"1.toml": fragment(1), "2.toml": fragment(2).replace("Alpha2", "Alpha1")}
-        self.assertIn("used by 1.toml, 2.toml", checkpoint.fragments(clash)[1][0])
+        self.assertIn(
+            "used by 1.toml, 2.toml", checkpoint.fragments({k: v.encode() for k, v in clash.items()})[1][0]
+        )
 
     def test_pending_counts_only_real_fragments(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -536,7 +538,11 @@ class GuardTests(Base):
     def test_a_feature_with_one_fragment_passes(self):
         head = self.branch(
             "feature",
-            {"dailies/code.py": "x = 2\n", "docs/web.md": "More.\n", "changes/9001.toml": fragment(9001)},
+            {
+                "dailies/code.py": "x = 2\n",
+                "docs/web.md": FILES["docs/web.md"] + "More.\n",
+                "changes/9001.toml": fragment(9001),
+            },
         )
         self.assertEqual(self.check(head), ("feature", []))
 
@@ -998,6 +1004,144 @@ class ReviewRoundThreeTests(Base):
         )
         head = self.repo.commit("Checkpoint (Refs #9001)")
         self.assertEqual(self.check(head), ("checkpoint", []))
+
+
+class ReviewRoundFourTests(Base):
+    """Regression tests for the review of db45515."""
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_long_fixes_list_is_wrapped_like_ruff_and_replays(self):
+        fixes = list(range(9002, 9026))
+        self.repo.write("changes/9001.toml", fragment(9001, extra=f"fixes = {fixes}\n"))
+        self.repo.commit("Fragment (Refs #9001)")
+        self.base = self.repo.sha()
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        notes = (self.root / "dailies/changelog.py").read_text()
+        items = "".join(f"                {n},\n" for n in fixes)
+        self.assertIn(
+            '        fixes={\n            "Alpha9001": [\n' + items + "            ],\n        },\n", notes
+        )
+        first = checkpoint.assigned(notes, "RELEASES").elts[0]
+        found = {k.arg: ast.literal_eval(k.value) for k in first.keywords if k.arg == "fixes"}
+        self.assertEqual(found, {"fixes": {"Alpha9001": fixes}})
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        self.assertEqual(self.check(head), ("checkpoint", []))
+
+    def test_a_fixes_row_wraps_only_past_the_line_length(self):
+        for size, wrapped in ((87, False), (88, True)):
+            change = {"label": "a" * size, "issue": 1, "text": "T.", "command": "d", "fixes": [10]}
+            text = checkpoint.entry_text("1.0.0", "2026-12-18", "Released", "T", [change])
+            row = f'            "{"a" * size}": [10],\n'
+            self.assertEqual(checkpoint.width(row) - 1, 108 if not wrapped else 109)
+            self.assertEqual(row in text, not wrapped, size)
+            self.assertEqual(
+                f'"{"a" * size}": [\n                10,\n            ],\n' in text, wrapped, size
+            )
+
+    def test_invalid_utf8_is_reported_and_can_be_repaired(self):
+        raw = internal(9001, reason="Caf\u00e9").encode("latin-1")
+        self.repo.git("checkout", "-q", "-b", "bad", self.base)
+        (self.root / "changes/9001.toml").write_bytes(raw)
+        head = self.repo.commit("Bad bytes (Refs #9001)")
+        expected = f"changes/9001.toml: not valid UTF-8. Byte {raw.index(0xE9)} is 0xe9"
+        code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["violations"], [expected])
+        self.assertIn(expected, err)
+        code, out, err = self.run_main("apply", "--date", "2026-12-18", "--no-screens")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(expected, err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.assertEqual((self.root / "pyproject.toml").read_text(), FILES["pyproject.toml"])
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--ff-only", "bad")
+        self.base = self.repo.sha()
+        fixed = self.branch("repair", {"changes/9001.toml": internal(9001, reason="Caf\u00e9")})
+        self.assertEqual(self.check(fixed), ("feature", []))
+
+    def test_new_links_must_reach_a_section_of_the_candidate_handbook(self):
+        absent = fragment(9001, link='["Read", "not-a-dailies-guide-page.md#overview"]')
+        missing = "changes/9001.toml: label 'Alpha9001': link target 'not-a-dailies-guide-page.md'"
+        head = self.branch("absent", {"changes/9001.toml": absent})
+        code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["violations"], [missing + " is not a page under docs/"])
+        self.assertIn(missing, err)
+        cases = {
+            "web.md#overview": "'web.md' has no section #overview",
+            "../README.md#x": "'../README.md' is not a page",
+            "./web.md#it": "'./web.md' is not a page",
+            "images/web.png#x": "'images/web.png' is not a page",
+        }
+        for target, problem in cases.items():
+            self.repo.git("checkout", "-q", "main")
+            text = fragment(9001, link=f'["Read", "{target}"]')
+            violations = self.check(self.branch(f"t{len(target)}", {"changes/9001.toml": text}))[1]
+            self.assertEqual(len(violations), 1, target)
+            self.assertIn(problem, violations[0], target)
+        self.repo.git("checkout", "-q", "main")
+        added = self.branch(
+            "added",
+            {
+                "docs/guide.md": "# Guide\n\n## Overview\n",
+                "changes/9001.toml": fragment(9001, link='["Read", "guide.md#overview"]'),
+            },
+        )
+        self.assertEqual(self.check(added), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9001.toml", absent)
+        self.repo.commit("Merged before the rule (Refs #9001)")
+        self.base = self.repo.sha()
+        with self.assertRaisesRegex(checkpoint.Violation, "is not a page under docs/"):
+            checkpoint.plan(self.root, date="2026-12-18")
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        fixed = self.branch("repair", {"changes/9001.toml": fragment(9001)})
+        self.assertEqual(self.check(fixed), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--ff-only", "repair")
+        self.base = self.repo.sha()
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        self.assertIn('"web.md#it"', (self.root / "tools/updates.py").read_text())
+        self.assertEqual(self.check(self.repo.commit("Checkpoint (Refs #9001)")), ("checkpoint", []))
+
+    def test_anchors_follow_the_handbook_headings(self):
+        page = (
+            "# Title\n\n## Run `dailies web` now\n\n```sh\n# not a heading\n```\n~~~\n## Hidden\n```\n"
+            "## Still hidden\n~~~\n## Title\n## Custom {#chosen}\n## [Linked](x.md) &amp; more {.wide}\n"
+            '<a id="raw"></a>\n#Tight ###\n## Caf\u00e9\n'
+        )
+        self.assertEqual(
+            checkpoint.anchors(page),
+            {"title", "run-dailies-web-now", "title_1", "chosen", "linked-more", "raw", "tight", "cafe"},
+        )
+        unreadable = checkpoint.pages(lambda path: b"\xff")
+        self.assertIsNone(unreadable("web.md"))
+        self.assertIn("is not a page", checkpoint.target_problem(unreadable, "web.md#it"))
+        self.assertIsNone(checkpoint.target_problem(checkpoint.pages(lambda path: b"## It\n"), "web.md#it"))
+
+    def test_a_feature_adds_exactly_one_fragment(self):
+        two = self.branch("two", {"changes/9001.toml": fragment(9001), "changes/9002.toml": internal(9002)})
+        kind, violations = self.check(two)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn(
+            "one fragment per pull request, found changes/9001.toml, changes/9002.toml", violations[0]
+        )
+        self.repo.git("checkout", "-q", "main")
+        several = fragment(9001) + (
+            '\n[[change]]\nlabel = "Beta"\nissue = 9002\ntext = "T."\ncommand = "dailies y"\n'
+            'link = ["Read", "web.md#other"]\nfixes = [9003]\n'
+        )
+        one = self.branch("one", {"changes/9001.toml": several}, message="Work (Refs #9001, #9002)")
+        self.assertEqual(self.check(one), ("feature", []))
 
 
 class CommandTests(Base):

@@ -8,7 +8,7 @@ label = "Short label"
 issue = 0
 text = "What the person can now do, in plain language."
 command = "dailies COMMAND --help"
-link = ["Action text", "page.md#anchor"]
+link = ["Action text", "page.md#anchor"]   # a section of a page under docs/
 # fixes = [0]   # other issues this change also completes
 
 # For work with no user-visible change (CI, process, tests), use this instead:

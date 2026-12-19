@@ -9,6 +9,7 @@ Exit codes: 0 pass, 1 rule violation, 2 usage or git error. Messages go to stder
 import argparse
 import ast
 import hashlib
+import html
 import io
 import json
 import os
@@ -129,8 +130,8 @@ def next_version(current, requested=None):
     return re.sub(r"\d+$", str(key[2] + 1), current)
 
 
-def parse(name, text):
-    """Return a fragment dict and a list of problems."""
+def parse(name, raw):
+    """Return a fragment dict and a list of problems. raw is the file's bytes."""
     problems = []
 
     def bad(message):
@@ -138,6 +139,11 @@ def parse(name, text):
 
     if not FRAGMENT.fullmatch(name):
         bad("name the file <issue>.toml or <issue>-<slug>.toml with a lowercase slug")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        bad(f"not valid UTF-8. Byte {exc.start} is {raw[exc.start]:#04x}")
+        return None, problems
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -223,7 +229,7 @@ def valid_link(link):
 
 
 def fragments(source):
-    """Parse every fragment in a mapping of file name to text. Return fragments and problems."""
+    """Parse every fragment in a mapping of file name to bytes. Return fragments and problems."""
     found, problems = [], []
     for name in sorted(source, key=lambda n: (int(re.match(r"\d*", n).group() or 0), n)):
         fragment, errors = parse(name, source[name])
@@ -244,7 +250,7 @@ def fragments(source):
 def read_fragments(root):
     folder = Path(root) / "changes"
     names = [p.name for p in folder.glob("*.toml") if p.name != "TEMPLATE.toml"] if folder.is_dir() else []
-    return fragments({n: (folder / n).read_text(encoding="utf-8") for n in names})
+    return fragments({n: (folder / n).read_bytes() for n in names})
 
 
 def pending_count(root="."):
@@ -285,8 +291,16 @@ def _mapping(name, pairs, indent):
     inline = f"{indent}{name}={{" + ", ".join(f"{quote(k)}: {v}" for k, v in pairs) + "},"
     if width(inline) <= LINE:
         return inline + "\n"
-    inner = "".join(f"{indent}    {quote(k)}: {v},\n" for k, v in pairs)
+    inner = "".join(_pair(f"{indent}    ", k, v) for k, v in pairs)
     return f"{indent}{name}={{\n{inner}{indent}}},\n"
+
+
+def _pair(indent, key, value):
+    one = f"{indent}{quote(key)}: {value},"
+    if not isinstance(value, list) or width(one) <= LINE:
+        return one + "\n"
+    items = "".join(f"{indent}    {item},\n" for item in value)
+    return f"{indent}{quote(key)}: [\n{items}{indent}],\n"
 
 
 def entry_text(version, date, status, title, changes):
@@ -395,8 +409,80 @@ def existing_links(updates):
     return links if isinstance(links, dict) else {}
 
 
-def link_entries(updates, name, changes):
-    """Return the link rows a fragment adds to tools/updates.py and the problems with the ones it reuses."""
+def slug(title):
+    """The id Python-Markdown's toc extension gives a heading."""
+    title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
+    title = re.sub(r"[^\w\s-]", "", title).strip().lower()
+    return re.sub(r"[-\s]+", "-", title)
+
+
+def anchors(text):
+    """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids."""
+    found, fence = set(), None
+    for line in text.splitlines():
+        mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if mark:
+            fence = None if fence == mark.group(1)[0] else fence or mark.group(1)[0]
+            continue
+        if fence:
+            continue
+        heading = re.match(r"#{1,6}\s*(.*?)\s*#*\s*$", line)
+        if not heading:
+            found.update(re.findall(r'\bid="([^"]+)"', line))
+            continue
+        title = heading.group(1)
+        custom = re.search(r"\{[^}]*#([\w-]+)[^}]*\}$", title)
+        if custom:
+            found.add(custom.group(1))
+            continue
+        title = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"\{[^}]*\}$", "", title))
+        base = slug(html.unescape(re.sub(r"<[^>]+>", "", title).replace("`", "")))
+        unique, number = base, 0
+        while unique in found:
+            number += 1
+            unique = f"{base}_{number}"
+        found.add(unique)
+    return found
+
+
+def pages(read):
+    """A function from a link path to the text of that handbook page under docs/, or None."""
+
+    def page(path):
+        if not path.endswith(".md") or any(part in ("", ".", "..") for part in path.split("/")):
+            return None
+        data = read("docs/" + path)
+        try:
+            return None if data is None else data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    return page
+
+
+def disk_pages(root):
+    return pages(lambda path: (Path(root) / path).read_bytes() if (Path(root) / path).is_file() else None)
+
+
+def git_pages(root, rev):
+    return pages(lambda path: blob(root, rev, path))
+
+
+def target_problem(page, target):
+    path, anchor = target.split("#", 1)
+    text = page(path)
+    if text is None:
+        return f"link target {path!r} is not a page under docs/"
+    if anchor not in anchors(text):
+        return f"link target {path!r} has no section #{anchor}"
+    return None
+
+
+def link_entries(updates, name, changes, page):
+    """Return the link rows a fragment adds to tools/updates.py and the problems with its links.
+
+    page reads the candidate handbook, so a new label must link to a section that exists there.
+    """
     known = existing_links(updates)
     additions, problems = "", []
     for change in changes:
@@ -404,6 +490,9 @@ def link_entries(updates, name, changes):
             continue
         label, link = change["label"], tuple(change["link"])
         if label not in known:
+            missing = target_problem(page, link[1])
+            if missing:
+                problems.append(f"changes/{name}: label {label!r}: {missing}")
             additions += link_text(label, *link)
         elif known[label] != link:
             problems.append(
@@ -475,7 +564,7 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
     updates = read("tools/updates.py")
     additions, conflicts = "", []
     for fragment in found:
-        added, problems = link_entries(updates, fragment["name"], fragment["changes"])
+        added, problems = link_entries(updates, fragment["name"], fragment["changes"], disk_pages(root))
         additions += added
         conflicts.extend(problems)
     if conflicts:
@@ -581,7 +670,7 @@ def check_pr(root, base, head, *, run=None):
     if touched:
         return "checkpoint", _checkpoint(root, merge_base, head, touched, outside, changed, names, run)
     updates = (blob(root, head, "tools/updates.py") or b"").decode("utf-8", "replace")
-    broken = invalid_names(fragment_source(root, merge_base), updates)
+    broken = invalid_names(fragment_source(root, merge_base), updates, git_pages(root, merge_base))
     repairs = []
     for path in sorted(names):
         status = names[path]
@@ -596,25 +685,30 @@ def check_pr(root, base, head, *, run=None):
     added = [n for n, s in names.items() if s == "A" and n not in MAINTAINED]
     if not added and not repairs:
         violations.append("add a fragment under changes/ (see changes/README.md)")
-    source = fragment_source(root, head)
-    found, problems = fragments(source)
+    if len(added) > 1:
+        extra = ", ".join(f"changes/{n}" for n in sorted(added))
+        violations.append(
+            f"add one fragment per pull request, found {extra}. One fragment can hold several changes and issues"
+        )
+    page = git_pages(root, head)
+    found, problems = fragments(fragment_source(root, head))
     violations.extend(problems)
     for fragment in found:
-        violations.extend(link_entries(updates, fragment["name"], fragment["changes"])[1])
+        violations.extend(link_entries(updates, fragment["name"], fragment["changes"], page)[1])
     return "feature", violations
 
 
 def fragment_source(root, rev):
-    """Map the name of each fragment at a revision to its text."""
+    """Map the name of each fragment at a revision to its bytes."""
     listing = git(root, "ls-tree", "--name-only", rev, "changes/").stdout.decode().split()
     return {
-        path[8:]: blob(root, rev, path).decode("utf-8", "replace")
+        path[8:]: blob(root, rev, path)
         for path in listing
         if path.endswith(".toml") and path != "changes/TEMPLATE.toml"
     }
 
 
-def invalid_names(source, updates):
+def invalid_names(source, updates, page):
     """Names of the fragments that break a rule alone or together, so a repair pull request may touch them."""
     names = set()
     found = []
@@ -624,7 +718,7 @@ def invalid_names(source, updates):
             names.add(name)
         if fragment:
             found.append(fragment)
-            if link_entries(updates, name, fragment["changes"])[1]:
+            if link_entries(updates, name, fragment["changes"], page)[1]:
                 names.add(name)
     labels = {}
     for fragment in found:

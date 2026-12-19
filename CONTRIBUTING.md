@@ -71,7 +71,7 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 
 ## Add a change fragment
 
-Every pull request adds one small file under `changes/` and leaves the generated release files alone. Copy `changes/TEMPLATE.toml` to `changes/<issue>.toml`. Say what the person using Dailies can now do, with a label, a command and a link to the guide section. Use `internal = true` with a reason for CI, process and test-only work. The [fragment guide](changes/README.md) lists every key.
+Every pull request adds exactly one small file under `changes/` and leaves the generated release files alone. Copy `changes/TEMPLATE.toml` to `changes/<issue>.toml`. Say what the person using Dailies can now do, with a label, a command and a link to the guide section. A new label's link must point to a page under `docs/` and a heading on it, which your pull request may add. Use `internal = true` with a reason for CI, process and test-only work. The [fragment guide](changes/README.md) lists every key.
 
 Do not change these in a feature pull request:
 
