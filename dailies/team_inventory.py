@@ -30,21 +30,49 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
-def _scratch_outside(folder):
-    """Return the temporary folder, refusing when it is the publisher folder or inside it.
+def _temp_candidates():
+    """List temporary folders in the order `tempfile` tries them, without probing any by writing."""
+    if tempfile.tempdir is not None:
+        return [tempfile.tempdir]
+    names = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
+    defaults = (
+        ("C:\\TEMP", "C:\\TMP", "\\TEMP", "\\TMP") if os.name == "nt" else ("/tmp", "/var/tmp", "/usr/tmp")
+    )
+    return [os.path.abspath(name) for name in (*names, *defaults, os.getcwd()) if name]
 
-    Comparing device and inode covers symlinks, `..` and case-insensitive file systems.
-    A missing publisher folder cannot overlap; the later checks report it.
+
+def _scratch_outside(folder):
+    """Return the first usable temporary folder, refusing when it is the publisher folder or inside it.
+
+    Candidates are inspected before anything is written to them, because `tempfile.gettempdir()`
+    probes a candidate by creating a file there. Comparing device and inode covers symlinks, `..`
+    and case-insensitive file systems.
     """
-    scratch = Path(tempfile.gettempdir())
-    try:
-        target = os.stat(folder)
-    except FileNotFoundError:
-        return scratch
-    resolved = scratch.resolve()
-    for candidate in (resolved, *resolved.parents):
-        require(not os.path.samestat(os.stat(candidate), target), OUTSIDE)
-    return scratch
+    target = os.stat(folder)
+    for name in _temp_candidates():
+        if not os.path.isdir(name) or not os.access(name, os.W_OK | os.X_OK):
+            continue
+        resolved = Path(name).resolve()
+        for ancestor in (resolved, *resolved.parents):
+            require(not os.path.samestat(os.stat(ancestor), target), OUTSIDE)
+        return Path(name)
+    raise Error(UNREADABLE)
+
+
+def _stat_store(names):
+    """Validate the publisher file and its sidecars without writing; return their identity tuples."""
+    before = []
+    for original in names:
+        try:
+            info = original.lstat()
+        except FileNotFoundError:
+            before.append(None)
+            continue
+        require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
+        before.append((info.st_size, info.st_mtime_ns, info.st_ino))
+    require(before[0], "Select an existing publishing workspace.")
+    require(before[2] is None, ACTIVE)
+    return before
 
 
 @contextmanager
@@ -54,22 +82,16 @@ def _snapshot(path):
     require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
     # A rollback journal means a writer may have spilled uncommitted pages into the main file.
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
-    scratch = _scratch_outside(source.parent)
+    try:
+        _stat_store(names)
+        scratch = _scratch_outside(source.parent)
+    except OSError:
+        raise Error(UNREADABLE) from None
     with tempfile.TemporaryDirectory(prefix="dailies-inventory-", dir=scratch) as private:
         copy = Path(private) / "snapshot.db"
         try:
             for _ in range(3):
-                before = []
-                for original in names:
-                    try:
-                        info = original.lstat()
-                    except FileNotFoundError:
-                        before.append(None)
-                        continue
-                    require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
-                    before.append((info.st_size, info.st_mtime_ns, info.st_ino))
-                require(before[0], "Select an existing publishing workspace.")
-                require(before[2] is None, ACTIVE)
+                before = _stat_store(names)
                 vanished = False
                 for original, target, seen in zip(
                     names[:2], (copy, Path(str(copy) + "-wal")), before[:2], strict=True
