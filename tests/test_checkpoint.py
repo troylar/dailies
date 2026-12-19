@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from html.parser import HTMLParser
 from importlib.util import find_spec
@@ -19,7 +20,7 @@ from unittest.mock import patch
 
 import yaml
 
-from tools import checkpoint, reference
+from tools import checkpoint, reference, release
 
 SKILL = """---
 name: sample
@@ -322,6 +323,13 @@ class FormatTests(unittest.TestCase):
         self.assertIn('        fixes={\n            "A long label number 100": [101],\n', text)
         short = checkpoint.entry_text("1.0.0", "2026-01-01", "Released", "T", [{**change, "fixes": [5]}])
         self.assertIn('        fixes={"Status icons": [5]},\n', short)
+
+    def test_entry_text_without_user_facing_changes(self):
+        self.assertEqual(
+            checkpoint.entry_text("0.6.0", "2026-12-19", "Released", "Maintenance", []),
+            '    dict(\n        version="0.6.0",\n        date="2026-12-19",\n        status="Released",\n'
+            '        title="Maintenance",\n        issues={},\n        changes=[],\n    ),\n',
+        )
 
     def test_link_text_wraps_like_ruff(self):
         self.assertEqual(checkpoint.link_text("A", "Read", "a.md#b"), '        "A": ("Read", "a.md#b"),\n')
@@ -1260,6 +1268,7 @@ class ReviewRoundFiveTests(Base):
         )
         texts = {path.name: path.read_text(encoding="utf-8") for path in (root / "docs").rglob("*.md")}
         texts["edge"] = edge
+        texts["round seven"] = ReviewRoundSevenTests.PAGE
         for name, text in texts.items():
             rendered = markdown.Markdown(extensions=names, extension_configs=configs).convert(text)
             self.assertEqual(checkpoint.anchors(text), element_ids(rendered), name)
@@ -1514,6 +1523,128 @@ class ReviewRoundSixTests(Base):
             },
         )
         self.assertIn("could not read the first release entry", err)
+
+
+class ReviewRoundSevenTests(Base):
+    """Regression tests for the review of d4d7cef."""
+
+    TITLE = "Release maintenance changes"
+    PAGE = (
+        "# Guide\n\n````md\n```\n## Fake\n```\n````\n\n"
+        'Example:\n\n    <span id="example">x</span>\n\n'
+        "## [Start][quick]\n\n[quick]: https://example.com\n"
+    )
+
+    def releases(self):
+        notes = (self.root / "dailies/changelog.py").read_text(encoding="utf-8")
+        calls = checkpoint.assigned(notes, "RELEASES").elts
+        return notes, [{k.arg: ast.literal_eval(k.value) for k in call.keywords} for call in calls]
+
+    def maintenance(self, version, expected, status):
+        head = self.branch("internal", {"changes/9001.toml": internal(9001)})
+        self.assertEqual(self.check(head), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--ff-only", "internal")
+        self.base = self.repo.sha()
+        with self.assertRaisesRegex(checkpoint.Violation, "only internal fragments are pending. Choose"):
+            checkpoint.plan(self.root, date="2026-12-19", version=version)
+        info = checkpoint.plan(self.root, date="2026-12-19", version=version, title=self.TITLE)[0]
+        self.assertEqual((info["version"], info["status"]), (expected, status))
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        info, _ = checkpoint.apply(
+            self.root, date="2026-12-19", version=version, title=self.TITLE, run=stub
+        )
+        self.assertEqual(info["version"], expected)
+        notes, releases = self.releases()
+        self.assertIn(
+            f'RELEASES = [\n    dict(\n        version="{expected}",\n        date="2026-12-19",\n'
+            f'        status="{status}",\n        title="{self.TITLE}",\n        issues={{}},\n'
+            '        changes=[],\n    ),\n    dict(\n        version="0.1.0.dev1",\n',
+            notes,
+        )
+        self.assertEqual([r["version"] for r in releases], [expected, "0.1.0.dev1"])
+        runtime = re.search(r'__version__ = "([^"]+)"', (self.root / "dailies/__init__.py").read_text())
+        pyproject = tomllib.loads((self.root / "pyproject.toml").read_text(encoding="utf-8"))
+        project = {**pyproject["project"], "name": "dailies-tracker"}
+        self.assertEqual(release.validate_version(project, runtime.group(1), releases), expected)
+        self.assertEqual([p.name for p in (self.root / "changes").iterdir()], ["README.md"])
+        self.assertEqual(self.check(self.repo.commit("Checkpoint (Refs #9001)")), ("checkpoint", []))
+        before = self.repo.git("status", "--porcelain")
+        with self.assertRaisesRegex(checkpoint.Violation, "nothing to release"):
+            checkpoint.apply(self.root, date="2026-12-19", title=self.TITLE, version="9.0.0", run=stub)
+        self.assertEqual(self.repo.git("status", "--porcelain"), before)
+
+    def test_an_internal_only_backlog_makes_the_next_preview(self):
+        self.maintenance(None, "0.1.0.dev2", "Preview")
+
+    def test_an_internal_only_backlog_can_be_promoted_to_stable(self):
+        self.maintenance("0.1.0", "0.1.0", "Released")
+
+    def test_an_internal_only_backlog_still_needs_every_cited_issue(self):
+        self.repo.write("changes/9001.toml", internal(9001))
+        self.repo.commit("Maintenance (Refs #9001)")
+        self.repo.write("dailies/code.py", "x = 2\n")
+        self.repo.commit("Uncovered (Refs #9002)")
+        with self.assertRaisesRegex(checkpoint.Violation, "cite #9002 but no fragment"):
+            checkpoint.apply(self.root, date="2026-12-19", title=self.TITLE, run=stub)
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+
+    def test_a_tool_version_in_pyproject_does_not_end_the_release_window(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        checkpoint.apply(self.root, date="2026-12-19", run=stub)
+        released = self.repo.commit("Checkpoint (Refs #9001)")
+        self.repo.write("dailies/code.py", "x = 2\n")
+        self.repo.commit("Uncovered (Refs #9002)")
+        project = (self.root / "pyproject.toml").read_text()
+        for setting in ("version = 1", "version = 2"):
+            self.repo.write("pyproject.toml", project.replace("x = 1\n", f"x = 1\n{setting}\n"))
+            self.repo.commit("Tool setting (Refs #9002)")
+        with self.assertRaisesRegex(ValueError, "not released: #9002"):
+            release.check_completed(self.root)
+        self.assertEqual(checkpoint.package_version(self.root, "HEAD"), "0.1.0.dev2")
+        self.assertEqual(checkpoint.version_bump(self.root, "HEAD")[0], released)
+        self.repo.write("changes/9003.toml", internal(9003))
+        self.repo.commit("Covered (Refs #9003)")
+        self.assertEqual(checkpoint.missing_issues(self.root, {9003}), [9002])
+        before = self.repo.git("status", "--porcelain")
+        with self.assertRaisesRegex(checkpoint.Violation, "cite #9002 but no fragment"):
+            checkpoint.apply(self.root, date="2026-12-19", title=self.TITLE, run=stub)
+        self.assertEqual(self.repo.git("status", "--porcelain"), before)
+        self.repo.write("pyproject.toml", "not toml [")
+        self.repo.commit("Broken (Refs #9003)")
+        self.assertIsNone(checkpoint.package_version(self.root, "HEAD"))
+        self.assertIsNone(checkpoint.package_version(self.root, "HEAD~99"))
+
+    def test_links_into_code_are_rejected_and_reference_headings_accepted(self):
+        self.assertEqual(checkpoint.anchors(self.PAGE), {"guide", "start"})
+        for text, expected in {
+            "```\n## A\n````\n## B\n```\n\n## C\n": {"c"},
+            "~~~\n## T\n```\n~~~\n## U\n": {"u"},
+            "## [Go][]\n\n[go]: x\n\n## [Only]\n\n[ONLY]: y\n": {"go", "only"},
+            "## [Start][nope]\n\n```\n[nope]: x\n```\n": {"startnope"},
+            '\t<a id="tab"></a>\n\n   <a id="three"></a>\n': {"three"},
+            # Never more than the handbook renders: these ids exist there but are not offered here.
+            '- item\n\n    <span id="inlist">x</span>\n': set(),
+            "```\n## Open\n": set(),
+        }.items():
+            self.assertEqual(checkpoint.anchors(text), expected, text)
+        cases = {"#fake": "no section #fake", "#example": "no section #example", "#start": None}
+        for anchor, problem in cases.items():
+            self.repo.git("checkout", "-q", "main")
+            link = f'["Read", "guide.md{anchor}"]'
+            files = {"docs/guide.md": self.PAGE, "changes/9001.toml": fragment(9001, link=link)}
+            violations = self.check(self.branch(anchor[1:], files))[1]
+            if problem:
+                self.assertEqual(len(violations), 1, anchor)
+                self.assertIn(problem, violations[0])
+                with self.assertRaisesRegex(checkpoint.Violation, problem):
+                    checkpoint.plan(self.root, date="2026-12-19", refs=False)
+            else:
+                self.assertEqual(violations, [])
+                files = checkpoint.plan(self.root, date="2026-12-19", refs=False)[1]
+                self.assertIn('"Alpha9001": ("Read", "guide.md#start")', files["tools/updates.py"])
 
 
 class CommandTests(Base):

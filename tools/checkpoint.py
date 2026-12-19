@@ -318,6 +318,8 @@ def entry_text(version, date, status, title, changes):
     ]
     if fixes:
         lines.append(_mapping("fixes", fixes, "        "))
+    if not changes:
+        return "".join([*lines, "        changes=[],\n", "    ),\n"])
     lines.append("        changes=[\n")
     for change in changes:
         lines.append("            (\n")
@@ -356,18 +358,7 @@ def missing_issues(root, known, rev="HEAD"):
     released references, so it and the checkpoint branch are left out. Work merged to the branch
     while the checkpoint was open is not in that release and is still counted.
     """
-    bump = git(
-        root,
-        "log",
-        "--first-parent",
-        "-1",
-        "--format=%H %P",
-        "-G^version = ",
-        rev,
-        "--",
-        "pyproject.toml",
-    ).stdout.split()
-    start, parents = (bump[0].decode(), [p.decode() for p in bump[1:]]) if bump else ("", [])
+    start, parents = version_bump(root, rev)
     # Work that landed before fragments existed has none to cite. Count only what came after the
     # commit that brought them onto rev's branch: a merge or squash, not the side branch's own commit.
     added = git(
@@ -394,6 +385,29 @@ def missing_issues(root, known, rev="HEAD"):
             windows.append([parents[0], "--not", *parents[1:]])
     found = set().union(*(cited(root, *window) for window in windows))
     return sorted(found - known)
+
+
+def version_bump(root, rev):
+    """The last commit on rev's first-parent history that changed [project].version, and its parents.
+
+    A version line under another table, such as a tool's settings, does not count.
+    """
+    log = git(
+        root, "log", "--first-parent", "--format=%H %P", "-G^version = ", rev, "--", "pyproject.toml"
+    ).stdout.decode()
+    for line in log.splitlines():
+        commit, *parents = line.split()
+        if package_version(root, commit) != (package_version(root, parents[0]) if parents else None):
+            return commit, parents
+    return "", []
+
+
+def package_version(root, rev):
+    """[project].version in pyproject.toml at a revision, or None when it cannot be read."""
+    try:
+        return tomllib.loads(blob(root, rev, "pyproject.toml").decode("utf-8"))["project"]["version"]
+    except (AttributeError, KeyError, TypeError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
 
 
 def cited(root, *revisions):
@@ -432,7 +446,11 @@ def slug(title):
 
 
 def rendered_lines(text):
-    """The page's lines with code fences and HTML comments as None, since neither renders a section."""
+    """The page's lines with code fences and HTML comments as None, since neither renders a section.
+
+    As in pymdownx.superfences, only the opening fence's exact indent and marker close it. A fence
+    that never closes hides the rest of the page, which can only make the guard stricter.
+    """
     fence, comment = None, False
     for line in text.splitlines():
         if comment:
@@ -441,11 +459,15 @@ def rendered_lines(text):
                 yield None
                 continue
             comment, line = False, line[end + 3 :]
+        elif fence:
+            if re.fullmatch(re.escape(fence) + r"[ \t]*", line):
+                fence = None
+            yield None
+            continue
         else:
-            mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
+            mark = re.match(r" {0,3}(?:`{3,}|~{3,})", line)
             if mark:
-                fence = None if fence == mark.group(1)[0] else fence or mark.group(1)[0]
-            if mark or fence:
+                fence = mark.group()
                 yield None
                 continue
         line = re.sub(r"<!--.*?-->", "", line)
@@ -489,18 +511,40 @@ def html_ids(line):
     return {a or b for tag in TAG.findall(line) for a, b in ID.findall(tag) if a or b}
 
 
+def label(text):
+    """A link reference name as Python-Markdown matches it: case and runs of space do not matter."""
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
 def anchors(text):
-    """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids."""
+    """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids.
+
+    An indented line is code, or a list continuation this reader does not follow, so its HTML ids
+    are left out. Leaving out an id can only make the guard stricter.
+    """
+    lines = list(rendered_lines(text))
+    defined = {
+        label(m.group(1))
+        for m in (re.match(r" {0,3}\[([^\[\]]+)\]:\s*\S", line or "") for line in lines)
+        if m
+    }
+
+    def reference(match):
+        name = match.group(2) or match.group(1)
+        return match.group(1) if label(name) in defined else match.group()
+
     found = set()
-    for title, line in headings(list(rendered_lines(text))):
+    for title, line in headings(lines):
         if title is None:
-            found.update(html_ids(line))
+            if not re.match(r"\t| {4}", line):
+                found.update(html_ids(line))
             continue
         custom = re.search(r"\{[^}]*#([\w-]+)[^}]*\}$", title)
         if custom:
             found.add(custom.group(1))
             continue
         title = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"\{[^}]*\}$", "", title))
+        title = re.sub(r"!?\[([^\]]+)\](?:\[([^\]]*)\])?(?![(\[])", reference, title)
         base = slug(html.unescape(re.sub(r"<[^>]+>", "", title).replace("`", "")))
         unique, number = base, 0
         while unique in found:
@@ -587,10 +631,10 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
             numbers = ", ".join(f"#{n}" for n in absent)
             raise Violation(f"Commits cite {numbers} but no fragment covers them. Add or extend a fragment")
     changes = [c for f in found for c in f["changes"]]
-    if not changes:
-        raise Violation("only internal fragments are pending; add a user-facing fragment to release")
     titles = [f["data"]["title"] for f in found if "title" in f["data"]]
     title = title or (titles[0] if len(set(titles)) == 1 else None)
+    if not title and not changes:
+        raise Violation("only internal fragments are pending. Choose the release title with --title")
     if not title:
         raise Violation("several fragments have titles. Choose the release title with --title")
 
