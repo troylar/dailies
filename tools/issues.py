@@ -4,10 +4,13 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
 REPO = "troylar/dailies"
+MAIN = "refs/remotes/origin/main"
+ZERO = "0" * 40
 # A bare number in ordinary prose could be a row, test case or sample count.
 ISSUE = rf"(?:{re.escape(REPO)})?#[1-9][0-9]*\b"
 REFERENCES = re.compile(
@@ -55,14 +58,49 @@ def check(sha, message, lookup=is_issue):
         raise ValueError(f"{sha}: include a real Dailies issue, e.g. Refs #7. A PR alone does not count.")
 
 
-def commits(base, head):
+def is_ancestor(older, newer):
+    # Exit 128 (a missing object) also means the commit cannot bound the range.
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], capture_output=True)
+    return result.returncode == 0
+
+
+def has_ref(ref):
+    return (
+        subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], capture_output=True).returncode
+        == 0
+    )
+
+
+def commits(base, head, main_push=False, pull_request=False):
     for rev in (base, head) if base else (head,):
         if not re.fullmatch("[a-f0-9]{40}", rev):
             raise ValueError("Expected full git SHAs")
-    # A branch creation push has no previous tip. Compare with the default branch.
-    start = base if base != "0" * 40 else "refs/remotes/origin/main"
-    shas = subprocess.check_output(["git", "rev-list", f"{start}..{head}" if start else head], text=True)
-    for sha in shas.splitlines():
+    excludes = []
+    if base:
+        usable = base != ZERO and is_ancestor(base, head)
+        if usable or (pull_request and base != ZERO):
+            # A PR target bounds the range even after the two histories diverge.
+            excludes.append(base)
+        if main_push:
+            # A push to main checks exactly its own new commits.
+            if not usable:
+                raise ValueError(f"The previous main tip {base} is not an ancestor of {head}.")
+        elif has_ref(MAIN):
+            # Topic pushes, PRs and merge queues skip what main already holds.
+            excludes.append(MAIN)
+            if not usable and not pull_request and base != ZERO:
+                print(
+                    f"Base {base} is not an ancestor of the head; checking commits not on origin/main.",
+                    file=sys.stderr,
+                )
+        elif not excludes:
+            raise ValueError(f"{MAIN} is missing; run `git fetch origin main` to bound the range.")
+    shas = subprocess.check_output(["git", "rev-list", head, *(f"^{rev}" for rev in excludes)], text=True)
+    return messages(shas.splitlines())
+
+
+def messages(shas):
+    for sha in shas:
         yield sha, subprocess.check_output(["git", "show", "-s", "--format=%B", sha], text=True)
 
 
@@ -71,14 +109,27 @@ def main():
     parser.add_argument("--message", type=Path, help="check a proposed commit message file")
     parser.add_argument("--base")
     parser.add_argument("--head")
+    parser.add_argument(
+        "--main-push",
+        action="store_true",
+        help="the range is a push to main: check it even if main holds it",
+    )
+    parser.add_argument(
+        "--pull-request",
+        action="store_true",
+        help="the base is a PR target: exclude it even if the histories have diverged",
+    )
     args = parser.parse_args()
     if args.message:
-        messages = [("commit", args.message.read_text(encoding="utf-8"))]
+        found = [("commit", args.message.read_text(encoding="utf-8"))]
     elif args.head:
-        messages = commits(args.base, args.head)
+        try:
+            found = commits(args.base, args.head, args.main_push, args.pull_request)
+        except (ValueError, subprocess.SubprocessError, OSError) as exc:
+            raise SystemExit(f"Could not select commits to check. {exc}") from exc
     else:
         parser.error("Use --message or --head with an optional --base")
-    for sha, message in messages:
+    for sha, message in found:
         try:
             check(sha, message)
         except (ValueError, subprocess.SubprocessError, OSError) as exc:
