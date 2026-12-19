@@ -746,7 +746,7 @@ def apply(
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
-def consume(root, found, held=None):
+def consume(root, found, held):
     """Move each fragment aside atomically and keep the moved files until the integrator deletes them.
 
     An editor save after the last scan either lands in the moved file, which then differs from the plan,
@@ -757,8 +757,7 @@ def consume(root, found, held=None):
     folder = Path(root) / "changes"
     planned = {fragment["name"]: fragment["raw"] for fragment in found}
     recovery = Path(tempfile.mkdtemp(prefix=".checkpoint-", dir=root))
-    if held is not None:
-        held.append(recovery)
+    held.append(recovery)
     moved = []
     try:
         (recovery / ".gitignore").write_text("*\n")
