@@ -91,14 +91,33 @@ If the public wheel digest differs, stop and verify its provenance. When adoptin
 2. In the [existing project’s PyPI publishing settings](https://pypi.org/manage/project/dailies-tracker/settings/publishing/), add a GitHub trusted publisher. Set owner `troylar`, repository `dailies`, workflow `release.yml` and environment `pypi`. Use the filename only. Confirm the saved entry before tagging.
 3. Keep publishing credentials out of the repository. Only the gated publish job requests an OIDC token. It downloads the artifact by ID without checking out project code or building again. See [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/adding-a-publisher/) and [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
 
+## Checkpoint pending changes
+
+Feature pull requests add a fragment under `changes/` and never change the version, release notes, digest maps, generated references or screenshots. A checkpoint converts every pending fragment into one version. Run it from a clean, current main checkout by the person integrating, in its own branch and pull request.
+
+```sh
+python -m tools.checkpoint preview            # version, title, fragments and files, no writes
+python -m tools.checkpoint apply              # next devN, today's UTC date
+python -m tools.checkpoint apply --version 0.6.0 --title "Plan with milestones" --date 2026-12-31
+python -m tools.screens --refresh             # review every changed image first
+```
+
+- `apply` writes one `RELEASES` entry for all pending user-facing fragments, ordered by issue number and then file name. With several titled fragments, pass `--title`. Without `--version`, a preview `X.Y.Z.devN` becomes `devN+1` and a stable version needs `--version`. A version that does not sort after the current one is refused.
+- It exits 1 and writes nothing when no fragment is pending, when only internal fragments are pending, or when a commit since the last version change cites an issue that no fragment covers. Add or extend a fragment for that issue. Commits made before `changes/` existed are not counted.
+- It writes the version files, release notes, link table, skill copy, digest maps, `CHANGELOG.md`, `docs/changelog.md`, `dailies/static/releases.json`, `docs/commands.md` and the guide marker, then verifies them with `tools.release` and deletes the consumed fragments last. A second run reports that there is nothing to release.
+- Recovery after a failure: `git checkout -- . && git clean -fd changes/`, fix the cause and run again.
+- Commit the result with `Refs #A, #B` for every issue in the release. CI runs `check-pr` on the checkpoint pull request. A pull request that changes generated files must contain only the output of `apply` from its base, plus the deleted fragments, and may also refresh `tools/screens.json` and `docs/images/`.
+
+Use `python -m tools.checkpoint check-pr --base SHA --head SHA [--json]` to check any pull request. Exit codes are 0 for a pass, 1 for a rule violation and 2 for a usage or git error.
+
 ## Prepare a release
 
-Use a release issue. Set the same stable version in `pyproject.toml`, `dailies/__init__.py` and the first entry of `dailies/changelog.py`. Mark that entry `Released`, link the changes to their issues, and update the installation and upgrade instructions. Keep previous entries intact. Development versions such as `0.3.0.dev0` must remain `Preview` and cannot publish.
+Use a release issue. Run `python -m tools.checkpoint apply --version X.Y.Z` to set the same stable version in `pyproject.toml`, `dailies/__init__.py` and the first entry of `dailies/changelog.py` and to mark that entry `Released`. Link the changes to their issues through their fragments, and update the installation and upgrade instructions. Keep previous entries intact. Development versions such as `0.3.0.dev0` must remain `Preview` and cannot publish.
 
 On Python 3.13, follow [the documentation checks](maintainers.md), regenerate the reference and captures, and build into a new directory.
 
 ```sh
-python -m tools.reference
+python -m tools.reference --check
 python -m tools.screens --refresh
 out=$(mktemp -d)
 uv build --out-dir "$out"
