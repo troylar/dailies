@@ -9,7 +9,7 @@ Name the file `<issue>.toml`, or `<issue>-<slug>.toml` for a second fragment on 
 
 ```sh
 python -m tools.checkpoint preview   # show the next release without writing
-python -m tools.checkpoint apply     # write it, then run python -m tools.screens --refresh
+python -m tools.checkpoint apply     # write it and refresh the screenshots
 ```
 
 Maintainers run `apply` on the main branch and review the result as its own pull request. See

@@ -115,6 +115,15 @@ class ReleaseTests(unittest.TestCase):
             git("commit", "-q", "--allow-empty", "-m", "Feature (Refs #7)")
             with self.assertRaisesRegex(ValueError, "#7"):
                 release.check_completed(folder)
+            git("checkout", "-q", "-b", "checkpoint")
+            Path(folder, "pyproject.toml").write_text('version = "1.2.4"\n')
+            git("commit", "-qam", "Checkpoint (Refs #7)")
+            git("checkout", "-q", "main")
+            git("merge", "-q", "--no-ff", "checkpoint", "-m", "Merge checkpoint (Refs #7)")
+            release.check_completed(folder)
+            git("commit", "-q", "--allow-empty", "-m", "Later (Refs #8)")
+            with self.assertRaisesRegex(ValueError, "released: #8$"):
+                release.check_completed(folder)
 
     def test_distribution_mismatches(self):
         good = b"Name: dailies-tracker\nVersion: 1.2.3\nRequires-Python: >=3.11\n"

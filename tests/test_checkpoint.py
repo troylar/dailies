@@ -1,5 +1,6 @@
 """Fragments, the pull request guard and the checkpoint, on synthetic repositories."""
 
+import ast
 import contextlib
 import hashlib
 import io
@@ -57,6 +58,7 @@ FILES = {
     "dailies/__init__.py": '"""Sample."""\n\n__version__ = "0.1.0.dev1"\n',
     "SKILL.md": SKILL,
     "dailies/SKILL.md": SKILL,
+    "opencode.ts": "export const x = 1\n",
     "dailies/opencode.ts": "// Dailies plugin 0.1.0.dev1\nexport const x = 1\n",
     "dailies/assistants.py": f'SKILL_VERSIONS = {{\n    "{OLD}": "0.1.0.dev1",\n}}\n',
     "dailies/integrations.py": f'PLUGIN_VERSIONS = {{\n    "{OLD}": "0.1.0.dev1",\n}}\n',
@@ -351,7 +353,10 @@ class ApplyTests(Base):
         self.assertIn('  version: "0.1.0.dev2"', skill)
         self.assertIn("# Track work with Dailies · 0.1.0.dev2\n", skill)
         self.assertEqual(self.read("dailies/SKILL.md"), skill)
-        self.assertEqual(self.read("dailies/opencode.ts").splitlines()[0], "// Dailies plugin 0.1.0.dev2")
+        self.assertEqual(
+            self.read("dailies/opencode.ts"), "// Dailies plugin 0.1.0.dev2\nexport const x = 1\n"
+        )
+        self.assertEqual(self.read("opencode.ts"), FILES["opencode.ts"])
         digest = hashlib.sha256(skill.encode()).hexdigest()
         self.assertIn(
             f'SKILL_VERSIONS = {{\n    "{digest}": "0.1.0.dev2",\n    "{OLD}"',
@@ -462,8 +467,9 @@ class ApplyTests(Base):
             ),
         )
         self.repo.write("changes/1.toml", same)
-        with self.assertRaisesRegex(checkpoint.Violation, "different link"):
-            self.apply(refs=False)
+        wrapped = self.read("tools/updates.py")
+        self.apply(refs=False)
+        self.assertEqual(self.read("tools/updates.py"), wrapped)
 
     def test_files_that_cannot_be_edited_are_reported(self):
         self.repo.write("changes/1.toml", fragment(1))
@@ -536,7 +542,7 @@ class GuardTests(Base):
             "dailies/__init__.py": FILES["dailies/__init__.py"].replace("dev1", "dev2"),
             "SKILL.md": SKILL.replace("dev1", "dev2"),
             "dailies/SKILL.md": SKILL.replace("dev1", "dev2"),
-            "dailies/opencode.ts": FILES["dailies/opencode.ts"].replace("dev1", "dev2"),
+            "dailies/opencode.ts": FILES["dailies/opencode.ts"].replace("x = 1", "x = 2"),
             "dailies/assistants.py": FILES["dailies/assistants.py"].replace(OLD, "b" * 64),
             "dailies/integrations.py": FILES["dailies/integrations.py"].replace(OLD, "b" * 64),
             "dailies/changelog.py": FILES["dailies/changelog.py"].replace("First", "Second"),
@@ -549,7 +555,7 @@ class GuardTests(Base):
             "docs/commands.md": "new\n",
             "dailies/static/releases.json": "[1]\n",
         }
-        self.assertEqual(set(edits), set(FILES) - {"dailies/code.py", "docs/web.md"})
+        self.assertEqual(set(edits), set(FILES) - {"dailies/code.py", "docs/web.md", "opencode.ts"})
         for index, (path, text) in enumerate(edits.items()):
             head = self.branch(f"b{index}", {path: text, "changes/9001.toml": fragment(9001)})
             kind, violations = self.check(head)
@@ -709,8 +715,20 @@ class GuardTests(Base):
             checkpoint.head_entry(FILES["dailies/changelog.py"]),
             {"version": "0.1.0.dev1", "date": "2026-01-01", "title": "First"},
         )
-        with self.assertRaisesRegex(checkpoint.Violation, "first release entry"):
-            checkpoint.head_entry("RELEASES = []\n")
+        quoted = FILES["dailies/changelog.py"].replace(
+            'title="First"', "title=(\n            'Say \"hi\"'\n        )"
+        )
+        self.assertEqual(checkpoint.head_entry(quoted)["title"], 'Say "hi"')
+        for text in (
+            "RELEASES = []\n",
+            "RELEASES = [\n",
+            "OTHER = 1\n",
+            "RELEASES = [dict(version=V, date='d', title='t')]\n",
+            "RELEASES = [dict(version=1, date='d', title='t')]\n",
+            "RELEASES = [dict(date='d', title='t')]\n",
+        ):
+            with self.assertRaisesRegex(checkpoint.Violation, "first release entry"):
+                checkpoint.head_entry(text)
 
     def test_revisions_must_be_full_shas(self):
         with self.assertRaisesRegex(checkpoint.Usage, "full git SHAs"):
@@ -832,6 +850,152 @@ class ReviewFindingTests(Base):
             checkpoint.plan(self.root, date="2026-13-01")
 
 
+class ReviewRoundThreeTests(Base):
+    """Regression tests for the review of 3edc739."""
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_quotes_follow_ruff_format(self):
+        cases = {
+            'Open the "What’s new" panel.': """'Open the "What’s new" panel.'""",
+            "It's here": '"It\'s here"',
+            "Say \"a\" and 'b'": '"Say \\"a\\" and \'b\'"',
+            'One "quote" and it\'s': """'One "quote" and it\\'s'""",
+            'Back\\slash "q"': """'Back\\\\slash "q"'""",
+            "Tab\there": '"Tab\\there"',
+        }
+        for text, literal in cases.items():
+            self.assertEqual(checkpoint.quote(text), literal, text)
+            self.assertEqual(ast.literal_eval(literal), text)
+        self.assertEqual(checkpoint.width("ab界"), 4)
+        wide = checkpoint.link_text("界" * 45, "Read", "web.md#a")
+        self.assertTrue(wide.endswith('(\n            "Read",\n            "web.md#a",\n        ),\n'))
+
+    def test_a_checkpoint_with_straight_quotes_replays(self):
+        quoted = (
+            "title = 'Open the \"What’s new\" panel'\n\n[[change]]\nlabel = 'The \"new\" label'\n"
+            'issue = 9001\ntext = \'Open the "What’s new" panel.\'\ncommand = "dailies web"\n'
+            'link = [\'Read "web"\', "web.md#new"]\n'
+        )
+        self.repo.write("changes/9001.toml", quoted)
+        self.repo.commit("Fragment (Refs #9001)")
+        self.base = self.repo.sha()
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        notes = (self.root / "dailies/changelog.py").read_text()
+        self.assertIn("""        title='Open the "What’s new" panel',\n""", notes)
+        self.assertIn("""        issues={'The "new" label': 9001},\n""", notes)
+        self.assertIn("""                'Open the "What’s new" panel.',\n""", notes)
+        links = (self.root / "tools/updates.py").read_text()
+        self.assertIn("""        'The "new" label': ('Read "web"', "web.md#new"),\n""", links)
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        self.assertEqual(self.check(head), ("checkpoint", []))
+
+    def merged_checkpoint(self, how):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        self.repo.commit("Checkpoint (Refs #9001)")
+        self.repo.git("checkout", "-q", "main")
+        if how == "merge":
+            self.repo.write("changes/9003.toml", internal(9003))
+            self.repo.commit("Feature merged while the checkpoint was open (Refs #9003)")
+            self.repo.git("merge", "-q", "--no-ff", "cp", "-m", "Merge checkpoint (Refs #9001)")
+        elif how == "squash":
+            self.repo.git("merge", "-q", "--squash", "cp")
+            self.repo.commit("Checkpoint (#10) (Refs #9001)")
+        else:
+            self.repo.git("merge", "-q", "--ff-only", "cp")
+
+    def test_a_merged_checkpoint_releases_the_references_it_repeats(self):
+        for how, pending in (("merge", {9003}), ("squash", set()), ("ff", set())):
+            with self.subTest(how):
+                self.setUp()
+                self.merged_checkpoint(how)
+                self.assertEqual(checkpoint.missing_issues(self.root, set()), sorted(pending))
+                self.assertEqual(checkpoint.missing_issues(self.root, pending), [])
+                self.repo.write("dailies/code.py", "x = 7\n")
+                self.repo.write("changes/9004.toml", fragment(9004))
+                self.repo.commit("Later feature (Refs #9004, #9005)")
+                self.assertEqual(checkpoint.missing_issues(self.root, pending | {9004}), [9005])
+                with self.assertRaisesRegex(checkpoint.Violation, r"cite #9005 but"):
+                    checkpoint.apply(self.root, date="2026-12-19", run=stub, title="T")
+
+    def test_malformed_link_arrays_are_reported_not_raised(self):
+        for size, link in (("one", '["web.md#a"]'), ("three", '["Read", "web.md#a", "x"]')):
+            bad = fragment(9001, link=link)
+            head = self.branch(size, {"changes/9001.toml": bad})
+            code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+            self.assertEqual(code, 1, size)
+            self.assertEqual(json.loads(out)["result"], "fail", size)
+            self.assertIn('changes/9001.toml: change 1: link must be ["action text"', err)
+            self.repo.git("checkout", "-q", "main")
+            self.repo.write("changes/9001.toml", bad)
+            self.repo.commit("Merged late (Refs #9001)")
+            base = self.repo.sha()
+            self.repo.git("checkout", "-q", "-b", f"repair-{size}")
+            self.repo.write("changes/9001.toml", fragment(9001))
+            repair = self.repo.commit("Repair (Refs #9001)")
+            self.assertEqual(self.check(repair, base), ("feature", []), size)
+            self.repo.git("checkout", "-q", "main")
+            self.repo.git("rm", "-q", "changes/9001.toml")
+            self.repo.commit("Reset (Refs #9001)")
+        self.assertEqual(checkpoint.existing_links("links = 5\n"), {})
+        self.assertEqual(checkpoint.existing_links("links = {\n"), {})
+        self.assertEqual(checkpoint.existing_links("x = 1\n"), {})
+
+    def test_screenshots_refresh_before_fragments_are_consumed(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        order = []
+
+        def broken(root):
+            order.append("screens")
+            self.assertTrue((Path(root) / "changes/9001.toml").exists())
+            self.assertIn("0.1.0.dev2", (Path(root) / "CHANGELOG.md").read_text())
+            raise checkpoint.Violation("python -m tools.screens --refresh failed")
+
+        with self.assertRaisesRegex(checkpoint.Violation, "screens --refresh failed"):
+            checkpoint.apply(self.root, date="2026-12-18", run=stub, screens=broken)
+        self.assertEqual(order, ["screens"])
+        self.assertTrue((self.root / "changes/9001.toml").exists())
+        self.repo.git("checkout", "--", ".")
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub, screens=order.append)
+        self.assertEqual(order, ["screens", self.root])
+        self.assertFalse((self.root / "changes/9001.toml").exists())
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaisesRegex(checkpoint.Violation, "tools.screens --refresh failed"),
+        ):
+            checkpoint.capture(tmp)
+
+    def test_plugin_source_changes_reach_the_bundle_only_at_a_checkpoint(self):
+        source = "export const x = 2\n"
+        head = self.branch("plugin", {"opencode.ts": source, "changes/9001.toml": fragment(9001)})
+        self.assertEqual(self.check(head), ("feature", []))
+        self.assertEqual((self.root / "dailies/opencode.ts").read_text(), FILES["dailies/opencode.ts"])
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--ff-only", "plugin")
+        self.base = self.repo.sha()
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        bundled = (self.root / "dailies/opencode.ts").read_text()
+        self.assertEqual(bundled, checkpoint.bundle("0.1.0.dev2", source))
+        digest = hashlib.sha256(bundled.encode()).hexdigest()
+        self.assertIn(
+            f'PLUGIN_VERSIONS = {{\n    "{digest}": "0.1.0.dev2",\n    "{OLD}": "0.1.0.dev1",\n',
+            (self.root / "dailies/integrations.py").read_text(),
+        )
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        self.assertEqual(self.check(head), ("checkpoint", []))
+
+
 class CommandTests(Base):
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -868,11 +1032,21 @@ class CommandTests(Base):
         self.assertEqual(self.run_main("apply", "--version", "0.0.1")[0], 1)
         today = self.run_main("preview")[2]
         self.assertRegex(today, r"Release date \d{4}-\d{2}-\d{2}")
-        with patch.object(checkpoint, "generate", stub):
+        captured = []
+        with (
+            patch.object(checkpoint, "generate", stub),
+            patch.object(checkpoint, "capture", captured.append),
+        ):
             code, out, _ = self.run_main("apply", "--date", "2026-12-18")
+            self.assertEqual(code, 0)
+            self.assertIn("Wrote 0.1.0.dev2 (Preview)", out)
+            self.assertIn("review the refreshed images", out)
+            self.assertEqual(captured, [Path(".")])
+            self.repo.git("checkout", "--", ".")
+            code, out, _ = self.run_main("apply", "--date", "2026-12-18", "--no-screens")
         self.assertEqual(code, 0)
-        self.assertIn("Wrote 0.1.0.dev2 (Preview)", out)
-        self.assertIn("tools.screens --refresh", out)
+        self.assertIn("Next: python -m tools.screens --refresh", out)
+        self.assertEqual(len(captured), 1)
 
 
 class ModuleTests(unittest.TestCase):
@@ -941,6 +1115,7 @@ class ReferencePendingTests(unittest.TestCase):
             (folder / "docs").mkdir()
             (folder / "dailies/static").mkdir(parents=True)
             (folder / "SKILL.md").write_bytes(b"skill")
+            (folder / "opencode.ts").write_text("export {}\n")
             (folder / "docs/features.md").write_text("**Guide build · old**\n")
             reference.main([], root=folder)
             reference.main(["--check"], root=folder)
@@ -954,6 +1129,11 @@ class ReferencePendingTests(unittest.TestCase):
                 reference.main(["--check"], root=folder)
             self.assertIn("1 pending fragment; generated files are checked", err.getvalue())
             self.assertIn("Stale until the next checkpoint: dailies/SKILL.md", err.getvalue())
+            (folder / "changes/5.toml").unlink()
+            (folder / "SKILL.md").write_bytes(b"skill")
+            (folder / "opencode.ts").write_text("export const changed = 1\n")
+            with self.assertRaisesRegex(SystemExit, "Update dailies/opencode.ts with"):
+                reference.main(["--check"], root=folder)
 
     def test_generation_errors_still_fail_with_a_pending_fragment(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -961,6 +1141,7 @@ class ReferencePendingTests(unittest.TestCase):
             (folder / "docs").mkdir()
             (folder / "dailies/static").mkdir(parents=True)
             (folder / "SKILL.md").write_bytes(b"skill")
+            (folder / "opencode.ts").write_text("export {}\n")
             (folder / "docs/features.md").write_text("**Guide build · old**\n")
             reference.main([], root=folder)
             (folder / "changes").mkdir()

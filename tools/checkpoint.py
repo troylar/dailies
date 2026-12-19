@@ -7,6 +7,7 @@ Exit codes: 0 pass, 1 rule violation, 2 usage or git error. Messages go to stder
 """
 
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -17,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+import unicodedata
 from datetime import date as calendar_date
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +40,7 @@ REFERENCE_OUTPUTS = (
     "docs/features.md",
 )
 UNVERIFIED = ("tools/screens.json",)
+HEAD = ("version", "date", "title")
 
 
 class Violation(Exception):
@@ -71,7 +74,6 @@ PARTS = {
     "pyproject.toml": _cut(r"^version = \"[^\"\n]*\"\n"),
     "dailies/__init__.py": _cut(r"^__version__ = \"[^\"\n]*\"\n"),
     "SKILL.md": _cut(r"^  version: \"[^\"\n]*\"\n", r"^# Track work with Dailies · [^\n]*\n"),
-    "dailies/opencode.ts": _cut(r"\A[^\n]*\n"),
     "dailies/assistants.py": _cut(DIGEST),
     "dailies/integrations.py": _cut(DIGEST),
     "dailies/changelog.py": _cut(r"^RELEASES = \[\n.*?^\]\n"),
@@ -84,6 +86,7 @@ WHOLE = {
     "docs/commands.md",
     "dailies/static/releases.json",
     "dailies/SKILL.md",
+    "dailies/opencode.ts",
     "tools/screens.json",
 }
 
@@ -203,17 +206,20 @@ def _change(name, index, change, issues):
         issues.add(issue)
     else:
         problems.append(where + "add issue = <positive number>")
-    link = change.get("link")
-    if not (
-        isinstance(link, list)
-        and len(link) == 2
-        and all(isinstance(part, str) and part.strip() for part in link)
-        and re.fullmatch(r"[\w./-]+#[\w-]+", link[1])
-    ):
+    if not valid_link(change.get("link")):
         problems.append(where + 'link must be ["action text", "page.md#anchor"]')
     if "fixes" in change and not _numbers(change["fixes"]):
         problems.append(where + "fixes must be a list of issue numbers")
     return problems
+
+
+def valid_link(link):
+    return (
+        isinstance(link, list)
+        and len(link) == 2
+        and all(isinstance(part, str) and part.strip() for part in link)
+        and re.fullmatch(r"[\w./-]+#[\w-]+", link[1]) is not None
+    )
 
 
 def fragments(source):
@@ -258,12 +264,26 @@ def pending_notice(root="."):
 
 
 def quote(text):
-    return json.dumps(text, ensure_ascii=False)
+    """A Python string literal in the quotes ruff format chooses: double unless the text has more."""
+    body = json.dumps(text, ensure_ascii=False)[1:-1]
+    if text.count('"') <= text.count("'"):
+        return f'"{body}"'
+    return "'" + body.replace('\\"', '"').replace("'", "\\'") + "'"
+
+
+def width(line):
+    """Columns as ruff format counts them: wide and full-width characters take two."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
+
+
+def bundle(version, source):
+    """The packaged OpenCode plugin: the editable root opencode.ts under its version line."""
+    return f"// Dailies plugin {version}\n{source}"
 
 
 def _mapping(name, pairs, indent):
     inline = f"{indent}{name}={{" + ", ".join(f"{quote(k)}: {v}" for k, v in pairs) + "},"
-    if len(inline) <= LINE:
+    if width(inline) <= LINE:
         return inline + "\n"
     inner = "".join(f"{indent}    {quote(k)}: {v},\n" for k, v in pairs)
     return f"{indent}{name}={{\n{inner}{indent}}},\n"
@@ -294,7 +314,7 @@ def entry_text(version, date, status, title, changes):
 
 def link_text(label, action, target):
     one = f"        {quote(label)}: ({quote(action)}, {quote(target)}),\n"
-    if len(one) - 1 <= LINE:
+    if width(one) - 1 <= LINE:
         return one
     return f"        {quote(label)}: (\n            {quote(action)},\n            {quote(target)},\n        ),\n"
 
@@ -314,20 +334,42 @@ def git(root, *args, check=True):
 
 
 def missing_issues(root, known, rev="HEAD"):
-    """Issues cited since the last version change or since fragments began, that no fragment covers."""
-    last = git(root, "log", "-1", "--format=%H", "-G^version = ", rev, "--", "pyproject.toml").stdout
-    start = last.decode().strip()
+    """Issues cited by work the last checkpoint did not release, or since fragments began, without a fragment.
+
+    The boundary is the commit that brought the current version onto rev's branch, found on its
+    first-parent history. For a merged checkpoint that is the merge commit, which repeats the
+    released references, so it and the checkpoint branch are left out. Work merged to the branch
+    while the checkpoint was open is not in that release and is still counted.
+    """
+    bump = git(
+        root,
+        "log",
+        "--first-parent",
+        "-1",
+        "--format=%H %P",
+        "-G^version = ",
+        rev,
+        "--",
+        "pyproject.toml",
+    ).stdout.split()
+    start, parents = (bump[0].decode(), [p.decode() for p in bump[1:]]) if bump else ("", [])
     # Work that landed before fragments existed has none to cite. Count only what came after.
     added = git(
         root, "log", "--diff-filter=A", "--format=%H", rev, "--", "changes/README.md"
     ).stdout.split()
     first = added[-1].decode() if added else ""
+    windows = [[rev]]
     if first and (
         not start or git(root, "merge-base", "--is-ancestor", start, first, check=False).returncode == 0
     ):
-        start = first
-    window = [f"{start}..{rev}"] if start else [rev]
-    log = git(root, "log", "--format=%B%x00", *window).stdout.decode("utf-8", "replace")
+        windows = [[f"{first}..{rev}"]]
+    elif start:
+        windows = [[f"{start}..{rev}"]]
+        if len(parents) > 1:
+            windows.append([parents[0], "--not", *parents[1:]])
+    log = "".join(
+        git(root, "log", "--format=%B%x00", *window).stdout.decode("utf-8", "replace") for window in windows
+    )
     cited = set()
     for message in log.split("\0"):
         for group in REFERENCES.findall(message):
@@ -336,21 +378,34 @@ def missing_issues(root, known, rev="HEAD"):
     return sorted(cited - known)
 
 
+def assigned(text, name):
+    """The expression first assigned to name in Python source, or None."""
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
+            return node.value
+    return None
+
+
+def existing_links(updates):
+    """The link table in tools/updates.py by value, so quoting and line wrapping do not matter."""
+    try:
+        links = ast.literal_eval(assigned(updates, "links"))
+    except (SyntaxError, ValueError):
+        return {}
+    return links if isinstance(links, dict) else {}
+
+
 def link_entries(updates, name, changes):
     """Return the link rows a fragment adds to tools/updates.py and the problems with the ones it reuses."""
+    known = existing_links(updates)
     additions, problems = "", []
     for change in changes:
-        if not isinstance(change.get("link"), list) or not isinstance(change.get("label"), str):
+        if not isinstance(change.get("label"), str) or not valid_link(change.get("link")):
             continue
-        label, (action, target) = change["label"], change["link"]
-        wanted = link_text(label, action, target)
-        key = re.escape(quote(label))
-        existing = re.search(
-            rf"^        {key}: \([^\n]*\),\n|^        {key}: \(\n.*?^        \),\n", updates, re.M | re.S
-        )
-        if existing is None:
-            additions += wanted
-        elif existing.group(0) != wanted:
+        label, link = change["label"], tuple(change["link"])
+        if label not in known:
+            additions += link_text(label, *link)
+        elif known[label] != link:
             problems.append(
                 f"changes/{name}: label {label!r} already has a different link in tools/updates.py."
                 " Choose another label or reuse its link"
@@ -404,9 +459,7 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
         skill, r"^# Track work with Dailies · .*$", f"# Track work with Dailies · {new}", "SKILL.md"
     )
     files["dailies/SKILL.md"] = files["SKILL.md"]
-    files["dailies/opencode.ts"] = _sub(
-        read("dailies/opencode.ts"), r"\A[^\n]*$", f"// Dailies plugin {new}", "opencode.ts"
-    )
+    files["dailies/opencode.ts"] = bundle(new, read("opencode.ts"))
     for path, name, data in (
         ("dailies/assistants.py", "SKILL_VERSIONS", files["SKILL.md"]),
         ("dailies/integrations.py", "PLUGIN_VERSIONS", files["dailies/opencode.ts"]),
@@ -443,42 +496,53 @@ def _flat(change):
     return {**change, "fixes": change.get("fixes", [])}
 
 
-def generate(root):
-    """Write the outputs that come from importing the package, then check the version rules."""
+def modules(root, *commands):
     env = {**os.environ, "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1"}
-    for module in ("tools.reference", "tools.release"):
+    for command in commands:
         done = subprocess.run(
-            [sys.executable, "-B", "-m", module], cwd=root, env=env, capture_output=True, text=True
+            [sys.executable, "-B", "-m", *command], cwd=root, env=env, capture_output=True, text=True
         )
         if done.returncode:
-            raise Violation(f"python -m {module} failed. {(done.stderr or done.stdout).strip()}")
+            raise Violation(f"python -m {' '.join(command)} failed. {(done.stderr or done.stdout).strip()}")
 
 
-def apply(root, *, date, version=None, title=None, refs=True, run=None, history=None):
-    """Write the next version and delete the consumed fragments last. Return the written paths."""
+def generate(root):
+    """Write the outputs that come from importing the package, then check the version rules."""
+    modules(root, ["tools.reference"], ["tools.release"])
+
+
+def capture(root):
+    """Refresh the screenshots and their manifest from the new release."""
+    modules(root, ["tools.screens", "--refresh"])
+
+
+def apply(root, *, date, version=None, title=None, refs=True, run=None, history=None, screens=None):
+    """Write the next version, then the screenshots when asked, and delete the consumed fragments last.
+
+    Return the release and the paths that a checkpoint pull request must reproduce exactly.
+    """
     root = Path(root)
     info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
     for path, text in files.items():
         (root / path).write_bytes(text.encode("utf-8"))
     (run or generate)(root)
+    if screens:
+        screens(root)
     for fragment in found:
         (root / "changes" / fragment["name"]).unlink()
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
 def head_entry(text):
-    entry = re.search(r"^RELEASES = \[\n    dict\(\n(.*?)^    \),\n", text, re.M | re.S)
-    found = (
-        {
-            k: re.search(rf'^        {k}=("(?:[^"\\\n]|\\.)*"),$', entry.group(1), re.M)
-            for k in ("version", "date", "title")
-        }
-        if entry
-        else {}
-    )
-    if not found or not all(found.values()):
+    """Version, date and title of the first RELEASES entry, read by value."""
+    try:
+        first = assigned(text, "RELEASES").elts[0]
+        found = {k.arg: ast.literal_eval(k.value) for k in first.keywords if k.arg in HEAD}
+    except (AttributeError, IndexError, SyntaxError, ValueError):
+        found = {}
+    if set(found) != set(HEAD) or not all(isinstance(v, str) for v in found.values()):
         raise Violation("dailies/changelog.py: could not read the first release entry")
-    return {k: json.loads(m.group(1)) for k, m in found.items()}
+    return found
 
 
 def tree(root, rev):
@@ -631,6 +695,11 @@ def main(argv=None):
         sub.add_argument("--date", help="release date YYYY-MM-DD. Default is today in UTC")
         sub.add_argument("--version", help="next version, for example 0.6.0. Default is the next devN")
         sub.add_argument("--title", help="release title. Required when fragment titles differ")
+    commands.choices["apply"].add_argument(
+        "--no-screens",
+        action="store_true",
+        help="skip the screenshot refresh. Run python -m tools.screens --refresh before committing",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "check-pr":
@@ -657,9 +726,13 @@ def main(argv=None):
             print("Fragments: " + ", ".join(f["name"] for f in found))
             print("Writes: " + ", ".join([*files, *REFERENCE_OUTPUTS]))
             return 0
-        info, written = apply(".", date=date, version=args.version, title=args.title)
+        screens = None if args.no_screens else capture
+        info, written = apply(".", date=date, version=args.version, title=args.title, screens=screens)
         print(f"Wrote {info['version']} ({info['status']}) from the pending fragments")
-        print("Next: python -m tools.screens --refresh, then review the images and commit.")
+        if args.no_screens:
+            print("Next: python -m tools.screens --refresh, then review the images and commit.")
+        else:
+            print("Next: review the refreshed images in docs/images, then commit.")
         return 0
     except Violation as exc:
         print(str(exc), file=sys.stderr)

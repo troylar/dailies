@@ -6,9 +6,10 @@ import re
 import sys
 from pathlib import Path
 
+from dailies import __version__
 from dailies.changelog import RELEASES
 from dailies.cli import GROUPS, parser
-from tools.checkpoint import pending_notice
+from tools.checkpoint import bundle, pending_notice
 from tools.updates import updates
 
 
@@ -171,6 +172,7 @@ def main(argv=None, root="."):
         sync(name, updates(name.startswith("docs/")))
     sync("dailies/static/releases.json", json.dumps(RELEASES, ensure_ascii=False, indent=2) + "\n")
     sync("dailies/SKILL.md", (base / "SKILL.md").read_bytes())
+    sync("dailies/opencode.ts", bundle(__version__, (base / "opencode.ts").read_text(encoding="utf-8")))
     guide = (base / "docs/features.md").read_text(encoding="utf-8")
     sync("docs/features.md", feature_guide(guide))
     sync("docs/commands.md", reference())

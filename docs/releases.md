@@ -97,17 +97,16 @@ Feature pull requests add a fragment under `changes/` and never change the versi
 
 ```sh
 python -m tools.checkpoint preview            # version, title, fragments and files, no writes
-python -m tools.checkpoint apply              # next devN, today's UTC date
+python -m tools.checkpoint apply              # next devN, today's UTC date, screenshots included
 python -m tools.checkpoint apply --version 0.6.0 --title "Plan with milestones" --date 2026-12-31
-python -m tools.screens --refresh             # review every changed image first
 ```
 
 - `apply` writes one `RELEASES` entry for all pending user-facing fragments, ordered by issue number and then file name. When fragments have different titles, pass `--title`. Without `--version`, a preview `X.Y.Z.devN` becomes `devN+1` and a stable version needs `--version`. A version that does not sort after the current one, or does not use plain `X.Y.Z` or `X.Y.Z.devN` numbers without leading zeros, is refused, as is a `--date` that is not a calendar day. Both are checked before any file is written.
-- It exits 1 and writes nothing when no fragment is pending, when only internal fragments are pending, or when a commit since the last version change cites an issue that no fragment covers. A fragment covers its `issue` values and every number in `fixes`. Add or extend a fragment for the missing issue. The checkpoint pull request check repeats this test against the real history of its base, so a checkpoint cannot approve work that has no fragment. Commits made before `changes/` existed are not counted.
-- It writes the version files, release notes, link table, skill copy, digest maps, `CHANGELOG.md`, `docs/changelog.md`, `dailies/static/releases.json`, `docs/commands.md` and the guide marker, then verifies them with `tools.release` and deletes the consumed fragments last. A second run reports that there is nothing to release.
+- It exits 1 and writes nothing when no fragment is pending, when only internal fragments are pending, or when a commit that the last checkpoint did not release cites an issue that no fragment covers. The boundary is the commit that brought the current version onto the branch, so a merge commit that repeats a checkpoint's references counts as released, while work merged while the checkpoint was open still counts. A fragment covers its `issue` values and every number in `fixes`. Add or extend a fragment for the missing issue. The checkpoint pull request check repeats this test against the real history of its base, so a checkpoint cannot approve work that has no fragment. Commits made before `changes/` existed are not counted.
+- It writes the version files, release notes, link table, skill and plugin copies, digest maps, `CHANGELOG.md`, `docs/changelog.md`, `dailies/static/releases.json`, `docs/commands.md` and the guide marker, verifies them with `tools.release`, refreshes the screenshots with `tools.screens --refresh` and deletes the consumed fragments last. A second run reports that there is nothing to release. The generated Python uses the quotes and line breaks `ruff format` chooses, and the check reads existing entries by value.
 - A fragment that reuses an existing label must reuse its link in `tools/updates.py`. Feature CI reports a different link against the fragment, and `apply` refuses it too. If an invalid fragment has already merged, the integrator who owns the checkpoint opens a repair pull request that edits or deletes only that fragment. CI allows this edit when the fragment fails its checks at the base, and nothing else may change in a fragment.
-- Screenshots stay a second command, `python -m tools.screens --refresh`, because browser captures are not reproducible byte for byte in CI. The checkpoint check therefore compares every generated file except `tools/screens.json` and `docs/images/`. Review the refreshed images before committing. If `apply` failed, no image has changed. If the refresh failed, discard the working tree as below and start again.
-- Recovery after a failure: `git checkout -- . && git clean -fd changes/`, fix the cause and run again.
+- Run `apply` with the pinned Playwright browser installed. Browser captures are not reproducible byte for byte in CI, so the checkpoint check compares every generated file except `tools/screens.json` and `docs/images/`. Review the refreshed images before committing. Without the browser, `apply --no-screens` skips the capture and prints the `python -m tools.screens --refresh` step to run before committing.
+- Recovery after a failure, including a failed screenshot refresh: the fragments are still present. Run `git checkout -- . && git clean -fd changes/ docs/images/`, fix the cause and run again.
 - Commit the result with `Refs #A, #B` for every issue in the release. CI runs `check-pr` on the checkpoint pull request. A pull request that changes generated files must contain only the output of `apply` from its base, plus the deleted fragments, and may also refresh `tools/screens.json` and `docs/images/`.
 
 Use `python -m tools.checkpoint check-pr --base SHA --head SHA [--json]` to check any pull request. Exit codes are 0 for a pass, 1 for a rule violation and 2 for a usage or git error.
@@ -116,11 +115,11 @@ Use `python -m tools.checkpoint check-pr --base SHA --head SHA [--json]` to chec
 
 Use a release issue. Run `python -m tools.checkpoint apply --version X.Y.Z` to set the same stable version in `pyproject.toml`, `dailies/__init__.py` and the first entry of `dailies/changelog.py` and to mark that entry `Released`. Link the changes to their issues through their fragments, and update the installation and upgrade instructions. Promotion creates a new entry from the pending fragments, so the release issue needs at least one user-facing fragment, such as the installation and upgrade change. The notes of earlier previews stay under their own `devN` entries. Keep previous entries intact. Development versions such as `0.3.0.dev0` must remain `Preview` and cannot publish.
 
-On Python 3.13, follow [the documentation checks](maintainers.md), regenerate the reference and captures, and build into a new directory.
+On Python 3.13, follow [the documentation checks](maintainers.md), check the reference and captures, and build into a new directory.
 
 ```sh
 python -m tools.reference --check
-python -m tools.screens --refresh
+python -m tools.screens
 out=$(mktemp -d)
 uv build --out-dir "$out"
 python -m tools.release --dist "$out"
