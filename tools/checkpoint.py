@@ -368,9 +368,19 @@ def missing_issues(root, known, rev="HEAD"):
         "pyproject.toml",
     ).stdout.split()
     start, parents = (bump[0].decode(), [p.decode() for p in bump[1:]]) if bump else ("", [])
-    # Work that landed before fragments existed has none to cite. Count only what came after.
+    # Work that landed before fragments existed has none to cite. Count only what came after the
+    # commit that brought them onto rev's branch: a merge or squash, not the side branch's own commit.
     added = git(
-        root, "log", "--diff-filter=A", "--format=%H", rev, "--", "changes/README.md"
+        root,
+        "log",
+        "--first-parent",
+        "--diff-merges=first-parent",
+        "--no-patch",
+        "--diff-filter=A",
+        "--format=%H",
+        rev,
+        "--",
+        "changes/README.md",
     ).stdout.split()
     first = added[-1].decode() if added else ""
     windows = [[rev]]
@@ -469,12 +479,22 @@ def headings(lines):
             yield None, line
 
 
+TAG = re.compile(r"<[A-Za-z][\w-]*(?:\s[^<>]*)?>")
+ID = re.compile(r"""\sid\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def html_ids(line):
+    """Ids of the HTML elements in one rendered line. Inline code shows tags as text, so it has none."""
+    line = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+    return {a or b for tag in TAG.findall(line) for a, b in ID.findall(tag) if a or b}
+
+
 def anchors(text):
     """Every section id a handbook page can have: heading slugs, {#custom} ids and HTML ids."""
     found = set()
     for title, line in headings(list(rendered_lines(text))):
         if title is None:
-            found.update(re.findall(r'\bid="([^"]+)"', line))
+            found.update(html_ids(line))
             continue
         custom = re.search(r"\{[^}]*#([\w-]+)[^}]*\}$", title)
         if custom:
@@ -670,6 +690,8 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
             path.unlink()
     except OSError as exc:
         raise Usage(stopped(exc, saved, consumed)) from None
+    except Violation as exc:
+        raise Violation(stopped(exc, saved, consumed)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
@@ -733,8 +755,20 @@ def check_pr(root, base, head, *, run=None):
             outside.append(path)
     names = {p[8:]: s for p, s in changed.items() if p.startswith("changes/") and "/" not in p[8:]}
     if touched:
+        if merge_base != base:
+            return "checkpoint", [
+                f"the target moved to {base} after this checkpoint started."
+                " Run the checkpoint again from the current target so it releases every pending fragment"
+            ]
         return "checkpoint", _checkpoint(root, merge_base, head, touched, outside, changed, names, run)
-    updates = (blob(root, head, "tools/updates.py") or b"").decode("utf-8", "replace")
+    merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
+    if merged.returncode:
+        return "feature", [
+            "this pull request does not merge cleanly into the target. Merge the target into it and"
+            " resolve the conflicts"
+        ]
+    target = merged.stdout.decode().split()[0]
+    updates = (blob(root, target, "tools/updates.py") or b"").decode("utf-8", "replace")
     broken = invalid_names(fragment_source(root, merge_base), updates, git_pages(root, merge_base))
     repairs = []
     for path in sorted(names):
@@ -755,8 +789,9 @@ def check_pr(root, base, head, *, run=None):
         violations.append(
             f"add one fragment per pull request, found {extra}. One fragment can hold several changes and issues"
         )
-    page = git_pages(root, head)
-    found, problems = fragments(fragment_source(root, head))
+    # Fragments and handbook pages as they will be after the merge, so a target that moved on is included.
+    page = git_pages(root, target)
+    found, problems = fragments(fragment_source(root, target))
     violations.extend(problems)
     for fragment in found:
         violations.extend(link_entries(updates, fragment["name"], fragment["changes"], page)[1])
@@ -825,7 +860,10 @@ def _checkpoint(root, base, head, touched, outside, changed, names, run):
     if violations:
         named = [f"{p}: generated file changed. Only a checkpoint may change it" for p in sorted(touched)]
         return named + violations
-    release = head_entry(blob(root, head, "dailies/changelog.py").decode("utf-8"))
+    try:
+        release = head_entry((blob(root, head, "dailies/changelog.py") or b"").decode("utf-8", "replace"))
+    except Violation as exc:
+        return [str(exc)]
     with tree(root, base) as folder:
         try:
             info, written = apply(

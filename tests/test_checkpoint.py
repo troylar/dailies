@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -103,6 +104,18 @@ def stub(root):
                 r"\*\*Guide build · [^*]+\*\*", f"**Guide build · {version} (preview)**", FILES[name]
             )
         path.write_text(text)
+
+
+def element_ids(rendered):
+    """The id attributes of the parsed elements in rendered HTML, whatever their quotes."""
+    found = set()
+
+    class Ids(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            found.update(value for key, value in attrs if key == "id" and value)
+
+    Ids().feed(rendered)
+    return found
 
 
 class Repo:
@@ -1242,14 +1255,18 @@ class ReviewRoundFiveTests(Base):
         edge = (
             "# Page\n\n<!-- ## Overview -->\n\n<!--\n## Hidden\n-->\n\nSetext\n===\n\nSecond\n---\n\n"
             "Para\nNot a heading\n---\n\n    Indented\n    ---\n\nA <!-- b --> c\n\n"
-            "## Noted <!-- x -->\n\n<!-- open\n--> Trail\n\n## Next\nUnder\n---\n"
+            "## Noted <!-- x -->\n\n<!-- open\n--> Trail\n\n## Next\nUnder\n---\n\n"
+            'Code `<a id="example">` here\n\n<a id=\'single\'></a>\n\nSay ``id="two"`` <span id="inline">x</span>\n'
         )
         texts = {path.name: path.read_text(encoding="utf-8") for path in (root / "docs").rglob("*.md")}
         texts["edge"] = edge
         for name, text in texts.items():
             rendered = markdown.Markdown(extensions=names, extension_configs=configs).convert(text)
-            self.assertEqual(checkpoint.anchors(text), set(re.findall(r'\bid="([^"]+)"', rendered)), name)
-        self.assertEqual(checkpoint.anchors(edge), {"page", "setext", "second", "noted", "next", "under"})
+            self.assertEqual(checkpoint.anchors(text), element_ids(rendered), name)
+        self.assertEqual(
+            checkpoint.anchors(edge),
+            {"page", "setext", "second", "noted", "next", "under", "single", "inline"},
+        )
 
     def test_a_failed_fragment_deletion_keeps_every_fragment(self):
         self.repo.write("changes/9001.toml", fragment(9001))
@@ -1287,6 +1304,216 @@ class ReviewRoundFiveTests(Base):
         gone = self.root / "missing" / "9001.toml"
         message = checkpoint.stopped(OSError("disk full"), {gone: b"x"}, [gone])
         self.assertIn("stopped part way: disk full. Not put back: changes/9001.toml.", message)
+
+
+class ReviewRoundSixTests(Base):
+    """Regression tests for the review of aec643c."""
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def land(self, name):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--no-ff", name, "-m", f"Merge {name} (Refs #9001)")
+        return self.repo.sha()
+
+    def test_a_feature_is_checked_against_the_fragments_already_on_the_target(self):
+        first = self.branch("first", {"changes/9001.toml": fragment(9001, label="Shared")})
+        self.repo.git("checkout", "-q", "main")
+        second = self.branch(
+            "second",
+            {"changes/9002.toml": fragment(9002, label="Shared").replace("Shared9002", "Shared9001")},
+            message="Work (Refs #9002)",
+        )
+        self.assertEqual(self.check(first), ("feature", []))
+        self.assertEqual(self.check(second), ("feature", []))
+        target = self.land("first")
+        kind, violations = self.check(second, target)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(
+            violations, ["label 'Shared9001' is used by 9001.toml, 9002.toml. Use one label per change"]
+        )
+        self.repo.git("checkout", "-q", "second")
+        self.repo.write("changes/9002.toml", fragment(9002, label="Shared"))
+        self.assertEqual(
+            self.check(self.repo.commit("Distinct label (Refs #9002)"), target), ("feature", [])
+        )
+
+    def test_distinct_features_pass_in_either_merge_order_with_one_final_tree(self):
+        self.branch("one", {"changes/9001.toml": fragment(9001), "dailies/code.py": "x = 2\n"})
+        self.repo.git("checkout", "-q", "main")
+        self.branch("two", {"changes/9002.toml": fragment(9002)}, message="Work (Refs #9002)")
+        trees = []
+        for order in (("one", "two"), ("two", "one")):
+            self.repo.git("checkout", "-q", "main")
+            self.repo.git("reset", "-q", "--hard", self.base)
+            target = self.base
+            for name in order:
+                self.assertEqual(self.check(self.repo.git("rev-parse", name), target), ("feature", []))
+                target = self.land(name)
+            trees.append(self.repo.git("rev-parse", "HEAD^{tree}"))
+            self.assertEqual(checkpoint.missing_issues(self.root, {9001, 9002}), [])
+        self.assertEqual(trees[0], trees[1])
+
+    def test_a_feature_link_must_reach_a_section_on_the_target(self):
+        head = self.branch("link", {"changes/9001.toml": fragment(9001, link='["Read", "web.md#new"]')})
+        self.assertEqual(self.check(head), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("docs/web.md", FILES["docs/web.md"].replace("## New\n\n", ""))
+        target = self.repo.commit("Retire a section (Refs #9009)")
+        violations = self.check(head, target)[1]
+        self.assertEqual(len(violations), 1)
+        self.assertIn("label 'Alpha9001': link target 'web.md' has no section #new", violations[0])
+
+    def test_a_feature_that_conflicts_with_the_target_is_reported(self):
+        head = self.branch("clash", {"changes/9001.toml": fragment(9001), "dailies/code.py": "x = 2\n"})
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("dailies/code.py", "x = 3\n")
+        target = self.repo.commit("Other work (Refs #9009)")
+        kind, violations = self.check(head, target)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("does not merge cleanly into the target", violations[0])
+
+    def test_a_checkpoint_must_start_from_the_current_target(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.base = self.repo.commit("Fragment (Refs #9001)")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        self.assertEqual(self.check(head), ("checkpoint", []))
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        target = self.repo.commit("Another feature (Refs #9002)")
+        code, out, err = self.run_main("check-pr", "--base", target, "--head", head, "--json")
+        self.assertEqual(code, 1)
+        result = json.loads(out)
+        self.assertEqual((result["kind"], len(result["violations"])), ("checkpoint", 1))
+        self.assertIn(f"the target moved to {target} after this checkpoint started", err)
+        self.repo.git("checkout", "-q", "cp")
+        self.repo.git("reset", "-q", "--hard", target)
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        head = self.repo.commit("Checkpoint again (Refs #9001, #9002)")
+        self.assertEqual(self.check(head, target), ("checkpoint", []))
+        self.assertIn(
+            'issues={"Alpha9001": 9001, "Alpha9002": 9002}',
+            (self.root / "dailies/changelog.py").read_text(),
+        )
+
+    def adopted(self, how):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Repo(tmp.name)
+        for path, text in FILES.items():
+            repo.write(path, text)
+        repo.commit("Before fragments (Refs #1)")
+        repo.git("checkout", "-q", "-b", "adopt")
+        repo.write("changes/README.md", "Readme.\n")
+        repo.write("changes/575.toml", internal(575))
+        repo.commit("Introduce fragments (Refs #575)")
+        repo.git("checkout", "-q", "main")
+        for number in (583, 587):
+            repo.write("dailies/code.py", f"x = {number}\n")
+            repo.commit(f"Landed under the previous process (Refs #{number})")
+        if how == "merge":
+            repo.git("merge", "-q", "--no-ff", "adopt", "-m", "Merge fragments (Refs #575)")
+        else:
+            repo.git("merge", "-q", "--squash", "adopt")
+            repo.commit("Introduce fragments (#575) (Refs #575)")
+        return repo
+
+    def test_work_landed_before_adoption_is_not_required_after_a_merge_or_squash(self):
+        for how in ("merge", "squash"):
+            with self.subTest(how):
+                repo = self.adopted(how)
+                self.assertEqual(checkpoint.missing_issues(repo.root, {575}), [])
+                repo.write("dailies/code.py", "x = 600\n")
+                repo.commit("After adoption (Refs #600, #601)")
+                self.assertEqual(checkpoint.missing_issues(repo.root, {575}), [600, 601])
+                repo.write("changes/600.toml", fragment(600))
+                repo.commit("Fragment (Refs #600)")
+                with self.assertRaisesRegex(checkpoint.Violation, r"cite #601 but") as caught:
+                    checkpoint.apply(repo.root, date="2026-12-19", run=stub, title="T")
+                self.assertNotIn("583", str(caught.exception))
+                self.assertEqual(repo.git("status", "--porcelain"), "")
+                repo.write("changes/600.toml", fragment(600, extra="fixes = [601]\n"))
+                repo.commit("Cover the fix (Refs #601)")
+                info, _ = checkpoint.apply(repo.root, date="2026-12-19", run=stub, title="T")
+                self.assertEqual(info["version"], "0.1.0.dev2")
+
+    def test_a_failed_generator_or_capture_explains_recovery(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+
+        def failing(step):
+            def run(root):
+                raise checkpoint.Violation(f"python -m {step} failed. boom")
+
+            return run
+
+        for target, step, args in (
+            ("generate", "tools.reference", ("--no-screens",)),
+            ("capture", "tools.screens --refresh", ()),
+        ):
+            with self.subTest(step):
+                patches = {"generate": stub, target: failing(step)}
+                with patch.multiple(checkpoint, **patches):
+                    code, out, err = self.run_main("apply", "--date", "2026-12-18", *args)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"The checkpoint stopped part way: python -m {step} failed. boom.", err)
+                self.assertIn("Every pending fragment is still present", err)
+                self.assertIn("git checkout -- . && git clean -fd changes/ docs/images/", err)
+                self.assertIn("0.1.0.dev2", (self.root / "pyproject.toml").read_text())
+                self.repo.git("checkout", "--", ".")
+                self.repo.git("clean", "-fdq", "changes/", "docs/images/")
+                self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            self.assertEqual(self.run_main("apply", "--date", "2026-12-18")[0], 0)
+        notes = (self.root / "dailies/changelog.py").read_text()
+        self.assertEqual((notes.count("version="), notes.count('version="0.1.0.dev2"')), (2, 1))
+
+    def test_html_ids_count_only_real_elements(self):
+        page = "# Guide\n\nCode `<a id=\"example\">` here\n\n<a id='single'></a>\n"
+        self.assertEqual(checkpoint.anchors(page), {"guide", "single"})
+        self.assertEqual(checkpoint.html_ids("``<b id='x'>`` <i id=\"\"> <em class='a' id = \"y\">"), {"y"})
+        for anchor, problem in (("example", "has no section #example"), ("single", None)):
+            with self.subTest(anchor):
+                self.repo.git("checkout", "-q", "main")
+                files = {
+                    "docs/guide.md": page,
+                    "changes/9001.toml": fragment(9001, link=f'["Read", "guide.md#{anchor}"]'),
+                }
+                violations = self.check(self.branch(anchor, files))[1]
+                self.assertEqual([problem in v for v in violations], [True] if problem else [])
+                if problem:
+                    with self.assertRaisesRegex(checkpoint.Violation, problem):
+                        checkpoint.plan(self.root, date="2026-12-18", refs=False)
+                else:
+                    files = checkpoint.plan(self.root, date="2026-12-18", refs=False)[1]
+                    self.assertIn('("Read", "guide.md#single")', files["tools/updates.py"])
+
+    def test_a_malformed_first_release_entry_is_a_checkpoint_result(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.base = self.repo.commit("Fragment (Refs #9001)")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        notes = (self.root / "dailies/changelog.py").read_text()
+        self.repo.write("dailies/changelog.py", notes.replace('        title="Title",\n', "", 1))
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            json.loads(out),
+            {
+                "result": "fail",
+                "kind": "checkpoint",
+                "violations": ["dailies/changelog.py: could not read the first release entry"],
+            },
+        )
+        self.assertIn("could not read the first release entry", err)
 
 
 class CommandTests(Base):
