@@ -1,5 +1,69 @@
 [
   {
+    "version": "0.5.1.dev78",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check the selected file during review",
+    "issues": {
+      "Quarantine recovery": 195
+    },
+    "changes": [
+      [
+        "Quarantine recovery",
+        "The offline drill refuses an edited or replaced destination. Team file receipt and export stay disabled.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev77",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Compare local revisions in a separate process",
+    "issues": {
+      "File history": 195
+    },
+    "changes": [
+      [
+        "File history",
+        "Small text comparisons now run in a separate process. Protected files and unavailable previews show metadata only.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev76",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Check a file decision before export",
+    "issues": {
+      "Quarantine recovery": 195
+    },
+    "changes": [
+      [
+        "Quarantine recovery",
+        "The offline drill checks local approval for one revision and destination. A changed choice or reused approval stops the check. Team file export stays disabled.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
+    "version": "0.5.1.dev75",
+    "date": "2026-12-17",
+    "status": "Preview",
+    "title": "Find missing file revisions after a restore",
+    "issues": {
+      "Quarantine recovery": 195
+    },
+    "changes": [
+      [
+        "Quarantine recovery",
+        "The offline drill identifies missing revisions and checks one file’s size without exposing its contents. Team file receipt stays disabled.",
+        "dailies attach --help"
+      ]
+    ]
+  },
+  {
     "version": "0.5.1.dev74",
     "date": "2026-12-17",
     "status": "Preview",

@@ -407,3 +407,247 @@ class Quarantine(unittest.TestCase):
             self.stage()
         self.assertTrue(self.apply(revoked))
         self.assertFalse(self.apply(revoked))
+
+    def inventory(self):
+        return q.inventory(self.db, self.key, self.scope, witness=self.witness)
+
+    def size(self, revision):
+        return q.verified_size(self.db, self.key, self.scope, revision, witness=self.witness)
+
+    def test_inventory_restore(self):
+        self.assertEqual(self.inventory(), q.Inventory(False, (), ()))
+        other = b"Z" * 32
+        self.stage(other)
+        before = self.snapshot()
+        self.stage()
+        self.assertEqual(self.inventory(), q.Inventory(False, tuple(sorted([self.rev, other])), ()))
+        revoked = grants.Grant(2, 0, None)
+        self.apply(revoked)
+        before.backup(self.db)
+        self.assertEqual(self.inventory(), q.Inventory(True, (other,), (self.rev,)))
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.size(other)
+        self.apply(revoked)
+        self.assertEqual(self.inventory(), q.Inventory(False, (other,), (self.rev,)))
+        self.assertEqual(self.size(other), len(self.body))
+        for rev in (self.rev, bytes(32), b"bad"):
+            with self.assertRaises(Error):
+                self.size(rev)
+
+    def test_inventory_read_only(self):
+        self.stage()
+        paths = self.path, self.record
+        before = [p.read_bytes() for p in paths]
+        with (
+            closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db,
+            closing(sqlite3.connect(self.record.as_uri() + "?mode=ro", uri=True)) as witness,
+        ):
+            self.assertEqual(
+                q.inventory(db, self.key, self.scope, witness=witness), q.Inventory(False, (self.rev,), ())
+            )
+            self.assertEqual(
+                q.verified_size(db, self.key, self.scope, self.rev, witness=witness), len(self.body)
+            )
+        self.assertEqual(before, [p.read_bytes() for p in paths])
+
+    def test_inventory_does_not_claim_integrity(self):
+        self.stage()
+        with self.db:
+            self.db.execute("UPDATE held SET sealed=zeroblob(48)")
+        self.assertEqual(self.inventory().present, (self.rev,))
+        with self.assertRaises(Error):
+            self.size(self.rev)
+        with self.db:
+            self.db.execute("INSERT INTO held VALUES(?,?)", (bytes(32), b"unknown"))
+        with self.assertRaisesRegex(Error, "recovery"):
+            self.inventory()
+        with self.assertRaisesRegex(Error, "recovery"):
+            q.inventory(self.db, self.key, self.scope, witness=self.db)
+
+    def prepare_review(self):
+        self.stage()
+        self.approver = mldsa.MLDSA65PrivateKey.generate()
+        self.target = self.path.with_name("reserved.bin")
+        self.file = self.enterContext(self.target.open("xb", buffering=0))
+        self.choice = q.LocalChoice(
+            self.file, os.urandom(32), self.approver.public_key().public_bytes_raw()
+        )
+
+    def consent(self, request):
+        self.assertFalse(self.db.in_transaction or self.witness.in_transaction)
+        return self.approver.sign(request.message(), q.EXPORT_REVIEW)
+
+    def review(self, decide, **overrides):
+        options = dict(
+            witness=self.witness,
+            resolve=lambda: self.choice,
+            decide=decide,
+            **self.proof(self.rev, self.digest),
+        )
+        return q.review_export(self.db, self.key, self.scope, self.rev, **(options | overrides))
+
+    def test_explicit_review(self):
+        self.prepare_review()
+        signed = []
+
+        def approve(request):
+            self.assertEqual(request.revision, self.rev)
+            self.assertEqual(request.digest, self.digest)
+            self.assertEqual(request.size, len(self.body))
+            self.assertEqual(request.destination, self.choice.destination)
+            self.assertNotIn(self.body, request.message())
+            signed.append(self.consent(request))
+            return signed[-1]
+
+        before = [p.read_bytes() for p in (self.path, self.record)]
+        self.assertIsNone(self.review(approve))
+        self.assertEqual(before, [p.read_bytes() for p in (self.path, self.record)])
+        with self.assertRaises(Error):
+            self.review(lambda _: signed[0])
+        with self.assertRaises(Error):
+            self.review(lambda _: None)
+
+    def test_review_preserves_edits(self):
+        self.prepare_review()
+
+        def edit(request):
+            self.assertNotIn(os.fsencode(self.target), request.message())
+            self.file.write(b"local edit")
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(edit)
+        self.assertEqual(self.target.read_bytes(), b"local edit")
+        with self.assertRaises(Error):
+            self.review(self.fail)
+        self.file.close()
+        self.target.write_bytes(b"")
+        with self.target.open("ab", buffering=0) as existing, self.assertRaises(Error):
+            self.review(
+                self.fail, resolve=lambda: q.LocalChoice(existing, self.choice.policy, self.choice.approver)
+            )
+
+    def test_review_checks_live_destination(self):
+        self.prepare_review()
+        with (
+            patch.object(os, "lstat", side_effect=OSError("private filename")),
+            self.assertRaisesRegex(Error, "destination"),
+        ):
+            self.review(self.fail)
+        alias = self.path.with_name("alias.bin")
+        alias.hardlink_to(self.target)
+        with self.assertRaises(Error):
+            self.review(self.fail)
+
+    def test_closed_during_review(self):
+        self.prepare_review()
+
+        def close(request):
+            self.file.close()
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(close)
+        self.assertEqual(self.target.read_bytes(), b"")
+
+    @unittest.skipIf(os.name == "nt", "An open reservation cannot be renamed on Windows")
+    def test_entry_replaced_while_deciding(self):
+        self.prepare_review()
+
+        def replace(request):
+            self.target.rename(self.path.with_name("moved"))
+            self.target.touch()
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(replace)
+        self.assertEqual(self.target.read_bytes(), b"")
+
+    def test_review_requires_local_choice(self):
+        self.prepare_review()
+        for choice in (
+            None,
+            q.LocalChoice(b"path", bytes(32), self.choice.approver),
+            q.LocalChoice(self.file, bytes(32), self.pin),
+            q.LocalChoice(self.file, bytes(32), self.grant.sender),
+        ):
+            with self.assertRaises(Error):
+                self.review(self.fail, resolve=lambda choice=choice: choice)
+        with self.assertRaises(Error):
+            self.review(self.fail, signature=bytes(3309))
+        with self.assertRaises(Error):
+            self.review(self.fail, grant=grants.Grant(2, 0, None))
+        with self.assertRaises(Error):
+            self.review(lambda request: self.sender.sign(request.message(), q.EXPORT_REVIEW))
+
+    def test_selection_changes_during_review(self):
+        self.prepare_review()
+        for replacement in (
+            None,
+            q.LocalChoice(
+                self.enterContext(self.path.with_name("other.bin").open("xb", buffering=0)),
+                self.choice.policy,
+                self.choice.approver,
+            ),
+            q.LocalChoice(self.file, os.urandom(32), self.choice.approver),
+        ):
+            with self.assertRaises(Error):
+                self.review(self.consent, resolve=iter((self.choice, replacement)).__next__)
+
+        def revoke(request):
+            self.apply(grants.Grant(2, 0, None))
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(revoke)
+        with self.assertRaises(Error):
+            self.review(self.fail)
+
+    def test_review_expiry_and_loss(self):
+        self.prepare_review()
+        with patch.object(q.time, "monotonic", side_effect=[0, 300]), self.assertRaises(Error):
+            self.review(self.consent)
+        with patch.object(q.time, "time", return_value=self.grant.expires), self.assertRaises(Error):
+            self.review(self.fail)
+
+        def remove(request):
+            with self.db:
+                self.db.execute("DELETE FROM held")
+            return self.consent(request)
+
+        with self.assertRaises(Error):
+            self.review(remove)
+
+    def test_review_binds_exact_fields(self):
+        from dataclasses import replace
+
+        self.prepare_review()
+        for field in ("scope", "revision", "digest", "destination", "policy", "nonce", "approver_pin"):
+            with self.subTest(field=field), self.assertRaises(Error):
+                self.review(
+                    lambda request, field=field: self.consent(replace(request, **{field: os.urandom(32)}))
+                )
+        with self.assertRaises(Error):
+            self.review(lambda request: self.consent(replace(request, size=request.size + 1)))
+        with self.assertRaises(Error):
+            self.review(lambda request: self.consent(replace(request, expires=request.expires + 1)))
+        with patch.object(q.time, "time", side_effect=[100, 400]), self.assertRaises(Error):
+            self.review(self.consent)
+        with patch.object(q.time, "time", side_effect=[100, 99]), self.assertRaises(Error):
+            self.review(self.consent)
+
+    def test_revoked_during_destination_recheck(self):
+        self.prepare_review()
+        lookups = 0
+
+        def resolve():
+            nonlocal lookups
+            lookups += 1
+            if lookups == 2:
+                self.assertFalse(self.db.in_transaction or self.witness.in_transaction)
+                self.apply(grants.Grant(2, 0, None))
+            return self.choice
+
+        with self.assertRaisesRegex(Error, "Export review"):
+            self.review(self.consent, resolve=resolve)
+        self.assertEqual(lookups, 2)

@@ -38,6 +38,32 @@ The first test also verifies that a folder-only plan cannot be sent through a pi
 It removes both original synthetic folders before the successful replacement
 restore. The private recipient key is never copied into the replacement.
 
+### Check both upgrade orders
+
+Upgrade receivers before using `team-receive --until`. The dev58 receiver
+supports pickup with a verified plan pin and stream code. It rejects the newer
+wait option. Keep an exact wait failure visible. Never retry it automatically
+without the code.
+
+CI runs both directions on macOS and Linux with the installed candidate and
+a pinned dev58 source checkout. To repeat it, use the disposable environment
+above, install the candidate wheel outside the checkout, then run the following
+from the candidate repository. The baseline must be a fresh, clean clone
+including no ignored files.
+
+```sh
+git clone --no-local . ../dailies-dev58-pilot
+git -C ../dailies-dev58-pilot checkout --detach 7b0bae4c2479cfc6e865ed6e2c9c32b550e4f4b4
+python -I -B tools/rolling_handoff.py ../dailies-dev58-pilot
+```
+
+Look for both **Verified candidate to dev58 pinned pickup and restore** and
+**Verified dev58 to candidate exact wait and upgraded publisher recovery**.
+The recovery case upgrades the original publisher before checking its inventory,
+blocking the lost key and sending to the replacement. The test uses temporary
+folders and simulated key custody. It cannot establish cloud delivery or
+enforcement by an older publisher.
+
 ### Resume updates after losing a receiving device
 
 The second test receives batches 3, 1 and 2. It checks the shrinking gaps
@@ -91,10 +117,16 @@ an archive after every copy of its key is lost.
 `attach` command manages local evidence. Never use it as a sync importer.
 Reports and issue plans do not authorize attachment delivery.
 
-The installed exchange drill runs on macOS, Windows and Linux. It stages
-the same six public synthetic report bodies as opaque bytes, using locally
-generated test identities. The receiver signs the synthetic fixtures locally
-to exercise admission. It stops a child process after insertion and
+The installed exchange drill runs on macOS, Windows and Linux. Each
+publisher signs its second synthetic report with a temporary ML-DSA-65 key.
+Each reader checks the public key against a separate CI job output, signs a
+local permission decision, refuses a modified copy and stages the original
+exactly once. It verifies the stored revision again after reopening. These
+nine checks exercise the installed wheel within one CI run. They do not
+establish trust between people or grant access to a real folder.
+
+A separate crash test stages all six public report bodies as opaque bytes
+using locally generated test identities. It stops a child process after insertion and
 before commit, checks that no partial row survived, retries, verifies
 every revision after reopening and checks that a nearby edit is intact.
 It then revokes the sender, reopens the store and rejects a delayed duplicate.
@@ -126,12 +158,51 @@ database, replay the current signed decision or a newer one. Missing revisions
 block new work until an authorized sender supplies identical copies. If the
 record is missing or its freshness is uncertain, stop. Restoring both files
 together can silently undo revocation. There is no automatic recovery.
-Stores created before this preview allow verification only.
+Stores created before independent recovery records allow verification only.
+
+The internal recovery inventory compares up to 200 opaque revision IDs
+with the independent record. It lists present and missing IDs without
+decrypting any file bodies. A present ID alone says nothing about file
+integrity. If the permission decision is behind, reconcile it first.
+To check one file, the broker authenticates the selected revision against
+the independent digest and returns only its byte count. This check works
+after sender revocation and confers no permission to view or export.
+Neither check repairs data or detects a simultaneous rollback of both stores.
+
+### Local export review drill
+
+The internal broker checks a proposed export without writing a file.
+Each native reader supplies a temporary local signing key, a policy digest
+and a new empty file in a private test directory. The broker takes an open
+handle from the local caller. It never chooses a path from a received name.
+It checks the named file against the handle before and after consent,
+including the file identity, link count and size. A closed handle, a different
+selection or an edited file stops the review. Local edits remain intact.
+
+1. Verify the current sender grant, revision proof, independent recovery
+   record and held bytes. Refuse a sender or grant issuer acting as approver.
+2. Present the exact scope, permission decision, revision, digest, byte
+   count, destination, policy and approver fingerprint for local review.
+   Every request has a new random challenge. The decision expires at the
+   earlier of five minutes or the sender grant deadline.
+3. Release database transactions while the local operator decides. Check
+   the signature and recheck storage, permission, destination, policy and
+   expiry before accepting the review. If anything changes, start again.
+
+A successful check returns no content or reusable permit. The temporary
+test signer simulates consent. The check only covers the
+observed file at review time. It does not establish human approval, a trusted
+parent directory, protection after review or OS confinement.
+The drill does not install a picker, open a viewer or enable export.
 
 Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem
 isolation, retention, and explicit approval bound to an immutable revision
 and destination. No viewer or export path connects to the holding area.
+The [local revision comparison](web.md#file-history) uses a separate
+interpreter for small text files. The native jobs verify that local
+comparison works and that protected comparisons return metadata only.
+These checks do not certify a sandbox for files received from teammates.
 
 ## Support matrix
 

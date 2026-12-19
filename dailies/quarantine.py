@@ -5,11 +5,14 @@ random key and a locally verified scope. Never open a sender's database.
 """
 
 import hashlib
+import io
 import os
 import sqlite3
+import stat
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -59,7 +62,7 @@ def _open(key: bytes, context: bytes, sealed: bytes) -> bytes:
 
 
 @contextmanager
-def _paired(db: sqlite3.Connection, witness: sqlite3.Connection) -> Iterator[None]:
+def _paired(db: sqlite3.Connection, witness: sqlite3.Connection, *, write: bool = True) -> Iterator[None]:
     """The independent witness commits first. Exact retries can finish a split commit."""
     main = db.execute("PRAGMA database_list").fetchone()[2]
     other = witness.execute("PRAGMA database_list").fetchone()[2]
@@ -70,7 +73,7 @@ def _paired(db: sqlite3.Connection, witness: sqlite3.Connection) -> Iterator[Non
         and witness.execute("PRAGMA main.journal_mode").fetchone()[0] not in ("off", "memory"),
         RECOVERY,
     )
-    with _transaction(db, True), _transaction(witness, True):
+    with _transaction(db, write), _transaction(witness, write):
         yield
 
 
@@ -172,7 +175,7 @@ def authorize(
     return True
 
 
-def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> bool:
+def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> int | None:
     _identity(revision)
     _identity(digest)
     row = db.execute(
@@ -180,17 +183,62 @@ def _lookup(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, d
         (MAX_BYTES + OVERHEAD, revision),
     ).fetchone()
     if row is None:
-        return False
+        return None
     body = _open(key, scope + revision, row[0])
     require(hashlib.sha256(body).digest() == digest, INVALID)
-    return True
+    return len(body)
 
 
 def verify(db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, digest: bytes) -> None:
     """Check an independently pinned revision without returning its contents."""
     with _transaction(db, False):
         _decision(db, key, scope)
-        require(_lookup(db, key, scope, revision, digest), INVALID)
+        require(_lookup(db, key, scope, revision, digest) is not None, INVALID)
+
+
+def _present(db: sqlite3.Connection, pins: dict[bytes, bytes]) -> set[bytes]:
+    existing = {
+        row[0]
+        for row in db.execute(
+            "SELECT CASE WHEN typeof(revision)='blob' AND length(revision)=32 THEN revision END FROM main.held LIMIT ?",
+            (MAX_SLOTS + 1,),
+        )
+    }
+    require(existing <= pins.keys(), RECOVERY)
+    return existing
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """Opaque IDs in byte order. Presence alone never verifies content."""
+
+    decision_behind: bool
+    present: tuple[bytes, ...]
+    missing: tuple[bytes, ...]
+
+
+def inventory(
+    db: sqlite3.Connection, key: bytes, scope: bytes, *, witness: sqlite3.Connection
+) -> Inventory:
+    """Compare at most 200 revision IDs to independent custody without opening bodies."""
+    with _paired(db, witness, write=False):
+        local, current, pins = _read_pair(db, witness, key, scope)
+        present = _present(db, pins)
+        return Inventory(local != current, tuple(sorted(present)), tuple(sorted(pins.keys() - present)))
+
+
+def verified_size(
+    db: sqlite3.Connection, key: bytes, scope: bytes, revision: bytes, *, witness: sqlite3.Connection
+) -> int:
+    """Verify one revision against custody and return only its plaintext byte count."""
+    _identity(revision)
+    with _paired(db, witness, write=False):
+        local, current, pins = _read_pair(db, witness, key, scope)
+        require(local == current and revision in pins, RECOVERY)
+        size = _lookup(db, key, scope, revision, pins[revision])
+        if size is None:
+            raise Error(RECOVERY)
+        return size
 
 
 def hold(
@@ -225,17 +273,10 @@ def hold(
         local, current, pins = _read_pair(db, witness, key, scope)
         require(local == current, RECOVERY)
         require(current[40:72] == grant.pin(scope) and time.time() < grant.expires, grants.INVALID)
-        existing = {
-            row[0]
-            for row in db.execute(
-                "SELECT CASE WHEN typeof(revision)='blob' AND length(revision)=32 THEN revision END FROM main.held LIMIT ?",
-                (MAX_SLOTS + 1,),
-            )
-        }
-        require(existing <= pins.keys(), RECOVERY)
+        existing = _present(db, pins)
         if revision in pins:
             require(pins[revision] == digest, INVALID)
-        if _lookup(db, key, scope, revision, digest):
+        if _lookup(db, key, scope, revision, digest) is not None:
             return False
         # After restore allow exact repair of missing revisions before new work.
         require(revision in pins or existing == pins.keys(), RECOVERY)
@@ -256,3 +297,141 @@ def hold(
         db.execute("INSERT INTO main.held VALUES (?,?)", (revision, _seal(key, scope + revision, body)))
         require(time.time() < grant.expires, grants.INVALID)
     return True
+
+
+EXPORT_REVIEW = b"dailies.local-export-review.v2"
+REVIEW_ERROR = "Export review unavailable or changed. Review the local destination and permissions again."
+
+
+@dataclass(frozen=True)
+class LocalChoice:
+    """Trusted broker selection. Bind a live destination handle, never a sender path."""
+
+    reservation: io.FileIO
+    policy: bytes
+    approver: bytes
+
+    @property
+    def destination(self) -> bytes:
+        """Identify a live broker-owned reservation. Never open, reopen or write its path."""
+        file = self.reservation
+        require(type(file) is io.FileIO and not file.closed and file.mode == "xb", REVIEW_ERROR)
+        path = file.name
+        require(type(path) is str and os.path.isabs(path), REVIEW_ERROR)
+        try:
+            held = os.fstat(file.fileno())
+            named = os.lstat(path)
+        except (OSError, ValueError):
+            raise Error(REVIEW_ERROR) from None
+        require(
+            stat.S_ISREG(held.st_mode)
+            and stat.S_ISREG(named.st_mode)
+            and not getattr(named, "st_reparse_tag", 0)
+            and held.st_ino != 0
+            and os.path.samestat(held, named)
+            and held.st_nlink == named.st_nlink == 1
+            and held.st_size == named.st_size == 0,
+            REVIEW_ERROR,
+        )
+        # File identifiers may be wider than 64 bits. Keep the local name and
+        # platform metadata out of the signed message and any remote fixture.
+        facts = (held.st_dev, held.st_ino, held.st_mode, held.st_mtime_ns, held.st_ctime_ns)
+        return hashlib.sha256(
+            EXPORT_REVIEW + os.fsencode(path) + b"\0" + repr(facts).encode("ascii")
+        ).digest()
+
+
+@dataclass(frozen=True)
+class ExportRequest:
+    """Ephemeral review metadata. No file contents or permission to perform I/O."""
+
+    nonce: bytes
+    scope: bytes
+    decision: bytes
+    revision: bytes
+    digest: bytes
+    size: int
+    destination: bytes
+    policy: bytes
+    approver_pin: bytes
+    expires: int
+
+    def message(self) -> bytes:
+        """Fixed-width values issued by the local broker, with an exclusive UTC deadline."""
+        return (
+            self.nonce
+            + self.scope
+            + self.decision
+            + self.revision
+            + self.digest
+            + self.size.to_bytes(8, "big")
+            + self.destination
+            + self.policy
+            + self.approver_pin
+            + self.expires.to_bytes(8, "big")
+        )
+
+
+def review_export(
+    db: sqlite3.Connection,
+    key: bytes,
+    scope: bytes,
+    revision: bytes,
+    *,
+    witness: sqlite3.Connection,
+    grant: grants.Grant,
+    signature: bytes,
+    resolve: Callable[[], LocalChoice | None],
+    decide: Callable[[ExportRequest], bytes | None],
+) -> None:
+    """Rehearse local consent, without opening a destination or returning a reusable permit.
+
+    The trusted caller supplies the current policy and local selection independently
+    of the sender. Do not hold a database transaction across the human decision.
+    """
+    _identity(revision)
+    choice = resolve()
+    require(type(choice) is LocalChoice and grant.sender is not None, REVIEW_ERROR)
+    destination = choice.destination
+    _identity(choice.policy)
+    approver = grants.fingerprint(choice.approver)
+    require(choice.approver != grant.sender, REVIEW_ERROR)
+    permission = grant.pin(scope)
+
+    def snapshot() -> tuple[bytes, bytes, int]:
+        with _paired(db, witness, write=False):
+            local, current, pins = _read_pair(db, witness, key, scope)
+            require(local == current and revision in pins, RECOVERY)
+            require(current[:32] != approver and current[40:72] == permission, REVIEW_ERROR)
+            digest = pins[revision]
+            size = _lookup(db, key, scope, revision, digest)
+            if size is None:
+                raise Error(RECOVERY)
+            return current, digest, size
+
+    decision, digest, size = snapshot()
+    grants.verify(grant.sender, signature, grant.revision(scope, revision, digest), grants.REVISION)
+    started = int(time.time())
+    deadline = time.monotonic() + 300
+    expires = min(started + 300, grant.expires)
+    require(started < expires, REVIEW_ERROR)
+    request = ExportRequest(
+        os.urandom(32),
+        scope,
+        decision,
+        revision,
+        digest,
+        size,
+        destination,
+        choice.policy,
+        approver,
+        expires,
+    )
+    message = request.message()
+    consent = decide(request)
+    require(consent is not None, REVIEW_ERROR)
+    grants.verify(choice.approver, consent, message, EXPORT_REVIEW)
+    require(resolve() == choice, REVIEW_ERROR)
+    require(snapshot() == (decision, digest, size), REVIEW_ERROR)
+    require(choice.destination == destination, REVIEW_ERROR)
+    require(started <= time.time() < expires and time.monotonic() < deadline, REVIEW_ERROR)

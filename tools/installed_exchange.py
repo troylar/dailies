@@ -124,6 +124,15 @@ def check_revision_recovery(root, owner):
                 assert events[-1]["topic"] == artifacts.TOPIC
                 assert events[-1]["payload"] == {"action": "revised", "attachment": current["id"]}
                 assert artifacts.verified(store.db, "APP-1", current["id"]) == b"replacement"
+                for protected in (True, False):
+                    with redirect_stdout(io.StringIO()) as output:
+                        artifacts.compare(
+                            store.db, "APP-1", [base, current["id"]], True, metadata_only=protected
+                        )
+                    expected = f"--- {base}\n+++ {current['id']}\n@@ -1 +1 @@\n-original\n+replacement"
+                    assert json.loads(output.getvalue())["diff"] == (None if protected else expected)
+                assert artifacts.text_diff("a", "b", b"example", b"\x1b[31m") is None
+                print(f"Verified {owner} isolated local comparison and protected metadata fallback")
 
 
 def private_revisions(root, store, owner):
@@ -193,6 +202,7 @@ def publish(destination, owner):
                     assert hashlib.sha256(content).hexdigest() not in report
                     assert base64.b64encode(content).decode() not in report
                 (destination / Path(result["file"]).name).write_bytes(data)
+        publish_proof(destination, owner, data)
         check_export_recovery(root, revisions)
         check_exports(root, revisions)
         print(f"{owner} verified interrupted exports before and after publication")
@@ -244,6 +254,149 @@ def interrupt_hold(path, record, key, scope, revision, body, grant, signature, s
         )
 
 
+def sender_fields(owner, public, body):
+    scope = hashlib.sha256(f"native-sender-v1/{owner}".encode()).digest()
+    revision = hashlib.sha256(scope + b"/2").digest()
+    grant = file_grants.Grant(1, 4102444800, public)
+    return scope, revision, grant, hashlib.sha256(body).digest()
+
+
+def publish_proof(destination, owner, body):
+    """The public key travels with the report. Its pin travels through job outputs."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    sender = mldsa.MLDSA65PrivateKey.generate()
+    public = sender.public_key().public_bytes_raw()
+    scope, revision, grant, digest = sender_fields(owner, public, body)
+    signature = sender.sign(grant.revision(scope, revision, digest), file_grants.REVISION)
+    with (destination / f"proof-{owner}.bin").open("xb") as stream:
+        stream.write(public + signature)
+    output = f"{owner.lower()}_pin={file_grants.fingerprint(public).hex()}"
+    print(output)
+    if "GITHUB_OUTPUT" in os.environ:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+            print(output, file=stream)
+
+
+def check_sender(source, owner, body):
+    """Exercise admission without access to the publisher's signing key."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    proof = source / f"proof-{owner}.bin"
+    assert not proof.is_symlink() and proof.is_file()
+    with proof.open("rb") as stream:
+        public, signature = stream.read(1952), stream.read(3310)
+    assert len(signature) == 3309
+    assert file_grants.fingerprint(public).hex() == os.environ[f"{owner.upper()}_PIN"]
+    scope, revision, grant, digest = sender_fields(owner, public, body)
+    issuer = mldsa.MLDSA65PrivateKey.generate()
+    pin = issuer.public_key().public_bytes_raw()
+    key = os.urandom(32)
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as separate:
+        path, record = Path(tmp) / "held.db", Path(separate) / "record.db"
+        with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
+            quarantine.initialize(db, key, scope, pin, witness=witness)
+            decision = issuer.sign(grant.message(scope), file_grants.GRANT)
+            assert quarantine.authorize(db, key, scope, pin, grant, decision, witness=witness)
+
+            def stage(payload):
+                return quarantine.hold(
+                    db,
+                    key,
+                    scope,
+                    revision,
+                    hashlib.sha256(payload).digest(),
+                    payload,
+                    grant=grant,
+                    witness=witness,
+                    signature=signature,
+                    max_bytes=1048576,
+                    byte_budget=1048576,
+                    slots=1,
+                )
+
+            try:
+                stage(body + b" ")
+            except Error as exc:
+                assert str(exc) == file_grants.INVALID
+            else:
+                raise AssertionError("Changed report accepted")
+            assert not db.execute("SELECT count(*) FROM held").fetchone()[0]
+            assert stage(body) is True
+            assert stage(body) is False
+        with (
+            closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db,
+            closing(sqlite3.connect(record.as_uri() + "?mode=ro", uri=True)) as witness,
+        ):
+            quarantine.verify(db, key, scope, revision, digest)
+            assert quarantine.inventory(db, key, scope, witness=witness) == quarantine.Inventory(
+                False, (revision,), ()
+            )
+            assert quarantine.verified_size(db, key, scope, revision, witness=witness) == len(body)
+            print(f"Verified {owner} read-only inventory and byte count")
+            check_local_review(db, witness, key, scope, revision, grant, signature)
+            print(f"Verified {owner} local review, destination change and replay refusal")
+    print(f"Verified {owner} sender proof, changed report refusal, retry and reopen")
+
+
+def check_local_review(db, witness, key, scope, revision, grant, signature):
+    """A fixed local test operator. No path, private material or approval crosses runners."""
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    operator = mldsa.MLDSA65PrivateKey.generate()
+    public = operator.public_key().public_bytes_raw()
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Path(tmp) / "reserved.bin"
+        second = Path(tmp) / "alternate.bin"
+        with first.open("xb", buffering=0) as handle, second.open("xb", buffering=0) as alternate:
+            choice = quarantine.LocalChoice(handle, os.urandom(32), public)
+            changed = quarantine.LocalChoice(alternate, choice.policy, public)
+            exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed)
+        assert first.read_bytes() == b"local edit" and second.read_bytes() == b""
+        print("Verified live file reservation and refusal after a local edit")
+
+
+def exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed):
+    approvals = []
+
+    def sign(request):
+        assert request.destination == choice.destination
+        approvals.append(operator.sign(request.message(), quarantine.EXPORT_REVIEW))
+        return approvals[-1]
+
+    def review(resolve, decide):
+        quarantine.review_export(
+            db,
+            key,
+            scope,
+            revision,
+            witness=witness,
+            grant=grant,
+            signature=signature,
+            resolve=resolve,
+            decide=decide,
+        )
+
+    review(lambda: choice, sign)
+
+    def edit(request):
+        signed = sign(request)
+        choice.reservation.write(b"local edit")
+        return signed
+
+    for resolve, decide in (
+        (lambda: choice, lambda _: approvals[0]),
+        (iter((choice, changed)).__next__, sign),
+        (lambda: choice, edit),
+    ):
+        try:
+            review(resolve, decide)
+        except Error as exc:
+            assert str(exc) in {file_grants.INVALID, quarantine.REVIEW_ERROR}
+        else:
+            raise AssertionError("Local review accepted a replay or a changed destination")
+
+
 def check_quarantine(reports):
     # Public cross-platform fixtures, signed locally with independent synthetic keys.
     from cryptography.hazmat.primitives.asymmetric import mldsa
@@ -276,6 +429,9 @@ def check_quarantine(reports):
             )
         with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(record)) as witness:
             assert db.execute("SELECT count(*) FROM held").fetchone() == (0,)
+            assert quarantine.inventory(db, key, scope, witness=witness) == quarantine.Inventory(
+                False, (), (pins[0][0],)
+            )
             # The independent record reserved the interrupted revision.
             try:
                 quarantine.hold(
@@ -391,6 +547,9 @@ def receive(source, root):
         files = first if revision == 1 else second
         files[publisher] = path.read_bytes()
     assert len(first) == len(PLATFORMS) and first.keys() == second.keys()
+    assert set(owners.values()) == set(PLATFORMS.values())
+    for publisher, body in second.items():
+        check_sender(source, owners[publisher], body)
     check_quarantine([*first.values(), *second.values()])
     expected = {}
     for publisher, data in first.items():

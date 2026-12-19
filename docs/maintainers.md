@@ -105,13 +105,18 @@ key service and recovery on another machine remain untested here.
 
 ## Native team snapshot checks
 
-The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each reports artifact contains only two public JSON reports and expires after one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six files with the same wheel. The required CI check depends on all three readers.
+The Python 3.13 jobs on Linux, macOS and Windows each use the installed wheel to publish two synthetic revisions. Each reports artifact contains two public JSON reports and a binary proof for the second report and expires after one day. The reports are grouped by the wheel artifact ID so a retry uses reports from the same build. Three fresh runners each read all six reports and three proofs with the same wheel. The required CI check depends on all three readers.
 
 Each reader should show one shared task, three contributors and one completion. An interrupted copy must leave revision one readable after reopening. Retrying with duplicate copies must count the task once. A late first revision must raise a warning and keep revision two in the running reader. The check also compares local file contents before and after reading.
 
-To replay a CI run, download the three reports artifacts for the same wheel, extract their six JSON files into one new directory without renaming them, and run the following with that wheel installed.
+[Issue #195](https://github.com/troylar/dailies/issues/195) adds a sender check to the native drill. Each publisher generates an ephemeral signing key and uploads only the public key and signature alongside the reports. The publisher step prints its public fingerprint and supplies it to the readers through job outputs. All readers must reject a changed report, accept the original once, recognize a retry and verify it after reopening.
+
+To replay a CI run, extract the six JSON files and three proof files for the same wheel into one new directory without renaming them. Set the following variables from the matching publisher step logs. A missing or mismatched fingerprint stops verification. Never derive the expected value from the download. Use the same installed wheel as the original job with the `encrypted-team` extra (`cryptography>=51`).
 
 ```sh
+export LINUX_PIN='<linux_pin from the Linux publisher>'
+export MACOS_PIN='<macos_pin from the macOS publisher>'
+export WINDOWS_PIN='<windows_pin from the Windows publisher>'
 python -I tools/installed_exchange.py receive /path/to/reports
 ```
 

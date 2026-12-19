@@ -91,6 +91,9 @@ jobs:
           retention-days: 14
 
   test:
+    outputs:
+      linux_pin: ${{ steps.sender.outputs.linux_pin }}
+      macos_pin: ${{ steps.sender.outputs.macos_pin }}
     needs: package
     strategy:
       fail-fast: false
@@ -173,16 +176,22 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Install the encrypted-team signature provider
+        if: matrix.python == '3.13'
+        run: python -m pip install --only-binary=":all:" "cryptography>=51"
       - name: Publish two synthetic team revisions
+        id: sender
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}
         run: python -I "${{ github.workspace }}/tools/installed_exchange.py" publish reports
-      - name: Pass only the two public test reports to the native readers
+      - name: Pass public reports and sender proof to the native readers
         if: matrix.python == '3.13'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reports-${{ needs.package.outputs.artifact_id }}-${{ runner.os }}
-          path: ${{ runner.temp }}/reports/dailies-*.json
+          path: |
+            ${{ runner.temp }}/reports/dailies-*.json
+            ${{ runner.temp }}/reports/proof-*.bin
           if-no-files-found: error
           overwrite: true
           retention-days: 1
@@ -260,7 +269,21 @@ jobs:
           set -o pipefail
           python -B check_scale.py --budgets tools/scale-budgets.yaml --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Check out the original dev58 folder pilot
+        if: matrix.python == '3.13'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 7b0bae4c2479cfc6e865ed6e2c9c32b550e4f4b4
+          path: .rolling-baseline
+      - name: Require handoffs in both upgrade orders
+        if: matrix.python == '3.13'
+        working-directory: ${{ runner.temp }}
+        run: python -I -B "$GITHUB_WORKSPACE/tools/rolling_handoff.py" "$GITHUB_WORKSPACE/.rolling-baseline"
+
   windows:
+    outputs:
+      windows_pin: ${{ steps.sender.outputs.windows_pin }}
     name: Windows installed CLI
     needs: package
     runs-on: windows-2025
@@ -311,14 +334,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Install the encrypted-team signature provider
+        run: python -m pip install --only-binary=":all:" "cryptography>=51"
       - name: Publish two synthetic team revisions
+        id: sender
         working-directory: ${{ runner.temp }}
         run: python -I "${{ github.workspace }}/tools/installed_exchange.py" publish reports
-      - name: Pass only the two public test reports to the native readers
+      - name: Pass public reports and sender proof to the native readers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reports-${{ needs.package.outputs.artifact_id }}-${{ runner.os }}
-          path: ${{ runner.temp }}/reports/dailies-*.json
+          path: |
+            ${{ runner.temp }}/reports/dailies-*.json
+            ${{ runner.temp }}/reports/proof-*.bin
           if-no-files-found: error
           overwrite: true
           retention-days: 1
@@ -373,6 +401,10 @@ jobs:
       - name: Rebuild three synthetic archives and check retention decisions
         run: python -m tools.native_records read "${{ runner.temp }}/records"
       - name: Verify the same wheel and read all six public snapshots
+        env:
+          LINUX_PIN: ${{ needs.test.outputs.linux_pin }}
+          MACOS_PIN: ${{ needs.test.outputs.macos_pin }}
+          WINDOWS_PIN: ${{ needs.windows.outputs.windows_pin }}
         working-directory: ${{ runner.temp }}/dist
         shell: bash
         run: |
@@ -384,7 +416,7 @@ jobs:
           if f"{digest}  {wheel.name}" not in Path("SHA256SUMS").read_text().splitlines():
               raise SystemExit("Wheel digest mismatch")
           PY
-          python -m pip install ./*.whl
+          python -m pip install ./*.whl "cryptography>=51"
           python -I "$GITHUB_WORKSPACE/tools/installed_exchange.py" receive ../incoming
 
       - name: Fetch the signed recovery fixture

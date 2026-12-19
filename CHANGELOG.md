@@ -4,6 +4,54 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev78 · Preview
+
+**Check the selected file during review** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill refuses an edited or replaced destination. Team file receipt and export stay disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev77 · Preview
+
+**Compare local revisions in a separate process** · 2026-12-17
+
+### File history
+
+Small text comparisons now run in a separate process. Protected files and unavailable previews show metadata only.
+
+`dailies attach --help`
+
+[Review revisions](docs/web.md#file-history) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev76 · Preview
+
+**Check a file decision before export** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill checks local approval for one revision and destination. A changed choice or reused approval stops the check. Team file export stays disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev75 · Preview
+
+**Find missing file revisions after a restore** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill identifies missing revisions and checks one file’s size without exposing its contents. Team file receipt stays disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](docs/pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
 ## 0.5.1.dev74 · Preview
 
 **Keep milestone drafts through routine updates** · 2026-12-17

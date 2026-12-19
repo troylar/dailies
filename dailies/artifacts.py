@@ -1,14 +1,15 @@
 """Local evidence kept out of the event stream and shared reports."""
 
-import difflib
 import hashlib
 import json
 import os
 import stat
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 
-from . import file_limits, privacy
+from . import file_limits, privacy, text_preview
 from .rollouts import private_file
 from .tracker import Error, require
 
@@ -122,6 +123,35 @@ def verified(db, key, uid):
     return row[1]
 
 
+def text_diff(left: str, right: str, before: bytes, after: bytes) -> str | None:
+    """Run only the installed worker. Failure leaves the caller with metadata only."""
+    if max(len(before), len(after)) > text_preview.LIMIT:
+        return None
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", text_preview.__file__],
+            cwd=sys.base_prefix,
+            env={k: os.environ[k] for k in ("SystemRoot",) if k in os.environ},
+            close_fds=True,
+            input=len(before).to_bytes(2, "big") + before + after,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        if result.returncode or len(result.stdout) > 65536:
+            return None
+        output = result.stdout.decode("utf-8")
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
+        return None
+    if output == "=same":
+        return ""
+    if output == "=endings":
+        return "Line endings differ."
+    if not output.startswith("@@ ") or not output.replace("\n", "").replace("\t", "").isprintable():
+        return None
+    return f"--- {left}\n+++ {right}\n{output}"
+
+
 def compare(db, key, pair, as_json, *, metadata_only):
     items = {i["id"]: i for i in listing(db, key)}
     left, right = pair
@@ -130,18 +160,8 @@ def compare(db, key, pair, as_json, *, metadata_only):
         "Choose two revisions of one file.",
     )
     result = dict(before=items[left], after=items[right], diff=None)
-    if not metadata_only and max(items[i]["bytes"] for i in pair) <= 16384:
-        a, b = [verified(db, key, i).decode("utf8", errors="surrogateescape") for i in pair]
-        if all(
-            len(t.splitlines()) <= 300
-            and t.replace("\n", "").replace("\r", "").replace("\t", "").isprintable()
-            for t in (a, b)
-        ):
-            result["diff"] = "\n".join(
-                difflib.unified_diff(a.splitlines(), b.splitlines(), left, right, lineterm="")
-            )
-            if not result["diff"] and a != b:
-                result["diff"] = "Line endings differ."
+    if not metadata_only and max(items[i]["bytes"] for i in pair) <= text_preview.LIMIT:
+        result["diff"] = text_diff(left, right, verified(db, key, left), verified(db, key, right))
     if as_json:
         print(json.dumps(result))
     else:
