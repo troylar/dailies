@@ -721,6 +721,14 @@ class GuardTests(Base):
 
         self.assertEqual(self.check(self.checkpoint(tweak=screens)), ("checkpoint", []))
 
+    def test_an_unreadable_inventory_registers_nothing(self):
+        for text in (b"{", b"\xff", b"[1]", b"7"):
+            with self.subTest(text=text):
+                self.repo.git("checkout", "-q", "-B", "bad", self.base)
+                self.repo.write("tools/screens.json", text.decode("latin-1"))
+                head = self.repo.commit("Bad inventory (Refs #9001)")
+                self.assertEqual(checkpoint.inventory(self.root, head), frozenset())
+
     def test_a_feature_may_change_a_handbook_png(self):
         head = self.branch(
             "png", {"docs/images/handoff-preview.png": "new", "changes/9001.toml": fragment(9001)}

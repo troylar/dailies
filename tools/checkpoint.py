@@ -895,9 +895,10 @@ def inventory(root, *revs):
     names = set()
     for rev in revs:
         try:
-            names.update(json.loads((blob(root, rev, "tools/screens.json") or b"{}").decode("utf-8")))
+            listed = json.loads((blob(root, rev, "tools/screens.json") or b"{}").decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             continue
+        names.update(listed if isinstance(listed, dict) else ())
     return frozenset(names)
 
 
