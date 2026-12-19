@@ -76,8 +76,9 @@ FILES = {
     "docs/features.md": "# Guide\n\n**Guide build · 0.1.0.dev1 (preview)** Keep.\n",
     "docs/web.md": "# Web\n\n## It\n\n## Alpha\n\n## Other\n\n## New\n\nProse.\n",
     "docs/images/web.png": "png",
+    "docs/images/handoff-preview.png": "handbook png",
     "docs/images/banner.svg": "<svg/>\n",
-    "tools/screens.json": "{}\n",
+    "tools/screens.json": '{"web": {}, "empty": {}, "new": {}}\n',
     "CHANGELOG.md": "old\n",
     "docs/changelog.md": "old\n",
     "docs/commands.md": "old\n",
@@ -341,7 +342,9 @@ class FormatTests(unittest.TestCase):
         reserved, rest = checkpoint.split("pyproject.toml", FILES["pyproject.toml"].encode())
         self.assertEqual(reserved, b'version = "0.1.0.dev1"\n')
         self.assertNotIn(b"version =", rest)
-        self.assertEqual(checkpoint.split("docs/images/a.png", b"x"), (b"x", b""))
+        self.assertEqual(checkpoint.split("docs/images/a.png", b"x", frozenset({"a"})), (b"x", b""))
+        self.assertEqual(checkpoint.split("docs/images/a.png", b"x"), (b"", b"x"))
+        self.assertEqual(checkpoint.split("docs/images/sub/a.png", b"x", frozenset({"sub/a"})), (b"", b"x"))
         self.assertEqual(checkpoint.split("docs/web.md", b"x"), (b"", b"x"))
         self.assertEqual(checkpoint.split("CHANGELOG.md", b"x"), (b"x", b""))
 
@@ -576,7 +579,7 @@ class GuardTests(Base):
             "tools/updates.py": UPDATES.replace("Read alpha", "Read more"),
             "docs/features.md": FILES["docs/features.md"].replace("dev1", "dev2"),
             "docs/images/web.png": "other",
-            "tools/screens.json": "{ }\n",
+            "tools/screens.json": '{ "web": {}, "empty": {}, "new": {} }\n',
             "CHANGELOG.md": "new\n",
             "docs/changelog.md": "new\n",
             "docs/commands.md": "new\n",
@@ -585,7 +588,14 @@ class GuardTests(Base):
         self.assertEqual(
             set(edits),
             set(FILES)
-            - {"dailies/code.py", "docs/web.md", "opencode.ts", "mkdocs.yml", "docs/images/banner.svg"},
+            - {
+                "dailies/code.py",
+                "docs/web.md",
+                "opencode.ts",
+                "mkdocs.yml",
+                "docs/images/banner.svg",
+                "docs/images/handoff-preview.png",
+            },
         )
         for index, (path, text) in enumerate(edits.items()):
             head = self.branch(f"b{index}", {path: text, "changes/9001.toml": fragment(9001)})
@@ -690,11 +700,67 @@ class GuardTests(Base):
 
     def test_a_reproducible_checkpoint_passes(self):
         def screens():
-            self.repo.write("tools/screens.json", '{"a": 1}\n')
+            self.repo.write("tools/screens.json", '{"web": {}, "empty": {}, "new": {}, "a": {}}\n')
             self.repo.write("docs/images/web.png", "new image")
 
         head = self.checkpoint(tweak=screens)
         self.assertEqual(self.check(head), ("checkpoint", []))
+
+    def test_a_checkpoint_cannot_change_a_png_the_generator_never_writes(self):
+        for path in ("docs/images/handoff-preview.png", "docs/images/unrelated.png"):
+            with self.subTest(path=path):
+                head = self.checkpoint(name=path[12:-4], tweak=lambda path=path: self.repo.write(path, ""))
+                kind, violations = self.check(head)
+                self.assertEqual(kind, "checkpoint")
+                self.assertTrue(any(v.startswith(path) for v in violations), violations)
+
+    def test_a_checkpoint_may_add_a_newly_registered_capture(self):
+        def screens():
+            self.repo.write("tools/screens.json", '{"web": {}, "empty": {}, "new": {}, "fresh": {}}\n')
+            self.repo.write("docs/images/fresh.png", "image")
+
+        self.assertEqual(self.check(self.checkpoint(tweak=screens)), ("checkpoint", []))
+
+    def test_a_feature_may_change_a_handbook_png(self):
+        head = self.branch(
+            "png", {"docs/images/handoff-preview.png": "new", "changes/9001.toml": fragment(9001)}
+        )
+        self.assertEqual(self.check(head), ("feature", []))
+
+    def test_a_merge_group_allows_distinct_fragments_and_rejects_a_shared_label(self):
+        self.repo.git("checkout", "-q", "-b", "group", self.base)
+        self.repo.write("changes/6.toml", fragment(6, label="Beta", link=ALPHA).replace("Beta6", "Beta"))
+        self.repo.write("changes/7.toml", fragment(7, label="Gamma", link=ALPHA).replace("Gamma7", "Gamma"))
+        head = self.repo.commit("Two features (Refs #6, Refs #7)")
+        self.assertEqual(
+            checkpoint.check_pr(self.root, self.base, head, run=stub, group=True), ("feature", [])
+        )
+        kind, violations = checkpoint.check_pr(self.root, self.base, head, run=stub)
+        self.assertIn("one fragment per pull request", "\n".join(violations))
+        self.repo.write("changes/7.toml", fragment(7, label="Beta", link=ALPHA).replace("Beta7", "Beta"))
+        head = self.repo.commit("Same label (Refs #7)")
+        kind, violations = checkpoint.check_pr(self.root, self.base, head, run=stub, group=True)
+        self.assertIn("used by 6.toml, 7.toml", "\n".join(violations))
+
+    def test_a_merge_group_checkpoint_must_replay_from_the_updated_target(self):
+        head = self.checkpoint()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/6.toml", fragment(6))
+        self.repo.commit("Feature lands first (Refs #6)")
+        target = self.repo.sha()
+        kind, violations = checkpoint.check_pr(self.root, target, head, run=stub, group=True)
+        self.assertEqual(kind, "checkpoint")
+        self.assertIn("target moved", "\n".join(violations))
+
+    def test_the_group_flag_reaches_the_command_line(self):
+        self.repo.git("checkout", "-q", "-b", "cli", self.base)
+        self.repo.write("changes/6.toml", fragment(6, label="Beta", link=ALPHA).replace("Beta6", "Beta"))
+        self.repo.write("changes/7.toml", fragment(7, label="Gamma", link=ALPHA).replace("Gamma7", "Gamma"))
+        head = self.repo.commit("Two features (Refs #6, Refs #7)")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(["check-pr", "--group", "--base", self.base, "--head", head])
+        self.assertEqual(code, 0, err.getvalue())
 
     def test_a_checkpoint_must_match_what_apply_writes(self):
         head = self.checkpoint(tweak=lambda: self.repo.write("CHANGELOG.md", "tampered\n"))
@@ -1961,6 +2027,11 @@ class ReviewRoundEightTests(Base):
         message = checkpoint.stopped("boom", [path], [held])
         self.assertIn("cp .checkpoint-x/9001.toml changes/9001.toml", message)
         self.assertNotIn("Not put back", message)
+
+    def test_the_merge_group_validates_the_combined_fragments(self):
+        text = (ROOT / ".github/workflows/tests.yml").read_text()
+        self.assertIn("github.event.merge_group.base_sha", text)
+        self.assertIn("check-pr --group --base", text)
 
     def test_workflow_unittest_selectors_name_existing_tests(self):
         text = (ROOT / ".github/workflows/tests.yml").read_text()

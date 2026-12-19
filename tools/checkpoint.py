@@ -131,14 +131,22 @@ WHOLE = {
 }
 
 
-def whole(path):
-    """True for a file only a checkpoint may touch at all: its presence, bytes and mode."""
-    return path in WHOLE or (path.startswith("docs/images/") and path.endswith(".png"))
+def whole(path, captures=frozenset()):
+    """True for a file only a checkpoint may touch at all: its presence, bytes and mode.
+
+    Only PNGs named in the screenshot inventory (`captures`) are generated. Other images are ordinary assets.
+    """
+    if path in WHOLE:
+        return True
+    name = path[len("docs/images/") : -len(".png")]
+    return (
+        path.startswith("docs/images/") and path.endswith(".png") and "/" not in name and name in captures
+    )
 
 
-def split(path, data):
+def split(path, data, captures=frozenset()):
     """Return the part of a file that only a checkpoint may change and the part that anyone may."""
-    if whole(path):
+    if whole(path, captures):
         return data, b""
     if path in PARTS:
         reserved, rest = PARTS[path](data.decode("utf-8"))
@@ -878,8 +886,19 @@ def mode(root, rev, path):
     return listing.split(" ", 1)[0] or None
 
 
-def generated(path):
-    return whole(path) or path in PARTS
+def generated(path, captures=frozenset()):
+    return whole(path, captures) or path in PARTS
+
+
+def inventory(root, *revs):
+    """Names of the screenshots registered in tools/screens.json at any of the revisions."""
+    names = set()
+    for rev in revs:
+        try:
+            names.update(json.loads((blob(root, rev, "tools/screens.json") or b"{}").decode("utf-8")))
+        except (ValueError, UnicodeDecodeError):
+            continue
+    return frozenset(names)
 
 
 def blob(root, rev, path):
@@ -887,8 +906,11 @@ def blob(root, rev, path):
     return None if done.returncode else done.stdout
 
 
-def check_pr(root, base, head, *, run=None):
-    """Return (kind, violations) for a pull request from base to head."""
+def check_pr(root, base, head, *, run=None, group=False):
+    """Return (kind, violations) for a pull request from base to head.
+
+    A merge group holds several pull requests, so group=True allows more than one added fragment and
+    checks every pending fragment against the others."""
     for rev in (base, head):
         if not re.fullmatch(r"[0-9a-f]{40}", rev):
             raise Usage("Expected full git SHAs for --base and --head")
@@ -897,19 +919,20 @@ def check_pr(root, base, head, *, run=None):
     parts = raw.split("\0")[:-1]
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
     touched, outside, violations, undecodable = [], [], [], []
+    captures = inventory(root, merge_base, head)
     for path in changed:
         if path.startswith("changes/") and "/" not in path[8:]:
             continue
         old, new = blob(root, merge_base, path), blob(root, head, path)
         try:
-            before, after = split(path, old or b""), split(path, new or b"")
+            before, after = split(path, old or b"", captures), split(path, new or b"", captures)
         except UnicodeDecodeError:
             undecodable.append(path)
             continue
-        if before[0] != after[0] or (whole(path) and old != new):
+        if before[0] != after[0] or (whole(path, captures) and old != new):
             touched.append(path)
         elif (
-            generated(path)
+            generated(path, captures)
             and None not in (old, new)
             and mode(root, merge_base, path) != mode(root, head, path)
         ):
@@ -928,7 +951,9 @@ def check_pr(root, base, head, *, run=None):
                 f"the target moved to {base} after this checkpoint started."
                 " Run the checkpoint again from the current target so it releases every pending fragment"
             ]
-        return "checkpoint", _checkpoint(root, merge_base, head, touched, outside, changed, names, run)
+        return "checkpoint", _checkpoint(
+            root, merge_base, head, touched, outside, changed, names, run, captures
+        )
     merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
     if merged.returncode > 1:
         raise Usage(f"git merge-tree failed. {merged.stderr.decode('utf-8', 'replace').strip()}")
@@ -955,7 +980,7 @@ def check_pr(root, base, head, *, run=None):
     elsewhere = [p for p in changed if not (p.startswith("changes/") and "/" not in p[8:])]
     if not added and (not repairs or elsewhere):
         violations.append("add a fragment under changes/ (see changes/README.md)")
-    if len(added) > 1:
+    if len(added) > 1 and not group:
         extra = ", ".join(f"changes/{n}" for n in sorted(added))
         violations.append(
             f"add one fragment per pull request, found {extra}. One fragment can hold several changes and issues"
@@ -966,7 +991,7 @@ def check_pr(root, base, head, *, run=None):
     violations.extend(problems)
     for fragment in found:
         violations.extend(link_entries(updates, fragment["name"], fragment["changes"], page)[1])
-    own = [f for f in found if f["name"] in added] if added else found
+    own = [f for f in found if f["name"] in added] if added and not group else found
     absent = sorted(cited(root, f"{merge_base}..{head}") - set().union(*(f["covers"] for f in own)))
     if absent and not problems:
         numbers = ", ".join(f"#{n}" for n in absent)
@@ -1010,14 +1035,16 @@ def invalid_names(source, updates, page):
     return names
 
 
-def _checkpoint(root, base, head, touched, outside, changed, names, run):
+def _checkpoint(root, base, head, touched, outside, changed, names, run, captures):
     violations = []
     for path in sorted(outside):
         violations.append(
             f"{path}: a checkpoint changes only generated content, but this also changes other content"
         )
     for path in sorted(changed):
-        if not generated(path) and not (path.startswith("changes/") and names.get(path[8:]) == "D"):
+        if not generated(path, captures) and not (
+            path.startswith("changes/") and names.get(path[8:]) == "D"
+        ):
             violations.append(f"{path}: a checkpoint pull request cannot change this file")
     for path in sorted(touched):
         if None not in (blob(root, base, path), blob(root, head, path)) and mode(root, base, path) != mode(
@@ -1067,6 +1094,11 @@ def main(argv=None):
     check.add_argument("--base", required=True)
     check.add_argument("--head", required=True)
     check.add_argument("--json", action="store_true", help="print a result object on stdout")
+    check.add_argument(
+        "--group",
+        action="store_true",
+        help="check a merge group: several pull requests, each with its own fragment",
+    )
     for name, text in (
         ("preview", "show the next release without writing"),
         ("apply", "write the next release"),
@@ -1083,7 +1115,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "check-pr":
-            kind, violations = check_pr(".", args.base, args.head)
+            kind, violations = check_pr(".", args.base, args.head, group=args.group)
             if args.json:
                 result = {
                     "result": "fail" if violations else "pass",

@@ -11,6 +11,8 @@ A version tag identifies a single commit. The Release workflow builds the distri
 | Manual CI run | Verify the selected revision without publishing |
 | New annotated `vX.Y.Z` tag on a commit reachable from main | Run CI, wait for the `pypi` reviewer and publish the approved files |
 
+In a merge queue, CI also checks that the queued pull requests' fragments are valid together (for example, that no two use the same release label) and that a queued checkpoint still replays from the current target.
+
 CI checks issue references, workflow syntax, formatting and the release version. It builds a source archive and then builds the wheel from that archive. For both distributions, the verifier checks the package name, version and Python requirement, rejects missing, duplicate or unexpected files, and compares every file under `dailies/` byte for byte with the checkout. A separate smoke test runs the installed CLI.
 
 Linux jobs install that same wheel on Python 3.11 through 3.15. macOS runs Python 3.13. The Linux 3.13 job enforces 100% package line and branch coverage and checks the handbook, examples, CLI and 100,000-task fixture. The [scale report](maintainers.md#read-the-scale-report) shows timing and peak process memory in the Actions summary. Only configured performance limits block the run.
