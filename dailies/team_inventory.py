@@ -18,6 +18,7 @@ MAX_FILES = 1024
 SCHEMA = "dailies.team-grant-inventory.v1"
 UNREADABLE = "Publisher workspace could not be read. Check its permissions and try again."
 ACTIVE = "Publisher workspace has an active write. Try again after it finishes."
+OUTSIDE = "The temporary folder is inside the publisher workspace folder. Choose a temporary folder outside it and try again."
 
 
 def _candidate(name, index):
@@ -29,6 +30,23 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
+def _scratch_outside(folder):
+    """Return the temporary folder, refusing when it is the publisher folder or inside it.
+
+    Comparing device and inode covers symlinks, `..` and case-insensitive file systems.
+    A missing publisher folder cannot overlap; the later checks report it.
+    """
+    scratch = Path(tempfile.gettempdir())
+    try:
+        target = os.stat(folder)
+    except FileNotFoundError:
+        return scratch
+    resolved = scratch.resolve()
+    for candidate in (resolved, *resolved.parents):
+        require(not os.path.samestat(os.stat(candidate), target), OUTSIDE)
+    return scratch
+
+
 @contextmanager
 def _snapshot(path):
     """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
@@ -36,7 +54,8 @@ def _snapshot(path):
     require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
     # A rollback journal means a writer may have spilled uncommitted pages into the main file.
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
-    with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
+    scratch = _scratch_outside(source.parent)
+    with tempfile.TemporaryDirectory(prefix="dailies-inventory-", dir=scratch) as private:
         copy = Path(private) / "snapshot.db"
         try:
             for _ in range(3):

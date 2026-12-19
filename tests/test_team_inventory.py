@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -426,3 +427,130 @@ class Snapshot(unittest.TestCase):
                 out, message = self.entrypoint()
             self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
             self.assert_path_free(out, message)
+
+
+class TempPlacement(unittest.TestCase):
+    """The scratch snapshot must never be made in or below the publisher folder."""
+
+    entrypoint = Snapshot.entrypoint
+    assert_path_free = Snapshot.assert_path_free
+
+    def setUp(self):
+        t = self.t = test_team_outbox.Outbox()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+        t.send()
+        t.conn.close()
+        self.scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+
+    def state(self, folder):
+        entries = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.rglob("*"))
+        return entries, folder.stat().st_mtime_ns
+
+    def run_in(self, temp, **env):
+        before = self.state(self.t.root)
+        with (
+            patch.object(tempfile, "tempdir", None if env else str(temp)),
+            patch.dict("os.environ", env),
+            patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copy,
+        ):
+            out, message = self.entrypoint()
+        return out, message, copy, before
+
+    def assert_refused(self, temp, **env):
+        out, message, copy, before = self.run_in(temp, **env)
+        self.assertEqual(message, f"dailies: {team_inventory.OUTSIDE}")
+        self.assert_path_free(out, message, str(temp))
+        copy.assert_not_called()
+        # Python probes a TMPDIR it discovers by writing and removing a file, which touches the folder's mtime.
+        self.assertEqual(
+            self.state(self.t.root)[0] if env else self.state(self.t.root), before[0] if env else before
+        )
+        self.assertFalse(list(self.t.root.rglob("dailies-inventory-*")))
+
+    def test_temp_folder_is_the_publisher_folder(self):
+        self.assert_refused(self.t.root)
+
+    def test_temp_folder_in_text_mode_is_refused_the_same_way(self):
+        args = [
+            "team-grant",
+            "inventory",
+            "--recipient-id",
+            self.t.local["recipient"],
+            "--grant",
+            str(self.t.grant),
+        ]
+        with patch.object(tempfile, "tempdir", str(self.t.root)), redirect_stdout(io.StringIO()) as out:
+            with self.assertRaisesRegex(Error, "temporary folder is inside"):
+                cli.main(args)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_temp_folder_below_the_publisher_folder(self):
+        deeper = self.t.root / "sub" / "deeper"
+        deeper.mkdir(parents=True)
+        self.assert_refused(deeper)
+
+    def test_temp_folder_that_is_a_symlink_to_the_publisher_folder(self):
+        link = self.scratch / "link"
+        try:
+            link.symlink_to(self.t.root, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unsupported")
+        self.assert_refused(link)
+
+    def test_temp_folder_spelled_with_dot_dot(self):
+        (self.t.root / "sub").mkdir()
+        self.assert_refused(self.t.root / "sub" / "..")
+
+    def test_temp_folder_with_different_letter_case(self):
+        swapped = self.t.root.parent / self.t.root.name.swapcase()
+        if not swapped.exists():
+            self.skipTest("case-sensitive file system")
+        self.assert_refused(swapped)
+
+    def test_temp_environment_variable_is_honoured(self):
+        self.assert_refused(self.t.root, TMPDIR=str(self.t.root))
+
+    def test_temp_folder_outside_gives_the_normal_result_and_leaves_no_residue(self):
+        baseline, _ = self.entrypoint()
+        seen = []
+        real = tempfile.TemporaryDirectory
+
+        def spy(**options):
+            seen.append(options["dir"])
+            return real(**options)
+
+        outputs = []
+        for _ in range(2):
+            with patch.object(tempfile, "tempdir", str(self.scratch)):
+                with patch.object(team_inventory.tempfile, "TemporaryDirectory", spy):
+                    outputs.append(self.entrypoint())
+            self.assertFalse(list(self.scratch.iterdir()))
+        self.assertEqual(outputs, [(baseline, "0")] * 2)
+        self.assertEqual(seen, [self.scratch] * 2)
+        self.assertFalse(list(self.t.root.rglob("dailies-inventory-*")))
+
+    def test_publisher_folder_inside_the_temp_folder_is_allowed(self):
+        out, message, _, _ = self.run_in(self.t.root.parent)
+        self.assertEqual(message, "0")
+        self.assertIn("dailies.team-grant-inventory.v1", out)
+
+    def test_missing_publisher_folder_keeps_its_own_refusal(self):
+        with patch.dict("os.environ", DAILIES_DB=str(self.scratch / "gone" / "publisher.db")):
+            out, message = self.entrypoint()
+        self.assertEqual(message, "dailies: Select an existing publishing workspace.")
+        self.assert_path_free(out, message)
+
+    def test_unreadable_temp_ancestor_is_a_path_free_refusal(self):
+        real = os.stat
+
+        def deny(path, *args, **options):
+            if str(path) == str(self.scratch.resolve().parent):
+                raise PermissionError(13, "Denied", "/private/sentinel")
+            return real(path, *args, **options)
+
+        with patch.object(tempfile, "tempdir", str(self.scratch)), patch.object(os, "stat", deny):
+            out, message = self.entrypoint()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
