@@ -512,6 +512,10 @@ class ApplyTests(Base):
         old.write("dailies/code.py", "x = 4\n")
         old.commit("After (Refs #5)")
         self.assertEqual(checkpoint.missing_issues(old.root, set()), [5])
+        bare = Repo(tempfile.mkdtemp(dir=tmp.name))
+        bare.write("dailies/code.py", "x = 1\n")
+        bare.commit("No version yet (Refs #6)")
+        self.assertEqual(checkpoint.missing_issues(bare.root, set()), [6])
 
     def test_generators_failures_are_reported(self):
         with (
