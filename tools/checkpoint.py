@@ -711,7 +711,6 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
     with exclusive(root):
         info, files, found = plan(root, date=date, version=version, title=title, refs=refs, history=history)
         consumed = [root / "changes" / fragment["name"] for fragment in found]
-        saved = {}
         try:
             for path, text in files.items():
                 (root / path).write_bytes(text.encode("utf-8"))
@@ -725,26 +724,28 @@ def apply(root, *, date, version=None, title=None, refs=True, run=None, history=
                     f"{names} changed while the checkpoint ran, so this release does not match it."
                     " No fragment was deleted"
                 )
-            saved = {fragment["name"]: fragment["raw"] for fragment in found}
             consume(root, found)
         except OSError as exc:
-            raise Usage(stopped(exc, saved, consumed)) from None
+            raise Usage(stopped(exc, consumed)) from None
         except Violation as exc:
-            raise Violation(stopped(exc, saved, consumed)) from None
+            raise Violation(stopped(exc, consumed)) from None
     return info, [*files, *REFERENCE_OUTPUTS]
 
 
 def consume(root, found):
-    """Move each fragment aside atomically, then delete the copies only if they are the planned bytes.
+    """Move each fragment aside atomically and keep the moved files until the integrator deletes them.
 
     An editor save after the last scan either lands in the moved file, which then differs from the plan,
     or recreates the original path. Either way every fragment is put back and the edit is preserved.
+    A writer that still holds a moved file open can save into it at any time, so a successful run never
+    deletes the moved files. They stay in a `.checkpoint-*` folder that ignores itself in Git.
     """
     folder = Path(root) / "changes"
     planned = {fragment["name"]: fragment["raw"] for fragment in found}
     recovery = Path(tempfile.mkdtemp(prefix=".checkpoint-", dir=root))
     moved = []
     try:
+        (recovery / ".gitignore").write_text("*\n")
         for name in planned:
             os.replace(folder / name, recovery / name)
             moved.append(name)
@@ -753,58 +754,70 @@ def consume(root, found):
     except OSError as exc:
         kept = restore(folder, recovery, moved)
         if kept:
-            raise OSError(
-                f"{exc}. A newer save of {', '.join(f'changes/{n}' for n in kept)} was left in place."
-                f" The earlier version is kept in {recovery.name}/"
-            ) from exc
+            raise OSError(f"{exc}. {kept_text(recovery, kept)}") from exc
         raise
     if not edited and not recreated:
-        shutil.rmtree(recovery)
         return
     kept = restore(folder, recovery, moved)
-    where = f" Both versions are kept in {recovery.name}/ ({', '.join(kept)})." if kept else ""
     names = ", ".join(f"changes/{n}" for n in sorted({*edited, *recreated}))
+    where = f" {kept_text(recovery, kept)}" if kept else ""
     raise Violation(
         f"{names} changed while the fragments were being consumed, so this release does not match it."
         f" No fragment was deleted.{where}"
     )
 
 
+def kept_text(recovery, kept):
+    """Say where the saved copy of each fragment that could not be put back is."""
+    return (
+        f"The latest saved copy of {', '.join(f'changes/{n}' for n in kept)} is in {recovery.name}/."
+        " Copy any that is missing from changes/ back before running again"
+    )
+
+
 def put_back(source, target):
-    """Create target from source without ever replacing an existing file. Return False if target exists."""
+    """Link target to source without ever replacing a file. Return False and keep source when that fails."""
     try:
         os.link(source, target)
-    except FileExistsError:
-        return False
     except OSError:
-        try:
-            with open(target, "xb") as handle:
-                handle.write(Path(source).read_bytes())
-        except FileExistsError:
-            return False
-    Path(source).unlink()
+        return False
+    with contextlib.suppress(OSError):
+        Path(source).unlink()
     return True
 
 
 def restore(folder, recovery, moved):
-    """Move fragments back to changes/ unless that path was recreated. Return the names left in recovery."""
+    """Move fragments back to changes/ unless that path was recreated or cannot be linked.
+
+    Return the names whose only or newest copy stays in recovery. A copy is never written in place, so a
+    failed restore cannot leave a truncated fragment.
+    """
     kept = [name for name in moved if not put_back(recovery / name, folder / name)]
     if not kept:
-        recovery.rmdir()
+        shutil.rmtree(recovery, ignore_errors=True)
     return kept
 
 
-def stopped(exc, saved, consumed):
-    """Put back any fragment already deleted and explain how to return to the base, keeping every fragment."""
+def stopped(exc, consumed):
+    """Explain how to return to the base, keeping every fragment and the folder that holds any moved copy."""
+    folders = sorted(consumed[0].parent.parent.glob(".checkpoint-*")) if consumed else []
+    saved, lost = [], []
     for path in consumed:
-        if path.name in saved:
-            with contextlib.suppress(OSError):
-                with open(path, "xb") as handle:
-                    handle.write(saved[path.name])
-    lost = [f"changes/{path.name}" for path in consumed if not path.exists()]
+        if path.exists():
+            continue
+        copy = next((d / path.name for d in folders if (d / path.name).is_file()), None)
+        if copy:
+            saved.append(f"cp {copy.parent.name}/{path.name} changes/{path.name}")
+        else:
+            lost.append(f"changes/{path.name}")
     state = "Every pending fragment is still present"
-    if lost:
-        state = f"Not put back: {', '.join(lost)}. Restore with git checkout -- {' '.join(lost)}"
+    if saved or lost:
+        parts = []
+        if saved:
+            parts.append(f"Saved aside, not in changes/: copy each back with {' && '.join(saved)}")
+        if lost:
+            parts.append(f"Not put back: {', '.join(lost)}. Restore with git checkout -- {' '.join(lost)}")
+        state = ". ".join(parts)
     return (
         f"The checkpoint stopped part way: {exc}. {state}."
         " Run git checkout -- . ':(exclude)changes/' && git clean -fd docs/images/ to discard the"
@@ -900,12 +913,13 @@ def check_pr(root, base, head, *, run=None):
     violations.extend(problems)
     for fragment in found:
         violations.extend(link_entries(updates, fragment["name"], fragment["changes"], page)[1])
-    absent = sorted(cited(root, f"{merge_base}..{head}") - set().union(*(f["covers"] for f in found)))
+    own = [f for f in found if f["name"] in added] if added else found
+    absent = sorted(cited(root, f"{merge_base}..{head}") - set().union(*(f["covers"] for f in own)))
     if absent and not problems:
         numbers = ", ".join(f"#{n}" for n in absent)
         violations.append(
             f"Commits in this pull request cite {numbers} but no fragment covers them."
-            " Add each issue to the fragment as a change, a fixes entry or an internal issue"
+            " Add each issue to this pull request's fragment as a change, a fixes entry or an internal issue"
         )
     return "feature", violations
 
@@ -1038,6 +1052,12 @@ def main(argv=None):
         screens = None if args.no_screens else capture
         info, written = apply(".", date=date, version=args.version, title=args.title, screens=screens)
         print(f"Wrote {info['version']} ({info['status']}) from the pending fragments")
+        for held in sorted(Path(".").glob(".checkpoint-*")):
+            print(
+                f"Kept the consumed fragments in {held.name}/. Review the checkpoint, then delete it with"
+                f" rm -r {held.name} once nobody can still save a fragment.",
+                file=sys.stderr,
+            )
         if args.no_screens:
             print("Next: python -m tools.screens --refresh, then review the images and commit.")
         else:

@@ -796,13 +796,32 @@ class ReviewFindingTests(Base):
 
     def test_fixes_count_toward_release_coverage(self):
         self.uncovered_base(fragment(9001, extra="fixes = [9002]\n"))
-        feature = self.branch("two", {"changes/9003.toml": internal(9003)})
+        feature = self.branch("two", {"changes/9003.toml": internal(9003)}, message="Work (Refs #9003)")
         self.assertEqual(self.check(feature), ("feature", []))
         self.repo.git("checkout", "-q", "main")
         head = self.make_checkpoint()
         self.assertEqual(self.check(head), ("checkpoint", []))
         self.repo.git("checkout", "-q", "main")
         checkpoint.apply(self.root, date="2026-12-18", run=stub)
+
+    def test_a_feature_fragment_must_cover_the_issues_its_own_commits_cite(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Earlier (Refs #9001)")
+        self.base = self.repo.sha()
+        other = self.branch("other", {"changes/9002.toml": fragment(9002)})
+        kind, violations = self.check(other)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("cite #9001 but no fragment covers them", violations[0])
+        self.repo.git("checkout", "-q", "main")
+        for covered in (
+            fragment(9002, extra="fixes = [9001]\n"),
+            internal(9002).replace("[9002]", "[9001, 9002]"),
+        ):
+            with self.subTest(covered[:40]):
+                head = self.branch(f"ok{len(covered)}", {"changes/9002.toml": covered})
+                self.assertEqual(self.check(head), ("feature", []))
+                self.repo.git("checkout", "-q", "main")
 
     def test_a_reused_label_with_another_link_fails_feature_ci(self):
         clash = fragment(9001, label="Alph", link='["Other", "web.md#other"]').replace("Alph9001", "Alpha")
@@ -1304,7 +1323,7 @@ class ReviewRoundFiveTests(Base):
 
     def test_a_fragment_that_cannot_be_put_back_is_named(self):
         gone = self.root / "missing" / "9001.toml"
-        message = checkpoint.stopped(OSError("disk full"), {"9001.toml": b"x"}, [gone])
+        message = checkpoint.stopped(OSError("disk full"), [gone])
         self.assertIn(
             "stopped part way: disk full. Not put back: changes/9001.toml."
             " Restore with git checkout -- changes/9001.toml.",
@@ -1857,37 +1876,88 @@ class ReviewRoundEightTests(Base):
         self.assertEqual((held[0] / "9001.toml").read_text(), fragment(9001))
         self.assertEqual(self.read("changes/9002.toml"), fragment(9002))
 
-    def test_recovery_without_hard_links_never_overwrites_a_save(self):
+    def test_recovery_without_hard_links_keeps_the_saved_copy_and_never_writes_in_place(self):
         edited = fragment(9001).replace("Text 9001.", "Edited 9001.")
 
         def unsupported(src, dst):
             raise OSError(errno.ENOTSUP, "Operation not supported")
 
-        code, out, err = self.failed_second_move(unsupported)
-        self.assertEqual((code, out), (2, ""))
-        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
-        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
-
         def racing(src, dst):
             Path(dst).write_text(edited)
             raise OSError(errno.ENOTSUP, "Operation not supported")
 
-        self.repo.git("checkout", "--", ".", ":(exclude)changes/")
-        code, out, err = self.failed_second_move(racing)
-        self.assertEqual((code, out), (2, ""))
-        self.assertEqual(self.read("changes/9001.toml"), edited)
-        held = sorted(self.root.glob(".checkpoint-*"))
-        self.assertEqual((held[0] / "9001.toml").read_text(), fragment(9001))
+        for case, link, present in (("absent", unsupported, None), ("saved", racing, edited)):
+            with self.subTest(case):
+                code, out, err = self.failed_second_move(link)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("Permission denied", err)
+                held = sorted(self.root.glob(".checkpoint-*"))
+                self.assertEqual(len(held), 1)
+                self.assertIn(held[0].name, err)
+                self.assertEqual((held[0] / "9001.toml").read_text(), fragment(9001))
+                self.assertEqual(self.read("changes/9002.toml"), fragment(9002))
+                if present is None:
+                    self.assertFalse((self.root / "changes/9001.toml").exists())
+                    self.assertIn(f"cp {held[0].name}/9001.toml changes/9001.toml", err)
+                    shutil.copy(held[0] / "9001.toml", self.root / "changes/9001.toml")
+                else:
+                    self.assertEqual(self.read("changes/9001.toml"), present)
+                shutil.rmtree(held[0])
+                self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+                self.repo.git("clean", "-fdq", "docs/images/")
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            self.assertEqual(self.run_main("apply", "--date", "2026-12-19", "--no-screens")[0], 0)
 
-    def test_stopped_never_truncates_a_recreated_fragment(self):
+    def test_a_save_through_an_open_file_after_the_checkpoint_stays_recoverable(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        writer = open(self.root / "changes/9001.toml", "r+b")
+        self.addCleanup(writer.close)
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual(code, 0)
+        (held,) = self.root.glob(".checkpoint-*")
+        self.assertIn(f"Kept the consumed fragments in {held.name}/", err)
+        self.assertIn(f"rm -r {held.name}", err)
+        self.assertFalse((self.root / "changes/9001.toml").exists())
+        late = b"title = 'late save'\n"
+        writer.seek(0)
+        writer.truncate()
+        writer.write(late)
+        writer.flush()
+        self.assertEqual((held / "9001.toml").read_bytes(), late)
+        self.assertNotIn(held.name, self.repo.git("status", "--porcelain"))
+
+    def test_every_fragment_is_put_back_even_when_one_cannot_be(self):
+        real = os.link
+
+        def selective(src, dst):
+            if Path(dst).name == "9001.toml":
+                raise OSError(errno.ENOTSUP, "Operation not supported")
+            return real(src, dst)
+
+        code, out, err = self.failed_second_move(selective)
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(self.read("changes/9002.toml"), fragment(9002))
+        (held,) = self.root.glob(".checkpoint-*")
+        self.assertEqual(sorted(p.name for p in held.iterdir()), [".gitignore", "9001.toml"])
+
+    def test_stopped_reports_saved_copies_and_never_writes_a_fragment(self):
         path = self.root / "changes/9001.toml"
         path.write_text("edited")
-        message = checkpoint.stopped("boom", {"9001.toml": b"planned"}, [path])
+        message = checkpoint.stopped("boom", [path])
         self.assertEqual(path.read_text(), "edited")
         self.assertIn("Every pending fragment is still present", message)
         path.unlink()
-        checkpoint.stopped("boom", {"9001.toml": b"planned"}, [path])
-        self.assertEqual(path.read_bytes(), b"planned")
+        message = checkpoint.stopped("boom", [path])
+        self.assertFalse(path.exists())
+        self.assertIn("Not put back: changes/9001.toml", message)
+        held = self.root / ".checkpoint-x"
+        held.mkdir()
+        (held / "9001.toml").write_text("saved")
+        message = checkpoint.stopped("boom", [path])
+        self.assertIn("cp .checkpoint-x/9001.toml changes/9001.toml", message)
+        self.assertNotIn("Not put back", message)
 
     def test_workflow_unittest_selectors_name_existing_tests(self):
         text = (ROOT / ".github/workflows/tests.yml").read_text()
@@ -1938,6 +2008,10 @@ class ReviewRoundEightTests(Base):
                     with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
                         self.assertEqual(self.run_main("apply", "--date", "2026-12-19")[0], 0)
                     self.assertIn("Edited 9002.", self.read("dailies/changelog.py"))
+                    kept = list(self.root.glob(".checkpoint-*"))
+                    self.assertEqual(len(kept), 1)
+                    self.assertEqual((kept[0] / "9002.toml").read_text(), edited)
+                    shutil.rmtree(kept[0])
                     self.repo.git("checkout", "--", ".")
                     self.repo.git("clean", "-fdq")
                 self.repo.git("checkout", "--", ".")
