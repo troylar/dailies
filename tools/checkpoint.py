@@ -750,8 +750,13 @@ def consume(root, found):
             moved.append(name)
         edited = [n for n in moved if (recovery / n).read_bytes() != planned[n]]
         recreated = [n for n in moved if (folder / n).exists()]
-    except OSError:
-        restore(folder, recovery, moved)
+    except OSError as exc:
+        kept = restore(folder, recovery, moved)
+        if kept:
+            raise OSError(
+                f"{exc}. A newer save of {', '.join(f'changes/{n}' for n in kept)} was left in place."
+                f" The earlier version is kept in {recovery.name}/"
+            ) from exc
         raise
     if not edited and not recreated:
         shutil.rmtree(recovery)
@@ -765,14 +770,25 @@ def consume(root, found):
     )
 
 
+def put_back(source, target):
+    """Create target from source without ever replacing an existing file. Return False if target exists."""
+    try:
+        os.link(source, target)
+    except FileExistsError:
+        return False
+    except OSError:
+        try:
+            with open(target, "xb") as handle:
+                handle.write(Path(source).read_bytes())
+        except FileExistsError:
+            return False
+    Path(source).unlink()
+    return True
+
+
 def restore(folder, recovery, moved):
     """Move fragments back to changes/ unless that path was recreated. Return the names left in recovery."""
-    kept = []
-    for name in moved:
-        if (folder / name).exists():
-            kept.append(name)
-        else:
-            os.replace(recovery / name, folder / name)
+    kept = [name for name in moved if not put_back(recovery / name, folder / name)]
     if not kept:
         recovery.rmdir()
     return kept
@@ -781,9 +797,10 @@ def restore(folder, recovery, moved):
 def stopped(exc, saved, consumed):
     """Put back any fragment already deleted and explain how to return to the base, keeping every fragment."""
     for path in consumed:
-        if path.name in saved and not path.exists():
+        if path.name in saved:
             with contextlib.suppress(OSError):
-                path.write_bytes(saved[path.name])
+                with open(path, "xb") as handle:
+                    handle.write(saved[path.name])
     lost = [f"changes/{path.name}" for path in consumed if not path.exists()]
     state = "Every pending fragment is still present"
     if lost:

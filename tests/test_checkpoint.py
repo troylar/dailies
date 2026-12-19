@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -1282,7 +1283,7 @@ class ReviewRoundFiveTests(Base):
 
         with patch.object(checkpoint, "generate", stub), patch.object(checkpoint.os, "replace", flaky):
             code, out, err = self.run_main("apply", "--date", "2026-12-18", "--no-screens")
-        self.assertEqual((code, out, calls), (2, "", ["9001.toml", "9002.toml", "9001.toml"]))
+        self.assertEqual((code, out, calls), (2, "", ["9001.toml", "9002.toml"]))
         self.assertIn("The checkpoint stopped part way: [Errno 13] Permission denied:", err)
         self.assertIn("changes/9002.toml", err)
         self.assertIn("Every pending fragment is still present", err)
@@ -1821,6 +1822,82 @@ class ReviewRoundEightTests(Base):
             self.assertEqual(self.run_main("apply", "--date", "2026-12-19")[0], 0)
         self.assertIn("Edited 9001.", self.read("dailies/changelog.py"))
         self.assertEqual(sorted(p.name for p in (self.root / "changes").iterdir()), ["README.md"])
+
+    def failed_second_move(self, link):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Fragments (Refs #9001, #9002)")
+        real, calls = os.replace, []
+
+        def flaky(src, dst):
+            calls.append(src)
+            if len(calls) == 2:
+                raise PermissionError(13, "Permission denied", str(src))
+            return real(src, dst)
+
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            with patch.object(checkpoint.os, "replace", flaky), patch.object(checkpoint.os, "link", link):
+                return self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+
+    def test_a_save_during_recovery_is_never_overwritten(self):
+        edited = fragment(9001).replace("Text 9001.", "Edited 9001.")
+        real = os.link
+
+        def racing(src, dst):
+            Path(dst).write_text(edited)
+            return real(src, dst)
+
+        code, out, err = self.failed_second_move(racing)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("Permission denied", err)
+        self.assertEqual(self.read("changes/9001.toml"), edited)
+        held = sorted(self.root.glob(".checkpoint-*"))
+        self.assertEqual(len(held), 1)
+        self.assertIn(held[0].name, err)
+        self.assertEqual((held[0] / "9001.toml").read_text(), fragment(9001))
+        self.assertEqual(self.read("changes/9002.toml"), fragment(9002))
+
+    def test_recovery_without_hard_links_never_overwrites_a_save(self):
+        edited = fragment(9001).replace("Text 9001.", "Edited 9001.")
+
+        def unsupported(src, dst):
+            raise OSError(errno.ENOTSUP, "Operation not supported")
+
+        code, out, err = self.failed_second_move(unsupported)
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(self.read("changes/9001.toml"), fragment(9001))
+        self.assertEqual(list(self.root.glob(".checkpoint-*")), [])
+
+        def racing(src, dst):
+            Path(dst).write_text(edited)
+            raise OSError(errno.ENOTSUP, "Operation not supported")
+
+        self.repo.git("checkout", "--", ".", ":(exclude)changes/")
+        code, out, err = self.failed_second_move(racing)
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(self.read("changes/9001.toml"), edited)
+        held = sorted(self.root.glob(".checkpoint-*"))
+        self.assertEqual((held[0] / "9001.toml").read_text(), fragment(9001))
+
+    def test_stopped_never_truncates_a_recreated_fragment(self):
+        path = self.root / "changes/9001.toml"
+        path.write_text("edited")
+        message = checkpoint.stopped("boom", {"9001.toml": b"planned"}, [path])
+        self.assertEqual(path.read_text(), "edited")
+        self.assertIn("Every pending fragment is still present", message)
+        path.unlink()
+        checkpoint.stopped("boom", {"9001.toml": b"planned"}, [path])
+        self.assertEqual(path.read_bytes(), b"planned")
+
+    def test_workflow_unittest_selectors_name_existing_tests(self):
+        text = (ROOT / ".github/workflows/tests.yml").read_text()
+        names = re.findall(r"-m unittest (tests\.[\w.]+)", text)
+        self.assertTrue(names)
+        for name in names:
+            suite = unittest.defaultTestLoader.loadTestsFromName(name)
+            tests = list(suite) if isinstance(suite, unittest.TestSuite) else [suite]
+            self.assertEqual(len(tests), 1, name)
+            self.assertNotIn("_FailedTest", type(tests[0]).__name__, name)
 
     def test_an_edit_saved_while_fragments_are_consumed_is_never_lost(self):
         self.repo.write("changes/9001.toml", fragment(9001))
