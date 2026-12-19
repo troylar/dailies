@@ -301,10 +301,11 @@ def _common_branch(refs: str) -> bool:
     urls = json.loads(refs)
     if not urls or not isinstance(urls[0], str):
         return False
-    # The first URL uses /tree/ or Bitbucket Cloud's /branch/. Do not
-    # classify a nested branch such as feature/main from its last segment.
-    match = re.fullmatch(r"https?://[^/]+/[^/]+/[^/]+/(?:tree|branch)/([^/]+)", urls[0])
-    return bool(match and match[1].casefold() in COMMON_BRANCHES)
+    # The first URL is {host}/{repo}/tree/{branch} or Bitbucket Cloud's /branch/. The repository
+    # has two or more components, so take the earliest route marker and compare the whole
+    # branch path. A nested branch such as feature/main is never classified from its last segment.
+    match = re.fullmatch(r"https?://[^/]+/(?:[A-Za-z0-9_.-]+/){2,}?(?:tree|branch)/(.+)", urls[0])
+    return bool(match and unquote(match[1]).casefold() in COMMON_BRANCHES)
 
 
 def link_counts() -> dict[str, int]:

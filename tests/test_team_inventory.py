@@ -202,6 +202,69 @@ class Snapshot(unittest.TestCase):
             self.assertEqual((t.root / "publisher.db-wal").read_bytes(), wal)
             self.assertEqual(self.listing(), names)
 
+    def rollback_mode(self, mode):
+        with closing(sqlite3.connect(self.t.db)) as db:
+            self.assertEqual(db.execute(f"PRAGMA journal_mode={mode}").fetchone()[0], mode.lower())
+
+    def refused(self, *files):
+        args = ["team-grant", "inventory", "--recipient-id", self.t.local["recipient"], "--json"]
+        for file in files:
+            args.extend(["--grant", str(file)])
+        with (
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(Error, "Try again when publishing"),
+        ):
+            cli.main(args)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_rollback_journal_writer_with_spilled_pages_is_refused_then_recovers(self):
+        t = self.t
+        self.rollback_mode("DELETE")
+        committed = self.inspect(t.grant)
+        writer = sqlite3.connect(t.db, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("PRAGMA cache_size=1")
+        writer.execute("PRAGMA cache_spill=1")
+        writer.execute("BEGIN")
+        extra = t.root / "extra.yaml"
+        grant = dict(t.local, stream=str(uuid.uuid4()))
+        extra.write_text(json.dumps(grant))
+        writer.execute(
+            "INSERT INTO progress_grants VALUES (?,?,?)",
+            (team_batches.contract(grant), grant["epoch"], team.digest(grant)),
+        )
+        writer.execute("CREATE TABLE spill(value BLOB)")
+        for _ in range(64):
+            writer.execute("INSERT INTO spill VALUES (zeroblob(8192))")
+        journal = t.root / "publisher.db-journal"
+        self.assertGreater(journal.stat().st_size, 0)
+        before, names = t.db.read_bytes(), self.listing()
+        self.refused(t.grant, extra)
+        self.refused(t.grant)
+        self.assertEqual(t.db.read_bytes(), before)
+        self.assertEqual(self.listing(), names)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+        writer.execute("ROLLBACK")
+        self.assertEqual(self.inspect(t.grant), committed)
+        self.assertEqual(self.inspect(t.grant, extra)["unmatched_files"], [2])
+
+    def test_idle_persistent_journal_does_not_block_inspection(self):
+        t = self.t
+        self.rollback_mode("DELETE")
+        with closing(sqlite3.connect(t.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=PERSIST").fetchone()[0], "persist")
+            extra = self.record(db, "extra.yaml")
+        journal = t.root / "publisher.db-journal"
+        self.assertGreater(journal.stat().st_size, 0)
+        self.assertFalse(any(journal.read_bytes()[:8]))
+        names = self.listing()
+        self.assertEqual(self.inspect(t.grant, extra)["status"], "accounted")
+        self.assertEqual(self.listing(), names)
+        journal.unlink()
+        journal.mkdir()
+        with self.assertRaisesRegex(Error, "regular publisher"):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+
     def test_refusals_through_the_command_line(self):
         t = self.t
         base = ["team-grant", "inventory", "--recipient-id", t.local["recipient"], "--grant"]
@@ -234,6 +297,8 @@ class Snapshot(unittest.TestCase):
         changing = type("Info", (), {"st_size": 1, "st_ino": 1})
 
         def lstat(path):
+            if path.name.endswith("-journal"):
+                return None
             return type("Info", (changing,), {"st_mtime_ns": next(counter)})
 
         with patch.object(team_inventory, "_lstat", lstat), self.assertRaisesRegex(Error, "changed during"):

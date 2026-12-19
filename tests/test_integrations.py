@@ -1,5 +1,6 @@
 """Hook contract tests with isolated launch context. No network or real assistant profiles."""
 
+import functools
 import hashlib
 import io
 import json
@@ -476,8 +477,30 @@ class NativeHooks(unittest.TestCase):
                     live_tools._common_branch(refs),
                     branch in ("main", "Master", "TRUNK", "develop", "development"),
                 )
+        for repo in ("group/sub/demo", "group/sub/deeper/demo"):
+            for branch, expected in (("main", True), ("feature/main", False), ("main/feature", False)):
+                for route in ("tree", "branch"):
+                    refs = json.dumps([f"https://gitlab.example/{repo}/{route}/{branch}"])
+                    self.assertEqual(live_tools._common_branch(refs), expected, (repo, branch))
         for refs in ("[]", "[null]"):
             self.assertFalse(live_tools._common_branch(refs))
+
+    @staticmethod
+    def run_git(directory, *args):
+        return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True)
+
+    def test_nested_namespace_common_branch_is_generated_and_classified(self):
+        for branch, expected in (("main", True), ("feature/main", False)):
+            with self.subTest(branch=branch):
+                directory = self.path / ("nested-" + branch.replace("/", "-"))
+                directory.mkdir()
+                git = functools.partial(self.run_git, directory)
+                git("init", "-q")
+                git("remote", "add", "origin", "ssh://git@gitlab.example/group/sub/demo.git")
+                git("symbolic-ref", "HEAD", "refs/heads/" + branch)
+                refs = live_tools.branch_refs(str(directory))
+                self.assertTrue(refs)
+                self.assertEqual(live_tools._common_branch(json.dumps(refs)), expected)
 
     def test_hook_attribution_reasons(self):
         first = "https://github.com/sample/demo/tree/hidden/main"
