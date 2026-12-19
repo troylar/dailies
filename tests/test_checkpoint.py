@@ -761,7 +761,10 @@ class RealRepositoryTests(unittest.TestCase):
                     9001, title="Sample", link='["Read task status", "web.md#read-task-status"]'
                 ).replace("Alpha9001", "Status icons")
             )
-            info, written = checkpoint.apply(folder, date="2026-12-19", refs=False)
+            # The generators run against a copy that is deleted afterwards. Do not measure it.
+            unmeasured = {k: v for k, v in os.environ.items() if not k.startswith("COVERAGE_")}
+            with patch.dict(os.environ, unmeasured, clear=True):
+                info, written = checkpoint.apply(folder, date="2026-12-19", refs=False)
             self.assertEqual(info["status"], "Preview")
             code = (
                 "import json; from dailies.changelog import RELEASES; from dailies import __version__;"
@@ -770,7 +773,7 @@ class RealRepositoryTests(unittest.TestCase):
             done = subprocess.run(
                 [sys.executable, "-B", "-c", code],
                 cwd=folder,
-                env={**os.environ, "PYTHONPATH": str(folder)},
+                env={**unmeasured, "PYTHONPATH": str(folder)},
                 capture_output=True,
                 text=True,
                 check=True,
