@@ -94,7 +94,10 @@ def _stat_store(names):
 @contextmanager
 def _snapshot(path):
     """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
-    source = Path(path).expanduser()
+    try:
+        source = Path(path).expanduser()
+    except RuntimeError:
+        raise Error("Select a local publishing workspace file.") from None
     require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
     # A rollback journal means a writer may have spilled uncommitted pages into the main file.
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
