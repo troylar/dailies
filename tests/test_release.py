@@ -242,3 +242,16 @@ class ReleaseTests(unittest.TestCase):
                 actions.read_text(encoding="utf-8"),
                 f"earlier=value\nversion={release.__version__}\ntag_object=\n",
             )
+
+    def test_command_checks_the_tag_and_the_finished_checkpoint(self):
+        version = release.__version__
+        with (
+            patch("sys.argv", ["release", "--tag", "v" + version]),
+            patch.object(release, "validate_version", return_value=version),
+            patch.object(release, "check_tag", return_value="object") as tag,
+            patch.object(release, "check_completed") as completed,
+            redirect_stdout(io.StringIO()),
+        ):
+            release.main()
+        tag.assert_called_once_with("v" + version)
+        completed.assert_called_once_with()

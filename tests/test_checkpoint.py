@@ -777,9 +777,13 @@ class ReviewFindingTests(Base):
         self.repo.write("changes/9001.toml", clash)
         self.repo.write("changes/9002.toml", fragment(9002))
         self.repo.write("changes/9003.toml", "title = ")
+        self.repo.write("changes/9004.toml", fragment(9004).replace('label = "Alpha9004"', 'label = ["a"]'))
         self.repo.commit("Merged late (Refs #9001)")
         self.base = self.repo.sha()
-        fixed = self.branch("repair", {"changes/9001.toml": fragment(9001), "changes/9003.toml": None})
+        fixed = self.branch(
+            "repair",
+            {"changes/9001.toml": fragment(9001), "changes/9003.toml": None, "changes/9004.toml": None},
+        )
         self.assertEqual(self.check(fixed), ("feature", []))
         self.repo.git("checkout", "-q", "main")
         sound = self.branch(
