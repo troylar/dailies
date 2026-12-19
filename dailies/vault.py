@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .tracker import Error, require
 
+BACKENDS = {"darwin": "macOS", "linux": "SecretService"}
 SERVICE = "org.dailies.workspace.v1"
 LOCKED = (
     "Protected workspace locked. Check the original OS key service, database and protected dependencies."
@@ -27,7 +28,7 @@ def driver():
 
 
 def backend():
-    module = {"darwin": "macOS", "linux": "SecretService"}[sys.platform]
+    module = BACKENDS[sys.platform]
     return importlib.import_module("keyring.backends." + module).Keyring()
 
 
@@ -75,6 +76,8 @@ def archive(path):
 
 
 def connect(path, *, read_only, timeout, create, schema, suffix=".cipher", offline_id=None):
+    if create:
+        require(sys.platform in BACKENDS, "Protected workspace creation requires macOS or Linux.")
     root = Path(path).expanduser()
     db = None
     try:

@@ -8,6 +8,12 @@ dailies web --demo
 
 In Portfolio, select milestones and [check issue delivery](milestones.md#check-issue-delivery) to see which issues still need evidence.
 
+## Read task status
+
+In the issue list, **Running** stays visible on the selected issue even with reduced motion. In the demo, select **GH-52** and open **Repositories** to compare the source and target labels in either theme.
+
+Open an issue and select **Tasks**. The number beside the selected tab shows its count in both themes. Each row shows its status in words beside the task name. Under **Delivery**, read the result next to each step or check. Screen readers can skip the decorative icons in these rows. A completed task can still have a pending delivery check.
+
 ## Background dashboard
 
 On macOS and Linux, start the dashboard once and close the terminal. The web address stays on this machine.
@@ -320,11 +326,15 @@ Reading positions are local to the computer, OS account, Dailies viewer and data
 
 ## Task details
 
-In **0.5**, use **Link** beside the issue title or on a task. Select a PR, branch, commit, build, document or general link. Paste an HTTP(S) URL or a GitHub PR reference such as `org/repo#123`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
+Use **Link** beside the issue title or on a task. For a related ticket, select **Issue** and enter `org/repo#123` or a full tracker URL. Choose **Pull request** for a PR. Attachment shorthand still opens a pull request unless you choose **Issue**. Use a full HTTP(S) URL for a branch, commit, build, document or other site.
+
+A related issue link adds context. It does not identify this issue for team rollups or create a dependency. To identify the current issue, use a plain reference without a task, label or type. To record a blocker, use [dependencies](hierarchy.md). Older clients can attach a full issue URL with `--kind link`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
 
 ```sh
 dailies link APP-42 https://example.org/tree/invite --kind branch --task 1 --label "Invitations"
 dailies link APP-42 'org/repo#123' --kind pr
+dailies link APP-42 'org/repo#456' --kind issue --task 1
+dailies link APP-42 https://jira.example.org/browse/OPS-41 --kind issue --label 'Release checklist'
 dailies web --edit
 ```
 
@@ -1009,9 +1019,30 @@ withdrawn: []
 ```sh
 dailies policy keygen ./kit-authority.key
 dailies kit-roster roster.yaml --signing-key ./kit-authority.key --output roster-1.json
-dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
-  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1
 ```
+
+From 0.5.1.dev95, `kit-roster` prints the SHA-256 fingerprint of the signed JSON
+file (`roster_sha256` in JSON). Send the revision and fingerprint through a trusted
+channel independent of the shared folder. Keep the signed bytes intact, including
+whitespace and line endings.
+
+On the reviewer’s machine, replace both public keys below and set `ROSTER_SHA256`
+to the independently confirmed 64 lowercase hexadecimal characters.
+
+```sh
+dailies kit-review signed-kit.json --project Store --trust PUBLISHER_KEY \
+  --roster roster-1.json --authority AUTHORITY_KEY --checkpoint 1 \
+  --expect-roster "${ROSTER_SHA256:?Confirm the signed roster fingerprint}"
+```
+
+Two valid lists can share a revision. A different fingerprint stops review
+before any guide text appears. Confirm the current file with your team before
+retrying. Keep `--expect` for the separate kit bundle fingerprint.
+
+With a roster, `kit-review --json` reports `roster_sha256` and `roster_pinned`.
+Require `roster_pinned: true` when your team requires an exact match. Omitting
+`--expect-roster` preserves revision-only review. A match cannot prove freshness,
+grant project roles or authorize installation of skills, hooks or plugins.
 
 A new revision can add or remove publishers, including withdrawing all publishers
 with `publishers: []`. Keep known withdrawn key, bundle, manifest and resource digests

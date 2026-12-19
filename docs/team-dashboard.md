@@ -6,6 +6,19 @@ Riley and Sam each report five items. They share three, so **Everyone** shows se
 
 [![Team dashboard showing 16 of 24 tasks complete, two contributors and one blocked issue](images/web-team.png)](images/web-team.png)
 
+## Before protected setup
+
+Use macOS or Linux for a protected handoff. A vault needs the supported OS
+key service and SQLCipher. Private keys require POSIX ownership checks.
+These requirements apply even if your files sync through OneDrive or Google Drive.
+
+On Windows, `policy keygen`, `team-keygen`, `team-notice-keygen` and
+`vault-create` stop before creating a key or directory. You can still
+track issues locally and read approved public reports. If you need protected
+delivery, switch to an approved supported device and create a fresh key there.
+Keep existing files private. Never copy another recipient’s key, relax the
+checks or put a local database in the shared folder.
+
 ## Connect your team
 
 1. Create a dedicated folder in OneDrive or another file sync service. Share it with your team and keep it available offline on each computer. Each person uses their own local path.
@@ -1419,7 +1432,9 @@ These cover holes through the last stored batch in the 64-position window.
 If `rescan_first` is true, finish downloading, verify folder access and the
 selected grant, then repeat the same folder scan. A deferred batch can give
 an empty range list even while the status is **gap**. Stored progress
-knows about deferred positions but cannot see files skipped on a past scan.
+remembers only the furthest deferred position, so while that position is
+ahead of the accepted prefix and a gap remains, it cannot rule out an earlier
+deferred file. It also cannot see files skipped on a past scan.
 Use the latest folder receipt before contacting the publisher.
 
 After syncing, ask the publisher to check the outbox for each remaining
@@ -1533,6 +1548,15 @@ checks the local retirement decision, even when the folder is offline or
 unchanged. A retired signer ends the watch. If retirement occurs during a
 scan, the receiver checks again before saving observations. It cannot undo
 an earlier committed delivery or stop a sender on another device.
+
+If another command receives batches into the same vault and stream,
+both `--follow` and `--until` notice the change on the next poll. For
+example, a second scan can bring in batch 3 while the folder you are
+watching still contains only batch 1. Dailies checks the original folders
+again. The cursor can reach 3 with zero positions advanced by this scan.
+A match confirms the local stream. It does not identify which folder
+delivered a batch. An offline folder or incomplete file still prevents
+a successful wait. A conflict still stops pickup.
 
 Dailies checks file metadata every 10 seconds by default (1–3,600 allowed).
 It verifies the whole folder on changes and at the first poll after five

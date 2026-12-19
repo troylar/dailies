@@ -732,7 +732,7 @@ h1 {
   border-color: var(--green);
 }
 .tabs button[aria-pressed="true"] span {
-  background: #d8f0e7;
+  background: var(--selected);
   color: var(--success-ink);
 }
 .group,
@@ -1512,7 +1512,7 @@ header .views button[aria-current="page"] {
   border-radius: 6px;
   min-width: 0;
 }
-.repository-branches div small { color: var(--muted); }
+.repository-branches div small { color: var(--selected-ink); }
 .repository-branches div span { font-size: 13px; }
 .repository-fact {
   display: flex;
@@ -1863,6 +1863,7 @@ main .update-evidence { color: var(--reading-ink); margin: 2px 0 0; }
 .issue-state { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:6px; font-size:12px; font-weight:600; }
 .rail-status { color:var(--tone,var(--muted)); text-transform:capitalize; }
 .running-label { display:inline-flex; gap:6px; align-items:center; color:var(--tone-live); }
+.issue[aria-current="true"] .running-label { color:var(--selected-ink); }
 .running-label .live-ring { width:12px; height:12px; }
 .issue:has(.running-label) { box-shadow:inset 3px 0 var(--tone-live); }
 .unread { font-size:11px; font-weight:650; border-radius:4px; padding:1px 6px; background:var(--tint-live); color:var(--tone-live); }
@@ -2035,6 +2036,10 @@ body:has(#releases[open]) { overflow: hidden; }
 #hook-status th:first-child { text-align: left; }
 #hook-status p { max-width: 72ch; }
 #hook-status code { white-space: normal; }
+.link-reasons { max-width: 72ch; margin-block: 1rem; }
+.link-reasons ul { padding: 0; list-style: none; margin: .45rem 0; }
+.link-reasons li { display: flex; gap: .7rem; padding: .3rem 0; align-items: baseline; }
+.link-reasons b { flex: 0 0 3ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--tone-warn); }
 .live-tools { margin-block: 1.5rem; }
 .live-tools details { border-bottom: 1px solid var(--line); }
 .live-tools summary { cursor: pointer; padding: .75rem 0; }

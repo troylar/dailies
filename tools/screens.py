@@ -495,6 +495,23 @@ def check_agent_groups(page):
         assert link.get_attribute("id")
         assert link.evaluate("el => document.getElementById(el.id) === el")
     page.locator(".live-tools").evaluate("el => el.remove()")
+    page.evaluate("""() => {
+        const report = {limit:100, providers:[{name:"Codex", calls:7, ended:6, linked:1}],
+          unlinked:{noEvidence:1, noMatch:2, multiple:3}, noMatchBreakdown:{commonBranch:1, other:1}};
+        document.querySelector(".activity-ledger").insertAdjacentHTML("beforebegin", hookStatus(report));
+    }""")
+    reasons = page.locator("#hook-status .link-reasons li:visible")
+    assert not reasons.count()
+    page.locator("#hook-status-toggle").press("Enter")
+    assert [item.inner_text().split(" · ")[0].split() for item in reasons.all()] == [
+        ["1", "No", "branch", "or", "PR"],
+        ["1", "Common", "branch", "name"],
+        ["1", "No", "matching", "issue"],
+        ["3", "Multiple", "issues"],
+    ]
+    assert "dailies run ISSUE ASSISTANT" in reasons.nth(1).inner_text()
+    assert page.locator("#hook-status").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.locator("#hook-status").evaluate("el => el.remove()")
 
 
 def capture_comparison(browser, sample):
@@ -693,6 +710,29 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            if name in {"web", "web-review", "web-picker"}:
+                badge = browser_page.locator('.tabs button[aria-pressed="true"] span')
+                contrast = badge.evaluate("""element => {
+                    const luminance = rgb => {
+                        const [r, g, b] = rgb.match(/\\d+/g).map(value => {
+                            const c = Number(value) / 255;
+                            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                        });
+                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    };
+                    const style = getComputedStyle(element);
+                    const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+                    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+                }""")
+                assert contrast >= 4.5, (name, scheme, contrast)
+            if name in {"web", "web-review"}:
+                markers = browser_page.locator("#detail .task > :is(.mark, .live-ring)")
+                assert markers.count() > 0
+                assert markers.evaluate_all("""icons => icons.every(icon =>
+                    icon.getAttribute("aria-hidden") === "true" && !icon.hasAttribute("aria-label") &&
+                    (icon.parentElement.querySelector(".task-first strong") ||
+                     icon.parentElement.querySelector(":scope > small"))?.innerText.trim()
+                )""")
             if name == "web-changelog":
                 browser_page.locator("#whats-new").click()
                 browser_page.locator(".edition").first.wait_for()
@@ -809,6 +849,15 @@ def capture(pages, sample):
                         && node.textContent.includes("1 unknown (no stages)")
                         && !node.querySelector("progress");
                 }""")
+            if name == "web":
+                # The demo hides editing controls. Exercise the read-only CLI preview.
+                browser_page.evaluate("openEditor('link', 1)")
+                dialog = browser_page.locator("dialog[open]")
+                dialog.locator('[name="category"]').select_option("issue")
+                dialog.locator('[name="url"]').fill("org/repo#23")
+                command = dialog.locator("pre").inner_text()
+                assert "'org/repo#23' --kind issue --task 1" in command
+                dialog.locator("#cancel-edit").press("Enter")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
                 browser_page.get_by_role("heading", name="Catch up").wait_for()

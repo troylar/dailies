@@ -37,6 +37,14 @@ def main():
     sys.path.insert(0, str(root))
     from tests.test_folder_pilot import FolderPilot
 
+    if sys.argv[1:] == ["--native-replacement"]:
+        from tools.native_replacement import main as native_replacement
+
+        native_replacement()
+        return
+    if sys.argv[1:]:
+        raise SystemExit("Unexpected pilot argument.")
+
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(FolderPilot)
     required = {"test_handoff_and_replacement", "test_resume_on_replacement_recipient"}
     if not required.issubset(unittest.defaultTestLoader.getTestCaseNames(FolderPilot)):

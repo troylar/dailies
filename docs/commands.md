@@ -2,7 +2,7 @@
 
 Use these 114 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev86 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev96 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -169,7 +169,7 @@ dailies kit [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--exp
 Verify a portable passive kit without opening a workspace.
 
 ```text
-dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--roster ROSTER] [--authority PUBLIC_KEY] [--checkpoint REVISION] [--json] file
+dailies kit-review [-h] --project PROJECT [--preview PREVIEW] [--withdrawn SHA256] [--trust PUBLIC_KEY] [--expect SHA256] [--expect-roster SHA256] [--roster ROSTER] [--authority PUBLIC_KEY] [--checkpoint REVISION] [--json] file
 ```
 
 ### kit-roster
@@ -333,7 +333,7 @@ dailies roadmap [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [-
 Link issue keys, URLs or other references.
 
 ```text
-dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--current-branch] [--task ID] [--kind {link,pr,branch,commit,build,doc}] [--label LABEL] FEATURE [refs ...]
+dailies link [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--current-branch] [--task ID] [--kind {link,issue,pr,branch,commit,build,doc}] [--label LABEL] FEATURE [refs ...]
 ```
 
 ### depends
@@ -662,7 +662,7 @@ dailies policy [-h] {keygen,sign,preview,apply,status,history} ...
 
 #### dailies policy keygen
 
-Create a private Ed25519 key file and print its public key.
+Create a private Ed25519 key file with POSIX ownership checks and print its public key.
 
 ```text
 dailies policy keygen [-h] [--json] PRIVATE_FILE
@@ -818,7 +818,7 @@ dailies archive-review [-h] [--checkpoint FILE] [--demo] [--sequences] [--json] 
 
 ### vault-create
 
-Create a new private SQLCipher workspace using the OS key service.
+Create a private SQLCipher workspace on macOS or Linux using the OS key service.
 
 ```text
 dailies vault-create [-h] DIR.vault
@@ -884,7 +884,7 @@ dailies share [-h] --folder FOLDER --project PROJECTS --as OWNER [--roadmap] [--
 
 ### team-keygen
 
-Create an owner-only encrypted-folder recipient key.
+Create an encrypted-folder recipient key with POSIX ownership checks.
 
 ```text
 dailies team-keygen [-h] [--json] file
@@ -900,7 +900,7 @@ dailies team-checkpoint [-h] --team-folder DIR --team-trust FILE [--recipient-ke
 
 ### team-notice-keygen
 
-Create a dedicated ML-DSA-65 retirement authority and print its fingerprint.
+Create a dedicated ML-DSA-65 retirement authority with POSIX ownership checks and print its fingerprint.
 
 ```text
 dailies team-notice-keygen [-h] [--json] PRIVATE_FILE

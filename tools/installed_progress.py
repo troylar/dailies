@@ -402,6 +402,14 @@ def verify_suspended_recovery(receiver, vector, folder, grant, keys, run):
         checks = ["--backup-id", current_id, *required]
         report = read(current, "storage-check", *checks)
         assert report["grant_checkpoint_matches"] and report["backup_id_matches"] and not report["ready"]
+        stale = root / "stale-plan.vault"
+        try:
+            run(stale, "restore", str(old), "--backup-id", old_id, *required, "--json")
+        except subprocess.CalledProcessError as exc:
+            assert not exc.stdout and "Encrypted copy failed" in exc.stderr
+        else:
+            raise AssertionError("Restored a backup predating suspension")
+        assert not list(stale.glob("*.cipher"))
         restored = root / "recovered-plan.vault"
         receipt = read(restored, "restore", str(current), *checks)
         (file,) = restored.glob("*.cipher")

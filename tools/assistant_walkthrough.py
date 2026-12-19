@@ -97,6 +97,8 @@ def check_launcher(name, provider, folder):
                 session_id="test",
             )
         )
+        if name == "codex":
+            body.update(tool_name="exec_command", tool_input=dict(cmd="pytest"))
         observe = "\n".join(f"echo '{json.dumps(body)}' | {cmd}" for cmd in commands)
     executable.write_text(REPORTER.replace("$OBSERVE", observe), encoding="utf-8")
     executable.chmod(0o700)

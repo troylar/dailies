@@ -219,10 +219,31 @@ Choose 1, 4, 8 or 24 hours. Both views use the same sample of up to 100 native t
 - **Ended** counts calls with a recorded finish, including failures. A gap can mean work is running or the end callback never arrived.
 - **Linked** counts calls attributed to an issue, including calls still running. With three calls, two endings and one link, two calls have no issue. Check the dedicated branch below. Late branch or PR evidence can resolve a link without rewriting history.
 
+For calls without an issue, **Assistant hooks** and `dailies hook-status` show the same breakdown across the sample. The JSON `unlinked` object includes all three counts, even when zero.
+
+| Reason | JSON field | Next step |
+| --- | --- | --- |
+| No branch or PR | `noEvidence` | Check the tool's working directory. For work outside Git, use an explicit session. |
+| No matching issue | `noMatch` | Verify the dedicated checkout and intended issue before linking. A branch name alone is insufficient. |
+| Multiple issues | `multiple` | Check conflicting branch and PR links. Use an explicit session on a shared branch. |
+
+From 0.5.1.dev94 the CLI and Agents view split **No matching issue** into two rows. The JSON field `noMatchBreakdown` gives the same split. Its two values add up to `unlinked.noMatch`. Never add them again to the sample total.
+
+- **Common branch name** (`commonBranch`) counts unmatched calls from a two-part repository path on `main`, `master`, `trunk`, `develop` or `development`, regardless of case. Confirm whether the checkout is shared. If so, start the next session with an explicit issue, such as `dailies run APP-42 claude`. Keep shared branches unassigned.
+- **No matching issue** (`other`) covers the rest, including nested branch names like `feature/main`, deeper repository paths and PR-only evidence. Check the issue and checkout before linking. This count does not establish that a branch is dedicated.
+
+For example, a sample with three unmatched calls on `main` and two on `feature/main` reports five unmatched calls. No branch names appear in the breakdown.
+
+Each call counts once. These counts plus linked calls equal the sample size. A previously unlinked call may move into the linked count when new evidence arrives. A call linked at the start keeps that issue. The report never changes assignments.
+
 ### Connect a feature branch
 
 If **Agent activity** shows calls but the issue is empty, check whether the
 issue has a branch link.
+
+#### Attach context without changing identity
+
+Use `dailies link APP-42 'org/repo#456' --kind issue --task 1` to attach a related issue. Confirm the URL ends in `/issues/456`. Omit the task flag for an issue-level link. For other trackers use an explicit URL. On older versions without the Issue type, use the full URL with `--kind link`. Use `--kind pr` only for pull requests. A plain identity reference and a dependency each have separate effects. See [task details](web.md#task-details).
 
 #### Start on a dedicated branch
 
@@ -318,7 +339,7 @@ dailies changelog APP-42
 
 Ask the assistant to run an authorized test directly, for example `python -m pytest`. Look for **Tests** in the tool lane. A failed invocation followed by a retry produces two attempts. **Finished** means Dailies received a closing callback. Only explicit failure signals mark a tool failed. Read the test output and use `dailies result` for the verdict. Commands starting with `dailies`, including `dailies time`, are skipped. Declared workflow steps remain the source for workflow totals and forecasts.
 
-- **What is measured?** Time between callbacks, including any waits in between. Direct test and build commands get a label. Other recognized tools appear as Shell, Edit or Delegate. Complex scripts can appear as Shell. File reads are ignored. No observation changes tasks, review gates or delivery.
+- **What is measured?** Time between callbacks, including any waits in between. Direct test and build commands get a label. Other recognized tools appear as Shell, Edit or Delegate. For Codex `exec_command`, Dailies reads `cmd` when `command` is absent. A direct `pytest` call appears as Tests and a direct `dailies show` call is ignored. Complex scripts can appear as Shell. File reads are ignored. No observation changes tasks, review gates or delivery.
 - **What is stored?** A local `dailies.tool` record with the Dailies session, identity, category, timing, outcome and opaque correlation values. The receiver processes JSON in memory and discards raw inputs, output, prompts and provider IDs. Existing event exports can include these records. Only use trusted local clients. Session matching prevents accidental attribution and does not isolate other programs running as your OS user.
 - **Database is busy?** When two assistants write at once, a callback can wait up to one second for a database lock. There is no extra sleep when the lock is available. If the wait expires, the assistant continues. Check **Agents** or `dailies activity KEY --json` for a missing update. Verify the outcome from the original tool before recording evidence. Never repeat the command just to fill a gap. Dailies does not queue a replay or reopen a closed session.
 - **Missing or overlapping calls?** Duplicate IDs are ignored. Without IDs, only one call per tool group and provider session can be paired reliably. An overlapping start ends the ambiguous timing as unknown. Further calls in that group stay unpaired until all outstanding callbacks arrive or you start a new session. Lost or reordered callbacks may leave gaps. Stale calls lose their timer after 90 minutes. A pause or session close stops incomplete attempts with unknown duration. If an old completion arrives after a pause without an ID, Dailies drains the outstanding callbacks before timing that group again. Use distinct `--agent` labels for concurrent launches.

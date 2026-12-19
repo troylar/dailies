@@ -381,6 +381,121 @@ class Batches(unittest.TestCase):
         self.assertEqual(conflict["status"], "conflict")
         self.assertNotIn("missing_ranges", conflict)
 
+    def test_held_watermark_stops_rescan_advice(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+
+        def scan():
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        def read():
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2])
+
+        def put(i):
+            (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+
+        put(66)
+        first = scan()
+        self.assertEqual((first["deferred"], first["missing"]), (1, 1))
+        self.assertEqual(first["missing_ranges"], [])
+        self.assertTrue(first["rescan_first"])
+        with redirect_stdout(io.StringIO()) as text:
+            team_progress.display(read(), False)
+        self.assertIn("Next batch needed: 1", text.getvalue())
+        self.assertIn("rescan", text.getvalue())
+        self.assertNotIn("Request batch", text.getvalue())
+        self.assertNotIn("66", text.getvalue())
+        self.assertEqual(read()["missing"], 1)
+        self.assertEqual(read()["missing_ranges"], [])
+        put(1)
+        put(2)
+        for _ in range(2):
+            held = scan()
+            self.assertEqual((held["cursor"], held["skipped"], held["deferred"]), (2, 0, 0))
+            self.assertEqual(held["missing_ranges"], [[3, 65]])
+            self.assertTrue(held["rescan_first"])
+            stored = read()
+            self.assertEqual(stored["missing_ranges"], [[3, 65]])
+            self.assertTrue(stored["rescan_first"])
+            self.assertIn("rescan the original folders", team_progress.gap_message(stored))
+            self.assertIn("Known gaps 3–65", team_progress.gap_message(stored))
+
+    def test_held_watermark_cannot_rule_out_earlier_deferred_file(self):
+        original = self.root / "original"
+        other = self.root / "other"
+        original.mkdir()
+        other.mkdir()
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+
+        def put(folder, *positions):
+            for i in positions:
+                (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+
+        def scan(folder):
+            return team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+
+        def read():
+            return team_progress.snapshot(self.db, self.grant, self.receiver[2])
+
+        put(original, 65, 66)
+        self.assertEqual(scan(original)["deferred"], 2)
+        put(other, 1, 2, 66)
+        for _ in range(2):
+            receipt = scan(other)
+            self.assertEqual((receipt["cursor"], receipt["deferred"]), (2, 0))
+            for result in (receipt, read()):
+                self.assertEqual(result["missing_ranges"], [[3, 65]])
+                self.assertTrue(result["rescan_first"])
+                self.assertIn("rescan the original folders", team_progress.gap_message(result))
+        self.assertEqual(read()["counts"]["done"], 2)
+        rescanned = scan(original)
+        self.assertEqual(rescanned["missing_ranges"], [[3, 64]])
+        self.assertTrue(rescanned["rescan_first"])
+        self.assertEqual(read()["missing_ranges"], [[3, 64]])
+        self.assertTrue(read()["rescan_first"])
+        put(original, *range(3, 65))
+        complete = scan(original)
+        self.assertEqual((complete["status"], complete["cursor"]), ("current", 66))
+        self.assertNotIn("rescan_first", complete)
+        self.assertNotIn("rescan_first", read())
+        self.assertEqual(scan(original)["cursor"], 66)
+
+    def test_individual_receipts_keep_rescan_advice(self):
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+        folder = self.root / "incoming"
+        folder.mkdir()
+        for i in (65, 66):
+            (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+        team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        for i in (1, 2, 66):
+            self.accept(batches[i])
+        stored = team_progress.snapshot(self.db, self.grant, self.receiver[2])
+        self.assertEqual(stored["missing_ranges"], [[3, 65]])
+        self.assertTrue(stored["rescan_first"])
+
+    def test_unreceived_watermark_still_recommends_rescan(self):
+        folder = self.root / "incoming"
+        folder.mkdir()
+        batches = [None, self.one, self.two]
+        for i in range(3, 67):
+            batches.append(self.batch(i, batches[-1], done=min(i, 10)))
+        (folder / "progress-66.json").write_bytes(self.seal(batches[66]))
+        team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        (folder / "progress-66.json").unlink()
+        for i in (1, 2):
+            (folder / f"progress-{i}.json").write_bytes(self.seal(batches[i]))
+        result = team_batches.receive(self.db, self.grant, self.receiver, folder=folder)
+        self.assertEqual((result["status"], result["cursor"]), ("gap", 2))
+        self.assertTrue(result["rescan_first"])
+        self.assertTrue(team_progress.snapshot(self.db, self.grant, self.receiver[2])["rescan_first"])
+
     def test_deferred_horizon(self):
         def read():
             return team_progress.snapshot(self.db, self.grant, self.receiver[2])
@@ -879,7 +994,7 @@ class Batches(unittest.TestCase):
 
         with (
             patch.object(vault, "selected", return_value=True),
-            patch.object(team_batches, "_retired_on_disk", return_value=False),
+            patch.object(team_batches, "_poll_receiver", return_value=(False, False)),
             patch.object(team_batches, "command", side_effect=deliver) as scans,
             patch("time.sleep", side_effect=tick) as sleep,
             patch("time.monotonic", return_value=100) as clock,

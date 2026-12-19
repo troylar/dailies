@@ -1,5 +1,6 @@
 """Hook contract tests with isolated launch context. No network or real assistant profiles."""
 
+import functools
 import hashlib
 import io
 import json
@@ -458,6 +459,92 @@ class NativeHooks(unittest.TestCase):
             self.cmd("link", "UI-127", "--current-branch")
             self.assertEqual(len(self.store.read("UI-127").events), 2)
             self.assertEqual(self.store.read("UI-126").events, before)
+
+    def test_common_branch_names(self):
+        for host, route in (("github.com", "tree"), ("bitbucket.org", "branch")):
+            for branch in (
+                "main",
+                "Master",
+                "TRUNK",
+                "develop",
+                "development",
+                "topic/main",
+                "release",
+                "main/feature",
+            ):
+                refs = json.dumps([f"https://{host}/org/demo/{route}/{branch}"])
+                self.assertEqual(
+                    live_tools._common_branch(refs),
+                    branch in ("main", "Master", "TRUNK", "develop", "development"),
+                )
+        for repo in ("group/sub/demo", "group/sub/deeper/demo"):
+            for branch, expected in (("main", True), ("feature/main", False), ("main/feature", False)):
+                for route in ("tree", "branch"):
+                    refs = json.dumps([f"https://gitlab.example/{repo}/{route}/{branch}"])
+                    self.assertEqual(live_tools._common_branch(refs), expected, (repo, branch))
+        for refs in ("[]", "[null]"):
+            self.assertFalse(live_tools._common_branch(refs))
+
+    @staticmethod
+    def run_git(directory, *args):
+        return subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True)
+
+    def test_nested_namespace_common_branch_is_generated_and_classified(self):
+        for branch, expected in (("main", True), ("feature/main", False)):
+            with self.subTest(branch=branch):
+                directory = self.path / ("nested-" + branch.replace("/", "-"))
+                directory.mkdir()
+                git = functools.partial(self.run_git, directory)
+                git("init", "-q")
+                git("remote", "add", "origin", "ssh://git@gitlab.example/group/sub/demo.git")
+                git("symbolic-ref", "HEAD", "refs/heads/" + branch)
+                refs = live_tools.branch_refs(str(directory))
+                self.assertTrue(refs)
+                self.assertEqual(live_tools._common_branch(json.dumps(refs)), expected)
+
+    def test_hook_attribution_reasons(self):
+        first = "https://github.com/sample/demo/tree/hidden/main"
+        shared = "https://github.com/sample/demo/tree/main"
+        conflict = "https://github.com/sample/demo/tree/competing"
+        self.store.write("UI-127", "plan", "Sam", title="Second", project="Portal")
+        for key in ("UI-126", "UI-127"):
+            self.store.write(key, "link", "Sam", refs=[conflict], category="branch")
+        with (
+            patch.dict(os.environ, DAILIES_SESSION="", DAILIES_FEATURE=""),
+            patch("time.time", return_value=self.now),
+        ):
+            for i, refs in enumerate(([], [first], [first], [conflict], [shared])):
+                payload = dict(toolName="Bash", sessionId="private", toolUseId=str(i))
+                with patch.object(live_tools, "branch_refs", return_value=refs):
+                    self.send("before", payload, "claude")
+                    if i:
+                        self.send("after", dict(payload, exit_code=1), "claude")
+
+            def check(missing, unmatched, ambiguous, linked):
+                raw = self.cmd("hook-status", "--json")
+                report = json.loads(raw)
+                self.assertEqual(
+                    report["unlinked"], dict(noEvidence=missing, noMatch=unmatched, multiple=ambiguous)
+                )
+                self.assertEqual(
+                    report["providers"][0], dict(name="Claude Code", calls=5, ended=4, linked=linked)
+                )
+                self.assertEqual(
+                    report, web.view(self.db, "view=activity", None, False)[2]["activity"]["hookStatus"]
+                )
+                text = self.cmd("hook-status")
+                self.assertEqual(report["noMatchBreakdown"], dict(commonBranch=1, other=unmatched - 1))
+                self.assertIn("Common branch name · 1", text)
+                self.assertIn("dailies run ISSUE", text)
+                for marker in ("private", "github.com", "UI-126", "hidden", "competing"):
+                    self.assertNotIn(marker, raw + text)
+                self.assertIn("No branch or PR", text)
+                self.assertIn("Multiple issues", text)
+                self.assertEqual("No matching issue" in text, bool(unmatched - 1))
+
+            check(1, 3, 1, 0)
+            self.store.write("UI-126", "link", "Sam", refs=[first], category="branch")
+            check(1, 1, 1, 2)
 
     def test_hook_status_sample(self):
         missing = self.path / "missing.db"
@@ -994,6 +1081,21 @@ class NativeHooks(unittest.TestCase):
             self.assertEqual([r["outcome"] for r in rows], ["finished", "finished", "failed"])
             self.assertEqual(rows, self.view()["live"])
             self.assertNotIn("shellId", json.dumps(rows))
+
+    def test_codex_exec_command_input(self):
+        def observe(provider="codex", tool="exec_command", **args):
+            data = dict(tool_name=tool, tool_input=args)
+            return observations.normalize("session", "before", data, provider=provider)
+
+        self.assertEqual(observe(cmd="pytest private-marker")["name"], "Tests")
+        self.assertNotIn("private-marker", json.dumps(observe(cmd="pytest private-marker")))
+        self.assertEqual(observe()["name"], "Shell")
+        self.assertEqual(observe(cmd="gh pr create")["name"], "Pull request")
+        self.assertEqual(observe(cmd="go build")["name"], "Build")
+        self.assertIsNone(observe(cmd="dailies show UI-126"))
+        self.assertEqual(observe(command="pytest", cmd="go build")["name"], "Tests")
+        self.assertEqual(observe(provider="claude", cmd="pytest")["name"], "Shell")
+        self.assertEqual(observe(tool="Bash", cmd="pytest")["name"], "Shell")
 
     def test_lifecycle(self):
         for provider, tool in [

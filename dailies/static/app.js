@@ -1434,7 +1434,7 @@ function summary(issue) {
   </section>`;
 }
 function statusMark(status) {
-  if (status === "active" || status === "running") return liveMark;
+  if (status === "active" || status === "running") return '<i class="live-ring" aria-hidden="true"></i>';
   const image = {
     done: "check",
     ok: "check",
@@ -1445,7 +1445,7 @@ function statusMark(status) {
     waiting: "alert",
     stale: "clock",
   }[status];
-  return `<i class="mark ${tone(status)}" title="${esc(status)}" aria-label="${esc(status)}">${image ? icon(image) : ""}</i>`;
+  return `<i class="mark ${tone(status)}" title="${esc(status)}" aria-hidden="true">${image ? icon(image) : ""}</i>`;
 }
 const when = (at) => stamp(at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit"});
 const instant = (at) => '<time title="'+esc(stamp(at).toLocaleString())+'">'+esc(when(at))+'</time>';
@@ -1495,9 +1495,15 @@ function tickClocks() {
 }
 function attachment(item) {
   const {url, category, label} = item;
-  const match = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/i);
-  const text = match && (!label || label.includes("#") || label === url)
-    ? match[1] + " #" + match[2] : label || (category === "link" ? url.split("/")[2] : category);
+  let text = label;
+  if (category === "issue") {
+    const issue = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)(?:[/?#]|$)/i);
+    text ||= issue ? issue[1] + " issue #" + issue[2] : url;
+  } else {
+    const match = url.match(/^https?:\/\/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/i);
+    if (match && (!label || label.includes("#") || label === url)) text = match[1] + " #" + match[2];
+    text ||= category === "link" ? url.split("/")[2] : category;
+  }
   return `<a class="attachment" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${icon(category==="pr" ? "pr" : "link")}${esc(text)} ↗</a>`;
 }
 async function inspectBudget(button,key) {
@@ -2577,7 +2583,7 @@ function liveTools(rows, inIssue = false) {
           <span class="tool-count">${calls.length} ${calls.length === 1 ? "call" : "calls"}</span>
         </span></summary>
         <p class="quiet">Session ${esc(latest.scope)} · ${issue || "Calls by status, newest first within each status"}</p>
-        ${!inIssue && !latest.issue ? `<p class="quiet">The branch or pull request didn’t match a single issue. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
+        ${!inIssue && !latest.issue ? `<p class="quiet">Dailies couldn’t identify one issue for these calls. For a dedicated branch, verify the issue and run <code>dailies link KEY --current-branch</code> in its checkout.</p>` : ""}
         <ul id="${id}-calls">${ordered.map(row => `<li>
           <span>${esc(stamp(row.started).toLocaleTimeString())}</span>
           <strong>${esc(row.name)}</strong>
@@ -2599,11 +2605,22 @@ function hookStatus(report) {
   const calls = report.providers.reduce((count, row) => count + row.calls, 0);
   const linked = report.providers.reduce((count, row) => count + row.linked, 0);
   const summary = calls ? `${linked} of ${calls} calls linked to issues` : "No calls observed";
+  const counts = {other: report.unlinked?.noMatch, ...report.unlinked, ...report.noMatchBreakdown};
+  const reasons = [
+    ["noEvidence", "No branch or PR", "Check the tool’s working directory."],
+    ["commonBranch", "Common branch name", "If shared, use <code>dailies run ISSUE ASSISTANT</code> for the next session."],
+    ["other", "No matching issue", "Verify the issue and its branch or PR before linking."],
+    ["multiple", "Multiple issues", "Check conflicting links. Use a session on shared branches."]
+  ].filter(([key]) => counts[key]);
   return `<details id="hook-status" ${open ? "open" : ""}>
     <summary id="hook-status-toggle"><strong>Assistant hooks</strong> · ${summary}</summary>
     <table><thead><tr><th scope="col">Assistant</th><th scope="col">Calls</th><th scope="col">Ended</th><th scope="col">Linked</th></tr></thead>
     <tbody>${report.providers.map(row => `<tr><th scope="row">${esc(row.name)}</th><td>${row.calls}</td><td>${row.ended}</td><td>${row.linked}</td></tr>`).join("")}</tbody></table>
     <p class="quiet">Up to ${report.limit} calls across all projects in this window. Ended includes failures. Linked means Dailies could identify the issue.</p>
+    ${reasons.length ? `<section class="link-reasons" aria-label="Why calls have no issue">
+      <strong>Why calls have no issue</strong>
+      <ul>${reasons.map(([key, label, action]) => `<li><b>${esc(counts[key])}</b><span><strong>${label}</strong> · ${action}</span></li>`).join("")}</ul>
+    </section>` : ""}
     <p><strong>Missing calls?</strong> Check the installation with <code>dailies integrate --check</code> or add <code>--user</code> for home settings. Review Codex in <code>/hooks</code>. This sample cannot verify trust.</p>
     <p><strong>Missing links?</strong> Confirm the issue has a dedicated branch, then run <code>dailies link ISSUE --current-branch</code> from that checkout.</p>
   </details>`;
@@ -3480,8 +3497,8 @@ function openEditor(action,id) {
     <h2>${title}</h2><p>${esc(key)}${task?" · #"+task.id+" "+esc(task.name):""}</p>
     ${action==="correct" ? `<label>Title<input name="title" required maxlength="300" value="${esc(task?.name||data.issue.title)}"></label><label>Reason<input name="reason" required maxlength="300"></label><p>The original title stays in history. Timers and progress stay unchanged.</p>` : ""}
     ${action==="describe" ? `<label>Issue description<textarea name="description" rows="7" maxlength="2000" placeholder="What problem does this solve? Give an example and explain when it’s done.">${esc(data.issue.description || "")}</textarea></label><p>Leave empty to clear. Earlier descriptions stay in note history.</p>` : ""}
-    ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
-      <label>URL or owner/repo#123<input name="url" placeholder="https://…" maxlength="4096" required></label>
+    ${action==="link" ? `<label>Type<select name="category"><option value="link">Link</option><option value="issue">Issue</option><option value="pr">Pull request</option><option value="branch">Branch</option><option value="commit">Commit</option><option value="build">Build</option><option value="doc">Document</option></select></label>
+      <label>URL or owner/repo#123 (choose Issue for tickets)<input name="url" placeholder="https://…" maxlength="4096" required></label>
       <label>Label (optional)<input name="label" maxlength="200" placeholder="e.g. Feature branch"></label>` : ""}
     ${action==="wait" ? `<label>Waiting on<input name="on" value="${esc(task.waits.at(-1)?.on || data.viewer)}" maxlength="100" placeholder="Leave empty for unassigned"></label>
       <label>What do you need?<input name="reason" maxlength="1000" value="${esc(waiting ? task.detail : "")}" required></label>` : ""}

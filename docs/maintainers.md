@@ -247,6 +247,58 @@ To match the Windows runner, use a disposable Python 3.13 environment. In PowerS
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 
+### Windows encrypted database rehearsal
+
+The Windows CLI job runs the same synthetic SQLCipher exercise as
+Linux and macOS against the installed Dailies wheel. To repeat it in a
+disposable Windows x64 CPython 3.13 environment, install the candidate wheel
+and run these commands in PowerShell from the repository root.
+
+```powershell
+python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt
+if ($LASTEXITCODE) { throw "SQLCipher installation failed" }
+python -I tools/storage_drill.py
+if ($LASTEXITCODE) { throw "Storage rehearsal failed" }
+```
+
+Require **Synthetic storage rehearsal passed** and a successful exit.
+The drill checks the restored event history in a separate process, rejects
+the wrong key and plain SQLite, interrupts replacement before and after the
+rename, and checks writer contention and journal files. The keys and data
+are temporary. This tests the database driver only. Windows vault access,
+account permissions, key custody and encrypted team delivery remain
+unqualified.
+
+### Windows account key rehearsal
+
+Only the disposable GitHub-hosted Windows runner should run
+`tools/windows_keys.py`. Leave the runner guards intact. The step uses the
+Windows keyring backend with local machine persistence for the runner
+account and random test names. Each new Python process requests its own
+key from that backend. The drill accepts no workspace or key arguments.
+
+Check the step **Verify temporary Windows key custody across processes**.
+SQLCipher exports the synthetic database to a copy with an independent
+key. That copy must still open after the first key is replaced and then
+deleted. A fresh process verifies absence after cleanup, including an
+injected exception. No key or database is uploaded.
+
+Look for **Verified private Windows directory and inherited database, WAL,
+SHM and backup permissions** in the same step. Before creating either database,
+the drill uses CI-only pywin32 to check the protected access list on a fresh directory created with
+[Python 3.13 mode 0o700](https://docs.python.org/3.13/library/os.html#os.mkdir).
+It expects full control for SYSTEM, Administrators and OWNER RIGHTS. It checks
+that the owner is the runner account or Administrators and that each file
+inherits exactly those grants. The live write-ahead log and shared memory
+file are inspected before the connection closes. A mismatch fails the job.
+The drill never changes permissions to make a check pass.
+
+The two copies are synthetic. This checks one runner session and its local
+filesystem. It does not qualify access from a second account, reboot
+persistence, real backup recovery or the Dailies vault.
+An interrupted runner may never reach cleanup. Never run this in a user
+profile or on a self-hosted machine.
+
 ### Diagnose a dashboard startup failure
 
 The installed test pins an issue at 1366 pixels, then opens an independent

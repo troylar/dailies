@@ -15,6 +15,14 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Kit roster": ("Verify the publisher list", "web.md#review-against-a-signed-publisher-roster"),
+        "Milestone checks": ("Inspect a milestone plan", "milestones.md#inspect-a-milestone-plan"),
+        "Protected setup": ("Check platform support", "team-dashboard.md#before-protected-setup"),
+        "Handoff waits": ("Follow a delivery", "team-dashboard.md#follow-a-progress-folder"),
+        "Missing links": ("Understand unlinked calls", "assistants.md#verify-hook-trust"),
+        "Codex activity": ("Check Codex hooks", "assistants.md#native-hooks"),
+        "Issue links": ("Attach a related issue", "web.md#task-details"),
+        "Status icons": ("Read task status", "web.md#read-task-status"),
         "Milestone review": ("Change the plan safely", "milestones.md#change-the-plan-safely"),
         "Copilot shell activity": ("Read Copilot activity", "assistants.md#read-copilot-shell-activity"),
         "Branch at task start": ("Link a task at start", "assistants.md#start-on-a-dedicated-branch"),

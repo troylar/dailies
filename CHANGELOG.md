@@ -4,6 +4,126 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev96 · Preview
+
+**Read running work and branch labels more easily** · 2026-12-18
+
+### Status icons
+
+The selected issue’s Running label and the source and target labels in Repositories now stand out more clearly against their backgrounds.
+
+`dailies web --demo`
+
+[Read task status](docs/web.md#read-task-status) · [#573](https://github.com/troylar/dailies/issues/573)
+
+## 0.5.1.dev95 · Preview
+
+**Check the exact publisher list before reading a guide** · 2026-12-18
+
+### Kit roster
+
+Two signed lists can share a revision. Confirm the roster fingerprint with your team and pass it to kit-review with --expect-roster before opening a guide or checklist.
+
+`dailies kit-review --help`
+
+[Verify the publisher list](docs/web.md#review-against-a-signed-publisher-roster) · [#571](https://github.com/troylar/dailies/issues/571)
+
+## 0.5.1.dev94 · Preview
+
+**See why assistant calls have no issue** · 2026-12-18
+
+### Assistant hooks
+
+The Assistant hooks panel and CLI separate common branch names from other unmatched calls. Check whether to start an issue session or link a dedicated checkout.
+
+`dailies hook-status`
+
+[Check observed calls](docs/assistants.md#did-any-calls-arrive) · [#569](https://github.com/troylar/dailies/issues/569)
+
+## 0.5.1.dev93 · Preview
+
+**Review milestones without changing the database** · 2026-12-18
+
+### Milestone checks
+
+Compare drafts, export YAML or watch a project without changing the database journal mode or upgrading its schema.
+
+`dailies milestones diff --help`
+
+[Inspect a milestone plan](docs/milestones.md#inspect-a-milestone-plan) · [#567](https://github.com/troylar/dailies/issues/567)
+
+## 0.5.1.dev92 · Preview
+
+**Check support before creating keys** · 2026-12-18
+
+### Protected setup
+
+On Windows, Dailies explains the platform requirements before creating a private key or vault. Ordinary local tracking stays available.
+
+`dailies vault-create --help`
+
+[Check platform support](docs/team-dashboard.md#before-protected-setup) · [#565](https://github.com/troylar/dailies/issues/565)
+
+## 0.5.1.dev91 · Preview
+
+**Catch up when another receiver delivers** · 2026-12-18
+
+### Handoff waits
+
+A waiting receiver now notices new batches, gaps and conflicts in the same vault even when its own folders stay unchanged.
+
+`dailies team-receive --help`
+
+[Follow a delivery](docs/team-dashboard.md#follow-a-progress-folder) · [#561](https://github.com/troylar/dailies/issues/561)
+
+## 0.5.1.dev90 · Preview
+
+**Find out why calls have no issue** · 2026-12-18
+
+### Missing links
+
+Open Assistant hooks in Agents to see which calls have no branch or PR, no matching issue or multiple matches.
+
+`dailies hook-status --hours 4`
+
+[Understand unlinked calls](docs/assistants.md#verify-hook-trust) · [#553](https://github.com/troylar/dailies/issues/553)
+
+## 0.5.1.dev89 · Preview
+
+**Recognize tests and builds from Codex** · 2026-12-18
+
+### Codex activity
+
+See direct test and build commands from Codex exec_command under their activity labels. Direct Dailies commands stay out of the feed.
+
+`dailies integrate codex --user --check`
+
+[Check Codex hooks](docs/assistants.md#native-hooks) · [#551](https://github.com/troylar/dailies/issues/551)
+
+## 0.5.1.dev88 · Preview
+
+**Link a related issue from a task** · 2026-12-18
+
+### Issue links
+
+Choose Issue when attaching a GitHub ticket by number. Open the ticket from the task without adding a pull request or changing delivery status.
+
+`dailies link APP-42 'org/repo#123' --kind issue --task 1`
+
+[Attach a related issue](docs/web.md#task-details) · [#549](https://github.com/troylar/dailies/issues/549)
+
+## 0.5.1.dev87 · Preview
+
+**Hear each task status once** · 2026-12-18
+
+### Status icons
+
+Read the selected tab count in both themes. Screen readers can skip decorative icons beside task, step and gate results.
+
+`dailies web --demo`
+
+[Read task status](docs/web.md#read-task-status) · [#546](https://github.com/troylar/dailies/issues/546) · [#547](https://github.com/troylar/dailies/issues/547)
+
 ## 0.5.1.dev86 · Preview
 
 **Identify incompatible SQLite builds before conversion** · 2026-12-18

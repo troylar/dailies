@@ -12,6 +12,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from . import github_evidence, privacy, vault
 from .tracker import IDLE, Error
 
+COMMON_BRANCHES = frozenset({"main", "master", "trunk", "develop", "development"})
 MAX_ROWS = 100
 RETRY_WINDOW = 4096
 # Use the same predicate in the partial index and in the reader.
@@ -68,7 +69,7 @@ def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
             if (
                 not default.startswith("refs/remotes/origin/")
                 or default == f"refs/remotes/origin/{branch}"
-                or branch.casefold() in {"main", "master", "trunk", "develop", "development"}
+                or branch.casefold() in COMMON_BRANCHES
             ):
                 return []
         remote = git(directory, "config", "--local", "--get", "remote.origin.url")
@@ -102,6 +103,13 @@ def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
 
 
 def match(db, refs, pr_url=None):
+    return resolve_link(db, refs, pr_url)[0]
+
+
+def resolve_link(db, refs, pr_url=None):
+    """Return one issue or a reason code, without exposing candidate identities."""
+    if refs == "[]" and not pr_url:
+        return None, "noEvidence"
     linked = {row[0] for row in db.execute(MATCH + " LIMIT 2", (refs,))}
     if pr_url:
         slug, _, number = pr_url.removeprefix("https://github.com/").partition("/pull/")
@@ -118,7 +126,9 @@ def match(db, refs, pr_url=None):
                 (pr_url, pr_url, shorthand),
             )
         )
-    return next(iter(linked)) if len(linked) == 1 else None
+    if len(linked) == 1:
+        return next(iter(linked)), None
+    return None, "multiple" if linked else "noMatch"
 
 
 def ensure_receipts(db):
@@ -286,7 +296,23 @@ def worker(path, attempt):
         return
 
 
-def hook_status(rows, hours):
+def _common_branch(refs: str) -> bool:
+    """Recognize common names in the first generated URL without guessing ownership."""
+    urls = json.loads(refs)
+    if not urls or not isinstance(urls[0], str):
+        return False
+    # The first URL is {host}/{repo}/tree/{branch} or Bitbucket Cloud's /branch/. The repository
+    # has two or more components, so take the earliest route marker and compare the whole
+    # branch path. A nested branch such as feature/main is never classified from its last segment.
+    match = re.fullmatch(r"https?://[^/]+/(?:[A-Za-z0-9_.-]+/){2,}?(?:tree|branch)/(.+)", urls[0])
+    return bool(match and unquote(match[1]).casefold() in COMMON_BRANCHES)
+
+
+def link_counts() -> dict[str, int]:
+    return dict(noEvidence=0, noMatch=0, multiple=0, commonBranch=0)
+
+
+def hook_status(rows, hours, unlinked):
     """Summarize the bounded Agents feed without exposing session or issue identifiers."""
     from .providers import PROVIDERS
 
@@ -301,7 +327,13 @@ def hook_status(rows, hours):
                 linked=sum(bool(row["issue"]) for row in seen),
             )
         )
-    return dict(hours=hours, limit=MAX_ROWS, providers=providers)
+    counts = unlinked.copy()
+    common = counts.pop("commonBranch")
+    breakdown = dict(commonBranch=common, other=counts["noMatch"])
+    counts["noMatch"] += common
+    return dict(
+        hours=hours, limit=MAX_ROWS, providers=providers, unlinked=counts, noMatchBreakdown=breakdown
+    )
 
 
 def show_status(report, as_json):
@@ -313,6 +345,20 @@ def show_status(report, as_json):
         print(
             f"{row['name']:<16} {row['calls']:>3} observed   {row['ended']:>3} ended   {row['linked']:>3} linked"
         )
+    counts = {**report["unlinked"], **report["noMatchBreakdown"]}
+    for key, label, action in (
+        ("noEvidence", "No branch or PR", "Check the tool's working directory."),
+        (
+            "commonBranch",
+            "Common branch name",
+            "If shared, use dailies run ISSUE ASSISTANT for the next session.",
+        ),
+        ("other", "No matching issue", "Verify the issue and its branch or PR before linking."),
+        ("multiple", "Multiple issues", "Check conflicting links. Use a session on shared branches."),
+    ):
+        count = counts[key]
+        if count:
+            print(f"{label} · {count}  {action}")
     print("Ended includes failures. No calls in this sample does not establish whether a hook is trusted.")
     print(
         "Check files with dailies integrate --check or add --user for home settings. Review Codex in /hooks."
@@ -352,7 +398,7 @@ def interrupted(db, issue, started, end):
     )
 
 
-def recent(db, now, since, project, search, key=None):
+def recent(db, now, since, project, search, key=None, *, unlinked=None):
     # Limit the feed before resolving previously unlinked activity. Linked rows
     # retain the issue known at start, including when the assistant changes checkout.
     results = []
@@ -380,11 +426,16 @@ def recent(db, now, since, project, search, key=None):
         dict(cutoff=max(since, now - IDLE), now=now, since=since, size=MAX_ROWS),
     ):
         scope, provider, name, started, finished, outcome, refs, issue, pr_url, pr_state = row
-        if not issue and (refs != "[]" or pr_url):
+        if not issue:
             evidence = (refs, pr_url)
             if evidence not in matches:
-                matches[evidence] = match(db, *evidence)
-            issue = matches[evidence]
+                linked, reason = resolve_link(db, *evidence)
+                if unlinked is not None and reason == "noMatch" and _common_branch(refs):
+                    reason = "commonBranch"
+                matches[evidence] = linked, reason
+            issue, reason = matches[evidence]
+            if unlinked is not None and reason:
+                unlinked[reason] += 1
         if key is not None and issue != key:
             continue
         if project:

@@ -13,6 +13,147 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev96",
+        date="2026-12-18",
+        status="Preview",
+        title="Read running work and branch labels more easily",
+        issues={"Status icons": 573},
+        changes=[
+            (
+                "Status icons",
+                "The selected issue’s Running label and the source and target labels in Repositories now stand out more clearly against their backgrounds.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev95",
+        date="2026-12-18",
+        status="Preview",
+        title="Check the exact publisher list before reading a guide",
+        issues={"Kit roster": 571},
+        changes=[
+            (
+                "Kit roster",
+                "Two signed lists can share a revision. Confirm the roster fingerprint with your team and pass it to kit-review with --expect-roster before opening a guide or checklist.",
+                "dailies kit-review --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev94",
+        date="2026-12-18",
+        status="Preview",
+        title="See why assistant calls have no issue",
+        issues={"Assistant hooks": 569},
+        changes=[
+            (
+                "Assistant hooks",
+                "The Assistant hooks panel and CLI separate common branch names from other unmatched calls. Check whether to start an issue session or link a dedicated checkout.",
+                "dailies hook-status",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev93",
+        date="2026-12-18",
+        status="Preview",
+        title="Review milestones without changing the database",
+        issues={"Milestone checks": 567},
+        changes=[
+            (
+                "Milestone checks",
+                "Compare drafts, export YAML or watch a project without changing the database journal mode or upgrading its schema.",
+                "dailies milestones diff --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev92",
+        date="2026-12-18",
+        status="Preview",
+        title="Check support before creating keys",
+        issues={"Protected setup": 565},
+        changes=[
+            (
+                "Protected setup",
+                "On Windows, Dailies explains the platform requirements before creating a private key or vault. Ordinary local tracking stays available.",
+                "dailies vault-create --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev91",
+        date="2026-12-18",
+        status="Preview",
+        title="Catch up when another receiver delivers",
+        issues={"Handoff waits": 561},
+        changes=[
+            (
+                "Handoff waits",
+                "A waiting receiver now notices new batches, gaps and conflicts in the same vault even when its own folders stay unchanged.",
+                "dailies team-receive --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev90",
+        date="2026-12-18",
+        status="Preview",
+        title="Find out why calls have no issue",
+        issues={"Missing links": 553},
+        changes=[
+            (
+                "Missing links",
+                "Open Assistant hooks in Agents to see which calls have no branch or PR, no matching issue or multiple matches.",
+                "dailies hook-status --hours 4",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev89",
+        date="2026-12-18",
+        status="Preview",
+        title="Recognize tests and builds from Codex",
+        issues={"Codex activity": 551},
+        changes=[
+            (
+                "Codex activity",
+                "See direct test and build commands from Codex exec_command under their activity labels. Direct Dailies commands stay out of the feed.",
+                "dailies integrate codex --user --check",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev88",
+        date="2026-12-18",
+        status="Preview",
+        title="Link a related issue from a task",
+        issues={"Issue links": 549},
+        changes=[
+            (
+                "Issue links",
+                "Choose Issue when attaching a GitHub ticket by number. Open the ticket from the task without adding a pull request or changing delivery status.",
+                "dailies link APP-42 'org/repo#123' --kind issue --task 1",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev87",
+        date="2026-12-18",
+        status="Preview",
+        title="Hear each task status once",
+        issues={"Status icons": 546},
+        fixes={"Status icons": [547]},
+        changes=[
+            (
+                "Status icons",
+                "Read the selected tab count in both themes. Screen readers can skip decorative icons beside task, step and gate results.",
+                "dailies web --demo",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev86",
         date="2026-12-18",
         status="Preview",

@@ -32,10 +32,24 @@ def exercise(root):
         )
         if (process.returncode != 0) != failure or "Traceback" in process.stderr:
             raise RuntimeError(f"{args[0]} returned {process.returncode}: {process.stderr}")
+        if failure:
+            assert not process.stdout
         return process.stderr if failure else process.stdout
 
     def read(*args, db=database):
         return json.loads(run(*args, "--json", db=db))
+
+    if sys.platform == "win32":
+        for command, message in (
+            (["policy", "keygen"], "POSIX"),
+            (["team-keygen"], "POSIX"),
+            (["team-notice-keygen"], "POSIX"),
+            (["vault-create"], "macOS or Linux"),
+        ):
+            target = root / "unused.vault"
+            assert message in run(*command, str(target), failure=True)
+            assert not target.exists() and not database.exists()
+        print("Windows refused unsupported setup before writing keys, vaults or the workspace")
 
     run("plan", "WIN-1", title, "--project", "Portal")
     assert database.is_file()

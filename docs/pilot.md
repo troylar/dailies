@@ -8,13 +8,13 @@ All three steps use one temporary workspace.
 ## Rehearse a handoff in two folders
 
 Can the next shift trust a plan after a sync delay? This independent exercise
-runs in temporary folders on one Mac or Linux machine. It uses synthetic work,
-fresh signing and recipient keys, SQLCipher and simulated key services.
-It needs no personal Dailies database, account or cloud folder.
+runs in temporary folders on one Mac or x86-64 Linux machine. It uses
+synthetic work, fresh signing and recipient keys, SQLCipher and simulated key
+services. It needs no personal Dailies database, account or cloud folder.
 
-From the repository root in a disposable CPython 3.13 environment, use
-the same test provider as CI. The installation steps may download packages.
-The test itself runs offline.
+From the repository root in a disposable CPython 3.13 environment on macOS or
+x86-64 Linux with glibc 2.28 or newer, use the same test provider as CI.
+The installation steps may download packages. The test itself runs offline.
 
 ```sh
 python -m pip install ".[encrypted-team]"
@@ -37,6 +37,30 @@ missing and the rehearsal did not run.
 The first test also verifies that a folder-only plan cannot be sent through a pipe.
 It removes both original synthetic folders before the successful replacement
 restore. The private recipient key is never copied into the replacement.
+
+### What the hosted replacement check proves
+
+On disposable Linux and macOS runners, CI repeats the second scenario
+using the installed CLI in a fresh process for each command. The runner
+removes the synthetic workspace key from its OS key service. Opening the
+original must fail. An independently keyed backup must restore the exact
+stream checkpoint, preserve local work and leave publication disabled.
+
+The publisher blocks the old recipient, verifies a new grant with the
+replacement and sends a fresh update. The first delivery advances once.
+A retry advances zero times. The original recipient key cannot read the
+new update and the replacement key cannot read the old one.
+
+In the **Check native key custody on the disposable runner** step, look
+for **Native recipient replacement passed** on both platforms. The check
+removes temporary workspace, staging and backup keys. A terminated runner
+might never complete cleanup. Keep this mode off personal and self-hosted
+machines.
+
+Both folders use one temporary account. The test keeps the original
+recipient file only to check that the new data excludes it. It cannot
+demonstrate physical device loss, independently held recovery keys,
+managed cloud delivery or deletion of previously received data.
 
 ### Check both upgrade orders
 

@@ -2,9 +2,15 @@
 
 import io
 import json
+import shutil
+import sqlite3
+import sys
+import tempfile
 import unittest
 import uuid
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from dailies import cli, team, team_batches, team_inventory
 from dailies.tracker import Error
@@ -116,6 +122,16 @@ class Inventory(unittest.TestCase):
             with self.assertRaisesRegex(Error, "Check grant file 2") as exc:
                 self.inspect(t.grant, invalid)
             self.assertNotIn("Private", str(exc.exception))
+        for data in (
+            b"enabled: !!bool SyntheticPrivateValue",
+            b"epoch: !!int ''",
+            b"expires: !!timestamp SyntheticPrivateValue",
+        ):
+            invalid.write_bytes(data)
+            with self.assertRaisesRegex(Error, "Check grant file 2") as exc:
+                self.inspect(t.grant, invalid)
+            self.assertNotIn("Synthetic", str(exc.exception))
+            self.assertIsNone(exc.exception.__cause__)
         with self.assertRaisesRegex(Error, "fingerprint"):
             team_inventory.inventory(t.db, "abc", [t.grant])
         with self.assertRaisesRegex(Error, "publishing"):
@@ -126,3 +142,287 @@ class Inventory(unittest.TestCase):
             db.execute("DROP TABLE progress_outbox")
         with self.assertRaisesRegex(Error, "Incomplete"):
             self.inspect(t.grant)
+
+
+class Snapshot(unittest.TestCase):
+    """Inspection must never create sidecars beside the live publisher store."""
+
+    def setUp(self):
+        t = self.t = test_team_outbox.Outbox()
+        self.addCleanup(t.doCleanups)
+        t.setUp()
+        t.send()
+        t.conn.close()
+        self.listing = lambda: sorted(p.name for p in t.root.iterdir())
+
+    def record(self, db, name, **changes):
+        grant = dict(self.t.local, stream=str(uuid.uuid4()), **changes)
+        path = self.t.root / name
+        path.write_text(json.dumps(grant))
+        db.execute(
+            "INSERT INTO progress_grants VALUES (?,?,?)",
+            (team_batches.contract(grant), grant["epoch"], team.digest(grant)),
+        )
+        db.commit()
+        return path
+
+    def inspect(self, *files):
+        args = ["team-grant", "inventory", "--recipient-id", self.t.local["recipient"], "--json"]
+        for file in files:
+            args.extend(["--grant", str(file)])
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(args), 0)
+        return json.loads(out.getvalue())
+
+    def test_closed_checkpointed_store_gains_no_sidecars(self):
+        t = self.t
+        with closing(sqlite3.connect(t.db)) as db:
+            extra = self.record(db, "extra.yaml")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.assertFalse((t.root / "publisher.db-wal").exists() or (t.root / "publisher.db-shm").exists())
+        before, names = t.db.read_bytes(), self.listing()
+        result = self.inspect(t.grant, extra)
+        self.assertEqual((result["recorded"], result["unaccounted"], result["status"]), (2, 0, "accounted"))
+        self.assertEqual([item["file"] for item in result["items"]], [1, 2])
+        self.assertEqual(t.db.read_bytes(), before)
+        self.assertEqual(self.listing(), names)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def test_active_store_reflects_committed_wal_without_changing_it(self):
+        t = self.t
+        with closing(sqlite3.connect(t.db)) as db:
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            extra = self.record(db, "extra.yaml")
+            self.assertGreater((t.root / "publisher.db-wal").stat().st_size, 0)
+            before = t.db.read_bytes()
+            wal = (t.root / "publisher.db-wal").read_bytes()
+            names = self.listing()
+            result = self.inspect(t.grant, extra)
+            self.assertEqual((result["recorded"], result["status"]), (2, "accounted"))
+            self.assertEqual(t.db.read_bytes(), before)
+            self.assertEqual((t.root / "publisher.db-wal").read_bytes(), wal)
+            self.assertEqual(self.listing(), names)
+
+    def rollback_mode(self, mode):
+        with closing(sqlite3.connect(self.t.db)) as db:
+            self.assertEqual(db.execute(f"PRAGMA journal_mode={mode}").fetchone()[0], mode.lower())
+
+    def refused(self, *files):
+        args = ["team-grant", "inventory", "--recipient-id", self.t.local["recipient"], "--json"]
+        for file in files:
+            args.extend(["--grant", str(file)])
+        with (
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(Error, "active write"),
+        ):
+            cli.main(args)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_rollback_journal_writer_with_spilled_pages_is_refused_then_recovers(self):
+        t = self.t
+        self.rollback_mode("DELETE")
+        committed = self.inspect(t.grant)
+        writer = sqlite3.connect(t.db, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("PRAGMA cache_size=1")
+        writer.execute("PRAGMA cache_spill=1")
+        writer.execute("BEGIN")
+        extra = t.root / "extra.yaml"
+        grant = dict(t.local, stream=str(uuid.uuid4()))
+        extra.write_text(json.dumps(grant))
+        writer.execute(
+            "INSERT INTO progress_grants VALUES (?,?,?)",
+            (team_batches.contract(grant), grant["epoch"], team.digest(grant)),
+        )
+        writer.execute("CREATE TABLE spill(value BLOB)")
+        for _ in range(64):
+            writer.execute("INSERT INTO spill VALUES (zeroblob(8192))")
+        journal = t.root / "publisher.db-journal"
+        self.assertGreater(journal.stat().st_size, 0)
+        before, names = t.db.read_bytes(), self.listing()
+        self.refused(t.grant, extra)
+        self.refused(t.grant)
+        self.assertEqual(t.db.read_bytes(), before)
+        self.assertEqual(self.listing(), names)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+        writer.execute("ROLLBACK")
+        self.assertEqual(self.inspect(t.grant), committed)
+        self.assertEqual(self.inspect(t.grant, extra)["unmatched_files"], [2])
+
+    def test_any_journal_sidecar_is_refused_without_touching_the_source(self):
+        t = self.t
+        before, names = t.db.read_bytes(), self.listing()
+        for create in (lambda p: p.write_bytes(b""), lambda p: p.write_bytes(bytes(512))):
+            journal = t.root / "publisher.db-journal"
+            create(journal)
+            names = self.listing()
+            self.refused(t.grant)
+            self.assertEqual((t.db.read_bytes(), self.listing()), (before, names))
+            journal.unlink()
+        journal.mkdir()
+        with self.assertRaisesRegex(Error, "regular publisher"):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        journal.rmdir()
+        self.assertEqual(self.inspect(t.grant)["status"], "accounted")
+
+    def test_journal_appearing_during_the_copy_is_refused(self):
+        t = self.t
+        journal = t.root / "publisher.db-journal"
+        real = shutil.copyfile
+
+        def copyfile(source, target):
+            journal.write_bytes(b"x")
+            return real(source, target)
+
+        with (
+            patch.object(team_inventory.shutil, "copyfile", copyfile),
+            self.assertRaisesRegex(Error, "active write"),
+        ):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def test_refusals_through_the_command_line(self):
+        t = self.t
+        base = ["team-grant", "inventory", "--recipient-id", t.local["recipient"], "--grant"]
+        bad = t.root / "bad.yaml"
+        for data in (b"Private task: [", b"X" * (team.MAX_TRUST + 1)):
+            bad.write_bytes(data)
+            with (
+                patch.object(sys, "argv", ["dailies", *base, str(bad)]),
+                redirect_stdout(io.StringIO()) as out,
+                self.assertRaises(SystemExit) as exit,
+            ):
+                cli.entrypoint()
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(
+                exit.exception.code, "dailies: Check grant file 1. Select a readable local grant YAML file."
+            )
+        many = [*base[:-1], *["--grant", str(bad)] * 1025]
+        with (
+            patch.object(sys, "argv", ["dailies", *many]),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("1024", str(exit.exception.code))
+
+    def test_store_changing_during_the_copy_is_refused(self):
+        t = self.t
+        counter = iter(range(100))
+        changing = type("Info", (), {"st_size": 1, "st_ino": 1})
+
+        def lstat(path):
+            if path.name.endswith("-journal"):
+                return None
+            return type("Info", (changing,), {"st_mtime_ns": next(counter)})
+
+        with patch.object(team_inventory, "_lstat", lstat), self.assertRaisesRegex(Error, "changed during"):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def entrypoint(self):
+        args = ["dailies", "team-grant", "inventory", "--recipient-id", self.t.local["recipient"]]
+        args.extend(["--json", "--grant", str(self.t.grant)])
+        with (
+            patch.object(sys, "argv", args),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        return out.getvalue(), str(exit.exception.code)
+
+    def wal_store(self):
+        db = sqlite3.connect(self.t.db)
+        self.addCleanup(db.close)
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        self.record(db, "extra.yaml")
+        self.assertGreater((self.t.root / "publisher.db-wal").stat().st_size, 0)
+
+    def test_sidecar_vanishing_before_the_copy_retries_then_gives_a_path_free_refusal(self):
+        self.wal_store()
+        real = shutil.copyfile
+
+        def vanish(source, target):
+            if str(source).endswith("-wal"):
+                raise FileNotFoundError(2, "gone", str(source))
+            return real(source, target)
+
+        with patch.object(team_inventory.shutil, "copyfile", vanish):
+            out, message = self.entrypoint()
+        self.assertEqual(out, "")
+        self.assertEqual(message, "dailies: Publisher workspace changed during inspection. Try again.")
+        self.assertNotIn(str(self.t.root), message)
+
+    def test_sidecar_vanishing_once_recovers_on_the_next_attempt(self):
+        self.wal_store()
+        extra = self.t.root / "extra.yaml"
+        real = shutil.copyfile
+        calls = []
+
+        def vanish_once(source, target):
+            if str(source).endswith("-wal") and not calls:
+                calls.append(source)
+                raise FileNotFoundError(2, "gone", str(source))
+            return real(source, target)
+
+        with patch.object(team_inventory.shutil, "copyfile", vanish_once):
+            result = self.inspect(self.t.grant, extra)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["status"], "accounted")
+
+    def test_unreadable_store_gives_a_path_free_refusal(self):
+        def deny(source, target):
+            raise PermissionError(13, "denied", str(source))
+
+        with patch.object(team_inventory.shutil, "copyfile", deny):
+            out, message = self.entrypoint()
+        self.assertEqual(out, "")
+        self.assertEqual(
+            message, "dailies: Publisher workspace could not be read. Check its permissions and try again."
+        )
+        self.assertNotIn(str(self.t.root), message)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def assert_path_free(self, out, message, *paths):
+        self.assertEqual(out, "")
+        for text in (out, message):
+            for path in (str(self.t.root), "/private/sentinel", *paths):
+                self.assertNotIn(path, text)
+            self.assertNotIn("Traceback", text)
+
+    def test_root_path_is_refused_without_a_path_or_traceback(self):
+        for name in ("/", "."):
+            with patch.dict("os.environ", DAILIES_DB=name):
+                out, message = self.entrypoint()
+            self.assertEqual(message, "dailies: Select a local publishing workspace file.")
+            self.assert_path_free(out, message)
+
+    def test_scratch_directory_creation_failure_is_path_free(self):
+        def fail(**_):
+            raise OSError(28, "No space left", "/private/sentinel/dailies-inventory-x")
+
+        with patch.object(team_inventory.tempfile, "TemporaryDirectory", fail):
+            out, message = self.entrypoint()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
+
+    def test_scratch_directory_cleanup_failure_is_path_free(self):
+        real = tempfile.TemporaryDirectory
+
+        class Leaky(real):
+            def __exit__(self, *details):
+                super().__exit__(*details)
+                raise OSError(16, "Busy", "/private/sentinel/dailies-inventory-x")
+
+        with patch.object(team_inventory.tempfile, "TemporaryDirectory", Leaky):
+            out, message = self.entrypoint()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
+
+    def test_unexpected_value_and_database_errors_are_path_free(self):
+        for failure in (ValueError("/private/sentinel/x"), sqlite3.DatabaseError("/private/sentinel/x")):
+            with patch.object(team_inventory, "Store", side_effect=failure):
+                out, message = self.entrypoint()
+            self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+            self.assert_path_free(out, message)

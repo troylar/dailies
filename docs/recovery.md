@@ -6,6 +6,8 @@ Use a client that supports your database for `dailies backup` and `dailies resto
 
 ## Before an upgrade
 
+Keep the backup file separate from your working database. Inspect a disposable copy. Before 0.5.1.dev93, even [milestone checks](milestones.md#inspect-a-milestone-plan) could change a backup’s journal mode and checksum.
+
 1. Install the [new CLI](start.md#install-dailies) in a separate environment. Stop old writers, watch processes and hooks. Keep the old installation available until you have verified the new one.
 2. Run `dailies --version` and `dailies info --json`. Confirm `database`, `schema` and `supported_schema`. Use an absolute `DAILIES_DB` if the default path is wrong.
 3. If there is an existing database, take the backup **before** running `list`, `watch`, `policy preview` or other commands that open the local store. Older CLIs can upgrade a store on a read. From 0.5.0, `list`, `show`, `attention`, `timeline` and `activity` open existing stores read-only and refuse a schema mismatch. A missing store stays missing. Continue using `info` first across versions.
@@ -186,7 +188,7 @@ passed. These are observed builds, not a minimum version guarantee.
 
 ## Development rehearsal
 
-Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS and x86-64 Ubuntu. It takes no workspace argument and ignores `DAILIES_DB`.
+Contributors can run the disposable [SQLCipher export](https://www.zetetic.net/sqlcipher/sqlcipher-api/#sqlcipher_export) rehearsal in a fresh Python 3.13 environment with the project installed. CI runs it on macOS, x86-64 Ubuntu and [Windows x64](maintainers.md#windows-encrypted-database-rehearsal). The Windows check exercises the database driver only. Protected workspaces still require macOS or Linux. It takes no workspace argument and ignores `DAILIES_DB`.
 
 ```text
 python -m pip install --only-binary=:all: --require-hashes -r tools/storage-drill-requirements.txt

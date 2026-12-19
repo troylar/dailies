@@ -102,6 +102,82 @@ class HandoffWait(unittest.TestCase):
         self.assertIn("histories match", self.run_wait(success=True, text=True))
         self.assertEqual(len(list(self.folder.iterdir())), 2)
 
+    def test_second_receiver_completes_wait_without_touching_watched_folders(self):
+        self.drop(1)
+        other = self.c.root / "independent"
+        other.mkdir()
+        self.drop(2, other)
+        self.drop(3, other)
+
+        def arrive():
+            if len(self.sleeps) == 1:
+                receipt = team_batches.command(
+                    self.c.receiver, self.c.source.grant, self.c.key[1], folder=[other]
+                )
+                self.assertEqual(receipt["cursor"], 3)
+
+        self.arrive = arrive
+        result = self.run_wait("--timeout", "21", success=True)
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(self.sleeps, [10])
+
+    def test_conflict_from_another_receiver_wakes_idle_wait(self):
+        self.drop(1)
+        source = self.c.source
+        original = team_batches.open_batch(self.files[0], source.local, source.receiver.receiver)
+        fork = dict(original, events=[dict(original["events"][0], total=9)])
+        file = self.c.root / "separate" / "alternate.json"
+        file.parent.mkdir()
+        file.write_bytes(source.receiver.seal(fork))
+
+        def arrive():
+            team_batches.command(self.c.receiver, source.grant, self.c.key[1], file=file)
+
+        self.arrive = arrive
+        self.assertEqual(self.run_wait("--timeout", "21")["status"], "conflict")
+        self.assertEqual(self.sleeps, [10])
+
+    def test_gap_from_another_receiver_does_not_allow_pickup(self):
+        self.drop(1)
+        other = self.c.root / "separate" / "alternate.json"
+        other.parent.mkdir()
+        other.write_bytes(self.files[2])
+        self.arrive = lambda: team_batches.command(
+            self.c.receiver, self.c.source.grant, self.c.key[1], file=other
+        )
+        result = self.run_wait("--timeout", "21", code=self.codes[1])
+        self.assertEqual((result["status"], result["last_status"]), ("timeout", "gap"))
+
+    def test_other_route_cannot_clear_a_partial_or_offline_folder(self):
+        partial = self.folder / "progress-partial.json"
+        partial.write_bytes(b"incomplete")
+        other = self.c.root / "other-route"
+        other.mkdir()
+        self.drop(1, other)
+
+        def arrive():
+            if len(self.sleeps) == 1:
+                team_batches.command(self.c.receiver, self.c.source.grant, self.c.key[1], folder=[other])
+
+        self.arrive = arrive
+        result = self.run_wait("--timeout", "21", code=self.codes[0])
+        self.assertEqual((result["status"], result["last_status"]), ("timeout", "review"))
+        partial.unlink()
+        self.west.rmdir()
+        self.assertEqual(self.run_wait("--timeout", "1", code=self.codes[0])["last_status"], "offline")
+
+    def test_follow_reports_external_advance_without_crediting_its_own_scan(self):
+        self.drop(1)
+        c = self.c
+        watch = team_batches.follow(c.receiver, c.source.grant, c.key[1], self.folder, 1)
+        self.assertEqual(next(watch)["cursor"], 1)
+        self.drop(2, self.west)
+        team_batches.command(c.receiver, c.source.grant, c.key[1], folder=[self.west])
+        updated = next(watch)
+        self.assertEqual((updated["cursor"], updated["advanced"]), (2, 0))
+        self.assertEqual(self.sleeps, [1])
+        watch.close()
+
     def test_timeout_respects_budget_and_skips_unchanged_scans(self):
         self.drop(1)
         with patch.object(team_batches, "scan", wraps=team_batches.scan) as scan:

@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from . import policy
 from .policy import check
+from .tracker import require
 
 FORMAT = "dailies.policy.v1"
 MAX_SIZE = 1024 * 1024
@@ -32,7 +33,15 @@ def private_file(path, write):
         os.link(tmp, path)
 
 
+def key_owner() -> int:
+    """Use the same platform requirement when creating and reading a private key."""
+    getuid = getattr(os, "getuid", None)
+    require(getuid, "Private keys require POSIX ownership checks. Use macOS or Linux.")
+    return getuid()
+
+
 def generate(path):
+    key_owner()
     key = Ed25519PrivateKey.generate()
     private_file(path, lambda tmp: tmp.write_bytes(key.private_bytes_raw()))
     return {"public_key": key.public_key().public_bytes_raw().hex()}

@@ -169,7 +169,10 @@ Start here
         "--recipients", type=clean, metavar="FILE", help="encrypt for a local YAML list of public keys"
     )
     share.add_argument("--json", action="store_true")
-    keygen = sub.add_parser("team-keygen", help="Create an owner-only encrypted-folder recipient key")
+    keygen = sub.add_parser(
+        "team-keygen", help="Create an encrypted-folder recipient key with POSIX ownership checks"
+    )
+    keygen.description = "Create a private recipient key on a device with POSIX ownership checks."
     keygen.add_argument("file", type=clean)
     keygen.add_argument("--json", action="store_true")
     setup = sub.add_parser(
@@ -422,8 +425,9 @@ Start here
     checkpoint.add_argument("--json", action="store_true")
     authority_key = sub.add_parser(
         "team-notice-keygen",
-        help="Create a dedicated ML-DSA-65 retirement authority and print its fingerprint",
+        help="Create a dedicated ML-DSA-65 retirement authority with POSIX ownership checks and print its fingerprint",
     )
+    authority_key.description = "Create a private retirement authority key with POSIX ownership checks."
     authority_key.add_argument("file", type=clean, metavar="PRIVATE_FILE")
     authority_key.add_argument("--json", action="store_true")
     notice = sub.add_parser("team-notice", help="Sign a publisher retirement proposal for other receivers")
@@ -494,8 +498,10 @@ Start here
     kits.register(sub)
     client_board.register(sub)
     create = sub.add_parser(
-        "vault-create", help="Create a new private SQLCipher workspace using the OS key service"
+        "vault-create",
+        help="Create a private SQLCipher workspace on macOS or Linux using the OS key service",
     )
+    create.description = "Protected workspaces require macOS or Linux, SQLCipher and the OS key service."
     create.add_argument("directory", type=clean, metavar="DIR.vault")
     conversion = sub.add_parser(
         "vault-import", help="Convert an offline schema 6 snapshot to a new encrypted archive"
@@ -784,7 +790,12 @@ Start here
         "--current-branch", action="store_true", help="link the current dedicated Git branch to this issue"
     )
     a.add_argument("--task", dest="id", type=int, help="attach to a task or group")
-    a.add_argument("--kind", dest="category", choices=LINK_TYPES)
+    a.add_argument(
+        "--kind",
+        dest="category",
+        choices=LINK_TYPES,
+        help="use issue for a GitHub issue or pr for a pull request when attaching owner/repo#123",
+    )
     a.add_argument("--label", type=clean)
     a = cmd("depends", "Show upstream conditions and blocked issues, or change a private dependency")
     update = a.add_mutually_exclusive_group()
@@ -1260,9 +1271,10 @@ def main(args):
             now = time.time()
             hours = opts["hours"]
             rows = []
+            unlinked = live_tools.link_counts()
             if live_tools.revision(db) is not None:
-                rows = live_tools.recent(db, now, now - hours * 3600, "", "")
-            live_tools.show_status(live_tools.hook_status(rows, hours), as_json)
+                rows = live_tools.recent(db, now, now - hours * 3600, "", "", unlinked=unlinked)
+            live_tools.show_status(live_tools.hook_status(rows, hours, unlinked), as_json)
         return 0
     if action == "team-grant":
         from . import team_grants
@@ -1549,7 +1561,10 @@ def main(args):
             and not (opts["source"] or opts["github"] or opts["bitbucket_dc"] or opts["bitbucket_cloud"])
         )
         or (action == "preflight" and not opts.get("source"))
-        or (action == "milestones" and opts["operation"] in ("history", "show", "compare"))
+        or (
+            action == "milestones"
+            and opts["operation"] in ("history", "show", "compare", "diff", "export", "watch")
+        )
         or (action == "policy" and opts["operation"] == "status")
     )
     # An empty installation can still show the onboarding hints. Never create

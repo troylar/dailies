@@ -325,6 +325,78 @@ def open_page(browser, url, width, checks, *, outage=False):
         raise AssertionError(startup.describe(width, stage)) from None
 
 
+def luminance(rgb: str) -> float:
+    assert rgb.startswith("rgb("), rgb
+    channels = [int(value) / 255 for value in re.findall(r"\d+", rgb)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
+
+
+COLORS = """node => {
+    let bg = node;
+    while (getComputedStyle(bg).backgroundColor === "rgba(0, 0, 0, 0)") {
+        bg = bg.parentElement;
+    }
+    return [getComputedStyle(node).color, getComputedStyle(bg).backgroundColor];
+}"""
+
+
+def contrast(label):
+    low, high = sorted(map(luminance, label.evaluate(COLORS)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def check_label_contrast(browser, url):
+    """Read actual text and nearest opaque background colors in the installed demo.
+
+    Repository labels are measured at desktop, phone and narrow widths. The active Tasks and
+    Delivery tab badges are measured in both themes. Hover and keyboard activation are exercised.
+    """
+    base = url.split("#")[0] + "#view=work&issue=GH-52"
+    for width in (1366, 375, 320):
+        page = browser.new_page(viewport={"width": width, "height": 850}, reduced_motion="reduce")
+        try:
+            page.goto(base)
+            tab = page.locator('[data-tab="Repositories"]')
+            tab.focus()
+            tab.press("Enter")
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                # The issue list collapses below the desktop layout, so its label is a desktop-only check.
+                for selector in (
+                    *(['.issue[aria-current="true"] .running-label'] if width == 1366 else []),
+                    ".repository-branches small",
+                ):
+                    labels = page.locator(selector)
+                    expect(labels.first).to_be_visible()
+                    for label in labels.all():
+                        page.mouse.move(0, 0)
+                        for hover in (False, True):
+                            if hover:
+                                label.hover()
+                            ratio = contrast(label)
+                            assert ratio >= 4.5, (width, scheme, selector, hover, ratio)
+                        fits = label.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+                        assert fits, (width, scheme, selector, "clipped")
+            for name in ("Tasks", "Delivery"):
+                tab = page.locator(f'[data-tab="{name}"]')
+                tab.focus()
+                tab.press("Enter")
+                expect(tab).to_have_attribute("aria-pressed", "true")
+                badge = tab.locator("span")
+                if width != 1366:
+                    # Count badges collapse on narrow layouts, so there is no badge text to measure.
+                    expect(badge).to_be_hidden()
+                    continue
+                expect(badge).to_be_visible()
+                for scheme in ("light", "dark"):
+                    page.emulate_media(color_scheme=scheme)
+                    ratio = contrast(badge)
+                    assert ratio >= 4.5, (width, scheme, name, "badge", ratio)
+        finally:
+            page.close()
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -346,6 +418,9 @@ def exercise(root, browser):
                 encoding="utf-8",
             )
         )
+
+    with dashboard(root, env, "--demo") as url:
+        check_label_contrast(browser, url)
 
     cli("plan", "Manila handoff", "--project", "Portal")
     cli("add", "Verify receipt")

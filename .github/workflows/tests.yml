@@ -229,10 +229,12 @@ jobs:
               python -c "import secrets; print(secrets.token_hex(32), end=str())" | gnome-keyring-daemon --unlock --components=secrets
               python -B -m tools.native_vault
               python -I tools/installed_progress.py
+              python -I tools/installed_pilot.py --native-replacement
             '
           else
             python -B -m tools.native_vault
             python -I tools/installed_progress.py
+            python -I tools/installed_pilot.py --native-replacement
           fi
       - name: Produce a public synthetic encrypted stream
         if: matrix.python == '3.13'
@@ -366,6 +368,23 @@ jobs:
           python -m mkdocs build --strict
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -I tools/handbook.py site
+
+      - name: Rehearse encrypted database recovery on Windows x64
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r "$env:GITHUB_WORKSPACE/tools/storage-drill-requirements.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I "$env:GITHUB_WORKSPACE/tools/storage_drill.py"
+
+      - name: Verify temporary Windows key custody across processes
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 3
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          python -m pip install --only-binary=:all: keyring==25.7.0 pywin32==310
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I "$env:GITHUB_WORKSPACE/tools/windows_keys.py"
 
   exchange:
     name: Read all native reports (${{ matrix.os }})

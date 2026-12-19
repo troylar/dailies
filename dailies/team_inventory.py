@@ -1,8 +1,13 @@
 """Inspect selected grant files against one local publisher snapshot."""
 
 import json
+import os
+import shutil
+import sqlite3
+import stat
+import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from . import team, team_batches, team_blocks, team_grants, vault
@@ -11,6 +16,8 @@ from .tracker import Error, require
 
 MAX_FILES = 1024
 SCHEMA = "dailies.team-grant-inventory.v1"
+UNREADABLE = "Publisher workspace could not be read. Check its permissions and try again."
+ACTIVE = "Publisher workspace has an active write. Try again after it finishes."
 
 
 def _candidate(name, index):
@@ -22,8 +29,77 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
+@contextmanager
+def _snapshot(path):
+    """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
+    source = Path(path).expanduser()
+    require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
+    # A rollback journal means a writer may have spilled uncommitted pages into the main file.
+    names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
+    with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
+        copy = Path(private) / "snapshot.db"
+        try:
+            for _ in range(3):
+                before = []
+                for original in names:
+                    try:
+                        info = original.lstat()
+                    except FileNotFoundError:
+                        before.append(None)
+                        continue
+                    require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
+                    before.append((info.st_size, info.st_mtime_ns, info.st_ino))
+                require(before[0], "Select an existing publishing workspace.")
+                require(before[2] is None, ACTIVE)
+                vanished = False
+                for original, target, seen in zip(
+                    names[:2], (copy, Path(str(copy) + "-wal")), before[:2], strict=True
+                ):
+                    target.unlink(missing_ok=True)
+                    if seen is None:
+                        continue
+                    try:
+                        shutil.copyfile(original, target)
+                    except FileNotFoundError:
+                        vanished = True
+                        break
+                    os.chmod(target, 0o600)
+                if vanished:
+                    continue
+                after = [
+                    (info.st_size, info.st_mtime_ns, info.st_ino) if (info := _lstat(original)) else None
+                    for original in names
+                ]
+                if before == after:
+                    break
+            else:
+                raise Error("Publisher workspace changed during inspection. Try again.")
+            with copy.open("rb") as stream:
+                require(stream.read(16) == b"SQLite format 3\x00", "Select a local publishing workspace.")
+        except OSError:
+            raise Error(UNREADABLE) from None
+        yield copy
+
+
+def _lstat(path):
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+
+
 def inventory(path, recipient_id, grant):
     """Count every recorded stream. Only exact current matches disclose selected metadata."""
+    try:
+        return _inventory(path, recipient_id, grant)
+    except Error:
+        raise
+    except (OSError, ValueError, sqlite3.Error):
+        # Boundary: system exceptions carry local paths, so none may reach the operator.
+        raise Error(UNREADABLE) from None
+
+
+def _inventory(path, recipient_id, grant):
     require(not vault.selected(path), "Select a local publishing workspace.")
     require(team_batches.fingerprint(recipient_id), "Use the full lowercase recipient fingerprint.")
     require(0 < len(grant) <= MAX_FILES, f"Select 1 to {MAX_FILES} local grant files.")
@@ -33,7 +109,11 @@ def inventory(path, recipient_id, grant):
     unrelated = 0
     unmatched = []
     items = []
-    with closing(Store(Path(path).expanduser(), read_only=True, existing=True).db) as db, db:
+    with (
+        _snapshot(path) as copy,
+        closing(Store(copy, read_only=True, existing=True).db) as db,
+        db,
+    ):
         db.execute("BEGIN")
         denied = team_blocks.blocked(db, recipient_id)
         source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
