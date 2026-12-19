@@ -15,6 +15,7 @@ from .tracker import Error, require
 
 MAX_FILES = 1024
 SCHEMA = "dailies.team-grant-inventory.v1"
+UNREADABLE = "Publisher workspace could not be read. Check its permissions and try again."
 ACTIVE = "Publisher workspace has an active write. Try again after it finishes."
 
 
@@ -35,33 +36,46 @@ def _snapshot(path):
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
     with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
         copy = Path(private) / "snapshot.db"
-        for _ in range(3):
-            before = []
-            for original in names:
-                try:
-                    info = original.lstat()
-                except FileNotFoundError:
-                    before.append(None)
-                    continue
-                require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
-                before.append((info.st_size, info.st_mtime_ns, info.st_ino))
-            require(before[0], "Select an existing publishing workspace.")
-            require(before[2] is None, ACTIVE)
-            for original, target in zip(names[:2], (copy, Path(str(copy) + "-wal")), strict=True):
-                target.unlink(missing_ok=True)
-                if original.exists():
-                    shutil.copyfile(original, target)
+        try:
+            for _ in range(3):
+                before = []
+                for original in names:
+                    try:
+                        info = original.lstat()
+                    except FileNotFoundError:
+                        before.append(None)
+                        continue
+                    require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
+                    before.append((info.st_size, info.st_mtime_ns, info.st_ino))
+                require(before[0], "Select an existing publishing workspace.")
+                require(before[2] is None, ACTIVE)
+                vanished = False
+                for original, target, seen in zip(
+                    names[:2], (copy, Path(str(copy) + "-wal")), before[:2], strict=True
+                ):
+                    target.unlink(missing_ok=True)
+                    if seen is None:
+                        continue
+                    try:
+                        shutil.copyfile(original, target)
+                    except FileNotFoundError:
+                        vanished = True
+                        break
                     os.chmod(target, 0o600)
-            after = [
-                (info.st_size, info.st_mtime_ns, info.st_ino) if (info := _lstat(original)) else None
-                for original in names
-            ]
-            if before == after:
-                break
-        else:
-            raise Error("Publisher workspace changed during inspection. Try again.")
-        with copy.open("rb") as stream:
-            require(stream.read(16) == b"SQLite format 3\x00", "Select a local publishing workspace.")
+                if vanished:
+                    continue
+                after = [
+                    (info.st_size, info.st_mtime_ns, info.st_ino) if (info := _lstat(original)) else None
+                    for original in names
+                ]
+                if before == after:
+                    break
+            else:
+                raise Error("Publisher workspace changed during inspection. Try again.")
+            with copy.open("rb") as stream:
+                require(stream.read(16) == b"SQLite format 3\x00", "Select a local publishing workspace.")
+        except OSError:
+            raise Error(UNREADABLE) from None
         yield copy
 
 

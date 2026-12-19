@@ -320,3 +320,66 @@ class Snapshot(unittest.TestCase):
         with patch.object(team_inventory, "_lstat", lstat), self.assertRaisesRegex(Error, "changed during"):
             team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
         self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def entrypoint(self):
+        args = ["dailies", "team-grant", "inventory", "--recipient-id", self.t.local["recipient"]]
+        args.extend(["--json", "--grant", str(self.t.grant)])
+        with (
+            patch.object(sys, "argv", args),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaises(SystemExit) as exit,
+        ):
+            cli.entrypoint()
+        return out.getvalue(), str(exit.exception.code)
+
+    def wal_store(self):
+        db = sqlite3.connect(self.t.db)
+        self.addCleanup(db.close)
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        self.record(db, "extra.yaml")
+        self.assertGreater((self.t.root / "publisher.db-wal").stat().st_size, 0)
+
+    def test_sidecar_vanishing_before_the_copy_retries_then_gives_a_path_free_refusal(self):
+        self.wal_store()
+        real = shutil.copyfile
+
+        def vanish(source, target):
+            if str(source).endswith("-wal"):
+                raise FileNotFoundError(2, "gone", str(source))
+            return real(source, target)
+
+        with patch.object(team_inventory.shutil, "copyfile", vanish):
+            out, message = self.entrypoint()
+        self.assertEqual(out, "")
+        self.assertEqual(message, "dailies: Publisher workspace changed during inspection. Try again.")
+        self.assertNotIn(str(self.t.root), message)
+
+    def test_sidecar_vanishing_once_recovers_on_the_next_attempt(self):
+        self.wal_store()
+        extra = self.t.root / "extra.yaml"
+        real = shutil.copyfile
+        calls = []
+
+        def vanish_once(source, target):
+            if str(source).endswith("-wal") and not calls:
+                calls.append(source)
+                raise FileNotFoundError(2, "gone", str(source))
+            return real(source, target)
+
+        with patch.object(team_inventory.shutil, "copyfile", vanish_once):
+            result = self.inspect(self.t.grant, extra)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["status"], "accounted")
+
+    def test_unreadable_store_gives_a_path_free_refusal(self):
+        def deny(source, target):
+            raise PermissionError(13, "denied", str(source))
+
+        with patch.object(team_inventory.shutil, "copyfile", deny):
+            out, message = self.entrypoint()
+        self.assertEqual(out, "")
+        self.assertEqual(
+            message, "dailies: Publisher workspace could not be read. Check its permissions and try again."
+        )
+        self.assertNotIn(str(self.t.root), message)
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
