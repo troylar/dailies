@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -212,7 +213,7 @@ class Snapshot(unittest.TestCase):
             args.extend(["--grant", str(file)])
         with (
             redirect_stdout(io.StringIO()) as out,
-            self.assertRaisesRegex(Error, "Try again when publishing"),
+            self.assertRaisesRegex(Error, "active write"),
         ):
             cli.main(args)
         self.assertEqual(out.getvalue(), "")
@@ -248,22 +249,37 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(self.inspect(t.grant), committed)
         self.assertEqual(self.inspect(t.grant, extra)["unmatched_files"], [2])
 
-    def test_idle_persistent_journal_does_not_block_inspection(self):
+    def test_any_journal_sidecar_is_refused_without_touching_the_source(self):
         t = self.t
-        self.rollback_mode("DELETE")
-        with closing(sqlite3.connect(t.db)) as db:
-            self.assertEqual(db.execute("PRAGMA journal_mode=PERSIST").fetchone()[0], "persist")
-            extra = self.record(db, "extra.yaml")
-        journal = t.root / "publisher.db-journal"
-        self.assertGreater(journal.stat().st_size, 0)
-        self.assertFalse(any(journal.read_bytes()[:8]))
-        names = self.listing()
-        self.assertEqual(self.inspect(t.grant, extra)["status"], "accounted")
-        self.assertEqual(self.listing(), names)
-        journal.unlink()
+        before, names = t.db.read_bytes(), self.listing()
+        for create in (lambda p: p.write_bytes(b""), lambda p: p.write_bytes(bytes(512))):
+            journal = t.root / "publisher.db-journal"
+            create(journal)
+            names = self.listing()
+            self.refused(t.grant)
+            self.assertEqual((t.db.read_bytes(), self.listing()), (before, names))
+            journal.unlink()
         journal.mkdir()
         with self.assertRaisesRegex(Error, "regular publisher"):
             team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        journal.rmdir()
+        self.assertEqual(self.inspect(t.grant)["status"], "accounted")
+
+    def test_journal_appearing_during_the_copy_is_refused(self):
+        t = self.t
+        journal = t.root / "publisher.db-journal"
+        real = shutil.copyfile
+
+        def copyfile(source, target):
+            journal.write_bytes(b"x")
+            return real(source, target)
+
+        with (
+            patch.object(team_inventory.shutil, "copyfile", copyfile),
+            self.assertRaisesRegex(Error, "active write"),
+        ):
+            team_inventory.inventory(t.db, t.local["recipient"], [t.grant])
+        self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
 
     def test_refusals_through_the_command_line(self):
         t = self.t

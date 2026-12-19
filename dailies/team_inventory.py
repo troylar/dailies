@@ -15,9 +15,7 @@ from .tracker import Error, require
 
 MAX_FILES = 1024
 SCHEMA = "dailies.team-grant-inventory.v1"
-BUSY = (
-    "Publisher workspace is being written or changed during inspection. Try again when publishing is idle."
-)
+ACTIVE = "Publisher workspace has an active write. Try again after it finishes."
 
 
 def _candidate(name, index):
@@ -33,8 +31,8 @@ def _candidate(name, index):
 def _snapshot(path):
     """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
     source = Path(path).expanduser()
-    names = [source, source.with_name(source.name + "-wal")]
-    journal = source.with_name(source.name + "-journal")
+    # A rollback journal means a writer may have spilled uncommitted pages into the main file.
+    names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
     with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
         copy = Path(private) / "snapshot.db"
         for _ in range(3):
@@ -48,8 +46,8 @@ def _snapshot(path):
                 require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
                 before.append((info.st_size, info.st_mtime_ns, info.st_ino))
             require(before[0], "Select an existing publishing workspace.")
-            require(not _writing(journal), BUSY)
-            for original, target in zip(names, (copy, Path(str(copy) + "-wal")), strict=True):
+            require(before[2] is None, ACTIVE)
+            for original, target in zip(names[:2], (copy, Path(str(copy) + "-wal")), strict=True):
                 target.unlink(missing_ok=True)
                 if original.exists():
                     shutil.copyfile(original, target)
@@ -58,28 +56,13 @@ def _snapshot(path):
                 (info.st_size, info.st_mtime_ns, info.st_ino) if (info := _lstat(original)) else None
                 for original in names
             ]
-            if before == after and not _writing(journal):
+            if before == after:
                 break
         else:
-            raise Error(BUSY)
+            raise Error("Publisher workspace changed during inspection. Try again.")
         with copy.open("rb") as stream:
             require(stream.read(16) == b"SQLite format 3\x00", "Select a local publishing workspace.")
         yield copy
-
-
-def _writing(journal):
-    """True while a rollback journal may protect committed pages.
-
-    A writer creates the journal before it can spill dirty pages into the main file, so a
-    journal that is present before and after the copy means the copy may hold uncommitted
-    pages. A zero-length or zeroed header is the idle state of TRUNCATE and PERSIST modes.
-    """
-    info = _lstat(journal)
-    if info is None:
-        return False
-    require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
-    with journal.open("rb") as stream:
-        return any(stream.read(8))
 
 
 def _lstat(path):
