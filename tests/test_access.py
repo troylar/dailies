@@ -91,6 +91,16 @@ class Access(unittest.TestCase):
             for flags in ((), ("--audience", "ops-west")):
                 self.assertEqual(self.call(role, "status", "daily", *flags)["status"], "active")
 
+    def test_matching_pending_page_is_revocable_while_paused(self):
+        self.store.write("A", "note", "Sam", detail="Later")
+        self.assertTrue(self.call("subscription", "read", "daily", *self.label)["receipt"])
+        self.call("sharing", "pause")
+        review = self.call(*self.select)
+        self.assertEqual([x["pending"] for x in review["items"]], [True, False])
+        applied = self.call(*self.select, "--confirm", review["confirmation"])
+        self.assertEqual((applied["status"], applied["changes"]), ("revoked", 2))
+        self.assertFalse(any(x["pending"] for x in self.call(*self.select)["items"]))
+
     def test_stale_pending_page_refuses_review_and_confirmation(self):
         db = self.store.db
         self.store.write("A", "note", "Sam", detail="Later")
