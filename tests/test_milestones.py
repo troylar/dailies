@@ -18,7 +18,7 @@ from dailies import cli, milestone_view, policy
 from dailies.dashboard import ESC, width
 from dailies.demo import milestone_demo
 from dailies.milestones import Project
-from dailies.storage import Store
+from dailies.storage import Store, description
 from dailies.tracker import Error
 
 NOW = datetime(2026, 12, 11, 15).timestamp()
@@ -548,6 +548,29 @@ class MilestoneTest(unittest.TestCase):
                 self.assertTrue(self.run_action("diff", draft=draft)["stale_draft"])
                 with self.assertRaisesRegex(Error, "Stale"):
                     Project(self.store, "Portal").run("apply", draft=draft)
+
+    def test_legacy_description_check_in_makes_draft_stale(self):
+        for label, detail, key in (
+            ("legacy description", "Issue context · Scope changed", "W"),
+            ("issue check-in", "Still on track", "W"),
+            ("task check-in", "Issue context · Task detail", "A"),
+        ):
+            with self.subTest(label):
+                draft = self.run_action("draft", document=plan())["draft"]
+                data = dict(detail=detail, check_in=True)
+                if key == "A":
+                    data["id"] = 2
+                self.write(key, "note", **data)
+                self.write("W", "note", detail="Routine", check_in=True)
+                changed = label == "legacy description"
+                if changed:
+                    self.assertEqual(description(self.store.read("W")), "Scope changed")
+                for reader in (self.project, Project(self.store, "Portal")):
+                    self.assertEqual(reader.run("diff", now=NOW, draft=draft)["stale_draft"], changed)
+                if changed:
+                    for reader in (self.project, Project(self.store, "Portal")):
+                        with self.assertRaisesRegex(Error, "Stale"):
+                            reader.run("apply", now=NOW, user="Riley", draft=draft)
 
     def test_stale_or_superseded_proposal(self):
         self.run_action("draft", document=plan())

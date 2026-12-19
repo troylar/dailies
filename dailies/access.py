@@ -67,7 +67,8 @@ def checked_writer(raw, name, audience):
         raise Error(INVALID) from None
 
 
-def selected(db, selection, audience, prefix, now, restore):
+def selected(store, selection, audience, prefix, now, restore):
+    db = store.db
     for role, name in selection:
         key = (prefix if role == "subscription" else writers.grants(audience)) + name
         row = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
@@ -77,6 +78,7 @@ def selected(db, selection, audience, prefix, now, restore):
         )
         if role == "subscription":
             item = subscriptions.checked_grant(row[0], name)
+            subscriptions.verify_pending(store, item)
             status = subscriptions.state(item, now, restore)
         else:
             item = checked_writer(row[0], name, audience)
@@ -111,7 +113,7 @@ def apply(store, operator, *, audiences, writer, subscription, confirm):
         db.execute("BEGIN" if confirm is None else "BEGIN IMMEDIATE")
         now = store.clock()
         restore = subscriptions.restore_id(db)
-        rows = list(selected(db, sorted(selection), audience, prefix, now, restore))
+        rows = list(selected(store, sorted(selection), audience, prefix, now, restore))
         items = [public for _, _, _, public in rows]
         privacy.screen(items, "local grant review")
         # Include the private snapshot in the comparison, never in the response.

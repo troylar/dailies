@@ -91,6 +91,33 @@ class Access(unittest.TestCase):
             for flags in ((), ("--audience", "ops-west")):
                 self.assertEqual(self.call(role, "status", "daily", *flags)["status"], "active")
 
+    def test_matching_pending_page_is_revocable_while_paused(self):
+        self.store.write("A", "note", "Sam", detail="Later")
+        self.assertTrue(self.call("subscription", "read", "daily", *self.label)["receipt"])
+        self.call("sharing", "pause")
+        review = self.call(*self.select)
+        self.assertEqual([x["pending"] for x in review["items"]], [True, False])
+        applied = self.call(*self.select, "--confirm", review["confirmation"])
+        self.assertEqual((applied["status"], applied["changes"]), ("revoked", 2))
+        self.assertFalse(any(x["pending"] for x in self.call(*self.select)["items"]))
+
+    def test_stale_pending_page_refuses_review_and_confirmation(self):
+        db = self.store.db
+        self.store.write("A", "note", "Sam", detail="Later")
+        self.assertTrue(self.call("subscription", "read", "daily", *self.label)["receipt"])
+        self.call("sharing", "pause")
+        review = self.call(*self.select)
+        self.assertEqual(review["status"], "review")
+        grants = "SELECT key,value FROM metadata WHERE key LIKE 'writer.%' OR key LIKE 'subscription.%'"
+        before = db.execute(grants).fetchall()
+        with db:
+            db.execute("DROP TRIGGER IF EXISTS events_immutable_update")
+            db.execute("UPDATE events SET event=json_set(event,'$.at','2001-01-01T00:00:00+00:00')")
+        for extra in ((), ("--confirm", review["confirmation"])):
+            with self.assertRaisesRegex(Error, "Pending page changed"):
+                self.call(*self.select, *extra)
+        self.assertEqual(db.execute(grants).fetchall(), before)
+
     def test_selection_workspace_and_operator(self):
         code = self.call(*self.select)["confirmation"]
         for args in (
