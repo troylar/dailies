@@ -71,20 +71,16 @@ def has_ref(ref):
     )
 
 
-def commits(base, head, main_push=False):
+def commits(base, head, main_push=False, pull_request=False):
     for rev in (base, head) if base else (head,):
         if not re.fullmatch("[a-f0-9]{40}", rev):
             raise ValueError("Expected full git SHAs")
     excludes = []
     if base:
         usable = base != ZERO and is_ancestor(base, head)
-        if usable:
+        if usable or (pull_request and base != ZERO):
+            # A PR target bounds the range even after the two histories diverge.
             excludes.append(base)
-        elif base != ZERO:
-            print(
-                f"Base {base} is not an ancestor of the head; checking commits not on origin/main.",
-                file=sys.stderr,
-            )
         if main_push:
             # A push to main checks exactly its own new commits.
             if not usable:
@@ -92,7 +88,12 @@ def commits(base, head, main_push=False):
         elif has_ref(MAIN):
             # Topic pushes, PRs and merge queues skip what main already holds.
             excludes.append(MAIN)
-        elif not usable:
+            if not usable and not pull_request and base != ZERO:
+                print(
+                    f"Base {base} is not an ancestor of the head; checking commits not on origin/main.",
+                    file=sys.stderr,
+                )
+        elif not excludes:
             raise ValueError(f"{MAIN} is missing; run `git fetch origin main` to bound the range.")
     shas = subprocess.check_output(["git", "rev-list", head, *(f"^{rev}" for rev in excludes)], text=True)
     return messages(shas.splitlines())
@@ -113,12 +114,17 @@ def main():
         action="store_true",
         help="the range is a push to main: check it even if main holds it",
     )
+    parser.add_argument(
+        "--pull-request",
+        action="store_true",
+        help="the base is a PR target: exclude it even if the histories have diverged",
+    )
     args = parser.parse_args()
     if args.message:
         found = [("commit", args.message.read_text(encoding="utf-8"))]
     elif args.head:
         try:
-            found = commits(args.base, args.head, args.main_push)
+            found = commits(args.base, args.head, args.main_push, args.pull_request)
         except (ValueError, subprocess.SubprocessError, OSError) as exc:
             raise SystemExit(f"Could not select commits to check. {exc}") from exc
     else:

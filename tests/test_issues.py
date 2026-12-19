@@ -107,10 +107,10 @@ class CommitRanges(unittest.TestCase):
     def publish_main(self):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def shas(self, base, head, main_push=False):
+    def shas(self, base, head, main_push=False, pull_request=False):
         stderr = io.StringIO()
         with contextlib.chdir(self.folder), redirect_stderr(stderr):
-            found = [sha for sha, _ in issues.commits(base, head, main_push)]
+            found = [sha for sha, _ in issues.commits(base, head, main_push, pull_request)]
         return found, stderr.getvalue()
 
     def test_force_push_missing_base(self):
@@ -190,6 +190,61 @@ class CommitRanges(unittest.TestCase):
         self.publish_main()
         with self.assertRaisesRegex(ValueError, "previous main tip"):
             self.shas("f" * 40, head, True)
+        stderr = io.StringIO()
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--main-push", "--base", "f" * 40, "--head", head]),
+            redirect_stderr(stderr),
+            self.assertRaisesRegex(SystemExit, "previous main tip"),
+        ):
+            issues.main()
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_pull_request_keeps_diverged_parent_as_exclusion(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        self.git("checkout", "-q", "-b", "parent")
+        self.commit("Shared parent work (Refs #480)")
+        self.git("checkout", "-q", "-b", "child")
+        self.git("checkout", "-q", "parent")
+        parent_tip = self.commit("Parent advances (Refs #480)")
+        self.git("checkout", "-q", "child")
+        head = self.commit("Child work (Refs #583)")
+        self.assertEqual(self.shas(parent_tip, head, pull_request=True), ([head], ""))
+        shared, note = self.shas(parent_tip, head)
+        self.assertEqual(len(shared), 2)
+        self.assertIn("not an ancestor", note)
+        stderr = io.StringIO()
+        output = io.StringIO()
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--pull-request", "--base", parent_tip, "--head", head]),
+            patch.object(issues, "check", partial(issues.check, lookup=lambda number: number == "583")),
+            redirect_stdout(output),
+            redirect_stderr(stderr),
+        ):
+            issues.main()
+        self.assertEqual(output.getvalue(), f"{head} linked\n")
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertEqual(self.shas(parent_tip, head, pull_request=True)[0], [head])
+        self.assertEqual(len(self.shas("0" * 40, head, pull_request=True)[0]), 2)
+
+    def test_topic_push_reports_fallback_once(self):
+        self.commit("Main (Refs #1)")
+        self.publish_main()
+        head = self.commit("Branch (Refs #583)")
+        stderr = io.StringIO()
+        output = io.StringIO()
+        with (
+            contextlib.chdir(self.folder),
+            patch("sys.argv", ["issues", "--base", "f" * 40, "--head", head]),
+            patch.object(issues, "check", partial(issues.check, lookup=lambda number: number == "583")),
+            redirect_stdout(output),
+            redirect_stderr(stderr),
+        ):
+            issues.main()
+        self.assertEqual(output.getvalue(), f"{head} linked\n")
+        self.assertEqual(stderr.getvalue().count("checking commits not on origin/main"), 1)
 
     def test_missing_main_ref(self):
         base = self.commit("Main (Refs #1)")
