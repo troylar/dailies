@@ -10,7 +10,7 @@ import os
 import sqlite3
 import sys
 import tempfile
-from contextlib import closing, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -336,7 +336,86 @@ def check_sender(source, owner, body):
             print(f"Verified {owner} read-only inventory and byte count")
             check_local_review(db, witness, key, scope, revision, grant, signature)
             print(f"Verified {owner} local review, destination change and replay refusal")
+        check_review_restart(path, record, (key, scope, revision, grant, signature))
     print(f"Verified {owner} sender proof, changed report refusal, retry and reopen")
+
+
+def review_reservation(path, record, evidence, target, policy, seed, decide):
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    key, scope, revision, grant, signature = evidence
+    operator = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed)
+    with (
+        closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db,
+        closing(sqlite3.connect(record.as_uri() + "?mode=ro", uri=True)) as witness,
+        target.open("xb", buffering=0) as handle,
+    ):
+        choice = quarantine.LocalChoice(handle, policy, operator.public_key().public_bytes_raw())
+
+        def consent(request):
+            assert not db.in_transaction and not witness.in_transaction
+            return decide(request, operator.sign(request.message(), quarantine.EXPORT_REVIEW), handle)
+
+        quarantine.review_export(
+            db,
+            key,
+            scope,
+            revision,
+            witness=witness,
+            grant=grant,
+            signature=signature,
+            resolve=lambda: choice,
+            decide=consent,
+        )
+
+
+def interrupt_review(path, record, evidence, target, policy, seed):
+    def interrupt(request, signed, handle):
+        # Save only the synthetic public proof for an intentional replay on restart.
+        (path.parent / "proof.bin").write_bytes(request.message() + signed)
+        assert handle.write(b"local edit") == 10
+        os.fsync(handle.fileno())
+        os._exit(55)
+
+    review_reservation(path, record, evidence, target, policy, seed, interrupt)
+
+
+def check_review_restart(path, record, evidence):
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    selected = path.parent.resolve() / "selection"
+    selected.mkdir()
+    target = selected / "reserved.bin"
+    seed, policy = os.urandom(32), os.urandom(32)
+    args = (path, record, evidence, target, policy, seed)
+    before = path.read_bytes(), record.read_bytes()
+    check_exit(interrupt_review, args, 55)
+    proof = (path.parent / "proof.bin").read_bytes()
+    message, stale = proof[:-3309], proof[-3309:]
+    public = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed).public_key()
+    public.verify(stale, message, quarantine.EXPORT_REVIEW)
+    assert target.read_bytes() == b"local edit"
+    previous = selected.with_name("preserved")
+    selected.rename(previous)
+    selected.mkdir()
+
+    def replay(request, signed, handle):
+        assert request.nonce != message[:32]
+        return stale
+
+    try:
+        review_reservation(*args, replay)
+    except Error as exc:
+        assert str(exc) == file_grants.INVALID
+    else:
+        raise AssertionError("Accepted interrupted approval after restart")
+    assert target.read_bytes() == b""
+    target.rename(selected / "declined.bin")
+    review_reservation(*args, lambda request, signed, handle: signed)
+    assert target.read_bytes() == (selected / "declined.bin").read_bytes() == b""
+    assert (previous / target.name).read_bytes() == b"local edit"
+    assert before == (path.read_bytes(), record.read_bytes())
+    print("Verified interrupted consent, preserved edit, stale refusal and fresh review")
 
 
 def check_local_review(db, witness, key, scope, revision, grant, signature):
@@ -346,14 +425,76 @@ def check_local_review(db, witness, key, scope, revision, grant, signature):
     operator = mldsa.MLDSA65PrivateKey.generate()
     public = operator.public_key().public_bytes_raw()
     with tempfile.TemporaryDirectory() as tmp:
-        first = Path(tmp) / "reserved.bin"
-        second = Path(tmp) / "alternate.bin"
+        root = Path(tmp).resolve()
+        selected = root / "selected"
+        child = selected / "local"
+        child.mkdir(parents=True)
+        first = child / "reserved.bin"
+        second = child / "alternate.bin"
+        with ExitStack() as handles:
+            initial, descriptor = quarantine._directory_chain(first, handles)
+            if sys.platform == "win32":
+                assert descriptor is None
+                assert all(len(item[-1]) == 24 for item in initial)
+            else:
+                assert descriptor is not None and not os.get_inheritable(descriptor)
+                assert os.path.samestat(os.fstat(descriptor), child.stat())
+                print("Verified descriptor-relative directory review")
+        previous = root / "previous"
+        selected.rename(previous)
+        selected.mkdir()
+        (previous / "local").rename(child)
+        with ExitStack() as handles:
+            updated, _ = quarantine._directory_chain(first, handles)
+        assert initial[-1] == updated[-1] and initial != updated
+        print("Verified directory identity change above the selected parent")
         with first.open("xb", buffering=0) as handle, second.open("xb", buffering=0) as alternate:
             choice = quarantine.LocalChoice(handle, os.urandom(32), public)
             changed = quarantine.LocalChoice(alternate, choice.policy, public)
             exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed)
         assert first.read_bytes() == b"local edit" and second.read_bytes() == b""
         print("Verified live file reservation and refusal after a local edit")
+
+
+def check_windows_consent(review, choice):
+    """Observe real Win32 handles without replacing any operating system calls."""
+    from dailies import windows_directory as native
+
+    live = {}
+    released = []
+    inspected = False
+    read = native._read
+    close = native._close
+
+    def remember(api, handle, field, size):
+        value = read(api, handle, field, size)
+        if field == native.FILE_ID_INFO:
+            assert handle not in live
+            live[handle] = (api, value)
+        return value
+
+    def release(api, handle):
+        close(api, handle)
+        del live[handle]
+        released.append(handle)
+
+    def cancel(request):
+        nonlocal inspected
+        assert len(live) == len(Path(choice.reservation.name).parents)
+        for handle, (api, identity) in live.items():
+            assert read(api, handle, native.FILE_ID_INFO, 24) == identity
+        inspected = True
+        return None
+
+    with patch.object(native, "_read", remember), patch.object(native, "_close", release):
+        try:
+            review(lambda: choice, cancel)
+        except Error as exc:
+            assert str(exc) == quarantine.REVIEW_ERROR
+        else:
+            raise AssertionError("A cancelled decision was accepted")
+    assert inspected and not live and len(released) == len(Path(choice.reservation.name).parents)
+    print("Verified live Windows directory identities and cleanup on cancellation")
 
 
 def exercise_review(db, witness, key, scope, revision, grant, signature, operator, choice, changed):
@@ -377,6 +518,8 @@ def exercise_review(db, witness, key, scope, revision, grant, signature, operato
             decide=decide,
         )
 
+    if sys.platform == "win32":
+        check_windows_consent(review, choice)
     review(lambda: choice, sign)
 
     def edit(request):

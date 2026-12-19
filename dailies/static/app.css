@@ -2022,6 +2022,19 @@ body:has(#releases[open]) { overflow: hidden; }
   .connection { font-size: 0; gap: 0; }
 }
 
+#hook-status {
+  border-block: 1px solid var(--line);
+  margin-block: 1rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+#hook-status summary { cursor: pointer; padding: .85rem 0; }
+#hook-status summary::marker { color: var(--tone-live); }
+#hook-status table { width: 100%; max-width: 38rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#hook-status th, #hook-status td { padding: .45rem .15rem; text-align: right; border-bottom: 1px solid var(--line); }
+#hook-status th:first-child { text-align: left; }
+#hook-status p { max-width: 72ch; }
+#hook-status code { white-space: normal; }
 .live-tools { margin-block: 1.5rem; }
 .live-tools details { border-bottom: 1px solid var(--line); }
 .live-tools summary { cursor: pointer; padding: .75rem 0; }

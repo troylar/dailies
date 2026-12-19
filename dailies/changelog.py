@@ -13,6 +13,118 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.5.1.dev86",
+        date="2026-12-18",
+        status="Preview",
+        title="Identify incompatible SQLite builds before conversion",
+        issues={"Offline inspection": 542},
+        changes=[
+            (
+                "Offline inspection",
+                "See when SQLite cannot check the hierarchy index safely. Keep the backup unchanged and retry with a compatible Python build.",
+                "dailies storage-check --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev85",
+        date="2026-12-18",
+        status="Preview",
+        title="Capture recovery checks with your backup",
+        issues={"Backup checkpoints": 540},
+        changes=[
+            (
+                "Backup checkpoints",
+                "Save stream, retirement and withdrawal checkpoints in one backup command. Keep the results separately to verify a restore.",
+                "dailies backup --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev84",
+        date="2026-12-18",
+        status="Preview",
+        title="Review and revoke local reads and writes together",
+        issues={"Revoke local access": 536},
+        changes=[
+            (
+                "Revoke local access",
+                "Review selected subscriptions and writers in one audience. Confirm once to stop them together. Changed grants require a fresh review.",
+                "dailies revoke-access --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev83",
+        date="2026-12-18",
+        status="Preview",
+        title="Keep local writers separate by audience",
+        issues={"Writer audiences": 196},
+        changes=[
+            (
+                "Writer audiences",
+                "Two trusted tools can share a writer name while keeping grants, retries and receipts separate. Use the same audience on every command.",
+                "dailies writer audiences --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev82",
+        date="2026-12-17",
+        status="Preview",
+        title="Verify Windows directory identities during local review",
+        issues={"Quarantine recovery": 195},
+        changes=[
+            (
+                "Quarantine recovery",
+                "The offline Windows drill now holds directory handles through consent and checks cleanup after cancellation. Team receipt and export stay disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev81",
+        date="2026-12-17",
+        status="Preview",
+        title="Hold selected folders during local review",
+        issues={"Quarantine recovery": 195},
+        changes=[
+            (
+                "Quarantine recovery",
+                "The offline drill keeps directory handles open on macOS and Linux. Windows checks metadata only. Team receipt and export remain disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev80",
+        date="2026-12-17",
+        status="Preview",
+        title="Recheck the folders around a selected file",
+        issues={"Quarantine recovery": 195},
+        changes=[
+            (
+                "Quarantine recovery",
+                "The offline review drill stops if a parent folder changes during approval. Team file receipt and export stay disabled.",
+                "dailies attach --help",
+            ),
+        ],
+    ),
+    dict(
+        version="0.5.1.dev79",
+        date="2026-12-17",
+        status="Preview",
+        title="See which assistant calls reached Dailies",
+        issues={"Assistant hooks": 529},
+        changes=[
+            (
+                "Assistant hooks",
+                "Expand Assistant hooks in Agents to compare observed calls, endings and issue links across all projects.",
+                "dailies hook-status",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev78",
         date="2026-12-17",
         status="Preview",

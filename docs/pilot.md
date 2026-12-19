@@ -176,8 +176,25 @@ Each native reader supplies a temporary local signing key, a policy digest
 and a new empty file in a private test directory. The broker takes an open
 handle from the local caller. It never chooses a path from a received name.
 It checks the named file against the handle before and after consent,
-including the file identity, link count and size. A closed handle, a different
-selection or an edited file stops the review. Local edits remain intact.
+including the file identity, link count and size. The review also binds the
+observed identities and modes of the directories from the root to the parent.
+A changed ancestor stops the review even if the same empty file and its
+immediate parent are back at the same path. The fixture uses a resolved
+local test directory. It rejects observed symbolic links, reparse points,
+parent traversal and paths over 128 components. Unrelated sibling edits
+do not invalidate a selection. Local edits remain intact.
+
+| Native reader | What the offline drill verifies |
+| --- | --- |
+| macOS and Linux | Open each directory relative to its parent, starting at the root, without following symbolic links. Keep the directory descriptors open through consent. Check the file name relative to the selected parent. Repeat the walk from the root before accepting the decision. |
+| Windows | Open each existing directory by its local path from the root down. Hold the handles through consent, reject observed reparse points and compare the volume serial and 128-bit file ID on a second walk. The native drill reads all held identities during cancellation and verifies successful handle closure. |
+
+Each platform stops if a required directory cannot be opened or identified.
+Windows requires a filesystem that supplies these IDs. Its opens use full paths,
+so this check does not establish directory-relative confinement.
+There is no metadata-only fallback. The caller still supplies
+the original reservation. Open handles preserve the observed directories,
+but names can move and change between observations.
 
 1. Verify the current sender grant, revision proof, independent recovery
    record and held bytes. Refuse a sender or grant issuer acting as approver.
@@ -191,9 +208,15 @@ selection or an edited file stops the review. Local edits remain intact.
 
 A successful check returns no content or reusable permit. The temporary
 test signer simulates consent. The check only covers the
-observed file at review time. It does not establish human approval, a trusted
+observed path at two points in time. It does not establish human approval, a trusted
 parent directory, protection after review or OS confinement.
 The drill does not install a picker, open a viewer or enable export.
+
+The installed reader also stops a separate process during simulated approval,
+after it signs the request and saves a local edit. On restart the test preserves
+that edit, rejects the old signature and requires a fresh review. It checks
+both databases byte for byte. This covers a process exit before export.
+Power loss and interrupted writes of received content remain untested here.
 
 Before enabling receipt, independently verify identity and
 decision distribution, key custody, rollback protection, native process and filesystem

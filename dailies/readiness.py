@@ -7,9 +7,29 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from . import vault
+from . import hierarchy, vault
 from .storage import SCHEMA_VERSION
 from .tracker import Error, require
+
+INDEX_ERROR = "malformed database schema (by_parent) - unsafe use of json_extract()"
+INDEX_BLOCKER = (
+    f"SQLite {sqlite3.sqlite_version} cannot check the Dailies hierarchy index with trusted schema off. "
+    "Keep the original. Retry storage-check on the same offline backup with a Python build using newer SQLite."
+)
+
+
+def _index_incompatible(error: Exception) -> bool:
+    """Confirm this specific failure on a clean schema before attributing it to SQLite."""
+    if not isinstance(error, sqlite3.DatabaseError) or str(error) != INDEX_ERROR:
+        return False
+    try:
+        with closing(sqlite3.connect(":memory:")) as probe:
+            probe.execute("PRAGMA trusted_schema=OFF")
+            probe.execute("CREATE TABLE summaries(body TEXT, feature TEXT)")
+            probe.execute(f"CREATE INDEX by_parent ON summaries({hierarchy.PARENT}, feature)")
+    except sqlite3.Error as failure:
+        return str(failure) == "unsafe use of json_extract()"
+    return False
 
 
 def inventory(file):
@@ -77,9 +97,13 @@ def inspect(path):
         ):
             report.update(integrity="unchecked", schema=None)
             blocks.append("The file changed during inspection. Retry offline.")
-    except (OSError, sqlite3.Error):
+    except (OSError, sqlite3.Error) as error:
         report.update(integrity="unchecked", schema=None)
-        blocks.append("Could not inspect the file. Check access, storage and active writers.")
+        blocks.append(
+            INDEX_BLOCKER
+            if _index_incompatible(error)
+            else "Could not inspect the file. Check access, storage and active writers."
+        )
     return report
 
 

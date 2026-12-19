@@ -50,6 +50,88 @@ class Writers(unittest.TestCase):
     def status(self):
         return self.call("writer", "status", "build")
 
+    def test_audience_isolates_retries_history_and_revocation(self):
+        east = ("--audience", "ops")
+        west = ("--audience", "ops-west")
+        self.assertNotIn("audience", self.create())
+        self.assertEqual(self.create(*east)["audience"], "ops")
+        self.assertIn("Audience ops", self.cli("writer", "status", "build", *east))
+        self.assertEqual(self.create(*west)["audience"], "ops-west")
+        a = self.call(*self.args, *east)
+        b = self.call(*self.args, *west, "--revision", str(a["revision"]), text="Second")
+        self.assertEqual(self.call(*self.args, *east), a)
+        self.assertEqual((a["audience"], b["audience"]), ("ops", "ops-west"))
+        self.assertEqual(
+            [e["actor"] for e in self.store.read("A").events[-2:]],
+            ["writer/ops/build", "writer/ops-west/build"],
+        )
+        for labels, expected in ((east, a), (west, b)):
+            page = self.call("writer", "receipts", "build", *labels, "--request", "run-1")
+            self.assertEqual(page["audience"], expected["audience"])
+            self.assertEqual(page["items"], [dict(expected, state="recorded")])
+        self.assertIn("Audience ops", self.cli("writer", "receipts", "build", *east))
+        self.assertEqual(self.call("writer", "receipts", "build")["items"], [])
+        self.assertEqual(self.call("writer", "revoke", "build", *east)["status"], "revoked")
+        with self.assertRaisesRegex(Error, "inactive"):
+            self.call(*self.args, *east)
+        self.assertEqual(self.call("writer", "status", "build", *west)["status"], "active")
+        self.assertEqual(self.status()["count"], 0)
+        self.assertEqual(self.call("writer", "audiences")["items"], ["ops-west", "ops"])
+        self.assertEqual(self.call("subscription", "audiences")["items"], [])
+
+    def test_labelled_check_in_no_fallback_and_receipt_integrity(self):
+        labels = ("--audience", "release")
+        name = "check-in:daily"
+        self.call("writer", "create", name, *self.scope, "--minutes", "1", *labels)
+        args = ("writer", "note", name, *self.args[3:])
+        for flags in ((), ("--audience", "other")):
+            with self.assertRaisesRegex(Error, "scope mismatch"):
+                self.call(*args, *flags)
+        for invalid in ("a.b", "Ops", "-", "a" * 65):
+            with self.assertRaisesRegex(Error, "one audience"):
+                self.call("writer", "list", "--audience", invalid)
+        with self.assertRaisesRegex(Error, "one audience"):
+            self.call("writer", "revoke", name, *labels, *labels)
+        self.assertIn("Audience release", self.cli(*args, *labels))
+        self.assertTrue(self.store.read("A").events[-1]["check_in"])
+        self.assertEqual(self.call("writer", "list")["items"], [])
+        self.assertIn("Audience release", self.cli("writer", "list", *labels))
+        page = self.call("writer", "list", *labels)
+        self.assertEqual((page["audience"], page["items"][0]["name"]), ("release", name))
+        with self.store.db as db:
+            db.execute(
+                "UPDATE metadata SET value=replace(value,'release','other') WHERE key=?",
+                (writers.receipt_prefix(name, "release") + "run-1",),
+            )
+        with self.assertRaisesRegex(Error, "local history"):
+            self.call(*args, *labels)
+        for value in ("{", "[]", json.dumps(dict(name=name, audience="other"))):
+            with self.store.db as db:
+                db.execute(
+                    "UPDATE metadata SET value=? WHERE key=?", (value, writers.grants("release") + name)
+                )
+            with self.assertRaisesRegex(Error, "local history"):
+                self.call("writer", "list", *labels)
+
+    def test_writer_directory_pagination(self):
+        for i in range(51):
+            writers.manage(
+                self.store,
+                "Sam",
+                "create",
+                "build",
+                project="Shop",
+                feature="A",
+                minutes=1,
+                audience=f"team{i:02}",
+            )
+        result = self.call("writer", "audiences")
+        self.assertEqual(result["schema"], "dailies.writer-audiences.v1")
+        self.assertEqual(len(result["items"]), 50)
+        self.assertEqual(result["next_after"], "team49")
+        self.assertIn("Continue with --after team49", self.cli("writer", "audiences"))
+        self.assertIn("team50", self.cli("writer", "audiences", "--after", "team49"))
+
     def test_routine_writer_preserves_order_and_isolates_receipts(self):
         name = "check-in:daily"
         args = ("writer", "note", name, *self.args[3:])

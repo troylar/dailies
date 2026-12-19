@@ -247,6 +247,23 @@ To match the Windows runner, use a disposable Python 3.13 environment. In PowerS
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 
+### Diagnose a dashboard startup failure
+
+The installed test pins an issue at 1366 pixels, then opens an independent
+375-pixel context. It keeps the 15-second heading assertion. A separate
+phone context returns HTTP 503 for the work feed until the offline notice
+appears. It restores the route and requires the normal refresh to show
+the same pinned issue without reloading or changing issue history.
+
+If opening a page fails, read the stage, script error count, first response
+status for each resource and the last 16 events in milliseconds from startup. The labels identify the
+document, application script and work feed. A status records response headers.
+A finish records transfer completion. Neither guarantees a successful render.
+Look for a missing request, a failed transfer or a script error before
+investigating the heading. Empty or incomplete evidence cannot identify a
+root cause. The startup summary omits addresses, response bodies, page text
+and exception messages. Keep real data out of the disposable workspace.
+
 ## Refresh terminal and browser captures
 
 ```sh

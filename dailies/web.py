@@ -493,6 +493,10 @@ def view(
                 data["activity"]["live"] = live_tools.recent(
                     store.db, now, now - hours * 3600, project, search
                 )
+            if not (sample or project or search):
+                data["activity"]["hookStatus"] = live_tools.hook_status(
+                    data["activity"].get("live", []), hours
+                )
         if mode in ("portfolio", "briefing"):
             if mode == "portfolio":
                 cache = milestones or web_overview.MilestoneCache()

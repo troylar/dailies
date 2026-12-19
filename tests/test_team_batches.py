@@ -73,6 +73,44 @@ class Batches(unittest.TestCase):
     def accept(self, doc):
         return team_batches.receive(self.db, self.grant, self.receiver, self.seal(doc))
 
+    def test_backup_checkpoints_follow_the_copy_even_if_the_receiver_moves(self):
+        source = self.root / "testing.db"
+        backup = self.root / "saved.db"
+        self.accept(self.one)
+        expected = team_checkpoints.grant_checkpoint(self.db, include_streams=True)["checkpoint"]
+        capture = recovery.backup_checkpoints
+
+        def advance(staged):
+            self.accept(self.two)
+            return capture(staged)
+
+        with patch.object(recovery, "backup_checkpoints", advance):
+            saved = recovery.snapshot(source, backup, include_checkpoints=True)
+        self.assertEqual(saved["grant_checkpoint"], expected)
+        current = team_checkpoints.grant_checkpoint(self.db, include_streams=True)["checkpoint"]
+        self.assertNotEqual(expected, current)
+        with self.assertRaisesRegex(Error, "checkpoint mismatch"):
+            recovery.snapshot(backup, self.root / "wrong.db", restore=True, grant_checkpoint=current)
+        options = {key: value for key, value in saved.items() if key.endswith("_checkpoint")}
+        self.assertEqual(
+            set(options), {"grant_checkpoint", "retirement_checkpoint", "withdrawal_checkpoint"}
+        )
+        restored = self.root / "verified.db"
+        recovery.snapshot(backup, restored, restore=True, **options)
+        with closing(Store(restored).db) as db:
+            self.assertEqual(team_progress.snapshot(db, self.grant, self.receiver[2], None)["cursor"], 1)
+
+    def test_backup_checkpoint_failure_does_not_publish(self):
+        source = self.root / "testing.db"
+        backup = self.root / "failed.db"
+        with patch.object(recovery.withdrawals, "receipts", side_effect=Error("receipt unavailable")):
+            with self.assertRaisesRegex(Error, "receipt unavailable"):
+                recovery.snapshot(source, backup, include_checkpoints=True)
+            self.assertFalse(backup.exists())
+            self.assertEqual(set(recovery.snapshot(source, backup)), {"file", "result"})
+        with self.assertRaisesRegex(Error, "only during backup"):
+            recovery.snapshot(backup, self.root / "unused.db", restore=True, include_checkpoints=True)
+
     def test_scan_rechecks_repaired_files_and_counts_every_copy(self):
         folder = self.root / "incoming"
         folder.mkdir()

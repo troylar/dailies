@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 112 commands with `dailies` or `python -m dailies`.
+Use these 114 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev78 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.5.1.dev86 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -777,7 +777,7 @@ dailies grant-checkpoint [-h] [--include-streams | --include-outbox] [--save-blo
 Back up to a new file or a .backup.vault directory for protected workspaces.
 
 ```text
-dailies backup [-h] [--json] file
+dailies backup [-h] [--include-checkpoints] [--json] file
 ```
 
 Read the selected database without upgrading it. Choose a new destination. [Before an upgrade](recovery.md#before-an-upgrade).
@@ -1127,10 +1127,20 @@ dailies subscription [-h] {audiences,create,list,status,counts,rollup,breakdown,
 Permit a trusted local tool to post progress to one issue.
 
 ```text
-dailies writer [-h] {list,receipts,create,status,note,revoke} ...
+dailies writer [-h] {audiences,list,receipts,create,status,note,revoke} ...
 ```
 
 [Post a progress note](hooks.md#post-a-progress-note)
+
+### revoke-access
+
+Review selected local grants before revoking them together.
+
+```text
+dailies revoke-access [-h] --audience AUDIENCES [--writer WRITER] [--subscription SUBSCRIPTION] [--confirm CONFIRM] [--json]
+```
+
+[Review selected grants](hooks.md#revoke-reads-and-writes-together)
 
 ### record
 
@@ -1146,4 +1156,12 @@ Receive one native hook on stdin for local activity.
 
 ```text
 dailies observe [-h] {claude,opencode,codex,kiro,copilot} {before,after,failure}
+```
+
+### hook-status
+
+Check observed tool calls and issue links across all projects.
+
+```text
+dailies hook-status [-h] [--hours {1,4,8,24}] [--json]
 ```

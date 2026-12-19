@@ -11,11 +11,58 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from dailies import cli, readiness, recovery
+from dailies import cli, readiness, recovery, vault_import
 from dailies.storage import Store
+from dailies.tracker import Error
 
 
 class StorageCheck(unittest.TestCase):
+    def test_incompatible_hierarchy_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "work.db"
+            archive = root / "offline.db"
+            target = root / "copy.backup.vault"
+            with closing(Store(source).db):
+                recovery.snapshot(source, archive)
+            original = archive.read_bytes()
+            failure = sqlite3.DatabaseError(readiness.INDEX_ERROR)
+            with patch.object(sqlite3, "connect") as connect:
+                probe = connect.return_value
+                probe.execute.side_effect = [
+                    None,
+                    None,
+                    sqlite3.OperationalError("unsafe use of json_extract()"),
+                ]
+                connect.side_effect = [failure, probe]
+                result = readiness.inspect(archive)
+                self.assertEqual(result["integrity"], "unchecked")
+                self.assertFalse(result["ready"])
+                self.assertEqual(result["blockers"][-1], readiness.INDEX_BLOCKER)
+                self.assertNotIn("malformed database", str(result))
+                self.assertEqual(connect.call_args.args, (":memory:",))
+                self.assertEqual(probe.execute.call_args_list[0].args, ("PRAGMA trusted_schema=OFF",))
+                probe.close.assert_called_once()
+                connect.side_effect = [failure, probe]
+                probe.execute.side_effect = [
+                    None,
+                    None,
+                    sqlite3.OperationalError("unsafe use of json_extract()"),
+                ]
+                with self.assertRaisesRegex(Error, "hierarchy index"):
+                    vault_import.convert(archive, target)
+                self.assertFalse(target.exists())
+                self.assertEqual(original, archive.read_bytes())
+
+    def test_index_diagnosis_requires_matching_runtime_evidence(self):
+        failure = sqlite3.DatabaseError(readiness.INDEX_ERROR)
+        with patch.object(sqlite3, "connect") as connect:
+            self.assertFalse(readiness._index_incompatible(sqlite3.DatabaseError("private detail")))
+            connect.assert_not_called()
+            self.assertFalse(readiness._index_incompatible(failure))
+            connect.side_effect = sqlite3.OperationalError("out of memory")
+            self.assertFalse(readiness._index_incompatible(failure))
+
     def test_inspection(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "original.db"

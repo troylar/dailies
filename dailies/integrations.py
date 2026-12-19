@@ -16,6 +16,14 @@ from .tracker import require
 
 # Trust only known complete files, never a plugin's editable version comment.
 PLUGIN_VERSIONS = {
+    "84a732ad1dfecd9552a99d56f80da9e758142a3894213ba6492cd647658e691c": "0.5.1.dev86",
+    "4646c1100c4222d6fb3897b5797dc2b710077362946493e93112d6ee5e7f9127": "0.5.1.dev85",
+    "3d5f353cda20739d00adf207ed7ba94ce7c26a455ed0002f6d3b0651d172b24b": "0.5.1.dev84",
+    "c9fbde4824d3afbe25277e7e405edc149ed5953db431b863790e586b2840e47c": "0.5.1.dev83",
+    "65a7ed4f524545afac52c35bb274ef5d73ae0915f70da934bd706c87f01dc812": "0.5.1.dev82",
+    "d9de7d473f11bed1227c4464cbeb864329efb9f40f4a16dacbed5baba3b15ed2": "0.5.1.dev81",
+    "19f18013dc6450d9fca486a60ce4c0b5857f9d8b2516d6d4a734bcf42a2e4f81": "0.5.1.dev80",
+    "2fc6f228ffcbc3dd01a630d26855db03eedc746df8cf89cb8ca498a527d4623d": "0.5.1.dev79",
     "67d82283e0a39ea4ba29d5f72a9ace987a9e96d32406af5254b6a5d7b50655c7": "0.5.1.dev78",
     "6e736c5864f9dfd0278644b2dbe019725134f58c4034da76774fd5a67a9b6566": "0.5.1.dev77",
     "4d565ce03812423f10cead67f29e6b1cdea1500bb34adf8b42f3259aabcc9d55": "0.5.1.dev76",

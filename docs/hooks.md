@@ -194,6 +194,53 @@ before trying again. Revocation clears pending pages, works during a sharing
 pause and survives a downgrade to an audience-aware client. Copies already
 read by another process remain outside the scope of revocation.
 
+### Revoke reads and writes together
+
+When a local tool stops working on an issue, first inspect its subscriptions
+and writers. A single name can refer to both. **Only the grants you select
+will stop.** A read-only preview lists the audience, operator, names, roles,
+projects, affected issues and pending reads. A subscription without an issue
+covers its project. An audience label cannot authenticate the caller.
+
+In the disposable practice workspace, create a reader and a writer for the
+same issue. The final command only previews the change.
+
+<!-- walkthrough -->
+```sh
+dailies subscription create runner --audience drill --project Dispatch --feature API-12 --kind note --minutes 15
+dailies writer create runner --audience drill --project Dispatch --feature API-12 --minutes 15
+dailies subscription list --audience drill
+dailies writer list --audience drill
+dailies revoke-access --audience drill --subscription runner --writer runner
+```
+
+After checking both rows and getting approval, repeat that exact selection
+with the displayed code in place of `CODE`.
+
+```sh
+dailies revoke-access --audience drill --subscription runner --writer runner --confirm CODE
+```
+
+- Repeat either role flag to select up to 50 distinct grants in total.
+  Choose one labelled group. There is no wildcard or automatic discovery.
+- The code checks the selected records, their status, the operator label
+  and the workspace. It grants no authority. Any change to these inputs,
+  including a new pending read, requires a fresh preview. An error during
+  the transaction leaves every selected grant unchanged.
+- On success the tool clears selected pending reads and keeps previous
+  notes and receipts. Copies already delivered remain outside Dailies.
+  Existing revocations retain their operator and timestamp. New grants
+  under other names can still be created. Check the lists again.
+- After a lost response, repeat the **preview**. With `--json`, expect
+  `dailies.access-revocation.v1`. The `items` describe the state before
+  applying the operation. Status is `review` with a confirmation code,
+  `revoked` after applying, or `already-revoked` when nothing remains.
+  A partial prior revocation leaves only outstanding changes for review.
+- Use the ordinary local CLI outside a bound assistant session. Revocation
+  works during a sharing pause. Protected vaults, unlabelled grants, remote
+  enforcement and a web editor are outside this command. Revocation is
+  permanent. Reauthorize with new names only after a separate decision.
+
 ### Combine approved issues
 
 A dashboard following several issues can ask for one consistent total.
@@ -279,7 +326,47 @@ dailies writer list
 dailies writer revoke build
 ```
 
-**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused. Use `writer list --after NAME` after each page of 50 when `more` is true.
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused within the same group. Use `writer list --after NAME` after each page of 50 when `more` is true.
+
+### Separate writers by audience
+
+Two trusted tools can both use the writer name `build` and request ID
+`run-1`. Give each tool its own label, such as `desktop` or `release`.
+Check `dailies writer create --help` for `--audience` before upgrading
+a tool. Every operation must send the same label. Omitting it selects
+the separate unlabelled group, which may have a writer with the same name.
+
+Use the practice workspace and an issue you are allowed to update.
+Run grant creation and revocation as the local operator.
+
+<!-- walkthrough -->
+```sh
+dailies writer create build --audience desktop --project Dispatch --feature API-12 --minutes 30
+dailies writer audiences --json
+dailies writer list --audience desktop
+dailies writer status build --audience desktop --json > desktop.json
+revision=$(python -c 'import json; d=json.load(open("desktop.json")); assert (d["audience"],d["project"],d["feature"],d["status"],d["paused"])==("desktop","Dispatch","API-12","active",False); print(d["revision"])')
+printf '%s\n' 'Desktop build passed' | dailies writer note build --audience desktop --project Dispatch --feature API-12 --request run-1 --revision "$revision" --json
+dailies writer receipts build --audience desktop --request run-1 --json
+dailies writer revoke build --audience desktop
+```
+
+Expect `audience` in labelled JSON responses and `writer/desktop/build`
+on the issue timeline. Unlabelled responses keep their previous shape.
+The directory returns `dailies.writer-audiences.v1`, including expired
+and revoked groups. Continue with `--after LABEL` using `next_after`.
+Choose one label of 1–64 lowercase letters, digits, underscores or
+hyphens beginning with a letter or digit. Avoid personal identifiers.
+
+Each grant has its own rate limit and allowance. All tools updating one
+issue still share the same issue revision. Recheck status after a conflict.
+Revoking one writer leaves other groups and read subscriptions unchanged.
+Older clients cannot list labelled grants. Revoke them with a supporting
+version before rolling back. Never remove a label to bypass a refusal.
+
+These labels prevent accidental collisions among trusted local processes.
+Anyone with direct workspace access can select a different group.
+They provide no authentication, encryption or isolation between OS users.
 
 ### Keep scheduled check-ins out of recent work
 

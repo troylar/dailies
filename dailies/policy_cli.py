@@ -61,6 +61,12 @@ def register(sub, clean):
         ("restore", "Restore a backup to an unused DAILIES_DB path"),
     ):
         cmd = sub.add_parser(name, help=description, description=description)
+        if name == "backup":
+            cmd.add_argument(
+                "--include-checkpoints",
+                action="store_true",
+                help="Return stream, retirement and withdrawal checkpoints from the copied state",
+            )
         if name == "restore":
             cmd.add_argument(
                 "--backup-id",
@@ -111,7 +117,7 @@ def register(sub, clean):
 
 def admin(action, path, opts):
     if action == "backup":
-        return recovery.snapshot(path, opts["file"])
+        return recovery.snapshot(path, opts["file"], include_checkpoints=opts["include_checkpoints"])
     if action == "restore":
         return recovery.snapshot(
             opts["file"],

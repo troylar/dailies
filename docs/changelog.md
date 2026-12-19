@@ -4,6 +4,102 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.5.1.dev86 · Preview
+
+**Identify incompatible SQLite builds before conversion** · 2026-12-18
+
+### Offline inspection
+
+See when SQLite cannot check the hierarchy index safely. Keep the backup unchanged and retry with a compatible Python build.
+
+`dailies storage-check --help`
+
+[Check SQLite compatibility](recovery.md#sqlite-compatibility) · [#542](https://github.com/troylar/dailies/issues/542)
+
+## 0.5.1.dev85 · Preview
+
+**Capture recovery checks with your backup** · 2026-12-18
+
+### Backup checkpoints
+
+Save stream, retirement and withdrawal checkpoints in one backup command. Keep the results separately to verify a restore.
+
+`dailies backup --help`
+
+[Verify a backup](recovery.md#capture-recovery-checkpoints) · [#540](https://github.com/troylar/dailies/issues/540)
+
+## 0.5.1.dev84 · Preview
+
+**Review and revoke local reads and writes together** · 2026-12-18
+
+### Revoke local access
+
+Review selected subscriptions and writers in one audience. Confirm once to stop them together. Changed grants require a fresh review.
+
+`dailies revoke-access --help`
+
+[Review access](hooks.md#revoke-reads-and-writes-together) · [#536](https://github.com/troylar/dailies/issues/536)
+
+## 0.5.1.dev83 · Preview
+
+**Keep local writers separate by audience** · 2026-12-18
+
+### Writer audiences
+
+Two trusted tools can share a writer name while keeping grants, retries and receipts separate. Use the same audience on every command.
+
+`dailies writer audiences --help`
+
+[Separate local writers](hooks.md#separate-writers-by-audience) · [#196](https://github.com/troylar/dailies/issues/196)
+
+## 0.5.1.dev82 · Preview
+
+**Verify Windows directory identities during local review** · 2026-12-17
+
+### Quarantine recovery
+
+The offline Windows drill now holds directory handles through consent and checks cleanup after cancellation. Team receipt and export stay disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev81 · Preview
+
+**Hold selected folders during local review** · 2026-12-17
+
+### Quarantine recovery
+
+The offline drill keeps directory handles open on macOS and Linux. Windows checks metadata only. Team receipt and export remain disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev80 · Preview
+
+**Recheck the folders around a selected file** · 2026-12-17
+
+### Quarantine recovery
+
+The offline review drill stops if a parent folder changes during approval. Team file receipt and export stay disabled.
+
+`dailies attach --help`
+
+[Restore a holding database](pilot.md#team-file-isolation) · [#195](https://github.com/troylar/dailies/issues/195)
+
+## 0.5.1.dev79 · Preview
+
+**See which assistant calls reached Dailies** · 2026-12-17
+
+### Assistant hooks
+
+Expand Assistant hooks in Agents to compare observed calls, endings and issue links across all projects.
+
+`dailies hook-status`
+
+[Check observed calls](assistants.md#did-any-calls-arrive) · [#529](https://github.com/troylar/dailies/issues/529)
+
 ## 0.5.1.dev78 · Preview
 
 **Check the selected file during review** · 2026-12-17

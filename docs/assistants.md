@@ -204,6 +204,21 @@ In [Codex CLI](https://developers.openai.com/codex/hooks/), open `/hooks`. Compa
 
 Review the client’s hook list and trust prompts, then restart its local process. Use default config locations or place the printed snippet in your custom config directory. Use a trusted PATH with the 0.5 `dailies` executable. [Kiro IDE](https://kiro.dev/docs/hooks/types/) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/hooks) have their own hook settings. A separately launched editor or remote agent may use a different hook configuration or execution environment. This integration targets local CLIs. Never copy session variables into permanent settings.
 
+### Did any calls arrive?
+
+Open **Agents → Assistant hooks** with **All projects** selected and the search cleared. Choose a time window or run the same read-only report on an existing store.
+
+```sh
+dailies hook-status
+dailies hook-status --hours 4 --json
+```
+
+Choose 1, 4, 8 or 24 hours. Both views use the same sample of up to 100 native tool calls, keeping active calls visible during bursts. The sample spans assistants and projects. It excludes ordinary task updates and explicit workflow steps. The web summary is hidden in demo mode and while filtering. The CLI never starts an assistant, changes trust or prints session identifiers, commands received, branch names or issue keys in the report.
+
+- **Calls** counts starts in the feed, including calls still running or ending in the window. Zero can mean an idle client or a busy feed. Check the selected database, compare the installed files and review client trust. Retry a harmless operation in a test session.
+- **Ended** counts calls with a recorded finish, including failures. A gap can mean work is running or the end callback never arrived.
+- **Linked** counts calls attributed to an issue, including calls still running. With three calls, two endings and one link, two calls have no issue. Check the dedicated branch below. Late branch or PR evidence can resolve a link without rewriting history.
+
 ### Connect a feature branch
 
 If **Agent activity** shows calls but the issue is empty, check whether the

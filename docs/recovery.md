@@ -23,6 +23,50 @@ Choose a private, local directory that already exists when you run the backup co
 
 **No database yet?** Skip the backup. Use `dailies demo` to explore in memory. A first real plan creates local storage.
 
+## Capture recovery checkpoints
+
+For a team backup, confirm the expected position with each sender first.
+Pause sends, receives, folder watchers and withdrawals. Run
+`dailies backup --help` to confirm your version supports this option.
+
+```sh
+dailies backup "$HOME/Friday.db" --include-checkpoints --json
+```
+
+For a protected workspace use a new absolute destination ending in
+`.backup.vault` instead. The usual backup result includes three extra fields.
+Save them in an independent trusted record with the workspace, date and
+protected `backup_id` when present. Dailies writes no extra file with the backup.
+Omit `--json` for labelled terminal output.
+
+| Keep this field | What it checks | Restore option |
+| --- | --- | --- |
+| `grant_checkpoint` | Stream permissions, queued messages and received history including disputes | `--grant-checkpoint` |
+| `retirement_checkpoint` | Retired publisher keys | `--retirement-checkpoint` |
+| `withdrawal_checkpoint` | External withdrawal receipts checked against the copy | `--withdrawal-checkpoint` |
+
+Dailies reads the staged database before making the backup available.
+Withdrawal receipts live outside SQLite. Keep their private inventory separately
+and keep withdrawals paused through capture. The digests cannot recreate receipts,
+replace key custody or establish whether a peer has newer data. Refresh your
+trusted record as work changes. Never replace a newer record with an older copy.
+
+To rehearse an ordinary restore, supply the values from independent custody
+and choose an unused destination. For protected restores also supply the saved
+`--backup-id` and follow the [encrypted backup guide](#encrypted-backup).
+
+```sh
+DAILIES_DB="$HOME/Verified.db" dailies restore "$HOME/Friday.db" \
+  --grant-checkpoint "${SAVED_STREAMS:?Supply the streams-v1 value}" \
+  --retirement-checkpoint "${SAVED_RETIREMENTS:?Supply the retirement digest}" \
+  --withdrawal-checkpoint "${SAVED_WITHDRAWALS:?Supply the receipt digest}"
+```
+
+If capture fails or the output is lost, keep the original and check receipt
+access and storage. An encrypted attempt may leave private staged files.
+Use a fresh destination. If a restore disagrees, stop and locate the matching
+backup and current independent record. Never drop a check to force recovery.
+
 ## Upgrade from 0.3
 
 The published 0.3.0 package uses schema 5. Dailies 0.5.0 includes the changes from the 0.4 Git tag. You can upgrade directly.
@@ -118,6 +162,27 @@ The preview command `dailies storage-check --json` reports an inventory for the 
 - For a live database, the check skips SQLite inspection if it finds WAL mode or journal files. Leave these files in place. Never sync or move them independently.
 - To check an existing private offline backup, run `DAILIES_DB=/absolute/path/to/backup.db dailies storage-check`. Keep writers stopped. The preview checks for the current schema number and three core tables, then runs SQLite’s quick check on rollback-mode snapshots. This cannot verify every event, establish provenance or prove recovery.
 - An unchecked, inaccessible or unfamiliar file needs investigation. Keep the original. A protected migration still requires a supported provider, key recovery, a verified encrypted backup, a writer lock and tested recovery from interrupted cutover.
+
+### SQLite compatibility
+
+When `storage-check` or `vault-import` reports that SQLite cannot check
+the Dailies hierarchy index, conversion stops. Dailies confirms the specific
+index error using an empty in-memory database with trusted schema disabled.
+This identifies a runtime limitation. The backup still needs an integrity check.
+
+1. Leave the private offline backup unchanged. Do not drop indexes, enable
+   trusted schema, load extensions or remove sidecars.
+2. Use a Python environment with a compatible SQLite library and the same
+   Dailies build. Check the library linked to that interpreter with
+   `python -c "import sqlite3; print(sqlite3.sqlite_version)"`.
+   The separate SQLite shell can use a different library.
+3. Run `DAILIES_DB=/absolute/path/to/backup.db python -m dailies storage-check --json`
+   against the same stopped snapshot. Require the current schema, no sidecars
+   and a passed quick check before following [offline conversion](#offline-conversion).
+   Stop on any other error. A quick check alone cannot authorize migration.
+
+On synthetic Debian fixtures, SQLite 3.40.1 rejected the index and 3.46.1
+passed. These are observed builds, not a minimum version guarantee.
 
 ## Development rehearsal
 

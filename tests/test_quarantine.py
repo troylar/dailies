@@ -1,20 +1,24 @@
 """Only synthetic, opaque payloads enter the disconnected staging store."""
 
+import ctypes
 import hashlib
 import os
 import sqlite3
+import stat
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from threading import Barrier
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from dailies import file_grants as grants
 from dailies import quarantine as q
+from dailies import windows_directory
 from dailies.tracker import Error
 
 
@@ -467,7 +471,8 @@ class Quarantine(unittest.TestCase):
     def prepare_review(self):
         self.stage()
         self.approver = mldsa.MLDSA65PrivateKey.generate()
-        self.target = self.path.with_name("reserved.bin")
+        self.target = self.path.parent.resolve() / "review" / "local" / "reserved.bin"
+        self.target.parent.mkdir(parents=True)
         self.file = self.enterContext(self.target.open("xb", buffering=0))
         self.choice = q.LocalChoice(
             self.file, os.urandom(32), self.approver.public_key().public_bytes_raw()
@@ -526,6 +531,233 @@ class Quarantine(unittest.TestCase):
             self.review(
                 self.fail, resolve=lambda: q.LocalChoice(existing, self.choice.policy, self.choice.approver)
             )
+
+    @unittest.skipIf(os.name == "nt", "Moving a parent of an open file is platform dependent")
+    def test_review_rejects_changed_ancestor(self):
+        self.prepare_review()
+
+        def move(request):
+            parent = self.target.parent
+            old = parent.parent.with_name("previous")
+            parent.parent.rename(old)
+            parent.parent.mkdir()
+            (old / parent.name).rename(parent)
+            self.assertTrue(os.path.samestat(os.fstat(self.file.fileno()), self.target.stat()))
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(move)
+        self.assertEqual(self.target.read_bytes(), b"")
+        self.assertIsNone(self.review(self.consent))
+
+    def windows_api(self):
+        api = Mock()
+        api.CreateFileW.return_value = 2**34 + 1
+        api.CloseHandle.return_value = 1
+
+        def query(handle, field, buffer, size):
+            self.assertEqual(handle, api.CreateFileW.return_value)
+            if field == 9:
+                self.assertEqual(size, 8)
+                buffer.raw = stat.FILE_ATTRIBUTE_DIRECTORY.to_bytes(4, "little") + bytes(4)
+            else:
+                self.assertEqual((field, size), (18, 24))
+                buffer.raw = bytes(range(24))
+            return 1
+
+        api.GetFileInformationByHandleEx.side_effect = query
+        return api
+
+    def test_windows_directory_lifetime(self):
+        self.prepare_review()
+        api = self.windows_api()
+        count = len(self.target.parents)
+
+        def check(request):
+            self.assertEqual(api.CreateFileW.call_count, count)
+            api.CloseHandle.assert_not_called()
+            return self.consent(request)
+
+        with (
+            patch.object(q.sys, "platform", "win32"),
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+        ):
+            self.review(check)
+            self.assertEqual(api.CloseHandle.call_count, 2 * count)
+            for call in api.CreateFileW.call_args_list:
+                self.assertEqual(call.args[1:], (128, 3, None, 3, 0x02200000, None))
+
+    def test_windows_handle_errors(self):
+        self.prepare_review()
+        for value in (None, windows_directory.INVALID_HANDLE):
+            api = self.windows_api()
+            api.CreateFileW.return_value = value
+            with (
+                patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=api),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+            api.CloseHandle.assert_not_called()
+        for tags in (
+            None,
+            bytes(8),
+            bytes.fromhex("1004000000000000"),
+            bytes.fromhex("1000000001000000"),
+            bytes.fromhex("1000000000000000"),
+        ):
+            api = self.windows_api()
+
+            def invalid(handle, field, buffer, size, tags=tags):
+                if tags is None:
+                    return 0
+                buffer.raw = tags if field == 9 else bytes(24)
+                return 1
+
+            api.GetFileInformationByHandleEx.side_effect = invalid
+            with (
+                patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=api),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+            api.CloseHandle.assert_called_once_with(api.CreateFileW.return_value)
+        api = self.windows_api()
+        api.CloseHandle.return_value = 0
+        with (
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+            self.assertRaises(OSError),
+            ExitStack() as stack,
+        ):
+            windows_directory.pin(self.target.parent, stack)
+
+    def test_windows_identity_change(self):
+        self.prepare_review()
+        api = self.windows_api()
+
+        def change(request):
+            def replacement(handle, field, buffer, size):
+                buffer.raw = bytes.fromhex("1000000000000000") if field == 9 else b"x" * 24
+                return 1
+
+            api.GetFileInformationByHandleEx.side_effect = replacement
+            return self.consent(request)
+
+        with (
+            patch.object(q.sys, "platform", "win32"),
+            patch.object(ctypes, "WinDLL", create=True, return_value=api),
+            self.assertRaisesRegex(Error, "destination"),
+        ):
+            self.review(change)
+        self.assertEqual(api.CloseHandle.call_count, 2 * len(self.target.parents))
+
+    def test_review_rejects_redirected_parent(self):
+        self.prepare_review()
+        original = os.lstat
+        parent = self.target.parent.parent
+        for mode, flags in ((stat.S_IFLNK, 0), (stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+
+            def inspect(path, mode=mode, flags=flags):
+                self.assertNotEqual(Path(path), self.target.parent)
+                if Path(path) == parent:
+                    return SimpleNamespace(st_mode=mode, st_file_attributes=flags)
+                return original(path)
+
+            with (
+                patch.object(q.sys, "platform", "win32"),
+                patch.object(ctypes, "WinDLL", create=True, return_value=self.windows_api()),
+                patch.object(os, "lstat", side_effect=inspect),
+                self.assertRaisesRegex(Error, "destination"),
+            ):
+                self.review(self.fail)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_anchors_remain_open_through_consent(self):
+        self.prepare_review()
+        original = os.open
+        handles = []
+
+        def observe(name, flags, *, dir_fd=None):
+            self.assertTrue(flags & os.O_NOFOLLOW and flags & os.O_DIRECTORY)
+            if dir_fd is not None:
+                self.assertEqual(dir_fd, handles[-1])
+                self.assertNotIn("/", name)
+            fd = original(name, flags, dir_fd=dir_fd)
+            handles.append(fd)
+            return fd
+
+        def inspect(request):
+            self.assertEqual(len(handles), len(self.target.parents))
+            for fd, parent in zip(handles, reversed(self.target.parents), strict=True):
+                self.assertTrue(os.path.samestat(os.fstat(fd), parent.stat()))
+                self.assertFalse(os.get_inheritable(fd))
+            return self.consent(request)
+
+        def interrupt(request):
+            inspect(request)
+            raise KeyboardInterrupt
+
+        with patch.object(os, "open", side_effect=observe):
+            self.review(inspect)
+            self.assertEqual(len(handles), 2 * len(self.target.parents))
+            for fd in handles:
+                with self.assertRaises(OSError):
+                    os.fstat(fd)
+            handles.clear()
+            with self.assertRaises(KeyboardInterrupt):
+                self.review(interrupt)
+            for fd in handles:
+                with self.assertRaises(OSError):
+                    os.fstat(fd)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_partial_walk_releases_anchors(self):
+        self.prepare_review()
+        original = os.open
+        handles = []
+
+        def refuse(name, flags, *, dir_fd=None):
+            if dir_fd is not None:
+                raise OSError("private directory")
+            handles.append(original(name, flags))
+            return handles[-1]
+
+        with (
+            patch.object(os, "open", side_effect=refuse),
+            self.assertRaisesRegex(Error, "destination") as err,
+        ):
+            self.review(self.fail)
+        self.assertNotIn("private directory", str(err.exception))
+        self.assertEqual(len(handles), 1)
+        with self.assertRaises(OSError):
+            os.fstat(handles[0])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory handles")
+    def test_redirect_during_review(self):
+        self.prepare_review()
+
+        def redirect(request):
+            parent = self.target.parent
+            moved = parent.with_name("moved")
+            parent.rename(moved)
+            parent.symlink_to(moved, target_is_directory=True)
+            self.assertTrue(os.path.samestat(os.fstat(self.file.fileno()), self.target.stat()))
+            return self.consent(request)
+
+        with self.assertRaisesRegex(Error, "destination"):
+            self.review(redirect)
+        self.assertEqual(self.target.read_bytes(), b"")
+
+    def test_unsupported_platform(self):
+        self.prepare_review()
+        with patch.object(q.sys, "platform", "other"), self.assertRaisesRegex(Error, "destination"):
+            self.review(self.fail)
+
+    def test_directory_scope(self):
+        for path in (Path("relative"), self.path / ".." / "reserved", self.path / Path(*(["x"] * 129))):
+            with self.assertRaisesRegex(Error, "destination"):
+                with ExitStack() as handles:
+                    q._directory_chain(path, handles)
 
     def test_review_checks_live_destination(self):
         self.prepare_review()
