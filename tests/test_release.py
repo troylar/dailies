@@ -103,7 +103,7 @@ class ReleaseTests(unittest.TestCase):
                 ).strip()
 
             git("init", "-q", "-b", "main")
-            Path(folder, "pyproject.toml").write_text('version = "1.2.3"\n')
+            Path(folder, "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
             git("add", "-A")
             git("commit", "-qm", "Checkpoint (Refs #1)")
             release.check_completed(folder)
@@ -116,7 +116,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "#7"):
                 release.check_completed(folder)
             git("checkout", "-q", "-b", "checkpoint")
-            Path(folder, "pyproject.toml").write_text('version = "1.2.4"\n')
+            Path(folder, "pyproject.toml").write_text('[project]\nversion = "1.2.4"\n')
             git("commit", "-qam", "Checkpoint (Refs #7)")
             git("checkout", "-q", "main")
             git("merge", "-q", "--no-ff", "checkpoint", "-m", "Merge checkpoint (Refs #7)")
