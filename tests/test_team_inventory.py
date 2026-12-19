@@ -383,3 +383,46 @@ class Snapshot(unittest.TestCase):
         )
         self.assertNotIn(str(self.t.root), message)
         self.assertFalse(list(Path(tempfile.gettempdir()).glob("dailies-inventory-*")))
+
+    def assert_path_free(self, out, message, *paths):
+        self.assertEqual(out, "")
+        for text in (out, message):
+            for path in (str(self.t.root), "/private/sentinel", *paths):
+                self.assertNotIn(path, text)
+            self.assertNotIn("Traceback", text)
+
+    def test_root_path_is_refused_without_a_path_or_traceback(self):
+        for name in ("/", "."):
+            with patch.dict("os.environ", DAILIES_DB=name):
+                out, message = self.entrypoint()
+            self.assertEqual(message, "dailies: Select a local publishing workspace file.")
+            self.assert_path_free(out, message)
+
+    def test_scratch_directory_creation_failure_is_path_free(self):
+        def fail(**_):
+            raise OSError(28, "No space left", "/private/sentinel/dailies-inventory-x")
+
+        with patch.object(team_inventory.tempfile, "TemporaryDirectory", fail):
+            out, message = self.entrypoint()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
+
+    def test_scratch_directory_cleanup_failure_is_path_free(self):
+        real = tempfile.TemporaryDirectory
+
+        class Leaky(real):
+            def __exit__(self, *details):
+                super().__exit__(*details)
+                raise OSError(16, "Busy", "/private/sentinel/dailies-inventory-x")
+
+        with patch.object(team_inventory.tempfile, "TemporaryDirectory", Leaky):
+            out, message = self.entrypoint()
+        self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+        self.assert_path_free(out, message)
+
+    def test_unexpected_value_and_database_errors_are_path_free(self):
+        for failure in (ValueError("/private/sentinel/x"), sqlite3.DatabaseError("/private/sentinel/x")):
+            with patch.object(team_inventory, "Store", side_effect=failure):
+                out, message = self.entrypoint()
+            self.assertEqual(message, f"dailies: {team_inventory.UNREADABLE}")
+            self.assert_path_free(out, message)

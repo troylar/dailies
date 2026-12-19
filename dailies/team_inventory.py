@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import stat
 import tempfile
 import time
@@ -32,6 +33,7 @@ def _candidate(name, index):
 def _snapshot(path):
     """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
     source = Path(path).expanduser()
+    require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
     # A rollback journal means a writer may have spilled uncommitted pages into the main file.
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
     with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
@@ -88,6 +90,16 @@ def _lstat(path):
 
 def inventory(path, recipient_id, grant):
     """Count every recorded stream. Only exact current matches disclose selected metadata."""
+    try:
+        return _inventory(path, recipient_id, grant)
+    except Error:
+        raise
+    except (OSError, ValueError, sqlite3.Error):
+        # Boundary: system exceptions carry local paths, so none may reach the operator.
+        raise Error(UNREADABLE) from None
+
+
+def _inventory(path, recipient_id, grant):
     require(not vault.selected(path), "Select a local publishing workspace.")
     require(team_batches.fingerprint(recipient_id), "Use the full lowercase recipient fingerprint.")
     require(0 < len(grant) <= MAX_FILES, f"Select 1 to {MAX_FILES} local grant files.")
