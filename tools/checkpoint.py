@@ -765,8 +765,7 @@ def consume(root, found, held):
             os.replace(folder / name, recovery / name)
             moved.append(name)
         edited = [n for n in moved if (recovery / n).read_bytes() != planned[n]]
-        recreated = [n for n in moved if (folder / n).exists()]
-        recreated += sorted(n for n in pending_names(folder) if n not in planned)
+        recreated = sorted(pending_names(folder))
     except OSError as exc:
         kept = restore(folder, recovery, moved)
         if kept:
@@ -868,6 +867,16 @@ def tree(root, rev):
     return folder
 
 
+def mode(root, rev, path):
+    """Git entry mode of a path at a revision, or None when it is absent."""
+    listing = git(root, "ls-tree", "-z", rev, "--", path, check=False).stdout.decode()
+    return listing.split(" ", 1)[0] or None
+
+
+def generated(path):
+    return path in WHOLE or path in PARTS or (path.startswith("docs/images/") and path.endswith(".png"))
+
+
 def blob(root, rev, path):
     done = git(root, "show", f"{rev}:{path}", check=False)
     return None if done.returncode else done.stdout
@@ -889,6 +898,12 @@ def check_pr(root, base, head, *, run=None):
         old, new = blob(root, merge_base, path), blob(root, head, path)
         before, after = split(path, old or b""), split(path, new or b"")
         if before[0] != after[0] or (path in WHOLE and old != new):
+            touched.append(path)
+        elif (
+            generated(path)
+            and None not in (old, new)
+            and mode(root, merge_base, path) != mode(root, head, path)
+        ):
             touched.append(path)
         if before[1] != after[1]:
             outside.append(path)
@@ -991,6 +1006,11 @@ def _checkpoint(root, base, head, touched, outside, changed, names, run):
         generated = path in PARTS or path in WHOLE or path.startswith("docs/images/")
         if not generated and not (path.startswith("changes/") and names.get(path[8:]) == "D"):
             violations.append(f"{path}: a checkpoint pull request cannot change this file")
+    for path in sorted(touched):
+        if None not in (blob(root, base, path), blob(root, head, path)) and mode(root, base, path) != mode(
+            root, head, path
+        ):
+            violations.append(f"{path}: a checkpoint cannot change the file mode")
     if "pyproject.toml" not in touched:
         violations.append("pyproject.toml: a checkpoint must bump the version")
     in_base = {p[8:] for p in git(root, "ls-tree", "--name-only", base, "changes/").stdout.decode().split()}

@@ -2166,6 +2166,102 @@ class ReviewRoundNineTests(Base):
                 self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
 
+class ReviewRoundTenTests(Base):
+    """Regression tests for the review of e265cc4."""
+
+    run_main = ReviewRoundEightTests.run_main
+    read = ReviewRoundEightTests.read
+
+    def test_a_mode_only_change_to_a_generated_file_is_rejected(self):
+        self.repo.git("checkout", "-q", "-b", "mode", self.base)
+        self.repo.write("changes/9001.toml", fragment(9001))
+        (self.root / "CHANGELOG.md").chmod(0o755)
+        self.repo.commit("Mode (Refs #9001)")
+        kind, violations = self.check(self.repo.sha())
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any(v.startswith("CHANGELOG.md") for v in violations), violations)
+        self.repo.git("checkout", "-q", "main")
+        ordinary = self.branch(
+            "ordinary", {"dailies/code.py": "x = 2\n", "changes/9001.toml": fragment(9001)}
+        )
+        self.assertEqual(self.check(ordinary), ("feature", []))
+
+    def test_a_fragment_recreated_after_the_last_move_stops_the_consumption(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.repo.commit("Fragment (Refs #9001)")
+        real = checkpoint.pending_names
+
+        def recreating(folder):
+            (self.root / "changes/9001.toml").write_text(fragment(9001, "Replacement"))
+            return real(folder)
+
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            with patch.object(checkpoint, "pending_names", recreating):
+                code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("changes/9001.toml changed while the fragments were being consumed", err)
+        self.assertIn("No fragment was deleted", err)
+        self.assertEqual(self.read("changes/9001.toml"), fragment(9001, "Replacement"))
+        saved = [p.read_text() for p in self.root.glob(".checkpoint-*/9001.toml")]
+        self.assertEqual(saved, [fragment(9001)])
+        self.repo.git("checkout", "--", ".")
+        self.repo.git("clean", "-fdq")
+        self.repo.write("changes/9001.toml", fragment(9001, "Replacement"))
+        with patch.multiple(checkpoint, generate=stub, capture=lambda root: None):
+            code, out, err = self.run_main("apply", "--date", "2026-12-19", "--no-screens")
+        self.assertEqual(code, 0)
+
+
+class ScreenFingerprintTests(unittest.TestCase):
+    def setUp(self):
+        from tools import screens
+
+        self.screens = screens
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        (self.folder / "web.png").write_bytes(b"png")
+        self.manifest = self.folder / "screens.json"
+        self.pages = {"web": "page", "added": "new page"}
+        hashed = {
+            "web": {
+                "source": hashlib.sha256(b"page").hexdigest(),
+                "image": hashlib.sha256(b"png").hexdigest(),
+            }
+        }
+        self.manifest.write_text(json.dumps(hashed))
+        self.hashed = hashed
+
+    def run_fingerprints(self, *, pending, refreshed=False):
+        return self.screens.fingerprints(
+            self.pages, self.folder, self.manifest, refreshed=refreshed, pending=pending
+        )
+
+    def test_a_new_screen_waits_for_the_checkpoint_when_a_fragment_is_pending(self):
+        fingerprint, unpublished = self.run_fingerprints(pending=1)
+        self.assertEqual(fingerprint, self.hashed)
+        self.assertEqual(unpublished, ["added"])
+
+    def test_a_new_screen_without_a_fragment_is_fatal(self):
+        with self.assertRaisesRegex(SystemExit, "Missing screenshot added.png"):
+            self.run_fingerprints(pending=0)
+
+    def test_a_missing_published_screenshot_is_fatal_even_with_a_fragment(self):
+        (self.folder / "web.png").unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing screenshot web.png"):
+            self.run_fingerprints(pending=1)
+
+    def test_a_screen_still_missing_after_a_refresh_is_fatal(self):
+        with self.assertRaisesRegex(SystemExit, "Missing screenshot added.png"):
+            self.run_fingerprints(pending=1, refreshed=True)
+
+    def test_a_refresh_with_every_png_present_covers_the_new_screen(self):
+        (self.folder / "added.png").write_bytes(b"new")
+        fingerprint, unpublished = self.run_fingerprints(pending=1, refreshed=True)
+        self.assertEqual(sorted(fingerprint), ["added", "web"])
+        self.assertEqual(unpublished, [])
+
+
 class CommandTests(Base):
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
