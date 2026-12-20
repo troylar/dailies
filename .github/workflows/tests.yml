@@ -67,7 +67,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python -m pip install . -r docs-requirements.txt
+          python -m pip install . -r docs-requirements.txt Pillow==13.0.0
           python -m tools.checkpoint check-pr --base "$BASE_SHA" --head "$HEAD_SHA"
       - name: Validate the combined fragments and checkpoint replay for the merge group
         if: github.event_name == 'merge_group'
@@ -75,7 +75,7 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: |
-          python -m pip install . -r docs-requirements.txt
+          python -m pip install . -r docs-requirements.txt Pillow==13.0.0
           python -m tools.checkpoint check-pr --group --base "$BASE_SHA" --head "$HEAD_SHA"
 
   package:
@@ -231,8 +231,8 @@ jobs:
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}
         run: python -I "$GITHUB_WORKSPACE/tools/installed_pilot.py"
-      - name: Install the handbook renderer that checks fragment links
-        run: python -m pip install -r docs-requirements.txt
+      - name: Install the handbook renderer and image decoder that check fragments
+        run: python -m pip install -r docs-requirements.txt Pillow==13.0.0
       - name: Run unit and integration tests
         if: matrix.os != 'ubuntu-24.04' || matrix.python != '3.13'
         run: python -B -m unittest discover -s tests -t . -v
