@@ -1123,9 +1123,22 @@ def screen_violations(root, base, head, expected):
     return problems
 
 
-def _surrogates(path):
-    """True when the path holds bytes that are not valid UTF-8 (decoded with surrogateescape)."""
+def git_path(raw):
+    """A path from git's raw bytes. Bytes that are not UTF-8 become lone surrogates and survive a round trip."""
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def invalid_bytes(path):
+    """True when the path (from git_path) holds bytes that are not valid UTF-8."""
     return any("\udc80" <= char <= "\udcff" for char in path)
+
+
+def escaped_path(path):
+    """The path for messages: each non-UTF-8 byte as \\xNN and a backslash doubled, the same on every platform."""
+    return "".join(
+        f"\\x{ord(char) - 0xDC00:02x}" if "\udc80" <= char <= "\udcff" else "\\\\" if char == "\\" else char
+        for char in path
+    )
 
 
 def check_pr(root, base, head, *, run=None, group=False):
@@ -1138,12 +1151,12 @@ def check_pr(root, base, head, *, run=None, group=False):
             raise Usage("Expected full git SHAs for --base and --head")
     merge_base = git(root, "merge-base", base, head).stdout.decode().strip()
     raw = git(root, "diff", "--name-status", "--no-renames", "-z", merge_base, head).stdout
-    parts = [part.decode("utf-8", "surrogateescape") for part in raw.split(b"\0")[:-1]]
+    parts = [git_path(part) for part in raw.split(b"\0")[:-1]]
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
-    unreadable = sorted(p for p in changed if _surrogates(p))
+    unreadable = sorted(p for p in changed if invalid_bytes(p))
     if unreadable:
         return "feature", [
-            f"{os.fsencode(p).decode('ascii', 'backslashreplace')}: the file name is not valid UTF-8."
+            f"{escaped_path(p)}: the file name is not valid UTF-8."
             " Rename it so the pull request can be checked"
             for p in unreadable
         ]

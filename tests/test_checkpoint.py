@@ -200,11 +200,11 @@ class Repo:
         }
         self.git("init", "-q", "-b", "main")
 
-    def git(self, *args):
+    def git(self, *args, data=None):
         done = subprocess.run(
-            ["git", *args], cwd=self.root, env=self.env, capture_output=True, text=True, check=True
+            ["git", *args], cwd=self.root, env=self.env, capture_output=True, input=data, check=True
         )
-        return done.stdout.strip()
+        return done.stdout.decode("utf-8", "replace").strip()
 
     def write(self, path, text):
         target = self.root / path
@@ -3154,24 +3154,10 @@ class CommandTests(Base):
         self.repo.git("checkout", "-q", "-b", "odd", self.base)
         self.repo.write("changes/9001.toml", internal(9001))
         self.repo.git("add", "changes/9001.toml")
-        blob = (
-            subprocess.run(
-                ["git", "hash-object", "-w", "--stdin"],
-                cwd=self.root,
-                env=self.repo.env,
-                input=b"x",
-                capture_output=True,
-                check=True,
-            )
-            .stdout.decode()
-            .strip()
-        )
-        # APFS refuses such a name, so the entry goes in through the index
+        blob = self.repo.git("hash-object", "-w", "--stdin", data=b"x")
+        # Raw name bytes go in through the index: a filesystem may refuse such a name, and argv may not carry it
         self.repo.git(
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            "100644," + blob + "," + os.fsdecode(b"docs/caf\xe9.png"),
+            "update-index", "-z", "--index-info", data=f"100644 {blob}\tdocs/caf".encode() + b"\xe9.png\0"
         )
         self.repo.git("commit", "-q", "--no-verify", "-m", "Asset (Refs #9001 and #606)")
         head = self.repo.sha()
@@ -3181,6 +3167,14 @@ class CommandTests(Base):
         self.assertEqual(json.loads(out), {"result": "fail", "kind": "feature", "violations": [expected]})
         self.assertEqual(err, expected + "\n")
         self.assertNotIn("Traceback", err)
+
+    def test_git_path_bytes_survive_and_escape_the_same_way_on_every_platform(self):
+        raw = b"docs/caf\xe9 \\ \xc3\xa9\xff.png"
+        path = checkpoint.git_path(raw)
+        self.assertTrue(checkpoint.invalid_bytes(path))
+        self.assertEqual(path.encode("utf-8", "surrogateescape"), raw)
+        self.assertEqual(checkpoint.escaped_path(path), "docs/caf\\xe9 \\\\ \u00e9\\xff.png")
+        self.assertFalse(checkpoint.invalid_bytes(checkpoint.git_path("docs/caf\u00e9.md".encode())))
 
     def test_a_unicode_file_name_is_still_checked_normally(self):
         head = self.branch(
