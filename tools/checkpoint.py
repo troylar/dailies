@@ -290,8 +290,10 @@ def _change(name, index, change, issues):
         problems.append(where + "add issue = <positive number>")
     if not valid_link(change.get("link")):
         problems.append(where + 'link must be ["action text", "page.md#anchor"]')
-    elif MARKUP.search(change["link"][0]):
-        problems.append(where + "link action text is plain text, not Markdown links or HTML")
+    elif MARKUP.search(change["link"][0]) or re.search(r"[\[\]\\]", change["link"][0]):
+        problems.append(
+            where + "link action text is plain text, without Markdown links, HTML, brackets or backslashes"
+        )
     if "fixes" in change and not _numbers(change["fixes"]):
         problems.append(where + "fixes must be a list of issue numbers")
     return problems
