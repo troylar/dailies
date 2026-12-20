@@ -38,6 +38,7 @@ NUMBER = r"(0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:\.dev{NUMBER})?")
 FILE_KEYS = {"title", "change", "internal", "issues", "reason"}
 CHANGE_KEYS = {"label", "issue", "text", "command", "link", "fixes"}
+MARKUP = re.compile(r"\]\(|\]\[|<[A-Za-z/!]|^\s{0,3}\[[^\]]+\]:", re.M)
 REFERENCE_OUTPUTS = (
     "CHANGELOG.md",
     "docs/changelog.md",
@@ -263,6 +264,11 @@ def _change(name, index, change, issues):
     for key in ("label", "text", "command"):
         if not isinstance(change.get(key), str) or not change[key].strip():
             problems.append(where + f"add {key}")
+        elif MARKUP.search(change[key]):
+            problems.append(
+                where
+                + f"{key} is plain text. Put the one link in link, not Markdown links or HTML in the text"
+            )
     issue = change.get("issue")
     if isinstance(issue, int) and not isinstance(issue, bool) and issue > 0:
         issues.add(issue)
@@ -1083,6 +1089,8 @@ def check_pr(root, base, head, *, run=None, group=False):
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
     touched, outside, violations, undecodable = [], [], [], []
     merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
+    if merged.returncode > 1:
+        raise Usage(f"git merge-tree failed. {merged.stderr.decode('utf-8', 'replace').strip()}")
     target = merged.stdout.decode().split()[0] if merged.returncode == 0 else None
     revs = [r for r in dict.fromkeys((merge_base, base, head, target)) if r]
     captures = inventory(root, *revs)
@@ -1141,8 +1149,6 @@ def check_pr(root, base, head, *, run=None, group=False):
         return "checkpoint", _checkpoint(
             root, merge_base, head, touched, outside, changed, names, run, captures
         )
-    if merged.returncode > 1:
-        raise Usage(f"git merge-tree failed. {merged.stderr.decode('utf-8', 'replace').strip()}")
     if merged.returncode:
         return "feature", [
             "this pull request does not merge cleanly into the target. Merge the target into it and"

@@ -52,7 +52,7 @@ python -m coverage report --fail-under=100
 python -m coverage report --fail-under=100 tools/checkpoint.py tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
 python -m tools.reference --check
 python -m tools.screens
-python -m tools.checkpoint check-pr --base "$(git merge-base origin/main HEAD)" --head "$(git rev-parse HEAD)"
+python -m tools.checkpoint check-pr --base "$(git rev-parse origin/main)" --head "$(git rev-parse HEAD)"
 python -m tools.walkthroughs
 mkdocs build --strict
 python -B check_scale.py

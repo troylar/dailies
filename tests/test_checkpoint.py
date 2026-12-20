@@ -2860,6 +2860,111 @@ class ReviewRoundTwelveTests(Base):
             self.assertEqual(checkpoint.check_pr(self.root, target, handbook, run=stub), ("feature", []))
 
 
+class ReviewRoundThirteenTests(Base):
+    """Regression tests for the review of 85d73bf."""
+
+    LINKED = "See [the dashboard guide](docs/web.md) for the new navigation."
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_note_fields_are_plain_text(self):
+        good = fragment(9001)
+        for key, value in (
+            ("text", self.LINKED),
+            ("text", "![shot](images/web.png) shows it."),
+            ("text", "Open [guide][ref] now."),
+            ("text", "[ref]: web.md"),
+            ("text", "Use <a href='x'>this</a>."),
+            ("label", "[Alpha](web.md)"),
+            ("command", "dailies x <b>"),
+        ):
+            with self.subTest(key=key, value=value):
+                bad = good.replace(
+                    {
+                        "text": 'text = "Text 9001."',
+                        "label": 'label = "Alpha9001"',
+                        "command": 'command = "dailies x"',
+                    }[key],
+                    f"{key} = {json.dumps(value)}",
+                )
+                problems = checkpoint.parse("9001.toml", bad.encode())[1]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"{key} is plain text", problems[0])
+        plain = good.replace("Text 9001.", "Run `dailies x [OPTIONS]` for a < b and a > b, see [1].")
+        self.assertEqual(checkpoint.parse("9001.toml", plain.encode())[1], [])
+
+    def test_a_feature_with_a_markdown_link_in_its_text_is_refused_and_a_merged_copy_repairs(self):
+        linked = fragment(9001).replace("Text 9001.", self.LINKED)
+        head = self.branch("linked", {"changes/9001.toml": linked})
+        kind, violations = self.check(head)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn("changes/9001.toml: change 1: text is plain text", violations[0])
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9001.toml", linked)
+        self.base = self.repo.commit("Merged before the rule (Refs #9001)")
+        self.assertEqual(
+            checkpoint.invalid_names({"9001.toml": linked.encode()}, "", lambda *_: None), {"9001.toml"}
+        )
+        with self.assertRaisesRegex(checkpoint.Violation, "text is plain text"):
+            checkpoint.plan(self.root, date="2026-12-19")
+        repair = self.branch("repair", {"changes/9001.toml": fragment(9001)})
+        self.assertEqual(self.check(repair), ("feature", []))
+
+    def test_the_documented_guard_names_the_target_tip(self):
+        for name in ("AGENTS.md", "CONTRIBUTING.md"):
+            text = (Path(checkpoint.__file__).parent.parent / name).read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertIn('--base "$(git rev-parse origin/main)"', text)
+                self.assertNotIn("merge-base origin/main", text)
+
+    def test_the_merge_base_hides_what_the_target_tip_reveals(self):
+        head = self.branch(
+            "early", {"docs/images/fresh.png": png("fresh"), "changes/9001.toml": fragment(9001)}
+        )
+        target = self.target_registers()
+
+        def registered(folder):
+            extra = Path(folder, "tools/registered.txt")
+            return dict(self.screens) | ({extra.read_text(): source("x")} if extra.exists() else {})
+
+        with patch.object(checkpoint, "expected_screens", side_effect=registered):
+            kind, violations = checkpoint.check_pr(self.root, target, head, run=stub)
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any(v.startswith("docs/images/fresh.png") for v in violations), violations)
+
+    def target_registers(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("tools/registered.txt", "fresh")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        return self.repo.commit("Register a screen (Refs #9002)")
+
+    def test_a_git_failure_is_fatal_for_a_feature_and_a_checkpoint_alike(self):
+        feature = self.branch("ok", {"changes/9001.toml": fragment(9001)})
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.base = self.repo.commit("Fragment (Refs #9002)")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        release_head = self.repo.commit("Checkpoint (Refs #9002)")
+        self.repo.git("checkout", "-q", "main")
+        real = subprocess.run
+        fatal = subprocess.CompletedProcess([], 129, b"", b"error: unknown option `write-tree'\n")
+
+        def fake(command, *args, **kwargs):
+            return fatal if "merge-tree" in command else real(command, *args, **kwargs)
+
+        for label, head in (("feature", feature), ("checkpoint", release_head)):
+            with self.subTest(label), patch.object(checkpoint.subprocess, "run", fake):
+                code, out, err = self.run_main("check-pr", "--json", "--base", self.base, "--head", head)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("git merge-tree failed. error: unknown option", err)
+
+
 class ScreenFingerprintTests(unittest.TestCase):
     def setUp(self):
         from tools import screens
