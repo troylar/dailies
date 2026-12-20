@@ -3150,6 +3150,46 @@ class CommandTests(Base):
             code = checkpoint.main(list(args))
         return code, out.getvalue(), err.getvalue()
 
+    def test_a_non_utf8_file_name_is_a_controlled_error_not_a_traceback(self):
+        self.repo.git("checkout", "-q", "-b", "odd", self.base)
+        self.repo.write("changes/9001.toml", internal(9001))
+        self.repo.git("add", "changes/9001.toml")
+        blob = (
+            subprocess.run(
+                ["git", "hash-object", "-w", "--stdin"],
+                cwd=self.root,
+                env=self.repo.env,
+                input=b"x",
+                capture_output=True,
+                check=True,
+            )
+            .stdout.decode()
+            .strip()
+        )
+        # APFS refuses such a name, so the entry goes in through the index
+        self.repo.git(
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "100644," + blob + "," + os.fsdecode(b"docs/caf\xe9.png"),
+        )
+        self.repo.git("commit", "-q", "--no-verify", "-m", "Asset (Refs #9001 and #606)")
+        head = self.repo.sha()
+        code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+        expected = "docs/caf\\xe9.png: the file name is not valid UTF-8. Rename it so the pull request can be checked"
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out), {"result": "fail", "kind": "feature", "violations": [expected]})
+        self.assertEqual(err, expected + "\n")
+        self.assertNotIn("Traceback", err)
+
+    def test_a_unicode_file_name_is_still_checked_normally(self):
+        head = self.branch(
+            "uni", {"changes/9001.toml": internal(9001), "docs/caf\u00e9.md": "# Caf\u00e9\n"}
+        )
+        code, out, err = self.run_main("check-pr", "--base", self.base, "--head", head, "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {"result": "pass", "kind": "feature", "violations": []})
+
     def test_check_pr_exit_codes_and_json(self):
         good = self.branch("good", {"changes/9001.toml": fragment(9001)})
         code, out, err = self.run_main("check-pr", "--base", self.base, "--head", good)

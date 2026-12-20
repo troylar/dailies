@@ -1123,6 +1123,11 @@ def screen_violations(root, base, head, expected):
     return problems
 
 
+def _surrogates(path):
+    """True when the path holds bytes that are not valid UTF-8 (decoded with surrogateescape)."""
+    return any("\udc80" <= char <= "\udcff" for char in path)
+
+
 def check_pr(root, base, head, *, run=None, group=False):
     """Return (kind, violations) for a pull request from base to head.
 
@@ -1132,9 +1137,16 @@ def check_pr(root, base, head, *, run=None, group=False):
         if not re.fullmatch(r"[0-9a-f]{40}", rev):
             raise Usage("Expected full git SHAs for --base and --head")
     merge_base = git(root, "merge-base", base, head).stdout.decode().strip()
-    raw = git(root, "diff", "--name-status", "--no-renames", "-z", merge_base, head).stdout.decode()
-    parts = raw.split("\0")[:-1]
+    raw = git(root, "diff", "--name-status", "--no-renames", "-z", merge_base, head).stdout
+    parts = [part.decode("utf-8", "surrogateescape") for part in raw.split(b"\0")[:-1]]
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
+    unreadable = sorted(p for p in changed if _surrogates(p))
+    if unreadable:
+        return "feature", [
+            f"{os.fsencode(p).decode('ascii', 'backslashreplace')}: the file name is not valid UTF-8."
+            " Rename it so the pull request can be checked"
+            for p in unreadable
+        ]
     touched, outside, violations, undecodable = [], [], [], []
     merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
     if merged.returncode > 1:
