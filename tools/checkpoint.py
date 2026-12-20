@@ -909,8 +909,15 @@ def blob(root, rev, path):
     return None if done.returncode else done.stdout
 
 
+MAX_IMAGE_BYTES = 1 << 28
+
+
 def valid_png(data):
-    """True when the bytes are a complete PNG: signature, checksummed chunks, one image header, data, end."""
+    """True when the bytes decode as a PNG: signature, checksummed chunks, one header, a palette when needed.
+
+    The compressed pixel data must hold exactly the scanlines the header declares, and every scanline must
+    start with a defined filter byte. This is the structural check a decoder makes, without importing one.
+    """
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         return False
     at, kinds, packed = 8, [], bytearray()
@@ -925,48 +932,63 @@ def valid_png(data):
         if kind == b"IHDR":
             if size != 13 or 0 in struct.unpack(">II", body[:8]):
                 return False
-            needed = decoded_size(body)
+            header = body
         if kind == b"IDAT":
             packed += body
         at += 12 + size
     if at != len(data) or kinds[:1] != [b"IHDR"] or kinds[-1:] != [b"IEND"] or kinds.count(b"IHDR") != 1:
         return False
-    stream, total = zlib.decompressobj(), 0
+    rows = scanlines(header)
+    if rows is None or (header[9] == 3 and b"PLTE" not in kinds):
+        return False
+    stream, pending, held, need = zlib.decompressobj(), bytes(packed), bytearray(), next(rows, None)
     try:
-        pending = bytes(packed)
         while pending and not stream.eof:
-            total += len(stream.decompress(pending, 1 << 20))
+            held += stream.decompress(pending, 1 << 20)
             pending = stream.unconsumed_tail
+            used = 0
+            while need is not None and len(held) - used >= need:
+                if held[used] > 4:
+                    return False
+                used, need = used + need, next(rows, None)
+            del held[:used]
+            if need is None and held:
+                return False
     except zlib.error:
         return False
-    return stream.eof and total == needed and not stream.unused_data
+    return stream.eof and need is None and not held and not stream.unused_data
 
 
-def decoded_size(header):
-    """Bytes of scanline data a PNG header declares, or -1 for an unsupported colour type, depth or method."""
+def scanlines(header):
+    """Iterator of the byte length of each scanline (filter byte included) a PNG header declares.
+
+    None for a colour type, bit depth or method that PNG does not define, or an image too large to check.
+    """
     width, height, depth, colour, method, filtering, interlace = struct.unpack(">IIBBBBB", header)
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
-    if channels is None or depth not in (1, 2, 4, 8, 16) or method or filtering or interlace not in (0, 1):
-        return -1
-    bits = channels * depth
-
-    def plain(across, down):
-        return down * (1 + (across * bits + 7) // 8) if across and down else 0
-
-    if not interlace:
-        return plain(width, height)
-    return sum(
-        plain((width - x + dx - 1) // dx, (height - y + dy - 1) // dy)
-        for x, y, dx, dy in (
-            (0, 0, 8, 8),
-            (4, 0, 8, 8),
-            (0, 4, 4, 8),
-            (2, 0, 4, 4),
-            (0, 2, 2, 4),
-            (1, 0, 2, 2),
-            (0, 1, 1, 2),
-        )
+    legal = {0: (1, 2, 4, 8, 16), 3: (1, 2, 4, 8)}.get(colour, (8, 16))
+    if channels is None or depth not in legal or method or filtering or interlace not in (0, 1):
+        return None
+    passes = (
+        [(width, height)]
+        if not interlace
+        else [
+            ((width - x + dx - 1) // dx, (height - y + dy - 1) // dy)
+            for x, y, dx, dy in (
+                (0, 0, 8, 8),
+                (4, 0, 8, 8),
+                (0, 4, 4, 8),
+                (2, 0, 4, 4),
+                (0, 2, 2, 4),
+                (1, 0, 2, 2),
+                (0, 1, 1, 2),
+            )
+        ]
     )
+    sizes = [(1 + (across * channels * depth + 7) // 8, down) for across, down in passes if across and down]
+    if sum(row * down for row, down in sizes) > MAX_IMAGE_BYTES:
+        return None
+    return (row for row, down in sizes for _ in range(down))
 
 
 def expected_screens(folder):
@@ -1039,6 +1061,17 @@ def check_pr(root, base, head, *, run=None, group=False):
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
     touched, outside, violations, undecodable = [], [], [], []
     captures = inventory(root, merge_base, head)
+    unlisted = [
+        p for p in changed if re.fullmatch(r"docs/images/[^/]+\.png", p) and p[12:-4] not in captures
+    ]
+    if unlisted:
+        # A screen registered by this pull request is in no manifest until its first checkpoint.
+        try:
+            for rev in (merge_base, head):
+                with tree(root, rev) as folder:
+                    captures |= expected_screens(folder).keys()
+        except Violation as exc:
+            return "feature", [f"{unlisted[0]}: cannot tell whether this is a generated screenshot. {exc}"]
     for path in changed:
         if path.startswith("changes/") and "/" not in path[8:]:
             continue

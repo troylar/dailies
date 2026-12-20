@@ -94,6 +94,20 @@ def short_scanline_png():
     )
 
 
+def filter_png(kind):
+    """A 1x1 RGB PNG with valid checksums, a complete zlib stream and the whole scanline, but a bad filter byte."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes([kind]) + b"xyz"))
+        + chunk(b"IEND", b"")
+    )
+
+
 SCREENS = ("web", "empty", "new")
 
 
@@ -820,11 +834,71 @@ class GuardTests(Base):
             "no end": good[:-12],
             "no data": good[:33] + good[-12:],
             "short scanline": short_scanline_png(),
+            "undefined filter byte": filter_png(5),
         }
         for label, data in broken.items():
             with self.subTest(label):
                 violations = self.screen_problems(lambda data=data: self.publish(web=data))
                 self.assertTrue(any(v.startswith("docs/images/web.png: ") for v in violations), violations)
+
+    def test_the_png_check_agrees_with_a_real_decoder(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        samples = [png("web"), short_scanline_png(), filter_png(5), filter_png(0), filter_png(4)]
+        for data in samples:
+            try:
+                Image.open(io.BytesIO(data)).load()
+                decodes = True
+            except Exception:
+                decodes = False
+            with self.subTest(data[:0] or len(data), decodes=decodes):
+                self.assertEqual(checkpoint.valid_png(data), decodes)
+
+    def screen_feature(self, name, *, png_too=True):
+        """A feature branch whose generator registers a screen the manifests do not list yet."""
+        files = {"tools/registered.txt": name, "changes/9001.toml": fragment(9001)}
+        if png_too:
+            files[f"docs/images/{name}.png"] = png(name)
+        return self.branch(f"shot-{name}-{png_too}", files)
+
+    def check_registered(self, head):
+        def listed(folder):
+            extra = Path(folder, "tools/registered.txt")
+            return dict(self.screens) | ({extra.read_text(): source("x")} if extra.exists() else {})
+
+        with patch.object(checkpoint, "expected_screens", side_effect=listed):
+            return checkpoint.check_pr(self.root, self.base, head, run=stub)
+
+    def test_a_feature_cannot_add_a_screenshot_before_its_first_checkpoint(self):
+        kind, violations = self.check_registered(self.screen_feature("fresh"))
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any(v.startswith("docs/images/fresh.png") for v in violations), violations)
+        self.repo.git("checkout", "-q", "main")
+        self.assertEqual(
+            self.check_registered(self.screen_feature("fresh", png_too=False)), ("feature", [])
+        )
+
+    def test_a_feature_may_still_add_a_handbook_png_beside_a_new_screen(self):
+        head = self.branch(
+            "both",
+            {
+                "tools/registered.txt": "fresh",
+                "docs/images/diagram.png": "handbook",
+                "changes/9001.toml": fragment(9001),
+            },
+        )
+        self.assertEqual(self.check_registered(head), ("feature", []))
+
+    def test_an_unlisted_png_cannot_be_classified_without_the_generator_inventory(self):
+        head = self.branch("blind", {"docs/images/diagram.png": "x", "changes/9001.toml": fragment(9001)})
+        with patch.object(checkpoint, "expected_screens", side_effect=checkpoint.Violation("no listing")):
+            kind, violations = checkpoint.check_pr(self.root, self.base, head, run=stub)
+        self.assertEqual(kind, "feature")
+        self.assertTrue(
+            any(v.startswith("docs/images/diagram.png: cannot tell") for v in violations), violations
+        )
 
     def test_a_manifest_must_match_the_generator_and_its_images(self):
         cases = {
@@ -901,7 +975,7 @@ class GuardTests(Base):
         packed = struct.pack(">IIBBBBB", 3, 2, 1, 0, 0, 0, 0)
         self.assertTrue(checkpoint.valid_png(build(packed, zlib.compress(b"\0\xe0" * 2))))
         interlaced = struct.pack(">IIBBBBB", 3, 3, 8, 0, 0, 0, 1)
-        self.assertEqual(checkpoint.decoded_size(interlaced), 15)
+        self.assertEqual(sum(checkpoint.scanlines(interlaced)), 15)
         self.assertTrue(checkpoint.valid_png(build(interlaced, zlib.compress(b"\0" * 15))))
         self.assertFalse(checkpoint.valid_png(build(interlaced, zlib.compress(b"\0" * 14))))
         for odd in (
@@ -910,8 +984,26 @@ class GuardTests(Base):
             struct.pack(">IIBBBBB", 1, 1, 8, 2, 1, 0, 0),
             struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 2),
         ):
-            self.assertEqual(checkpoint.decoded_size(odd), -1)
+            self.assertIsNone(checkpoint.scanlines(odd))
             self.assertFalse(checkpoint.valid_png(build(odd, zlib.compress(b"\0abc"))))
+        pixels = {
+            "an undefined filter byte": (rgb, b"\5" + b"x" * 6),
+            "a filter byte past the first scanline": (
+                struct.pack(">IIBBBBB", 1, 2, 8, 0, 0, 0, 0),
+                b"\0x\x09x",
+            ),
+            "one-bit RGB": (struct.pack(">IIBBBBB", 1, 1, 1, 2, 0, 0, 0), b"\0\0"),
+            "sixteen-bit palette": (struct.pack(">IIBBBBB", 1, 1, 16, 3, 0, 0, 0), b"\0\0\0"),
+            "an enormous image": (struct.pack(">IIBBBBB", 1 << 20, 1 << 20, 8, 2, 0, 0, 0), b"\0"),
+        }
+        for label, (header, raw) in pixels.items():
+            with self.subTest(label):
+                self.assertFalse(checkpoint.valid_png(build(header, zlib.compress(raw))))
+        self.assertFalse(
+            checkpoint.valid_png(
+                build(struct.pack(">IIBBBBB", 1, 1, 8, 3, 0, 0, 0), zlib.compress(b"\0\0"))
+            )
+        )
 
     def test_the_real_generator_lists_screens_as_a_clean_json_document(self):
         listed = checkpoint.expected_screens(ROOT)
