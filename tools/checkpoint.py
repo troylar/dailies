@@ -922,8 +922,10 @@ def valid_png(data):
         ):
             return False
         kinds.append(kind)
-        if kind == b"IHDR" and (size != 13 or 0 in struct.unpack(">II", body[:8])):
-            return False
+        if kind == b"IHDR":
+            if size != 13 or 0 in struct.unpack(">II", body[:8]):
+                return False
+            needed = decoded_size(body)
         if kind == b"IDAT":
             packed += body
         at += 12 + size
@@ -937,7 +939,34 @@ def valid_png(data):
             pending = stream.unconsumed_tail
     except zlib.error:
         return False
-    return stream.eof and total > 0
+    return stream.eof and total == needed and not stream.unused_data
+
+
+def decoded_size(header):
+    """Bytes of scanline data a PNG header declares, or -1 for an unsupported colour type, depth or method."""
+    width, height, depth, colour, method, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if channels is None or depth not in (1, 2, 4, 8, 16) or method or filtering or interlace not in (0, 1):
+        return -1
+    bits = channels * depth
+
+    def plain(across, down):
+        return down * (1 + (across * bits + 7) // 8) if across and down else 0
+
+    if not interlace:
+        return plain(width, height)
+    return sum(
+        plain((width - x + dx - 1) // dx, (height - y + dy - 1) // dy)
+        for x, y, dx, dy in (
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        )
+    )
 
 
 def expected_screens(folder):
@@ -956,8 +985,8 @@ def expected_screens(folder):
             f" python -m tools.screens --sources failed. {(done.stderr or done.stdout).strip()}"
         )
     try:
-        found = json.loads(done.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
+        found = json.loads(done.stdout)
+    except ValueError:
         found = None
     if not isinstance(found, dict) or not all(isinstance(v, str) for v in found.values()):
         raise Violation("python -m tools.screens --sources did not print a JSON object of source hashes")

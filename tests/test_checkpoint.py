@@ -80,6 +80,20 @@ def png(seed):
     )
 
 
+def short_scanline_png():
+    """A 2x1 RGB PNG with valid checksums and a complete zlib stream that holds only two bytes of pixels."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\0x"))
+        + chunk(b"IEND", b"")
+    )
+
+
 SCREENS = ("web", "empty", "new")
 
 
@@ -805,6 +819,7 @@ class GuardTests(Base):
             "trailing bytes": good + b"junk",
             "no end": good[:-12],
             "no data": good[:33] + good[-12:],
+            "short scanline": short_scanline_png(),
         }
         for label, data in broken.items():
             with self.subTest(label):
@@ -868,10 +883,93 @@ class GuardTests(Base):
         self.assertFalse(checkpoint.valid_png(build(header, b"not zlib data")))
         self.assertFalse(checkpoint.valid_png(build(header, data[:-4])))
 
-    def test_the_real_generator_lists_every_published_screen(self):
+    def test_png_validation_requires_every_declared_scanline(self):
+        def build(header, data):
+            def chunk(kind, body):
+                return (
+                    struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+                )
+
+            return (
+                b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", data) + chunk(b"IEND", b"")
+            )
+
+        rgb = struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0)
+        self.assertTrue(checkpoint.valid_png(build(rgb, zlib.compress(b"\0" + b"x" * 6))))
+        self.assertFalse(checkpoint.valid_png(build(rgb, zlib.compress(b"\0x"))))
+        self.assertFalse(checkpoint.valid_png(build(rgb, zlib.compress(b"\0" + b"x" * 7))))
+        packed = struct.pack(">IIBBBBB", 3, 2, 1, 0, 0, 0, 0)
+        self.assertTrue(checkpoint.valid_png(build(packed, zlib.compress(b"\0\xe0" * 2))))
+        interlaced = struct.pack(">IIBBBBB", 3, 3, 8, 0, 0, 0, 1)
+        self.assertEqual(checkpoint.decoded_size(interlaced), 15)
+        self.assertTrue(checkpoint.valid_png(build(interlaced, zlib.compress(b"\0" * 15))))
+        self.assertFalse(checkpoint.valid_png(build(interlaced, zlib.compress(b"\0" * 14))))
+        for odd in (
+            struct.pack(">IIBBBBB", 1, 1, 8, 5, 0, 0, 0),
+            struct.pack(">IIBBBBB", 1, 1, 7, 2, 0, 0, 0),
+            struct.pack(">IIBBBBB", 1, 1, 8, 2, 1, 0, 0),
+            struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 2),
+        ):
+            self.assertEqual(checkpoint.decoded_size(odd), -1)
+            self.assertFalse(checkpoint.valid_png(build(odd, zlib.compress(b"\0abc"))))
+
+    def test_the_real_generator_lists_screens_as_a_clean_json_document(self):
         listed = checkpoint.expected_screens(ROOT)
-        committed = json.loads((ROOT / "tools/screens.json").read_text(encoding="utf-8"))
-        self.assertEqual(listed, {name: entry["source"] for name, entry in committed.items()})
+        self.assertTrue(listed)
+        for name, digest in listed.items():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$", name)
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "tools.screens", "--sources"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), listed)
+
+    def test_listing_screens_reports_pages_without_a_browser_or_stdout_noise(self):
+        from tools import screens
+
+        pages = {"alpha": "<p>one</p>", "beta": "<p>two</p>"}
+
+        def prepare():
+            print("Published report")
+            return dict(pages), {}
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(sys, "argv", ["screens", "--sources"]),
+            patch.object(screens, "prepare", prepare),
+            patch.object(screens, "derive"),
+            patch.object(screens, "capture") as capture,
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            screens.main()
+        capture.assert_not_called()
+        self.assertEqual(
+            json.loads(out.getvalue()),
+            {name: hashlib.sha256(text.encode()).hexdigest() for name, text in pages.items()},
+        )
+        self.assertIn("Published report", err.getvalue())
+
+    def test_listing_and_refreshing_screens_are_mutually_exclusive(self):
+        from tools import screens
+
+        err = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["screens", "--sources", "--refresh"]),
+            patch.object(screens, "prepare") as prepare,
+            patch.object(screens, "capture") as capture,
+            contextlib.redirect_stderr(err),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            screens.main()
+        self.assertEqual(stopped.exception.code, 2)
+        prepare.assert_not_called()
+        capture.assert_not_called()
+        self.assertIn("cannot be combined", err.getvalue())
 
     def test_an_unreadable_listing_is_a_violation(self):
         for output in ("", "not json\n", "[1]\n", '{"a": 1}\n'):
@@ -2346,7 +2444,10 @@ class ReviewRoundNineTests(Base):
         self.repo.commit("Merged late (Refs #9001, #9002)")
         self.base = self.repo.sha()
         repair = self.branch("repair", {"changes/9001.toml": None}, message="Repair (Refs #9002)")
-        self.assertEqual(self.check(repair)[0], "feature")
+        kind, violations = self.check(repair)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn("this repair leaves #9001 without a fragment", violations[0])
         self.repo.git("checkout", "-q", "main")
         self.repo.git("merge", "-q", "--ff-only", "repair")
         with self.assertRaisesRegex(checkpoint.Violation, "#9001"):

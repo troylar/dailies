@@ -1174,18 +1174,23 @@ def main():
         help="Print the SHA-256 of each screen's source as JSON. Reads no image and starts no browser",
     )
     args = parser.parse_args()
-    pages, sample = prepare()
-    if args.refresh:
-        IMAGES.mkdir(exist_ok=True)
-        capture(pages, sample)
-    derive(pages, sample)
+    if args.sources and args.refresh:
+        parser.error("--sources lists screens without a browser, so it cannot be combined with --refresh")
     if args.sources:
+        with redirect_stdout(sys.stderr):
+            pages, sample = prepare()
+            derive(pages, sample)
         print(
             json.dumps(
                 {n: hashlib.sha256(p.encode()).hexdigest() for n, p in pages.items()}, sort_keys=True
             )
         )
         return
+    pages, sample = prepare()
+    if args.refresh:
+        IMAGES.mkdir(exist_ok=True)
+        capture(pages, sample)
+    derive(pages, sample)
     fingerprint, unpublished = fingerprints(pages, IMAGES, MANIFEST, refreshed=args.refresh)
     if args.refresh:
         MANIFEST.write_text(json.dumps(fingerprint, indent=2) + "\n", encoding="utf-8")
