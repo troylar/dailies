@@ -18,6 +18,7 @@ MAX_FILES = 1024
 SCHEMA = "dailies.team-grant-inventory.v1"
 UNREADABLE = "Publisher workspace could not be read. Check its permissions and try again."
 ACTIVE = "Publisher workspace has an active write. Try again after it finishes."
+OUTSIDE = "The temporary folder is inside the publisher workspace folder. Choose a temporary folder outside it and try again."
 
 
 def _candidate(name, index):
@@ -29,28 +30,87 @@ def _candidate(name, index):
         raise Error(f"Check grant file {index}. Select a readable local grant YAML file.") from None
 
 
+def _temp_candidates(windows=os.name == "nt"):
+    """List temporary folders in the order `tempfile` tries them, without probing any by writing."""
+    if tempfile.tempdir is not None:
+        return [tempfile.tempdir]
+    names = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
+    if windows:
+        names += [
+            os.path.expanduser(r"~\AppData\Local\Temp"),
+            os.path.expandvars(r"%SYSTEMROOT%\Temp"),
+            "C:\\TEMP",
+            "C:\\TMP",
+            "\\TEMP",
+            "\\TMP",
+        ]
+    else:
+        names += ["/tmp", "/var/tmp", "/usr/tmp"]
+    try:
+        names.append(os.getcwd())
+    except OSError:
+        pass
+    return [os.path.abspath(name) for name in names if name]
+
+
+def _scratch_folder(folder):
+    """Create a private scratch folder in the first temporary folder that works.
+
+    Candidates are inspected before anything is written to them, because `tempfile.gettempdir()`
+    probes a candidate by creating a file there. A candidate that is the publisher folder or inside
+    it is refused. Comparing device and inode covers symlinks, `..` and case-insensitive file systems.
+    A checked candidate that cannot allocate a folder, such as a full volume, falls through to the next.
+    """
+    target = os.stat(folder)
+    for name in _temp_candidates():
+        if not os.path.isdir(name) or not os.access(name, os.W_OK | os.X_OK):
+            continue
+        resolved = Path(name).resolve()
+        for ancestor in (resolved, *resolved.parents):
+            require(not os.path.samestat(os.stat(ancestor), target), OUTSIDE)
+        try:
+            return tempfile.TemporaryDirectory(prefix="dailies-inventory-", dir=name)
+        except OSError:
+            continue
+    raise Error(UNREADABLE)
+
+
+def _stat_store(names):
+    """Validate the publisher file and its sidecars without writing; return their identity tuples."""
+    before = []
+    for original in names:
+        try:
+            info = original.lstat()
+        except FileNotFoundError:
+            before.append(None)
+            continue
+        require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
+        before.append((info.st_size, info.st_mtime_ns, info.st_ino))
+    require(before[0], "Select an existing publishing workspace.")
+    require(before[2] is None, ACTIVE)
+    return before
+
+
 @contextmanager
 def _snapshot(path):
     """Yield a private copy of a plain publisher store so inspection never writes beside the live one."""
-    source = Path(path).expanduser()
+    try:
+        source = Path(path).expanduser()
+    except RuntimeError:
+        raise Error("Select a local publishing workspace file.") from None
     require(source.name not in ("", ".", ".."), "Select a local publishing workspace file.")
     # A rollback journal means a writer may have spilled uncommitted pages into the main file.
     names = [source, *(source.with_name(source.name + suffix) for suffix in ("-wal", "-journal"))]
-    with tempfile.TemporaryDirectory(prefix="dailies-inventory-") as private:
+    try:
+        _stat_store(names)
+        scratch = _scratch_folder(source.parent)
+    except OSError:
+        raise Error(UNREADABLE) from None
+    with scratch as private:
         copy = Path(private) / "snapshot.db"
         try:
             for _ in range(3):
-                before = []
-                for original in names:
-                    try:
-                        info = original.lstat()
-                    except FileNotFoundError:
-                        before.append(None)
-                        continue
-                    require(stat.S_ISREG(info.st_mode), "Select a regular publisher workspace file.")
-                    before.append((info.st_size, info.st_mtime_ns, info.st_ino))
-                require(before[0], "Select an existing publishing workspace.")
-                require(before[2] is None, ACTIVE)
+                before = _stat_store(names)
                 vanished = False
                 for original, target, seen in zip(
                     names[:2], (copy, Path(str(copy) + "-wal")), before[:2], strict=True

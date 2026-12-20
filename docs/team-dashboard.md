@@ -897,6 +897,10 @@ belongs to another recipient, the command lists files **1** and **2**.
 If four streams are recorded, **one remains unaccounted for**. Find the
 remaining current file and repeat the check. The publisher stores grant
 fingerprints, so it cannot identify the recipient of an unmatched stream.
+The command inspects a private copy of the workspace made in the system
+temporary folder. It refuses to run when that folder is the publisher
+folder or inside it, so choose another temporary folder (`TMPDIR`, or
+`TEMP` and `TMP` on Windows) and try again.
 
 | Result | Operator action |
 | --- | --- |
