@@ -9,7 +9,7 @@ Name the file `<issue>.toml`, or `<issue>-<slug>.toml` for a second fragment on 
 `TEMPLATE.toml`. Use `internal = true` with `issues` and a `reason` when nothing user-facing changed.
 A new label's `link` must name a page under `docs/` and a section on it, which the same pull request may add.
 A label that already exists reuses its link exactly. The fragments must cover every issue your commits cite.
-Fragments must be UTF-8. A label, text and command are plain text: put the one link in `link`, not Markdown links or HTML in the text.
+Fragments must be UTF-8. A title, label, text, command and the link action text are plain text: put the one link in `link`, not Markdown links or HTML. The checkpoint `--title` override follows the same rule.
 
 ```sh
 python -m tools.checkpoint preview   # show the next release without writing
