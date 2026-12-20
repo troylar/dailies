@@ -63,6 +63,8 @@ def structure(key, value):
     if FENCE.match(value):
         return f"{key} cannot start with a code fence"
     return None
+
+
 REFERENCE_OUTPUTS = (
     "CHANGELOG.md",
     "docs/changelog.md",
