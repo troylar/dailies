@@ -228,6 +228,8 @@ def parse(name, raw):
                 bad(f"{key!r} belongs only in an internal fragment")
         if not isinstance(data.get("title"), str) or not data["title"].strip():
             bad("add a title")
+        elif MARKUP.search(data["title"]):
+            bad("title is plain text. Put the one link in link, not Markdown links or HTML in the title")
         changes = data.get("change")
         if not isinstance(changes, list) or not changes or not all(isinstance(c, dict) for c in changes):
             bad("add at least one [[change]]")
@@ -276,6 +278,8 @@ def _change(name, index, change, issues):
         problems.append(where + "add issue = <positive number>")
     if not valid_link(change.get("link")):
         problems.append(where + 'link must be ["action text", "page.md#anchor"]')
+    elif MARKUP.search(change["link"][0]):
+        problems.append(where + "link action text is plain text, not Markdown links or HTML")
     if "fixes" in change and not _numbers(change["fixes"]):
         problems.append(where + "fixes must be a list of issue numbers")
     return problems
@@ -605,6 +609,8 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
     """
     root = Path(root)
     check_date(date)
+    if title is not None and (not title.strip() or MARKUP.search(title)):
+        raise Violation("--title is plain text: no Markdown links or HTML, and not empty")
     found, problems = read_fragments(root)
     if problems:
         raise Violation("Fix the fragments first:\n" + "\n".join(problems))

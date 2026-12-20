@@ -2897,6 +2897,32 @@ class ReviewRoundThirteenTests(Base):
         plain = good.replace("Text 9001.", "Run `dailies x [OPTIONS]` for a < b and a > b, see [1].")
         self.assertEqual(checkpoint.parse("9001.toml", plain.encode())[1], [])
 
+    def test_title_and_link_action_are_plain_text(self):
+        good = fragment(9001)
+        for what, old, new, expect in (
+            ("title", 'title = "Title"', 'title = "[Dashboard guide](docs/web.md)"', "title is plain text"),
+            (
+                "action",
+                '"Read it"',
+                '"Open the guide](docs/web.md) or [browse"',
+                "link action text is plain text",
+            ),
+        ):
+            with self.subTest(what=what):
+                self.assertIn(old, good)
+                problems = checkpoint.parse("9001.toml", good.replace(old, new).encode())[1]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expect, problems[0])
+
+    def test_a_title_override_must_be_plain_text(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        for value in ("[Dashboard guide](docs/web.md)", "  ", "<b>x</b>"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(checkpoint.Violation, "--title is plain text"),
+            ):
+                checkpoint.plan(self.root, date="2026-12-19", title=value)
+
     def test_a_feature_with_a_markdown_link_in_its_text_is_refused_and_a_merged_copy_repairs(self):
         linked = fragment(9001).replace("Text 9001.", self.LINKED)
         head = self.branch("linked", {"changes/9001.toml": linked})
@@ -2914,6 +2940,32 @@ class ReviewRoundThirteenTests(Base):
             checkpoint.plan(self.root, date="2026-12-19")
         repair = self.branch("repair", {"changes/9001.toml": fragment(9001)})
         self.assertEqual(self.check(repair), ("feature", []))
+
+    def refuse_then_repair(self, old, new, expect):
+        bad = fragment(9001).replace(old, new)
+        head = self.branch("marked", {"changes/9001.toml": bad})
+        kind, violations = self.check(head)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1, violations)
+        self.assertIn(expect, violations[0])
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9001.toml", bad)
+        self.base = self.repo.commit("Merged before the rule (Refs #9001)")
+        self.assertEqual(
+            checkpoint.invalid_names({"9001.toml": bad.encode()}, "", lambda *_: None), {"9001.toml"}
+        )
+        repair = self.branch("repair", {"changes/9001.toml": fragment(9001)})
+        self.assertEqual(self.check(repair), ("feature", []))
+
+    def test_a_feature_with_markup_in_its_title_is_refused_and_a_merged_copy_repairs(self):
+        self.refuse_then_repair(
+            'title = "Title"', 'title = "[Dashboard guide](docs/web.md)"', "title is plain text"
+        )
+
+    def test_a_feature_with_markup_in_its_link_action_is_refused_and_a_merged_copy_repairs(self):
+        self.refuse_then_repair(
+            '"Read it"', '"Open the guide](docs/web.md) or [browse"', "link action text is plain text"
+        )
 
     def test_the_documented_guard_names_the_target_tip(self):
         for name in ("AGENTS.md", "CONTRIBUTING.md"):
