@@ -50,6 +50,34 @@ jobs:
       - name: Check Ubuntu keyring setup without installing packages
         run: bash tests/ci-keyring.sh
 
+  fragments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Require a change fragment and keep generated files for the checkpoint
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python -m pip install . -r docs-requirements.txt Pillow==13.0.0
+          python -m tools.checkpoint check-pr --base "$BASE_SHA" --head "$HEAD_SHA"
+      - name: Validate the combined fragments and checkpoint replay for the merge group
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          python -m pip install . -r docs-requirements.txt Pillow==13.0.0
+          python -m tools.checkpoint check-pr --group --base "$BASE_SHA" --head "$HEAD_SHA"
+
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -203,6 +231,8 @@ jobs:
         if: matrix.python == '3.13'
         working-directory: ${{ runner.temp }}
         run: python -I "$GITHUB_WORKSPACE/tools/installed_pilot.py"
+      - name: Install the handbook renderer and image decoder that check fragments
+        run: python -m pip install -r docs-requirements.txt Pillow==13.0.0
       - name: Run unit and integration tests
         if: matrix.os != 'ubuntu-24.04' || matrix.python != '3.13'
         run: python -B -m unittest discover -s tests -t . -v
@@ -212,7 +242,7 @@ jobs:
           python -m pip install coverage==7.18.0 Pillow==13.0.0
           python -B -m coverage run -m unittest discover -s tests -t . -v
           python -m coverage report --fail-under=100
-          python -m coverage report --fail-under=100 tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
+          python -m coverage report --fail-under=100 tools/checkpoint.py tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
       - name: Rehearse encrypted storage with synthetic records
         if: matrix.python == '3.13'
         run: python -B -m tools.storage_drill
@@ -264,6 +294,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.13'
         run: |
           python -m pip install -r docs-requirements.txt
+          python -B -m unittest tests.test_checkpoint.ReviewRoundFiveTests.test_anchors_come_from_the_handbook_renderer
           python -m tools.reference --check
           python -m tools.screens
           python -m tools.walkthroughs
@@ -473,7 +504,7 @@ jobs:
   required:
     name: Dailies CI
     if: always()
-    needs: [references, lint, package, test, windows, exchange]
+    needs: [references, lint, fragments, package, test, windows, exchange]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
@@ -481,4 +512,4 @@ jobs:
       - name: Require success from every job
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
-        run: jq -e 'length == 6 and all(. == "success")' <<< "$RESULTS"
+        run: jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS"

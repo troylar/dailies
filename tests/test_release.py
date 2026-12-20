@@ -92,6 +92,39 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 release.check_tag("v1.2.4", folder)
 
+    def test_a_tag_needs_a_finished_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", *args],
+                    cwd=folder,
+                    text=True,
+                ).strip()
+
+            git("init", "-q", "-b", "main")
+            Path(folder, "pyproject.toml").write_text('[project]\nversion = "1.2.3"\n')
+            git("add", "-A")
+            git("commit", "-qm", "Checkpoint (Refs #1)")
+            release.check_completed(folder)
+            Path(folder, "changes").mkdir()
+            Path(folder, "changes/9.toml").write_text("x")
+            with self.assertRaisesRegex(ValueError, "pending fragment"):
+                release.check_completed(folder)
+            Path(folder, "changes/9.toml").unlink()
+            git("commit", "-q", "--allow-empty", "-m", "Feature (Refs #7)")
+            with self.assertRaisesRegex(ValueError, "#7"):
+                release.check_completed(folder)
+            git("checkout", "-q", "-b", "checkpoint")
+            Path(folder, "pyproject.toml").write_text('[project]\nversion = "1.2.4"\n')
+            git("commit", "-qam", "Checkpoint (Refs #7)")
+            git("checkout", "-q", "main")
+            git("merge", "-q", "--no-ff", "checkpoint", "-m", "Merge checkpoint (Refs #7)")
+            release.check_completed(folder)
+            git("commit", "-q", "--allow-empty", "-m", "Later (Refs #8)")
+            with self.assertRaisesRegex(ValueError, "released: #8$"):
+                release.check_completed(folder)
+
     def test_distribution_mismatches(self):
         good = b"Name: dailies-tracker\nVersion: 1.2.3\nRequires-Python: >=3.11\n"
         release.verify_metadata(good, "1.2.3", ">=3.11")
@@ -218,3 +251,16 @@ class ReleaseTests(unittest.TestCase):
                 actions.read_text(encoding="utf-8"),
                 f"earlier=value\nversion={release.__version__}\ntag_object=\n",
             )
+
+    def test_command_checks_the_tag_and_the_finished_checkpoint(self):
+        version = release.__version__
+        with (
+            patch("sys.argv", ["release", "--tag", "v" + version]),
+            patch.object(release, "validate_version", return_value=version),
+            patch.object(release, "check_tag", return_value="object") as tag,
+            patch.object(release, "check_completed") as completed,
+            redirect_stdout(io.StringIO()),
+        ):
+            release.main()
+        tag.assert_called_once_with("v" + version)
+        completed.assert_called_once_with()

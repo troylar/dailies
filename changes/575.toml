@@ -1,0 +1,3 @@
+internal = true
+issues = [575, 606]
+reason = "Release process only. Includes the check-pr fix for non-UTF-8 changed paths. No change to the installed CLI or dashboard."

@@ -13,7 +13,7 @@ Use the issue's examples. Mark inapplicable checks with a reason.
 - UI references and rendered comparisons at narrow and wide widths, light and dark, keyboard and reduced motion
 - CLI output, JSON contract and persisted state
 - Local suite, statement and branch coverage, scale workload and timings
-- Compatibility, privacy, recovery, docs and release notes
+- Compatibility, privacy, recovery, docs and the change fragment under `changes/`
 
 ## Independent review
 Reviewer, exact head, examples independently replayed, differences and remaining risks.

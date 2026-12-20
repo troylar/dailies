@@ -49,16 +49,17 @@ ruff format --check .
 python -m coverage erase
 python -B -m coverage run -m unittest discover -s tests -t . -v
 python -m coverage report --fail-under=100
-python -m coverage report --fail-under=100 tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
+python -m coverage report --fail-under=100 tools/checkpoint.py tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
 python -m tools.reference --check
 python -m tools.screens
+python -m tools.checkpoint check-pr --base "$(git rev-parse origin/main)" --head "$(git rev-parse HEAD)"
 python -m tools.walkthroughs
 mkdocs build --strict
 python -B check_scale.py
 ```
 
 - Every PR requires all tests passing and 100% statement and branch coverage of the configured package. Run the scale fixture on every PR. For performance changes compare equivalent base and head workloads, report sizes and p95, and distinguish advisory timings from enforced limits.
-- Update user-facing documentation, examples, screenshots and development changelog for changed behavior. Link the issue and regenerate with `python -m tools.reference`. Keep bundled skill and plugin versions aligned with the code. Verify the installed artifact in isolation for packaging or integration changes.
+- Update user-facing prose documentation and examples for changed behavior. Add one fragment under `changes/` that names the issue ([format](changes/README.md)). Use `internal = true` with a reason when nothing user-facing changed. A feature PR never changes version strings, `CHANGELOG.md`, `docs/changelog.md`, `dailies/changelog.py`, the skill and plugin digest maps, generated references (`docs/commands.md`, the guide build marker, `dailies/static/releases.json`) or screenshots (`tools/screens.json`, `docs/images/*.png`). Attach rendered evidence of UI changes to the PR instead. The integrator runs `python -m tools.checkpoint apply` on main to turn all pending fragments into the next version and reviews that result as its own PR. CI runs `check-pr` and fails a feature PR that edits those files or lacks a fragment. Verify the installed artifact in isolation for packaging or integration changes.
 
 ## Handoff and review
 

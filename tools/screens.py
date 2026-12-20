@@ -6,6 +6,7 @@ import html
 import io
 import json
 import os
+import sys
 import tempfile
 import time
 from contextlib import closing, redirect_stdout
@@ -32,6 +33,7 @@ from dailies.demo import (
 )
 from dailies.milestones import Project
 from dailies.storage import Store
+from tools.checkpoint import pending_count, pending_notice
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "docs" / "images"
@@ -1076,17 +1078,48 @@ def capture(pages, sample):
         browser.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
-    args = parser.parse_args()
+def fingerprints(pages, images, manifest, *, refreshed, pending=None):
+    """Hash each screen's source and published PNG.
+
+    A screen with no committed manifest entry and no PNG is new. It is left out and reported as
+    unpublished while a fragment is pending, because only a checkpoint may add the PNG.
+    Every other missing PNG, and any missing PNG after a refresh or with nothing pending, is fatal.
+    """
+    known = {}
+    if not refreshed and Path(manifest).exists():
+        try:
+            known = json.loads(Path(manifest).read_text(encoding="utf-8"))
+        except ValueError:
+            raise SystemExit(
+                f"{Path(manifest).name} is not valid JSON. Run python -m tools.screens --refresh"
+            ) from None
+    waiting = pending_count(ROOT) if pending is None else pending
+    fingerprint, unpublished = {}, []
+    for name, source in pages.items():
+        path = Path(images) / f"{name}.png"
+        if not path.exists():
+            if refreshed or not waiting or name in known:
+                raise SystemExit(f"Missing screenshot {path.name}. Run python -m tools.screens --refresh")
+            unpublished.append(name)
+            continue
+        fingerprint[name] = {
+            "source": hashlib.sha256(source.encode()).hexdigest(),
+            "image": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+    return fingerprint, sorted(unpublished)
+
+
+def prepare():
+    """Build the screen sources and sample data. Needs no browser."""
     pages = dict(sources())
     sample = browser_sample()
     sample["client-receipt"] = receipt_sample()
     sample["client-discussion"] = discussion_sample()
-    if args.refresh:
-        IMAGES.mkdir(exist_ok=True)
-        capture(pages, sample)
+    return pages, sample
+
+
+def derive(pages, sample):
+    """Add every screen built from the sample data, so `pages` names each published screenshot."""
     pages["client-receipt"] = sample["client-receipt"]
     pages["client-discussion"] = sample["client-discussion"]
     assets = {route: sample[route] for route in web.ASSETS}
@@ -1130,19 +1163,45 @@ def main():
         pages[f"readme-dashboard-{scheme}"] = json.dumps([pages["web"], 1280, 880, scheme])
     for name, (source, *settings) in README_PANELS.items():
         pages[f"readme-{name}"] = json.dumps([pages[source], settings])
-    fingerprint = {}
-    for name, source in pages.items():
-        image = (IMAGES / f"{name}.png").read_bytes()
-        fingerprint[name] = {
-            "source": hashlib.sha256(source.encode()).hexdigest(),
-            "image": hashlib.sha256(image).hexdigest(),
-        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
+    parser.add_argument(
+        "--sources",
+        action="store_true",
+        help="Print the SHA-256 of each screen's source as JSON. Reads no image and starts no browser",
+    )
+    args = parser.parse_args()
+    if args.sources and args.refresh:
+        parser.error("--sources lists screens without a browser, so it cannot be combined with --refresh")
+    if args.sources:
+        with redirect_stdout(sys.stderr):
+            pages, sample = prepare()
+            derive(pages, sample)
+        print(
+            json.dumps(
+                {n: hashlib.sha256(p.encode()).hexdigest() for n, p in pages.items()}, sort_keys=True
+            )
+        )
+        return
+    pages, sample = prepare()
+    if args.refresh:
+        IMAGES.mkdir(exist_ok=True)
+        capture(pages, sample)
+    derive(pages, sample)
+    fingerprint, unpublished = fingerprints(pages, IMAGES, MANIFEST, refreshed=args.refresh)
     if args.refresh:
         MANIFEST.write_text(json.dumps(fingerprint, indent=2) + "\n", encoding="utf-8")
     expected = json.loads(MANIFEST.read_text(encoding="utf-8"))
     if expected != fingerprint:
         changed = [k for k in expected.keys() | fingerprint.keys() if expected.get(k) != fingerprint.get(k)]
-        raise SystemExit(f"Stale screenshots {changed}. Run python -m tools.screens --refresh")
+        if not pending_notice(ROOT):
+            raise SystemExit(f"Stale screenshots {changed}. Run python -m tools.screens --refresh")
+        print(f"Stale until the next checkpoint: {sorted(changed)}", file=sys.stderr)
+    if unpublished:
+        print(f"New screens published at the next checkpoint: {unpublished}", file=sys.stderr)
     print(f"Checked {len(pages)} demo screens")
 
 

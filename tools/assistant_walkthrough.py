@@ -31,29 +31,37 @@ dailies result APP-42 2 pass 'Whitespace verified'
 """
 
 
+CANDIDATE = Path(__file__).resolve().parents[1] / "opencode.ts"
+
+
 def opencode_probe(folder):
-    """Run the installed plugin with local stand-ins for both OpenCode APIs."""
+    """Run the installed plugin and the checkout's plugin source with stand-ins for both OpenCode APIs.
+
+    A feature edits the source and the bundle follows at the next checkpoint, so exercise both.
+    """
     package = folder / "node_modules/@opencode/plugin"
     package.mkdir(parents=True)
     (package / "package.json").write_text('{"type":"module","exports":"./index.js"}')
     (package / "index.js").write_text("export const Plugin = { define: spec => spec }")
     plugin = folder / ".opencode/plugins/dailies/index.ts"
-    (folder / "plugin.mjs").write_bytes(plugin.read_bytes())
+    (folder / "installed.mjs").write_bytes(plugin.read_bytes())
+    (folder / "candidate.mjs").write_bytes(CANDIDATE.read_bytes())
     (folder / "probe.mjs").write_text(
         """
-import plugin from "./plugin.mjs"
+const name = process.argv[2]
+const {default: plugin} = await import(`./${name}.mjs`)
 const hooks = {}
-await plugin.setup({tool: {hook: (name, fn) => { hooks[name] = fn }}})
-const event = {tool: "bash", sessionID: "test", callID: "one", input: {command: "pytest"}}
+await plugin.setup({tool: {hook: (hook, fn) => { hooks[hook] = fn }}})
+const event = {tool: "bash", sessionID: "test", callID: `${name}-one`, input: {command: "pytest"}}
 await hooks["execute.before"](event)
 await hooks["execute.after"]({...event, status: "success"})
 const old = await plugin.server()
-const next = {...event, callID: "two", args: {command: "go build"}}
+const next = {...event, callID: `${name}-two`, args: {command: "go build"}}
 await old["tool.execute.before"](next, {args: next.args})
 await old["tool.execute.after"](next, {metadata: {exit: 1}})
 """
     )
-    return "node probe.mjs"
+    return "node probe.mjs installed\nnode probe.mjs candidate"
 
 
 def check_launcher(name, provider, folder):
@@ -113,7 +121,7 @@ def check_launcher(name, provider, folder):
     assert not report["working"] and not report["delivery"]["finished"]
     expected = [("Tests", "finished")]
     if name == "opencode":
-        expected.append(("Build", "failed"))
+        expected = [("Tests", "finished"), ("Build", "failed")] * 2
     assert [(tool["name"], tool["outcome"]) for tool in report["observations"]] == expected
     step = report["flows"][0]["steps"][0]
     assert step["name"] == "unit-tests" and step["status"] == "ok" and step["seconds"] >= 0

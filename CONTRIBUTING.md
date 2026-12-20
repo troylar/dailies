@@ -16,7 +16,7 @@ The Commit references workflow checks pushed branches and PR commit ranges using
 
 ## CI and releases
 
-See [Release Dailies](docs/releases.md) for the required checks, version policy, annotated tags, trusted publisher setup and recovery steps. Only the tag workflow can publish. Keep the distribution, runtime and changelog versions in sync.
+See [Release Dailies](docs/releases.md) for the required checks, version policy, annotated tags, trusted publisher setup and recovery steps. Only the tag workflow can publish. Keep the distribution, runtime and changelog versions in sync. A checkpoint changes them, never a feature PR.
 
 The Ubuntu 24.04 native tests use `tools/ci-keyring.sh` to install a missing GNOME keyring daemon from the runner's Ubuntu sources only. If that file is missing or an Ubuntu update fails, the job stops. Run `bash tests/ci-keyring.sh` to check setup and failure handling locally without installing packages.
 
@@ -27,14 +27,14 @@ Use Python 3.11 or later on macOS or Linux. Run the following commands from the 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e . ruff
+python -m pip install -e '.[photos]' ruff -r docs-requirements.txt
 python -m dailies demo
 python -B -m unittest discover -s tests -t . -v
 ruff check .
 ruff format --check .
 ```
 
-The demo uses memory and the tests in `tests/` use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
+`docs-requirements.txt` supplies the handbook's Markdown renderer, which the change fragment check and its tests use to find link sections. The `photos` extra supplies Pillow, which the screenshot guard and its tests use to decode PNGs. The demo uses memory and the tests in `tests/` use disposable data. When experimenting with writes, set `DAILIES_DB` to a temporary path so the command uses a separate database.
 
 ## Exercise assistant integrations
 
@@ -49,13 +49,13 @@ python -m pip install '.[test]'
 python -m coverage erase
 python -B -m coverage run -m unittest discover -s tests -t . -v
 python -m coverage report --fail-under=100
-python -m coverage report --fail-under=100 tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
+python -m coverage report --fail-under=100 tools/checkpoint.py tools/issues.py tools/release.py tools/soak.py tools/updates.py tools/verify_publication.py
 python -m coverage html
 ```
 
-Open `htmlcov/index.html` to inspect missing lines and branches. The first report covers the entire `dailies/` package and the five tools listed in `source_pkgs` in `pyproject.toml`. Coverage follows Python subprocesses launched by the tests. The second report names the files explicitly so a tool that was never imported still fails the check. Ubuntu CI requires both reports to reach 100% statements and branches on Python 3.13.
+Open `htmlcov/index.html` to inspect missing lines and branches. The first report covers the entire `dailies/` package and the six tools listed in `source_pkgs` in `pyproject.toml`. Coverage follows Python subprocesses launched by the tests. The second report names the files explicitly so a tool that was never imported still fails the check. Ubuntu CI requires both reports to reach 100% statements and branches on Python 3.13.
 
-These five tools check commit references, release artifacts, recovery, changelog rendering and public file digests. The tests use a temporary database and simulated registry responses. Exercising the clock checks in a test does not qualify a real 72-hour run. Other tooling, tests, examples and browser code are outside these two reports.
+These six tools check change fragments and checkpoints, commit references, release artifacts, recovery, changelog rendering and public file digests. The tests use a temporary database and simulated registry responses. Exercising the clock checks in a test does not qualify a real 72-hour run. Other tooling, tests, examples and browser code are outside these two reports.
 
 Use a disposable Store for each test. Supply a clock to `Store` or pass `now` for individual events. Exercise navigation with `display.navigate` and `milestone_view.navigate`. For subprocess failures, supply `spawn` to `cli.timed` or `run` and `sleep` to `hooks.dispatch`. Keep the real terminal, SQLite and installed CLI tests as a second check.
 
@@ -68,6 +68,21 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 - `tests/test_rollouts.py` exercises disconnected clients, rollback, holds, key and baseline checks, recovery and concurrent writes. Run `python -B -m unittest -v tests.test_rollouts` for a focused check. Use temporary keys, synthetic evidence and disposable files.
 - `dailies/reports.py` supplies shared data for the terminal, JSON and published reports.
 - `dailies/hooks.py` streams committed events. Use the [hook example](examples/summary.py) to try an external integration. Consumers should handle repeated deliveries.
+
+## Add a change fragment
+
+Every pull request adds exactly one small file under `changes/` and leaves the generated release files alone. Copy `changes/TEMPLATE.toml` to `changes/<issue>.toml`. Say what the person using Dailies can now do, with a label, a command and a link to the guide section. A new label's link must point to a page under `docs/` and a heading on it, which your pull request may add. The fragment must cover every issue your commits cite, through a change, `fixes` or an internal fragment's `issues`. Use `internal = true` with a reason for CI, process and test-only work. The [fragment guide](changes/README.md) lists every key.
+
+Do not change these in a feature pull request:
+
+- Version strings in `pyproject.toml`, `dailies/__init__.py`, `SKILL.md` and `dailies/SKILL.md`, and the packaged plugin `dailies/opencode.ts`.
+- The digest maps in `dailies/assistants.py` and `dailies/integrations.py`.
+- `RELEASES` in `dailies/changelog.py`, the link table in `tools/updates.py`, `CHANGELOG.md`, `docs/changelog.md` and `dailies/static/releases.json`.
+- `docs/commands.md`, the guide build marker in `docs/features.md`, `tools/screens.json` and `docs/images/*.png`.
+
+You may edit the prose of `SKILL.md`, the plugin source in the root `opencode.ts` and any code, tests and prose docs. The checkpoint copies both into the package. Until the next checkpoint, `python -m tools.reference --check` and `python -m tools.screens` report stale generated files as pending and still fail on generation errors. Attach screenshots of UI changes to the pull request.
+
+Check the rule locally with `python -m tools.checkpoint check-pr --base "$(git rev-parse origin/main)" --head "$(git rev-parse HEAD)"`. Exit code 0 passes, 1 is a rule violation and 2 is a usage or git error. The check decodes changed screenshots with Pillow (`python -m pip install Pillow`), and CI installs it. CI runs the same check on each pull request. Maintainers create the release with `python -m tools.checkpoint apply`, described in [Release Dailies](docs/releases.md#checkpoint-pending-changes).
 
 ## Submit a change
 

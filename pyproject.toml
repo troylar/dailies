@@ -40,6 +40,7 @@ protected = ["keyring>=25,<27", "sqlcipher3==0.6.5"]
 branch = true
 source = ["dailies"]
 source_pkgs = [
+    "tools.checkpoint",
     "tools.issues",
     "tools.native_records",
     "tools.release",

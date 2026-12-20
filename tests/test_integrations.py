@@ -64,6 +64,8 @@ class NativeHooks(unittest.TestCase):
         return out.getvalue()
 
     def test_bundled_integrations_match_the_package(self):
+        # The bundled skill and plugin change only at a checkpoint, so both must be recognized by
+        # digest even while fragments are pending. Otherwise installed copies become conflicts.
         root = Path(__file__).resolve().parents[1]
         package = tomllib.loads((root / "pyproject.toml").read_text())["project"]
         self.assertEqual(package["version"], __version__)
