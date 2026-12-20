@@ -38,7 +38,18 @@ NUMBER = r"(0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:\.dev{NUMBER})?")
 FILE_KEYS = {"title", "change", "internal", "issues", "reason"}
 CHANGE_KEYS = {"label", "issue", "text", "command", "link", "fixes"}
-MARKUP = re.compile(r"\]\(|\]\[|<[A-Za-z/!]|^[ \t>*+\-\d.)]*\[[^\]]+\]:", re.M)
+_MARKUP = re.compile(r"\]\(|\]\[|<[A-Za-z/!]|^[ \t>*+\-\d.)]*\[[^\]]+\]:", re.M)
+
+
+class _Markup:
+    """Search text as the handbook renderer sees it: CRLF and bare CR are line breaks."""
+
+    @staticmethod
+    def search(text: str) -> re.Match[str] | None:
+        return _MARKUP.search(text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+MARKUP = _Markup()
 REFERENCE_OUTPUTS = (
     "CHANGELOG.md",
     "docs/changelog.md",
