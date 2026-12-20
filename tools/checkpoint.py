@@ -1131,8 +1131,9 @@ def check_pr(root, base, head, *, run=None, group=False):
     if touched:
         if merge_base != base:
             return "checkpoint", [
-                f"{path}: generated file changed. Only a checkpoint may change it"
+                f"{path}: a new generated screenshot. Only a checkpoint may add it"
                 for path in sorted(touched)
+                if changed[path] == "A" and whole(path, captures)
             ] + [
                 f"the target moved to {base} after this checkpoint started."
                 " Run the checkpoint again from the current target so it releases every pending fragment"
