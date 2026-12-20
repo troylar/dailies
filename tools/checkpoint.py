@@ -50,6 +50,19 @@ class _Markup:
 
 
 MARKUP = _Markup()
+LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
+FENCE = re.compile(r"^\s*(?:`{3,}|~{3,})")
+
+
+def structure(key, value):
+    """Return a problem when plain text could change the structure of the release notes, else None."""
+    if LINE_BREAK.search(value):
+        return f"{key} is one line. Remove the line break so the note renders as one paragraph"
+    if key == "command" and "`" in value:
+        return "command is plain text without backticks. The note puts it in one code span"
+    if FENCE.match(value):
+        return f"{key} cannot start with a code fence"
+    return None
 REFERENCE_OUTPUTS = (
     "CHANGELOG.md",
     "docs/changelog.md",
@@ -242,6 +255,8 @@ def parse(name, raw):
             bad("add a title")
         elif MARKUP.search(data["title"]):
             bad("title is plain text. Put the one link in link, not Markdown links or HTML in the title")
+        elif problem := structure("title", data["title"]):
+            bad(problem)
         changes = data.get("change")
         if not isinstance(changes, list) or not changes or not all(isinstance(c, dict) for c in changes):
             bad("add at least one [[change]]")
@@ -283,6 +298,8 @@ def _change(name, index, change, issues):
                 where
                 + f"{key} is plain text. Put the one link in link, not Markdown links or HTML in the text"
             )
+        elif problem := structure(key, change[key]):
+            problems.append(where + problem)
     issue = change.get("issue")
     if isinstance(issue, int) and not isinstance(issue, bool) and issue > 0:
         issues.add(issue)
@@ -294,6 +311,8 @@ def _change(name, index, change, issues):
         problems.append(
             where + "link action text is plain text, without Markdown links, HTML, brackets or backslashes"
         )
+    elif problem := structure("link action text", change["link"][0]):
+        problems.append(where + problem)
     if "fixes" in change and not _numbers(change["fixes"]):
         problems.append(where + "fixes must be a list of issue numbers")
     return problems
@@ -630,6 +649,8 @@ def plan(root, *, date, version=None, title=None, refs=True, history=None):
     check_date(date)
     if title is not None and (not title.strip() or MARKUP.search(title)):
         raise Violation("--title is plain text: no Markdown links or HTML, and not empty")
+    if title is not None and (problem := structure("--title", title)):
+        raise Violation(problem)
     found, problems = read_fragments(root)
     if problems:
         raise Violation("Fix the fragments first:\n" + "\n".join(problems))

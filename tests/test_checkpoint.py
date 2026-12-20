@@ -3001,6 +3001,48 @@ class ReviewRoundThirteenTests(Base):
     def test_a_trailing_backslash_in_a_link_action_is_refused_and_a_merged_copy_repairs(self):
         self.refuse_then_repair('"Read it"', '"Read it\\\\"', "link action text is plain text")
 
+    def test_text_that_changes_the_note_structure_is_refused(self):
+        good = fragment(9001)
+        for what, old, new, expect in (
+            (
+                "fence in text",
+                'text = "Text 9001."',
+                'text = "Copy the example:\\n\\n```sh\\ndailies web --demo"',
+                "text is one line",
+            ),
+            ("fence start", 'text = "Text 9001."', 'text = "```sh"', "text cannot start with a code fence"),
+            ("tilde fence", 'text = "Text 9001."', 'text = "~~~"', "text cannot start with a code fence"),
+            ("backtick command", 'command = "dailies x"', 'command = "`"', "command is plain text without"),
+            ("line separator", 'label = "Alpha9001"', 'label = "A\\u2028B"', "label is one line"),
+            ("title break", 'title = "Title"', 'title = "A\\nB"', "title is one line"),
+            (
+                "link break",
+                '"Read it"',
+                '"Read the guide\\n\\nfor details"',
+                "link action text is one line",
+            ),
+        ):
+            with self.subTest(what=what):
+                self.assertIn(old, good)
+                problems = checkpoint.parse("9001.toml", good.replace(old, new).encode())[1]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(expect, problems[0])
+
+    def test_a_title_override_cannot_break_the_note_structure(self):
+        self.repo.write("changes/9001.toml", fragment(9001))
+        with self.assertRaisesRegex(checkpoint.Violation, "--title is one line"):
+            checkpoint.plan(self.root, date="2026-12-19", title="A\nB")
+
+    def test_a_feature_with_a_fenced_example_is_refused_and_a_merged_copy_repairs(self):
+        self.refuse_then_repair(
+            'text = "Text 9001."',
+            'text = "Copy the example:\\n\\n```sh\\ndailies web --demo"',
+            "text is one line",
+        )
+
+    def test_a_line_break_in_a_link_action_is_refused_and_a_merged_copy_repairs(self):
+        self.refuse_then_repair('"Read it"', '"Read the guide\\n\\nfor details"', "is one line")
+
     def test_the_documented_guard_names_the_target_tip(self):
         for name in ("AGENTS.md", "CONTRIBUTING.md"):
             text = (Path(checkpoint.__file__).parent.parent / name).read_text(encoding="utf-8")
