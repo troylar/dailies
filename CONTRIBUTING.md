@@ -82,7 +82,7 @@ Do not change these in a feature pull request:
 
 You may edit the prose of `SKILL.md`, the plugin source in the root `opencode.ts` and any code, tests and prose docs. The checkpoint copies both into the package. Until the next checkpoint, `python -m tools.reference --check` and `python -m tools.screens` report stale generated files as pending and still fail on generation errors. Attach screenshots of UI changes to the pull request.
 
-Check the rule locally with `python -m tools.checkpoint check-pr --base "$(git merge-base origin/main HEAD)" --head "$(git rev-parse HEAD)"`. Exit code 0 passes, 1 is a rule violation and 2 is a usage or git error. CI runs the same check on each pull request. Maintainers create the release with `python -m tools.checkpoint apply`, described in [Release Dailies](docs/releases.md#checkpoint-pending-changes).
+Check the rule locally with `python -m tools.checkpoint check-pr --base "$(git merge-base origin/main HEAD)" --head "$(git rev-parse HEAD)"`. Exit code 0 passes, 1 is a rule violation and 2 is a usage or git error. The check decodes changed screenshots with Pillow (`python -m pip install Pillow`), and CI installs it. CI runs the same check on each pull request. Maintainers create the release with `python -m tools.checkpoint apply`, described in [Release Dailies](docs/releases.md#checkpoint-pending-changes).
 
 ## Submit a change
 

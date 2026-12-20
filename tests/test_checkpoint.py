@@ -2760,6 +2760,106 @@ class ReviewRoundElevenTests(Base):
         )
 
 
+def raw_png(*chunks, width=1, height=1, colour=2, data=None):
+    """A PNG with valid checksums from the given (kind, body) chunks around a complete 1x1 RGB data stream."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0))
+    pixels = chunk(b"IDAT", data or zlib.compress(b"\0xyz"))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + header
+        + b"".join(chunk(k, b) for k, b in chunks)
+        + pixels
+        + chunk(b"IEND", b"")
+    )
+
+
+class ReviewRoundTwelveTests(Base):
+    """Regression tests for the review of 9f62387."""
+
+    def malformed(self):
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+        early = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IEND", b"")
+            + chunk(b"IDAT", zlib.compress(b"\0xyz"))
+            + chunk(b"IEND", b"")
+        )
+        return {"IEND before IDAT": early, "short tRNS": raw_png((b"tRNS", b"x"))}
+
+    def test_a_checkpoint_rejects_pngs_a_decoder_cannot_open_even_when_the_manifest_matches(self):
+        control = {"control": png("web")}
+        self.assertTrue(checkpoint.valid_png(control["control"]))
+        for label, data in self.malformed().items():
+            with self.subTest(label):
+                self.assertFalse(checkpoint.valid_png(data))
+                self.repo.git("checkout", "-q", "-B", "work", self.base)
+                self.publish(web=data)
+                head = self.repo.commit("Publish (Refs #9001)")
+                self.repo.git("checkout", "-q", "main")
+                violations = checkpoint.screen_violations(self.root, self.base, head, self.screens)
+                self.assertTrue(any(v.startswith("docs/images/web.png: ") for v in violations), violations)
+
+    def test_screenshots_need_pillow_to_be_checked(self):
+        with patch.dict(sys.modules, {"PIL": None}):
+            with self.assertRaisesRegex(checkpoint.Usage, "Pillow is required"):
+                checkpoint.valid_png(png("web"))
+
+    def target_registers(self):
+        """The target registers a screen in the generator only, while a branch from the old base adds its PNG."""
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("tools/registered.txt", "fresh")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        target = self.repo.commit("Register a screen (Refs #9002)")
+        return target
+
+    def test_a_feature_cannot_publish_a_screen_only_the_target_registers(self):
+        files = {"docs/images/fresh.png": png("fresh"), "changes/9001.toml": fragment(9001)}
+        head = self.branch("early", files)
+        target = self.target_registers()
+        with patch.object(checkpoint, "expected_screens", side_effect=self.registered):
+            kind, violations = checkpoint.check_pr(self.root, target, head, run=stub)
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any(v.startswith("docs/images/fresh.png") for v in violations), violations)
+
+    def registered(self, folder):
+        extra = Path(folder, "tools/registered.txt")
+        return dict(self.screens) | ({extra.read_text(): source("x")} if extra.exists() else {})
+
+    def test_a_handbook_png_still_passes_when_the_target_registers_another_screen(self):
+        head = self.branch(
+            "handbook", {"docs/images/diagram.png": "x", "changes/9001.toml": fragment(9001)}
+        )
+        target = self.target_registers()
+        with patch.object(checkpoint, "expected_screens", side_effect=self.registered):
+            self.assertEqual(checkpoint.check_pr(self.root, target, head, run=stub), ("feature", []))
+
+    def test_an_ancestor_without_a_screen_listing_does_not_hide_the_current_generator(self):
+        head = self.branch(
+            "old", {"docs/images/fresh.png": png("fresh"), "changes/9001.toml": fragment(9001)}
+        )
+        target = self.target_registers()
+
+        def listed(folder):
+            if Path(folder, "tools/registered.txt").exists():
+                return self.registered(folder)
+            raise checkpoint.Violation("--sources is unknown to this generator")
+
+        with patch.object(checkpoint, "expected_screens", side_effect=listed):
+            kind, violations = checkpoint.check_pr(self.root, target, head, run=stub)
+            self.assertTrue(any(v.startswith("docs/images/fresh.png") for v in violations), violations)
+            handbook = self.branch(
+                "old-handbook", {"docs/images/diagram.png": "x", "changes/9001.toml": fragment(9001)}
+            )
+            self.assertEqual(checkpoint.check_pr(self.root, target, handbook, run=stub), ("feature", []))
+
+
 class ScreenFingerprintTests(unittest.TestCase):
     def setUp(self):
         from tools import screens

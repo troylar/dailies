@@ -22,6 +22,7 @@ import tarfile
 import tempfile
 import tomllib
 import unicodedata
+import warnings
 import zlib
 from datetime import date as calendar_date
 from datetime import datetime, timezone
@@ -916,7 +917,8 @@ def valid_png(data):
     """True when the bytes decode as a PNG: signature, checksummed chunks, one header, a palette when needed.
 
     The compressed pixel data must hold exactly the scanlines the header declares, and every scanline must
-    start with a defined filter byte. This is the structural check a decoder makes, without importing one.
+    start with a defined filter byte. A structurally sound image is then loaded with Pillow, because chunk
+    order and ancillary chunks can still make a decoder refuse a file whose scanlines are complete.
     """
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         return False
@@ -956,7 +958,27 @@ def valid_png(data):
                 return False
     except zlib.error:
         return False
-    return stream.eof and need is None and not held and not stream.unused_data
+    if not (stream.eof and need is None and not held and not stream.unused_data):
+        return False
+    return decodes(data)
+
+
+def decodes(data):
+    """True when Pillow loads every pixel of the image. Raises Usage when Pillow is not installed."""
+    try:
+        from PIL import Image
+    except ImportError:
+        raise Usage(
+            "Pillow is required to check screenshots. Install it with python -m pip install Pillow"
+        ) from None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with Image.open(io.BytesIO(data)) as image:
+                image.load()
+    except Exception:
+        return False
+    return True
 
 
 def scanlines(header):
@@ -1060,18 +1082,27 @@ def check_pr(root, base, head, *, run=None, group=False):
     parts = raw.split("\0")[:-1]
     changed = dict(zip(parts[1::2], parts[::2], strict=True))
     touched, outside, violations, undecodable = [], [], [], []
-    captures = inventory(root, merge_base, head)
+    merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
+    target = merged.stdout.decode().split()[0] if merged.returncode == 0 else None
+    revs = [r for r in dict.fromkeys((merge_base, base, head, target)) if r]
+    captures = inventory(root, *revs)
     unlisted = [
         p for p in changed if re.fullmatch(r"docs/images/[^/]+\.png", p) and p[12:-4] not in captures
     ]
     if unlisted:
-        # A screen registered by this pull request is in no manifest until its first checkpoint.
-        try:
-            for rev in (merge_base, head):
+        # A screen registered by this pull request or by the target is in no manifest until its first
+        # checkpoint. An ancestor from before `--sources` existed cannot list its screens and adds none.
+        failures = []
+        for rev in revs:
+            try:
                 with tree(root, rev) as folder:
                     captures |= expected_screens(folder).keys()
-        except Violation as exc:
-            return "feature", [f"{unlisted[0]}: cannot tell whether this is a generated screenshot. {exc}"]
+            except Violation as exc:
+                failures.append(exc)
+        if len(failures) == len(revs):
+            return "feature", [
+                f"{unlisted[0]}: cannot tell whether this is a generated screenshot. {failures[0]}"
+            ]
     for path in changed:
         if path.startswith("changes/") and "/" not in path[8:]:
             continue
@@ -1100,13 +1131,15 @@ def check_pr(root, base, head, *, run=None, group=False):
     if touched:
         if merge_base != base:
             return "checkpoint", [
+                f"{path}: generated file changed. Only a checkpoint may change it"
+                for path in sorted(touched)
+            ] + [
                 f"the target moved to {base} after this checkpoint started."
                 " Run the checkpoint again from the current target so it releases every pending fragment"
             ]
         return "checkpoint", _checkpoint(
             root, merge_base, head, touched, outside, changed, names, run, captures
         )
-    merged = git(root, "merge-tree", "--write-tree", base, head, check=False)
     if merged.returncode > 1:
         raise Usage(f"git merge-tree failed. {merged.stderr.decode('utf-8', 'replace').strip()}")
     if merged.returncode:
@@ -1114,7 +1147,6 @@ def check_pr(root, base, head, *, run=None, group=False):
             "this pull request does not merge cleanly into the target. Merge the target into it and"
             " resolve the conflicts"
         ]
-    target = merged.stdout.decode().split()[0]
     updates = (blob(root, target, "tools/updates.py") or b"").decode("utf-8", "replace")
     broken = invalid_names(fragment_source(root, merge_base), updates, git_pages(root, merge_base))
     repairs = []
