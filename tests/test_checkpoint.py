@@ -2878,6 +2878,10 @@ class ReviewRoundThirteenTests(Base):
             ("text", "![shot](images/web.png) shows it."),
             ("text", "Open [guide][ref] now."),
             ("text", "[ref]: web.md"),
+            ("text", "> [guide]: docs/web.md\n> See the [guide] for help."),
+            ("text", "- [guide]: docs/web.md\nSee [guide]."),
+            ("text", "1. [guide]: docs/web.md\nSee [guide]."),
+            ("text", ">  > * [guide]: docs/web.md"),
             ("text", "Use <a href='x'>this</a>."),
             ("label", "[Alpha](web.md)"),
             ("command", "dailies x <b>"),
@@ -2940,6 +2944,24 @@ class ReviewRoundThirteenTests(Base):
             checkpoint.plan(self.root, date="2026-12-19")
         repair = self.branch("repair", {"changes/9001.toml": fragment(9001)})
         self.assertEqual(self.check(repair), ("feature", []))
+
+    def test_a_block_quoted_reference_definition_is_refused_and_a_merged_copy_repairs(self):
+        quoted = "> [guide]: docs/web.md\\n> See the [guide] for help."
+        self.refuse_then_repair("Text 9001.", quoted, "text is plain text")
+
+    def test_a_new_label_cannot_link_to_a_generated_page(self):
+        read = lambda path: b"## Get started\n"  # noqa: E731
+        page = checkpoint.pages(read)
+        for target in ("commands.md#get-started", "changelog.md#get-started"):
+            with self.subTest(target=target):
+                self.assertIn("is generated at the checkpoint", checkpoint.target_problem(page, target))
+        self.assertIsNone(checkpoint.target_problem(page, "web.md#get-started"))
+        bad = fragment(9001).replace('"web.md#it"', '"commands.md#get-started"')
+        self.assertNotEqual(bad, fragment(9001))
+        head = self.branch("generated-link", {"changes/9001.toml": bad})
+        kind, violations = self.check(head)
+        self.assertEqual(kind, "feature")
+        self.assertTrue(any("is generated at the checkpoint" in v for v in violations), violations)
 
     def refuse_then_repair(self, old, new, expect):
         bad = fragment(9001).replace(old, new)

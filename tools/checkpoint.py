@@ -38,7 +38,7 @@ NUMBER = r"(0|[1-9][0-9]*)"
 VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:\.dev{NUMBER})?")
 FILE_KEYS = {"title", "change", "internal", "issues", "reason"}
 CHANGE_KEYS = {"label", "issue", "text", "command", "link", "fixes"}
-MARKUP = re.compile(r"\]\(|\]\[|<[A-Za-z/!]|^\s{0,3}\[[^\]]+\]:", re.M)
+MARKUP = re.compile(r"\]\(|\]\[|<[A-Za-z/!]|^[ \t>*+\-\d.)]*\[[^\]]+\]:", re.M)
 REFERENCE_OUTPUTS = (
     "CHANGELOG.md",
     "docs/changelog.md",
@@ -46,6 +46,7 @@ REFERENCE_OUTPUTS = (
     "docs/commands.md",
     "docs/features.md",
 )
+GENERATED_PAGES = ("commands.md", "changelog.md")
 UNVERIFIED = ("tools/screens.json",)
 HEAD = ("version", "date", "title")
 
@@ -570,6 +571,11 @@ def git_pages(root, rev):
 
 def target_problem(page, target):
     path, anchor = target.split("#", 1)
+    if path in GENERATED_PAGES:
+        return (
+            f"link target {path!r} is generated at the checkpoint, so its sections can change."
+            " Link to the prose page that describes the feature instead"
+        )
     ids = page(path)
     if ids is None:
         return f"link target {path!r} is not a page under docs/"
