@@ -2995,10 +2995,10 @@ class ReviewRoundThirteenTests(Base):
             '"Read it"', '"Open the guide](docs/web.md) or [browse"', "link action text is plain text"
         )
 
-    def test_a_feature_with_a_bracket_in_its_link_action_is_refused_and_a_merged_copy_repairs(self):
+    def test_a_bracket_in_a_link_action_is_refused_and_a_merged_copy_repairs(self):
         self.refuse_then_repair('"Read it"', '"Press ] to expand"', "link action text is plain text")
 
-    def test_a_feature_with_a_trailing_backslash_in_its_link_action_is_refused_and_a_merged_copy_repairs(self):
+    def test_a_trailing_backslash_in_a_link_action_is_refused_and_a_merged_copy_repairs(self):
         self.refuse_then_repair('"Read it"', '"Read it\\\\"', "link action text is plain text")
 
     def test_the_documented_guard_names_the_target_tip(self):
