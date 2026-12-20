@@ -15,12 +15,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
 import unicodedata
+import zlib
 from datetime import date as calendar_date
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -907,6 +909,93 @@ def blob(root, rev, path):
     return None if done.returncode else done.stdout
 
 
+def valid_png(data):
+    """True when the bytes are a complete PNG: signature, checksummed chunks, one image header, data, end."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    at, kinds, packed = 8, [], bytearray()
+    while at + 12 <= len(data):
+        size = struct.unpack(">I", data[at : at + 4])[0]
+        kind, body = data[at + 4 : at + 8], data[at + 8 : at + 8 + size]
+        if len(body) != size or data[at + 8 + size : at + 12 + size] != struct.pack(
+            ">I", zlib.crc32(kind + body)
+        ):
+            return False
+        kinds.append(kind)
+        if kind == b"IHDR" and (size != 13 or 0 in struct.unpack(">II", body[:8])):
+            return False
+        if kind == b"IDAT":
+            packed += body
+        at += 12 + size
+    if at != len(data) or kinds[:1] != [b"IHDR"] or kinds[-1:] != [b"IEND"] or kinds.count(b"IHDR") != 1:
+        return False
+    stream, total = zlib.decompressobj(), 0
+    try:
+        pending = bytes(packed)
+        while pending and not stream.eof:
+            total += len(stream.decompress(pending, 1 << 20))
+            pending = stream.unconsumed_tail
+    except zlib.error:
+        return False
+    return stream.eof and total > 0
+
+
+def expected_screens(folder):
+    """Source hash of every screenshot the generator in a checkout publishes, from `tools.screens --sources`."""
+    env = {**os.environ, "PYTHONPATH": str(folder), "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "tools.screens", "--sources"],
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        raise Violation(
+            "the base generator cannot list its screenshots, so the images cannot be checked."
+            f" python -m tools.screens --sources failed. {(done.stderr or done.stdout).strip()}"
+        )
+    try:
+        found = json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        found = None
+    if not isinstance(found, dict) or not all(isinstance(v, str) for v in found.values()):
+        raise Violation("python -m tools.screens --sources did not print a JSON object of source hashes")
+    return found
+
+
+def screen_violations(root, base, head, expected):
+    """Check the proposed screenshot manifest and images against the screens the base generator publishes.
+
+    The manifest and its images are the only generated files whose bytes may differ between platforms, so
+    they are checked by content instead of replayed: every published screen needs an entry whose source
+    matches the generator, and a PNG that matches its entry. A changed or new PNG must also be complete.
+    """
+    try:
+        listed = json.loads((blob(root, head, "tools/screens.json") or b"").decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        listed = None
+    if not isinstance(listed, dict):
+        return ["tools/screens.json: a checkpoint must leave a readable screenshot manifest"]
+    problems = []
+    for name in sorted(listed.keys() - expected.keys()):
+        problems.append(f"tools/screens.json: lists {name!r}, which the generator does not publish")
+    for name in sorted(expected):
+        entry = listed.get(name)
+        path = f"docs/images/{name}.png"
+        if not isinstance(entry, dict) or entry.get("source") != expected[name]:
+            problems.append(f"tools/screens.json: the entry for {name!r} does not match the generator")
+            continue
+        image = blob(root, head, path)
+        if image is None:
+            problems.append(f"{path}: the generator publishes this screenshot but the file is missing")
+        elif entry.get("image") != hashlib.sha256(image).hexdigest():
+            problems.append(f"{path}: differs from the image fingerprint in tools/screens.json")
+        elif image != blob(root, base, path) and not valid_png(image):
+            problems.append(f"{path}: is not a complete PNG image")
+    return problems
+
+
 def check_pr(root, base, head, *, run=None, group=False):
     """Return (kind, violations) for a pull request from base to head.
 
@@ -1000,6 +1089,15 @@ def check_pr(root, base, head, *, run=None, group=False):
             f"Commits in this pull request cite {numbers} but no fragment covers them."
             " Add each issue to this pull request's fragment as a change, a fixes entry or an internal issue"
         )
+    if repairs and not problems and not violations:
+        covered = set().union(*(f["covers"] for f in found))
+        lost = [n for n in missing_issues(root, covered, base) if n not in absent]
+        if lost:
+            numbers = ", ".join(f"#{n}" for n in lost)
+            violations.append(
+                f"this repair leaves {numbers} without a fragment, so the next checkpoint would refuse."
+                " Keep or replace a valid fragment that covers each, or remove only a redundant one"
+            )
     return "feature", violations
 
 
@@ -1083,6 +1181,10 @@ def _checkpoint(root, base, head, touched, outside, changed, names, run, capture
         for path in written:
             if (Path(folder) / path).read_bytes() != blob(root, head, path):
                 violations.append(f"{path}: differs from the output of the checkpoint command")
+        try:
+            violations.extend(screen_violations(root, base, head, expected_screens(folder)))
+        except Violation as exc:
+            violations.append(str(exc))
     return violations
 
 

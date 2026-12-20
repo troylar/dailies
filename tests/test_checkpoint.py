@@ -9,11 +9,13 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -61,6 +63,47 @@ UPDATES = """def updates():
 """
 ALPHA = '["Read alpha", "web.md#alpha"]'
 OLD = "a" * 64
+
+
+def png(seed):
+    """A complete 1x1 PNG whose pixel depends on the seed."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    pixel = bytes([sum(seed.encode()) % 256, 0, 0])
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\0" + pixel))
+        + chunk(b"IEND", b"")
+    )
+
+
+SCREENS = ("web", "empty", "new")
+
+
+def source(name):
+    return hashlib.sha256(f"source of {name}".encode()).hexdigest()
+
+
+def manifest(images, sources=None):
+    """A screenshot manifest for a name to PNG bytes mapping and the sources the generator reports."""
+    return (
+        json.dumps(
+            {
+                name: {
+                    "source": (sources or {}).get(name, source(name)),
+                    "image": hashlib.sha256(data).hexdigest(),
+                }
+                for name, data in images.items()
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
 FILES = {
     "pyproject.toml": '[project]\nname = "sample"\nversion = "0.1.0.dev1"\n[tool.other]\nx = 1\n',
     "dailies/__init__.py": '"""Sample."""\n\n__version__ = "0.1.0.dev1"\n',
@@ -75,10 +118,12 @@ FILES = {
     "dailies/code.py": "x = 1\n",
     "docs/features.md": "# Guide\n\n**Guide build · 0.1.0.dev1 (preview)** Keep.\n",
     "docs/web.md": "# Web\n\n## It\n\n## Alpha\n\n## Other\n\n## New\n\nProse.\n",
-    "docs/images/web.png": "png",
+    "docs/images/web.png": png("web"),
+    "docs/images/empty.png": png("empty"),
+    "docs/images/new.png": png("new"),
     "docs/images/handoff-preview.png": "handbook png",
     "docs/images/banner.svg": "<svg/>\n",
-    "tools/screens.json": '{"web": {}, "empty": {}, "new": {}}\n',
+    "tools/screens.json": manifest({name: png(name) for name in SCREENS}),
     "CHANGELOG.md": "old\n",
     "docs/changelog.md": "old\n",
     "docs/commands.md": "old\n",
@@ -136,7 +181,10 @@ class Repo:
     def write(self, path, text):
         target = self.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        if isinstance(text, bytes):
+            target.write_bytes(text)
+        else:
+            target.write_text(text, encoding="utf-8")
 
     def commit(self, message):
         self.git("add", "-A")
@@ -153,6 +201,7 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Repo(tmp.name)
         self.root = self.repo.root
+        self.screens = {name: source(name) for name in SCREENS}
         for path, text in FILES.items():
             self.repo.write(path, text)
         self.repo.write("changes/README.md", "Readme.\n")
@@ -170,7 +219,15 @@ class Base(unittest.TestCase):
         return self.repo.sha()
 
     def check(self, head, base=None):
-        return checkpoint.check_pr(self.root, base or self.base, head, run=stub)
+        with patch.object(checkpoint, "expected_screens", side_effect=lambda folder: dict(self.screens)):
+            return checkpoint.check_pr(self.root, base or self.base, head, run=stub)
+
+    def publish(self, **images):
+        """Write the manifest and PNGs a refresh would leave: the stub generator's screens plus these images."""
+        shown = {name: png(name) for name in self.screens} | images
+        for name, data in shown.items():
+            self.repo.write(f"docs/images/{name}.png", data)
+        self.repo.write("tools/screens.json", manifest(shown, self.screens))
 
 
 class FragmentTests(unittest.TestCase):
@@ -579,6 +636,8 @@ class GuardTests(Base):
             "tools/updates.py": UPDATES.replace("Read alpha", "Read more"),
             "docs/features.md": FILES["docs/features.md"].replace("dev1", "dev2"),
             "docs/images/web.png": "other",
+            "docs/images/empty.png": "other",
+            "docs/images/new.png": "other",
             "tools/screens.json": '{ "web": {}, "empty": {}, "new": {} }\n',
             "CHANGELOG.md": "new\n",
             "docs/changelog.md": "new\n",
@@ -700,8 +759,8 @@ class GuardTests(Base):
 
     def test_a_reproducible_checkpoint_passes(self):
         def screens():
-            self.repo.write("tools/screens.json", '{"web": {}, "empty": {}, "new": {}, "a": {}}\n')
-            self.repo.write("docs/images/web.png", "new image")
+            self.screens["a"] = source("a")
+            self.publish(web=png("refreshed"))
 
         head = self.checkpoint(tweak=screens)
         self.assertEqual(self.check(head), ("checkpoint", []))
@@ -716,10 +775,110 @@ class GuardTests(Base):
 
     def test_a_checkpoint_may_add_a_newly_registered_capture(self):
         def screens():
-            self.repo.write("tools/screens.json", '{"web": {}, "empty": {}, "new": {}, "fresh": {}}\n')
-            self.repo.write("docs/images/fresh.png", "image")
+            self.screens["fresh"] = source("fresh")
+            self.publish()
 
         self.assertEqual(self.check(self.checkpoint(tweak=screens)), ("checkpoint", []))
+
+    def screen_problems(self, tweak):
+        self.cases = getattr(self, "cases", 0) + 1
+        kind, violations = self.check(self.checkpoint(name=f"cp{self.cases}", tweak=tweak))
+        self.assertEqual(kind, "checkpoint")
+        return violations
+
+    def test_a_manifest_entry_cannot_authorize_an_image_the_generator_does_not_publish(self):
+        def screens():
+            self.publish(**{"handoff-preview": b""})
+
+        violations = self.screen_problems(screens)
+        self.assertTrue(
+            any(v.startswith("tools/screens.json: lists 'handoff-preview'") for v in violations), violations
+        )
+
+    def test_a_registered_screenshot_must_be_a_complete_png(self):
+        good = png("web")
+        broken = {
+            "empty bytes": b"",
+            "wrong signature": b"x" + good[1:],
+            "truncated": good[:-5],
+            "bad checksum": good[:-5] + b"\0" + good[-4:],
+            "trailing bytes": good + b"junk",
+            "no end": good[:-12],
+            "no data": good[:33] + good[-12:],
+        }
+        for label, data in broken.items():
+            with self.subTest(label):
+                violations = self.screen_problems(lambda data=data: self.publish(web=data))
+                self.assertTrue(any(v.startswith("docs/images/web.png: ") for v in violations), violations)
+
+    def test_a_manifest_must_match_the_generator_and_its_images(self):
+        cases = {
+            "source": (
+                lambda: self.repo.write(
+                    "tools/screens.json",
+                    manifest({n: png(n) for n in SCREENS}, {n: "0" * 64 for n in SCREENS}),
+                ),
+                "does not match the generator",
+            ),
+            "image": (
+                lambda: self.repo.write("docs/images/web.png", png("other")),
+                "differs from the image fingerprint",
+            ),
+            "missing": (lambda: (self.root / "docs/images/new.png").unlink(), "file is missing"),
+            "unreadable": (
+                lambda: self.repo.write("tools/screens.json", "["),
+                "readable screenshot manifest",
+            ),
+            "unlisted": (
+                lambda: self.repo.write("tools/screens.json", "{}\n"),
+                "the entry for 'empty' does not match",
+            ),
+        }
+        for label, (tweak, expected) in cases.items():
+            with self.subTest(label):
+                violations = self.screen_problems(tweak)
+                self.assertIn(expected, "\n".join(violations))
+
+    def test_the_base_generator_must_list_its_screens(self):
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("changes/9001.toml", fragment(9001))
+        self.base = self.repo.commit("Fragment (Refs #9001)")
+        self.repo.git("checkout", "-q", "-b", "cp")
+        checkpoint.apply(self.root, date="2026-12-18", run=stub)
+        head = self.repo.commit("Checkpoint (Refs #9001)")
+        kind, violations = checkpoint.check_pr(self.root, self.base, head, run=stub)
+        self.assertEqual(kind, "checkpoint")
+        self.assertTrue(any("cannot list its screenshots" in v for v in violations), violations)
+
+    def test_png_validation_rejects_a_bad_header_and_a_bad_data_stream(self):
+        def build(header, data):
+            def chunk(kind, body):
+                return (
+                    struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+                )
+
+            return (
+                b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", data) + chunk(b"IEND", b"")
+            )
+
+        header, data = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0), zlib.compress(b"\0abc")
+        self.assertTrue(checkpoint.valid_png(build(header, data)))
+        self.assertFalse(checkpoint.valid_png(build(header[:-1], data)))
+        self.assertFalse(checkpoint.valid_png(build(struct.pack(">IIBBBBB", 0, 1, 8, 2, 0, 0, 0), data)))
+        self.assertFalse(checkpoint.valid_png(build(header, b"not zlib data")))
+        self.assertFalse(checkpoint.valid_png(build(header, data[:-4])))
+
+    def test_the_real_generator_lists_every_published_screen(self):
+        listed = checkpoint.expected_screens(ROOT)
+        committed = json.loads((ROOT / "tools/screens.json").read_text(encoding="utf-8"))
+        self.assertEqual(listed, {name: entry["source"] for name, entry in committed.items()})
+
+    def test_an_unreadable_listing_is_a_violation(self):
+        for output in ("", "not json\n", "[1]\n", '{"a": 1}\n'):
+            done = subprocess.CompletedProcess([], 0, stdout=output, stderr="")
+            with self.subTest(output), patch("subprocess.run", return_value=done):
+                with self.assertRaisesRegex(checkpoint.Violation, "JSON object of source hashes"):
+                    checkpoint.expected_screens(self.root)
 
     def test_an_unreadable_inventory_registers_nothing(self):
         for text in (b"{", b"\xff", b"[1]", b"7"):
@@ -2168,6 +2327,31 @@ class ReviewRoundNineTests(Base):
         self.assertNotIn(stale.name, message)
         self.assertNotIn("cp ", message)
 
+    def test_a_repair_may_remove_an_invalid_fragment_when_another_covers_its_issue(self):
+        self.repo.write("changes/9001.toml", "title = ")
+        self.repo.write("changes/9002.toml", fragment(9002, extra="fixes = [9001]\n"))
+        self.repo.commit("Merged late (Refs #9001, #9002)")
+        self.base = self.repo.sha()
+        repair = self.branch("repair", {"changes/9001.toml": None}, message="Repair (Refs #9002)")
+        self.assertEqual(self.check(repair), ("feature", []))
+        self.repo.git("checkout", "-q", "main")
+        replaced = self.branch(
+            "replaced", {"changes/9001.toml": fragment(9001)}, message="Repair (Refs #9001)"
+        )
+        self.assertEqual(self.check(replaced), ("feature", []))
+
+    def test_a_repair_that_loses_coverage_blocks_the_next_checkpoint(self):
+        self.repo.write("changes/9001.toml", "title = ")
+        self.repo.write("changes/9002.toml", fragment(9002))
+        self.repo.commit("Merged late (Refs #9001, #9002)")
+        self.base = self.repo.sha()
+        repair = self.branch("repair", {"changes/9001.toml": None}, message="Repair (Refs #9002)")
+        self.assertEqual(self.check(repair)[0], "feature")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--ff-only", "repair")
+        with self.assertRaisesRegex(checkpoint.Violation, "#9001"):
+            checkpoint.plan(self.root, date="2026-12-19", history=(self.root, "HEAD"))
+
     def test_a_repair_does_not_excuse_a_pull_request_that_changes_code(self):
         self.repo.write("changes/9001.toml", "title = ")
         self.repo.write("changes/9002.toml", fragment(9002))
@@ -2182,7 +2366,10 @@ class ReviewRoundNineTests(Base):
         self.assertIn("add a fragment under changes/", violations[0])
         self.repo.git("checkout", "-q", "main")
         repair = self.branch("repair", {"changes/9001.toml": None}, message="Repair (Refs #9002)")
-        self.assertEqual(self.check(repair), ("feature", []))
+        kind, violations = self.check(repair)
+        self.assertEqual(kind, "feature")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("this repair leaves #9001 without a fragment", violations[0])
         self.repo.git("checkout", "-q", "main")
         covered = self.branch(
             "covered",
@@ -2193,7 +2380,18 @@ class ReviewRoundNineTests(Base):
             },
             message="Work (Refs #9003)",
         )
-        self.assertEqual(self.check(covered), ("feature", []))
+        self.assertIn("this repair leaves #9001", "\n".join(self.check(covered)[1]))
+        self.repo.git("checkout", "-q", "main")
+        covering = self.branch(
+            "covering",
+            {
+                "changes/9001.toml": None,
+                "dailies/code.py": "x = 2\n",
+                "changes/9003.toml": fragment(9003, extra="fixes = [9001]\n"),
+            },
+            message="Work (Refs #9003)",
+        )
+        self.assertEqual(self.check(covering), ("feature", []))
 
     def test_a_fragment_added_after_the_last_scan_stops_the_consumption(self):
         self.repo.write("changes/9001.toml", fragment(9001))

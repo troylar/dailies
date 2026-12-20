@@ -1109,17 +1109,17 @@ def fingerprints(pages, images, manifest, *, refreshed, pending=None):
     return fingerprint, sorted(unpublished)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
-    args = parser.parse_args()
+def prepare():
+    """Build the screen sources and sample data. Needs no browser."""
     pages = dict(sources())
     sample = browser_sample()
     sample["client-receipt"] = receipt_sample()
     sample["client-discussion"] = discussion_sample()
-    if args.refresh:
-        IMAGES.mkdir(exist_ok=True)
-        capture(pages, sample)
+    return pages, sample
+
+
+def derive(pages, sample):
+    """Add every screen built from the sample data, so `pages` names each published screenshot."""
     pages["client-receipt"] = sample["client-receipt"]
     pages["client-discussion"] = sample["client-discussion"]
     assets = {route: sample[route] for route in web.ASSETS}
@@ -1163,6 +1163,29 @@ def main():
         pages[f"readme-dashboard-{scheme}"] = json.dumps([pages["web"], 1280, 880, scheme])
     for name, (source, *settings) in README_PANELS.items():
         pages[f"readme-{name}"] = json.dumps([pages[source], settings])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh", action="store_true", help="Render new PNGs using Playwright")
+    parser.add_argument(
+        "--sources",
+        action="store_true",
+        help="Print the SHA-256 of each screen's source as JSON. Reads no image and starts no browser",
+    )
+    args = parser.parse_args()
+    pages, sample = prepare()
+    if args.refresh:
+        IMAGES.mkdir(exist_ok=True)
+        capture(pages, sample)
+    derive(pages, sample)
+    if args.sources:
+        print(
+            json.dumps(
+                {n: hashlib.sha256(p.encode()).hexdigest() for n, p in pages.items()}, sort_keys=True
+            )
+        )
+        return
     fingerprint, unpublished = fingerprints(pages, IMAGES, MANIFEST, refreshed=args.refresh)
     if args.refresh:
         MANIFEST.write_text(json.dumps(fingerprint, indent=2) + "\n", encoding="utf-8")
