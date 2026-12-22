@@ -397,7 +397,45 @@ Open **Repositories** on a selected issue to compare reported source and target 
 
 ## Change appearance
 
-Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. The browser remembers your choice for the same address and port.
+Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. Your choice applies to every browser you use with this workspace. In the demo and in protected workspaces, only the current browser remembers it.
+
+## Change settings without the browser
+
+The appearance and the order of the issue list can also be set from a terminal, a script or an assistant. An open page follows within a few seconds and keeps your place.
+
+```sh
+dailies settings
+dailies settings issue-order due
+dailies settings appearance dark --preview
+dailies settings issue-order --undo
+dailies settings issue-order --history
+```
+
+`dailies settings` lists each setting with its current and allowed values. `--undo` returns to the value before the last change, so running it twice brings the change back. The history shows who changed a setting, when, and whether it came from the screen, the command line or the API. The last 500 changes to each setting are kept. Add `--json` for output a script can read.
+
+Settings are yours alone. They stay on this computer, next to your sidebar priorities, and are not part of a [backup](recovery.md) or team sync.
+
+### Use the local API
+
+A script can read and change the same settings while the web view is running. Start it on a fixed port, such as `dailies web --port 8765`. The API is off until you create its token:
+
+```sh
+token=$(dailies settings --api-token)
+curl -H "Authorization: Bearer $token" http://127.0.0.1:8765/api/settings
+curl -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+  -d '{"name": "issue-order", "value": "due"}' http://127.0.0.1:8765/api/settings
+```
+
+| Request | Result |
+| --- | --- |
+| `GET /api/settings` | Every setting with its value, allowed values and revision. |
+| `GET /api/settings?history=issue-order` | Changes to one setting, newest first. |
+| `POST /api/settings` with `name` and `value` | Changes it. Sending the same value again changes nothing. |
+| `POST /api/settings` with `name`, `"undo": true` and `revision` | Returns to the value before the last change. |
+
+Add `"preview": true` to see the result without saving. Add the `revision` you last read to avoid overwriting a newer change. If somebody changed the setting first, the answer is 409 and includes the current value. An unknown name or value gets 400, and a missing or wrong token gets 401.
+
+The API answers only on this computer and refuses requests from other websites. Keep the token private. `dailies settings --api-off` deletes it and turns the API off.
 
 [![Portal milestones in dark mode](images/web-dark.png)](images/web-dark.png)
 

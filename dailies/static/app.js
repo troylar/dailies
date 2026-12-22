@@ -15,11 +15,7 @@ try {
 }
 appearance.addEventListener("change", () => {
   setTheme(appearance.value);
-  try {
-    localStorage.setItem("dailies.appearance", appearance.value);
-  } catch (_) {
-    // The current tab can still use the selected theme.
-  }
+  saveSetting("appearance");
 });
 const paths = {
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -894,11 +890,83 @@ try {
 }
 if (view !== "team" && planOrders.includes(route.get("sort"))) sortControl.value = route.get("sort");
 sortControl.onchange = () => {
-  try { localStorage.setItem("dailies.issueOrder", sortControl.value); } catch (_) {}
+  saveSetting("issue-order");
   page = 0;
   $("#list").scrollTop = 0;
   load();
 };
+// The server keeps these for every browser. This browser's copy avoids a flash on load,
+// and is all there is for the demo and protected workspaces.
+const sharedSettings = {
+  appearance: {stored:"dailies.appearance", control:appearance, show:setTheme},
+  "issue-order": {stored:"dailies.issueOrder", control:sortControl, show:(value) => { sortControl.value = value; }},
+};
+const settingRevisions = {};
+const savingSettings = new Set();
+function rememberSetting(name) {
+  try { localStorage.setItem(sharedSettings[name].stored, sharedSettings[name].control.value); } catch (_) {
+    // The current tab can still use the selected value.
+  }
+}
+function settingMessage(name, text) {
+  document.querySelector(`[data-setting-message="${name}"]`).textContent = text;
+}
+async function saveSetting(name) {
+  const {control, show} = sharedSettings[name];
+  rememberSetting(name);
+  // One save at a time. A choice made meanwhile, such as with the arrow keys, is saved next.
+  if (!(name in settingRevisions) || savingSettings.has(name)) return;
+  savingSettings.add(name);
+  const value = control.value;
+  let again = false;
+  try {
+    const reply = await fetch("/api/settings", {
+      method:"POST", headers:{"Content-Type":"application/json","X-Dailies":"1"},
+      body:JSON.stringify({name, value, revision:settingRevisions[name]}),
+    });
+    const {setting} = await reply.json();
+    if (!setting) throw new Error();
+    settingRevisions[name] = setting.revision;
+    if (reply.ok) {
+      settingMessage(name, "");
+      again = control.value !== value;
+      return;
+    }
+    show(setting.value);
+    rememberSetting(name);
+    settingMessage(name, `Changed to “${control.selectedOptions[0].text}” somewhere else. Choose again to replace it.`);
+    if (name === "issue-order") load();
+  } catch (_) {
+    settingMessage(name, "Could not save this for other browsers. This browser keeps your choice.");
+  } finally {
+    savingSettings.delete(name);
+    if (again) saveSetting(name);
+  }
+}
+// Return true if the issue order changed, because the list then needs another read.
+function followSettings(incoming, first) {
+  let reorder = false;
+  for (const [name, {value, revision}] of Object.entries(incoming)) {
+    const known = settingRevisions[name];
+    if ((known !== undefined && revision <= known) || savingSettings.has(name)) continue;
+    settingRevisions[name] = revision;
+    const {stored, control, show} = sharedSettings[name];
+    if (!revision) {
+      // Carry over a choice this browser made before settings were shared.
+      let earlier = null;
+      try { earlier = localStorage.getItem(stored); } catch (_) {}
+      if (earlier && earlier !== value && earlier === control.value) saveSetting(name);
+      continue;
+    }
+    const linked = first && name === "issue-order" && planOrders.includes(route.get("sort"));
+    if (control.value === value || linked) continue;
+    show(value);
+    rememberSetting(name);
+    settingMessage(name, "");
+    reorder ||= name === "issue-order";
+  }
+  return reorder;
+}
 function lastUpdate(timestamp, verb = "Updated") {
   const seconds = Math.max(0, data.now - timestamp);
   const age = seconds < 60 ? "Just now" : seconds < 3600 ? Math.floor(seconds / 60) + "m ago"
@@ -3176,6 +3244,7 @@ async function load(force = false) {
       const next = await response.json();
       if (!response.ok) throw new Error(next.error);
       const oldScope = taskViewKey();
+      const reorder = followSettings(next.settings || {}, !data);
       data = next;
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);
@@ -3225,6 +3294,10 @@ async function load(force = false) {
         }
       }
       if (inBrowser && document.activeElement === document.body) $("#search").focus();
+      if (reorder && view !== "team") {
+        page = 0;
+        load();
+      }
     }
     startUpdateChecks();
     firstLook();
