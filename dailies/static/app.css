@@ -561,7 +561,8 @@ h1 {
 }
 .priority-picker i:first-child { left: 6px; }
 .priority-picker i:last-child { right: 6px; }
-#priority-message:not(:empty) { color: var(--tone-warn); margin-top: 8px; font-size: 13px; }
+.setting-message { margin: 0; }
+.setting-message:not(:empty), #priority-message:not(:empty) { color: var(--tone-warn); margin-top: 8px; font-size: 13px; }
 #copy:hover {
   color: var(--green);
 }

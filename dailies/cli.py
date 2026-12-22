@@ -40,6 +40,7 @@ from . import (
     policy_cli,
     roadmap,
     schemes,
+    settings,
     sharing,
     shifts,
     sources,
@@ -59,7 +60,7 @@ from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
+    "Find work": "demo info watch web list rollup search decision thread inbox profile settings views kit kit-review kit-roster attention show users milestones briefing",
     "Plan and update": "project post git-hook sources plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -485,6 +486,7 @@ Start here
     project_registry.arguments(sub, clean)
     status_updates.arguments(sub, clean)
     sources.arguments(sub, clean)
+    settings.arguments(sub, clean)
     git_hook.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
@@ -1467,6 +1469,9 @@ def main(args):
         from . import updates
 
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
+    if action == "settings":
+        user = os.environ.get("DAILIES_USER") or getpass.getuser()
+        return settings.command(path, user, os.environ.get("DAILIES_AGENT") or user, opts, as_json)
     if action == "web":
         if operation := opts.pop("operation"):
             require(sys.platform != "win32", "Background web commands require macOS or Linux.")
