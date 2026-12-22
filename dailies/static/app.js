@@ -955,10 +955,10 @@ function followSettings(incoming, first) {
       // Carry over a choice this browser made before settings were shared.
       let earlier = null;
       try { earlier = localStorage.getItem(stored); } catch (_) {}
-      if (earlier && earlier !== value && earlier === control.value) saveSetting(name);
+      if (earlier && earlier === control.value) saveSetting(name);
       continue;
     }
-    const linked = first && name === "issue-order" && planOrders.includes(route.get("sort"));
+    const linked = first && view !== "team" && name === "issue-order" && planOrders.includes(route.get("sort"));
     if (control.value === value || linked) continue;
     show(value);
     rememberSetting(name);

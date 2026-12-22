@@ -132,6 +132,10 @@ class Settings(UpdateCase):
     def test_api_undo_cannot_run_twice(self):
         self.cli(ORDER, "due")
         self.assertIn("Send the current revision", self.api(body=dict(name=ORDER, undo=True))["error"])
+        self.assertIn(
+            "Send the current revision", self.api(body=dict(name=ORDER, undo=True, revision=None))["error"]
+        )
+        self.assertEqual(self.one()["value"], "due")
         body = dict(name=ORDER, undo=True, revision=1)
         self.assertEqual(self.api(body=body)["setting"]["value"], "recent")
         self.assertEqual(self.api(body=body)["setting"]["value"], "recent")
@@ -256,10 +260,13 @@ class Settings(UpdateCase):
 
     def test_page_refreshes_only_after_a_change(self):
         with patch("dailies.web.time.time", return_value=1797253200):
-            _, tag, _ = web.view(self.path, "", None, False)
-            self.assertEqual(web.view(self.path, "", tag, False)[0], 304)
-            self.cli(ORDER, "due")
-            self.assertEqual(web.view(self.path, "", tag, False)[0], 200)
+            for query, value in (("", "due"), ("view=team", "start")):
+                with self.subTest(query=query):
+                    _, tag, _ = web.view(self.path, query, None, False)
+                    self.assertEqual(web.view(self.path, query, tag, False)[0], 304)
+                    self.cli(ORDER, value)
+                    status, _, data = web.view(self.path, query, tag, False)
+                    self.assertEqual((status, data["settings"][ORDER]["value"]), (200, value))
 
     def test_damaged_file_is_kept(self):
         self.cli(ORDER, "due")
@@ -284,7 +291,10 @@ class Settings(UpdateCase):
                 self.command("settings")
             self.call("GET", X_Dailies="1")
             self.assertEqual(self.status, 404)
-        self.assertNotIn("settings", web.view(self.path, "", None, True)[2])
+        for query in ("", "view=team"):
+            self.assertNotIn("settings", web.view(self.path, query, None, True)[2])
+        status, _, data = web.view(self.root / "missing.db", "view=team", None, False)
+        self.assertEqual((status, "settings" in data), (200, False))
 
     def test_people_have_their_own(self):
         self.cli(ORDER, "due")

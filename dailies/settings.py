@@ -219,7 +219,7 @@ def request(root: Path, payload, *, route: str, actor: str) -> dict:
         "Send a name with a value or undo, and optionally revision and preview.",
     )
     require(
-        not payload.get("undo") or "revision" in payload,
+        not payload.get("undo") or type(payload.get("revision")) is int,
         "Send the current revision with undo, so a retry cannot undo twice.",
     )
     return change(root, payload.pop("name", None), route=route, actor=actor, **payload)

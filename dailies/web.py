@@ -239,6 +239,16 @@ def issue_page(
     }
 
 
+def team_settings(path, sample):
+    """Read shared settings for the Team view, which works without a local workspace."""
+    if sample:
+        return None
+    try:
+        return settings.current(settings.location(path, local_user()))
+    except (Error, sqlite3.Error):
+        return None  # The page keeps its own choice. Run dailies settings to see the problem.
+
+
 def view(
     path,
     query,
@@ -261,16 +271,16 @@ def view(
         revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
         signed = bool(shared and shared.trust_path)
         encrypted = bool(shared and shared.recipient)
-        revision = (query, revisions, warnings, signed, encrypted, int(now // 30))
+        chosen = team_settings(path, sample)
+        revision = (query, revisions, warnings, signed, encrypted, int(now // 30), chosen)
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
-        return (
-            200,
-            tag,
-            dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample),
-        )
+        data = dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample)
+        if chosen:
+            data["settings"] = chosen
+        return 200, tag, data
     if mode == "attachment-budget":
         require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
         store = Store(path, read_only=True)
