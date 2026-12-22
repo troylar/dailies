@@ -285,6 +285,15 @@ class Projects(unittest.TestCase):
         self.command("defaults", "Typo", "--clear")
         self.assertEqual([row["project"] for row in self.data("project", "list")], ["Portal"])
 
+    def test_defaults_from_an_older_database_name_a_project(self):
+        self.command("defaults", "Portal", "Review")
+        downgrade(self.path)
+        self.assertEqual(
+            self.data("project", "list"), [dict(id=None, project="Portal", issues=0, repos=[])]
+        )
+        self.command("project", "repo", "Portal", "--add", "--remote", f"https://{PORTAL}")
+        self.assertIsNotNone(self.data("project", "show", "Portal")["id"])
+
     def test_backup_restore_and_rebuild(self):
         self.seed()
         self.command("project", "repo", "Portal", "--add", "--remote", f"https://{PORTAL}")

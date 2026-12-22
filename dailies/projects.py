@@ -63,6 +63,12 @@ def listing(db: sqlite3.Connection) -> list[dict]:
         name: dict(id=None, project=name, issues=count, repos=[])
         for name, count in db.execute("SELECT project,count(*) FROM summaries GROUP BY project")
     }
+    # A project can have default stages, a milestone plan or a team policy before its first issue.
+    for (name,) in db.execute(
+        """SELECT project FROM stage_defaults UNION SELECT project FROM milestone_plans
+           UNION SELECT project FROM policy_rollouts"""
+    ):
+        projects.setdefault(name, dict(id=None, project=name, issues=0, repos=[]))
     if available(db):
         names = {}
         for uid, name in db.execute("SELECT id,name FROM project_registry"):
