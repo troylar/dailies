@@ -304,6 +304,12 @@ Open an issue or feature and choose a priority next to its details. For recent, 
 
 Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
 
+You can also [set it without the browser](#change-settings-without-the-browser), for example to have an assistant pin what you need to look at:
+
+```sh
+dailies settings sidebar-priority pinned --issue APP-7
+```
+
 If you ask an assistant to update several workstreams, ask it to record only changes it can verify. When you want a receipt for a review that found no changes, tell it to use:
 
 ```sh
@@ -401,7 +407,7 @@ Open **Help and appearance** in the header and choose **System**, **Light** or *
 
 ## Change settings without the browser
 
-The appearance and the order of the issue list can also be set from a terminal, a script or an assistant. An open page follows within a few seconds and keeps your place.
+The appearance, the order of the issue list and an issue's [sidebar priority](#sidebar-priority) can also be set from a terminal, a script or an assistant. An open page follows within a few seconds and keeps your place.
 
 ```sh
 dailies settings
@@ -409,11 +415,15 @@ dailies settings issue-order due
 dailies settings appearance dark --preview
 dailies settings issue-order --undo
 dailies settings issue-order --history
+dailies settings sidebar-priority pinned --issue APP-7
+dailies settings sidebar-priority
 ```
 
 `dailies settings` lists each setting with its current and allowed values. `--undo` returns to the value before the last change, so running it twice brings the change back. The history shows who changed a setting, when, and whether it came from the screen, the command line or the API. The last 500 changes to each setting are kept. Add `--json` for output a script can read.
 
-Settings are yours alone. They stay on this computer, next to your sidebar priorities, and are not part of a [backup](recovery.md) or team sync.
+`sidebar-priority` has a value for each issue, so name one with `--issue` to change it. Without `--issue`, Dailies lists every issue that is pinned or deprioritized.
+
+Settings are yours alone. They stay on this computer and are not part of a [backup](recovery.md) or team sync.
 
 ### Use the local API
 
@@ -429,9 +439,10 @@ curl -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
 | Request | Result |
 | --- | --- |
 | `GET /api/settings` | Every setting with its value, allowed values and revision. |
-| `GET /api/settings?history=issue-order` | Changes to one setting, newest first. |
+| `GET /api/settings?history=issue-order` | Changes to one setting, newest first. For `sidebar-priority`, add `&issue=APP-7` for one issue. |
 | `POST /api/settings` with `name` and `value` | Changes it. Sending the same value again changes nothing. |
 | `POST /api/settings` with `name`, `"undo": true` and `revision` | Returns to the value before the last change. |
+| Either change with `"name": "sidebar-priority"` and `issue` | Applies to that issue. |
 
 Add `"preview": true` to see the result without saving. Add the `revision` you last read to avoid overwriting a newer change. If somebody changed the setting first, the answer is 409 and includes the current value. An unknown name or value gets 400, and a missing or wrong token gets 401.
 

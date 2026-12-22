@@ -1,0 +1,8 @@
+title = "Pin an issue from the terminal or a script"
+
+[[change]]
+label = "Sidebar priority from anywhere"
+issue = 622
+text = "Pin or lower an issue in your sidebar from the command line or the local API, with undo and a history of who changed it. Priorities you already chose are kept."
+command = "dailies settings"
+link = ["Sidebar priority", "web.md#sidebar-priority"]
