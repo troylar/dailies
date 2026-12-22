@@ -227,9 +227,8 @@ def change(
             own = [row for row in entries if row["name"] == name]
             if len(own) >= MAX_HISTORY:
                 # Keep the latest choice for every other issue, however old it is.
-                spare = (
-                    r for r in own if r.get("issue") == issue or latest(own, name, r["issue"]) is not r
-                )
+                newest = {row.get("issue"): row for row in own}
+                spare = (row for row in own if row.get("issue") == issue or newest[row["issue"]] is not row)
                 if oldest := next(spare, None):
                     entries.remove(oldest)
             body = dict(version=1, history=[*entries, entry])
