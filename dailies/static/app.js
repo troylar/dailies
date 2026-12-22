@@ -3339,10 +3339,17 @@ document.addEventListener("change", async (event) => {
   savingPriority = true;
   picker.setAttribute("aria-busy", "true");
   try {
-    const reply = await fetch("/api/priority", {
+    const reply = await fetch("/api/settings", {
       method:"POST", headers:{"Content-Type":"application/json","X-Dailies":"1"},
-      body:JSON.stringify({key:issue.key, priority}),
+      body:JSON.stringify({name:"sidebar-priority", issue:issue.key, value:priority, revision:issue.priorityRevision}),
     });
+    if (reply.status === 409) {
+      const {setting} = await reply.json();
+      await load(true);
+      const message = selected === issue.key && $("#priority-message");
+      if (message) message.textContent = `Changed to “${sidebarPriorities[setting.value]}” somewhere else. Choose again to replace it.`;
+      return;
+    }
     if (!reply.ok) throw new Error();
     if (priority === "pinned" && selected === issue.key) page = 0;
     await load(true);

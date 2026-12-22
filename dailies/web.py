@@ -29,7 +29,6 @@ from . import (
     live_tools,
     photos,
     preflight,
-    priorities,
     reports,
     repository_evidence,
     roadmap,
@@ -149,7 +148,7 @@ def portfolio(store, params, now, viewer, root, priorities_by_issue, *, sample=F
     if priorities_by_issue and sort not in roadmap.SORTS:
         rank = """CASE WHEN feature IN (SELECT value FROM json_each(?)) THEN 0
                       WHEN feature IN (SELECT value FROM json_each(?)) THEN 2 ELSE 1 END, """
-        for state in priorities.STATES:
+        for state in settings.SETTINGS[settings.PRIORITY].values[1:]:
             values.append(json.dumps([key for key, value in priorities_by_issue.items() if value == state]))
     query = f"SELECT feature,revision,body FROM summaries{where} ORDER BY {rank}{ordering[sort]} LIMIT ? OFFSET ?"
     records = store.db.execute(query, [*values, PAGE_SIZE, page * PAGE_SIZE])
@@ -244,7 +243,7 @@ def team_settings(path, sample):
     if sample:
         return None
     try:
-        return settings.current(settings.location(path, local_user()))
+        return settings.current(settings.read(settings.location(path, local_user())))
     except (Error, sqlite3.Error):
         return None  # The page keeps its own choice. Run dailies settings to see the problem.
 
@@ -443,19 +442,19 @@ def view(
             )
         viewer = "Riley" if sample else local_user()
         root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
-        chosen = None
-        if not sample and not vault.selected(path):
+        chosen, chosen_priorities = None, None
+        if root is not None:
+            personal = seen.folder(path, source, viewer, area="settings")
             try:
-                chosen = settings.current(seen.folder(path, source, viewer, area="settings"))
+                chosen = settings.current(settings.read(personal))
+                if mode == "work":
+                    chosen_priorities = settings.by_issue(settings.load(personal, settings.PRIORITY))
             except Error:
                 pass  # The page keeps its own choice. Run dailies settings to see the problem.
-        priority_enabled = mode == "work" and root is not None
-        saved_priorities = {}
-        if priority_enabled:
-            try:
-                saved_priorities = priorities.read(seen.folder(path, source, viewer, area="priorities"))
-            except (OSError, ValueError, RecursionError):
-                priority_enabled = False
+        priority_enabled = chosen_priorities is not None
+        saved_priorities = {
+            key: row["value"] for key, row in (chosen_priorities or {}).items() if row["value"] != "normal"
+        }
         live_revision = (
             live_tools.revision(store.db) if not sample and mode in ("work", "activity") else None
         )
@@ -473,10 +472,9 @@ def view(
             query,
             viewer,
             seen.version(root) if root else None,
-            priority_enabled,
             continuity.visible(sample),
             continuity.handoff_enabled(),
-            saved_priorities,
+            chosen_priorities,
             chosen,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
@@ -601,6 +599,9 @@ def view(
                 )
                 detail["revision"] = len(feature.events)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
+                detail["priorityRevision"] = (
+                    (chosen_priorities or {}).get(feature.key, {}).get("revision", 0)
+                )
                 detail["catchup"] = (
                     None if vault.selected(path) else seen.details(store.db, root, feature, now)
                 )
@@ -780,11 +781,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(401)
                 return
             if not writing:
-                names = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("history")
+                asked = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                name, issue = (asked.get(field, [None])[0] for field in ("history", "issue"))
                 body = (
-                    dict(name=names[0], history=settings.history(root, names[0]))
-                    if names
-                    else dict(settings=settings.everything(root))
+                    dict(settings=settings.everything(root))
+                    if name is None
+                    else dict(name=name, history=settings.history(root, name, issue))
                 )
                 self.reply(200, dict(schema=settings.SCHEMA, **body))
                 return
@@ -792,7 +794,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             require(0 < length <= 4096, "Invalid edit size.")
             payload = json.loads(self.rfile.read(length))
-            result = settings.request(root, payload, route="Screen" if page else "API", actor=user)
+            result = settings.request(
+                self.server.database, root, payload, route="Screen" if page else "API", actor=user
+            )
         except settings.Conflict as exc:
             self.reply(409, dict(error=str(exc), setting=exc.current))
         except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:
@@ -808,9 +812,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         host = f"127.0.0.1:{self.server.server_port}"
         personal = (
-            self.path in ("/api/seen", "/api/priority")
-            and not self.server.sample
-            and not vault.selected(self.server.database)
+            self.path == "/api/seen" and not self.server.sample and not vault.selected(self.server.database)
         )
         comparison = self.path == "/api/milestones/compare" and not self.server.sample
         if (
@@ -879,8 +881,6 @@ class Handler(BaseHTTPRequestHandler):
                     apply(store.db, local_user(), store.clock(), payload)
             elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
-            elif self.path == "/api/priority":
-                priorities.save(self.server.database, local_user(), payload)
             else:
                 edit_task(self.server.database, payload)
         except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:

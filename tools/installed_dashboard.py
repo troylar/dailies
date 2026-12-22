@@ -433,7 +433,7 @@ def exercise(root, browser):
         page.locator('[data-action="start"][data-task="1"]').click()
         expect(page.locator("#task-editor [type=submit]")).to_have_text("Copy command")
         page.locator("#cancel-edit").click()
-        with page.expect_response("**/api/priority") as saved:
+        with page.expect_response("**/api/settings") as saved:
             page.locator("#issue-priority").select_option("pinned")
         assert saved.value.ok
         phone = open_page(browser, url, 375, checks)
