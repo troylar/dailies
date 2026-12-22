@@ -270,6 +270,15 @@ class Projects(unittest.TestCase):
         self.command("defaults", "Portal", "--clear")
         self.assertEqual(self.data("project", "show", "Portal")["id"], stored)
 
+    def test_first_link_on_an_older_database(self):
+        self.seed()
+        downgrade(self.path)
+        self.command("project", "repo", "Portal", "--add", "--remote", f"https://{PORTAL}")
+        personal, portal = self.data("project", "list")
+        self.assertIsNone(personal["id"])
+        self.assertIsNotNone(portal["id"])
+        self.assertEqual([repo["remote"] for repo in portal["repos"]], [PORTAL])
+
     def test_defaults_name_a_project(self):
         self.command("defaults", "Portal", "Review")
         self.assertEqual(self.data("project", "show", "Portal")["issues"], 0)
