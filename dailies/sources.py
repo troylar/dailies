@@ -6,7 +6,6 @@ Dailies never contacts either service. An assistant or script reads them and sen
 import json
 import re
 import sqlite3
-from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from . import projects
@@ -19,17 +18,27 @@ MAX_ITEMS = 500
 SHORTHAND = re.compile(r"([\w.-]+/[\w.-]+)#([1-9][0-9]*)")
 GITHUB_PATH = re.compile(r"/([\w.-]+/[\w.-]+)/(?:issues|pull)/([1-9][0-9]*)/?")
 JIRA_PATH = re.compile(r"/(?:[\w.-]+/)*browse/([A-Za-z][A-Za-z0-9_]*-[1-9][0-9]*)/?")
-# Narrow by text first. Only decode events that can mention an item.
-MENTIONS = (
-    "(instr(event,'/browse/') OR instr(event,'/pull/') OR instr(event,'/issues/') OR instr(event,'#'))"
+LINKS = (
+    "(json_extract(event,'$.refs[0]') IS NOT NULL OR json_extract(event,'$.attachment.url') IS NOT NULL"
+    " OR json_extract(event,'$.kind')='pr')"
 )
+STATUS = "json_extract(event,'$.source_item') IS NOT NULL"
+CHANGED = "json_extract(event,'$.payload.happened_at')"
 TABLE = """CREATE TABLE IF NOT EXISTS source_checks(
     project TEXT NOT NULL,source TEXT NOT NULL,checked REAL,failed REAL,reason TEXT,
     PRIMARY KEY(project,source))"""
+# Work then grows with the number of links, not with the length of each item's history.
+INDEXES = (
+    f"CREATE INDEX IF NOT EXISTS source_links ON events(feature) WHERE {LINKS}",
+    f"""CREATE INDEX IF NOT EXISTS source_statuses
+        ON events(feature,json_extract(event,'$.source_item'),{CHANGED}) WHERE {STATUS}""",
+)
 
 
 def ensure_table(db: sqlite3.Connection) -> None:
     db.execute(TABLE)
+    for index in INDEXES:
+        db.execute(index)
 
 
 def available(db: sqlite3.Connection) -> bool:
@@ -53,43 +62,43 @@ def item(link: str) -> tuple[str, str, str] | None:
     return None
 
 
-def mentioned(event: dict) -> list[str]:
-    links = [*event.get("refs", []), event.get("attachment", {}).get("url", "")]
-    return [*links, event["ref"]] if event["kind"] == "pr" else links
-
-
-def linked(events: Iterable[dict]) -> list[dict]:
-    """List an issue's Jira and GitHub items with their latest reported status, in link order."""
+def linked(db: sqlite3.Connection, scope: str, value: str) -> list[dict]:
+    """List each issue's Jira and GitHub items in link order, for one issue or one project."""
     found = {}
-    for event in events:
-        for link in mentioned(event):
-            if known := item(link):
+    for key, at, refs, url, ref in db.execute(
+        f"""SELECT e.feature,json_extract(event,'$.at'),json_extract(event,'$.refs'),
+                   json_extract(event,'$.attachment.url'),
+                   CASE json_extract(event,'$.kind') WHEN 'pr' THEN json_extract(event,'$.ref') END
+            FROM summaries s CROSS JOIN events e ON e.feature=s.feature
+            WHERE s.{scope}=? AND {LINKS} ORDER BY e.feature,e.seq""",
+        (value,),
+    ):
+        for link in [*json.loads(refs or "[]"), url, ref]:
+            if link and (known := item(link)):
                 source, identity, name = known
                 found.setdefault(
-                    identity,
+                    (key, identity),
                     dict(
+                        issue=key,
+                        identity=identity,
                         source=source,
                         name=name,
                         link=web_url(link),
-                        status=None,
-                        changed_by=None,
-                        changed_at=None,
-                        observed_at=None,
-                        linked_at=event["at"],
+                        linked_at=at,
                     ),
                 )
-        update = event.get("payload") if event["kind"] == "record" and event.get("topic") == TOPIC else None
-        if update and update["kind"] == "status":
-            row = found[item(update["data"]["link"])[1]]
-            # Reports can arrive late. The newest change wins, and a tie goes to the later report.
-            if row["changed_at"] is None or update["happened_at"] >= row["changed_at"]:
-                row.update(
-                    status=update["data"]["status"],
-                    changed_by=update["actor"],
-                    changed_at=update["happened_at"],
-                    observed_at=update["observed_at"],
-                )
     return list(found.values())
+
+
+def latest(db: sqlite3.Connection, key: str, identity: str) -> dict | None:
+    """Return the newest reported change. Reports can arrive late, and a tie goes to the later one."""
+    row = db.execute(
+        f"""SELECT json_extract(event,'$.payload') FROM events
+            WHERE feature=? AND json_extract(event,'$.source_item')=? AND {STATUS}
+            ORDER BY {CHANGED} DESC,seq DESC LIMIT 1""",
+        (key, identity),
+    ).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def record_check(db: sqlite3.Connection, update: dict, project: str, happened: float) -> bool:
@@ -111,12 +120,13 @@ def record_check(db: sqlite3.Connection, update: dict, project: str, happened: f
     return bool(changed)
 
 
-def revision(db: sqlite3.Connection) -> tuple | None:
-    return (
-        db.execute("SELECT count(*),max(checked),max(failed) FROM source_checks").fetchone()
-        if available(db)
-        else None
-    )
+def revision(db: sqlite3.Connection) -> list[tuple] | None:
+    """Change whenever any check does. There are at most two short rows per project."""
+    if not available(db):
+        return None
+    return db.execute(
+        "SELECT project,source,checked,failed FROM source_checks ORDER BY project,source"
+    ).fetchall()
 
 
 def checks(db: sqlite3.Connection, project: str, now: float) -> dict[str, dict]:
@@ -155,47 +165,50 @@ def state(checked: float | None, failing: bool, now: float) -> str:
     )
 
 
-def decorate(rows: list[dict], found: dict[str, dict], now: float) -> list[dict]:
-    """Add when each status was last checked. A failed or old check never makes a status look current."""
+def covered(linked_at: float, checked: float | None) -> bool:
+    """Tell whether a check began after the link. A time in whole seconds covers that whole second."""
+    return checked is not None and checked >= (linked_at if checked % 1 else int(linked_at))
+
+
+def report(db: sqlite3.Connection, row: dict, check: dict, now: float) -> dict:
+    """Add the last status and its age. A failed or old check never makes a status look current."""
     from .status_updates import seconds
 
-    for row in rows:
-        check = found.get(row["source"], {})
-        if (check.get("checked_at") or 0) < row.pop("linked_at"):
-            check = dict(check, checked_at=None)  # Linked after that check, so it was not covered.
-        observed = row.pop("observed_at")
-        times = [check.get("checked_at"), seconds(observed) if observed else None]
-        checked = max((time for time in times if time is not None), default=None)
-        failing = bool(check.get("failed_at")) and check["failed_at"] > (checked or 0)
-        row.update(
-            checked_at=checked,
-            failed_at=check["failed_at"] if failing else None,
-            reason=check["reason"] if failing else None,
-            state=state(checked, failing, now),
-        )
-        if row["changed_at"]:
-            row["changed_at"] = seconds(row["changed_at"])
-    return rows
+    update = latest(db, row["issue"], row["identity"])
+    times = [check["checked_at"]] if check and covered(row["linked_at"], check["checked_at"]) else []
+    if update:
+        times.append(seconds(update["observed_at"]))
+    checked = max(times, default=None)
+    failing = bool(check) and check["failed_at"] is not None and check["failed_at"] > (checked or 0)
+    return dict(
+        issue=row["issue"],
+        source=row["source"],
+        name=row["name"],
+        link=row["link"],
+        status=update and update["data"]["status"],
+        changed_by=update and update["actor"],
+        changed_at=update and seconds(update["happened_at"]),
+        checked_at=checked,
+        failed_at=check["failed_at"] if failing else None,
+        reason=check["reason"] if failing else None,
+        state=state(checked, failing, now),
+    )
 
 
 def issue(db: sqlite3.Connection, feature, now: float) -> list[dict]:
     """Return an issue's items once anything was reported about them."""
-    rows = linked(feature.events)
-    found = checks(db, feature.project, now) if rows else {}
-    return [row for row in decorate(rows, found, now) if row["status"] or row["source"] in found]
+    if not available(db):
+        return []
+    rows = linked(db, "feature", feature.key)
+    found = checks(db, feature.project, now)
+    reports = [report(db, row, found.get(row["source"], {}), now) for row in rows]
+    return [row for row in reports if row["status"] or row["source"] in found]
 
 
 def overview(db: sqlite3.Connection, project: str, now: float, offset: int, limit: int) -> dict:
     """List what to check for a project: every linked item, its last status and the last check."""
-    events = {}
-    for key, raw in db.execute(
-        f"""SELECT e.feature,e.event FROM events e JOIN summaries s ON s.feature=e.feature
-            WHERE s.project=? AND {MENTIONS} ORDER BY e.seq""",
-        (project,),
-    ):
-        events.setdefault(key, []).append(json.loads(raw))
     found = checks(db, project, now)
-    rows = [dict(issue=key, **row) for key in sorted(events) for row in linked(events[key])]
+    rows = linked(db, "project", project)
     names = {row["source"] for row in rows} | found.keys()
     registered = (
         db.execute("SELECT id FROM project_registry WHERE name=?", (project,)).fetchone()
@@ -208,7 +221,7 @@ def overview(db: sqlite3.Connection, project: str, now: float, offset: int, limi
         project=project,
         project_id=registered and registered[0],
         sources=[found.get(name) or dict(empty, source=name) for name in sorted(names)],
-        items=decorate(rows[offset : offset + limit], found, now),
+        items=[report(db, row, found.get(row["source"], {}), now) for row in rows[offset : offset + limit]],
         items_total=len(rows),
     )
 

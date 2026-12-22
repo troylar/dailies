@@ -169,6 +169,61 @@ class Sources(UpdateCase):
             with self.assertRaisesRegex(Error, message):
                 self.command("sources", *args)
 
+    def test_every_check_refreshes_the_web_view(self):
+        self.command(
+            "project", "repo", "Billing", "--add", "--remote", "https://github.com/example/billing"
+        )
+        self.command("link", "BILL-1", "https://example.atlassian.net/browse/BILL-1")
+        billing = "github.com/example/billing"
+        self.post(
+            [
+                check(1),
+                check(0, "Denied"),
+                check(30, repository=billing),
+                check(20, "x", repository=billing),
+            ]
+        )
+        with patch("dailies.web.time.time", return_value=time.time()):
+            tag = web.view(self.path, "view=work&key=BILL-1", None, False)[1]
+            self.assertEqual(web.view(self.path, "view=work&key=BILL-1", tag, False)[0], 304)
+            # Neither the newest check nor the newest failure of all projects moves.
+            self.post(check(10, repository=billing))
+            self.assertEqual(web.view(self.path, "view=work&key=BILL-1", tag, False)[0], 200)
+
+    def test_check_in_the_same_second_as_the_link(self):
+        for linked_at, checked, expected in (
+            (100.25, 100.75, True),
+            (100.75, 100.25, False),
+            (100.75, 100.0, True),
+            (101.0, 100.0, False),
+            (100.0, None, False),
+        ):
+            self.assertEqual(sources.covered(linked_at, checked), expected)
+        document = check(happened_at="2026-01-05T09:00:00.750000Z")
+        self.assertEqual(
+            status_updates.validate(document, time.time())["happened_at"], document["happened_at"]
+        )
+
+    def test_long_history_is_not_replayed(self):
+        self.post([status(f"Step {n}", 60 - n % 50, id=str(n)) for n in range(60)])
+        store = Store(self.path)
+        with closing(store.db):
+            for query, index in (
+                (lambda: sources.linked(store.db, "project", "Portal"), "source_links"),
+                (lambda: sources.latest(store.db, "WEB-5", sources.item(JIRA)[1]), "source_statuses"),
+            ):
+                statements = []
+                store.db.set_trace_callback(statements.append)
+                query()
+                store.db.set_trace_callback(None)
+                plan = " ".join(row[3] for row in store.db.execute("EXPLAIN QUERY PLAN " + statements[-1]))
+                self.assertIn(index, plan)
+            steps = []
+            store.db.set_progress_handler(lambda: steps.append(1), 100)
+            sources.latest(store.db, "WEB-5", sources.item(JIRA)[1])
+            store.db.set_progress_handler(None, 0)
+            self.assertLess(len(steps), 5)
+
     def test_store_without_project_records(self):
         store = Store(self.path)
         with closing(store.db), patch("dailies.projects.available", return_value=False):

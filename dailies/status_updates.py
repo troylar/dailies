@@ -55,7 +55,7 @@ def ensure_table(db: sqlite3.Connection) -> None:
     db.execute(INDEX)
 
 
-def timestamp(value, field: str, now: float) -> str:
+def timestamp(value, field: str, now: float, precision: str = "seconds") -> str:
     """Return UTC text. A naive time or one in the future is never accepted."""
     try:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -65,7 +65,7 @@ def timestamp(value, field: str, now: float) -> str:
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
         raise Error(f"Expected an ISO 8601 {field} with a timezone.") from exc
     require(seconds <= now + CLOCK_SKEW, f"{field} is in the future. Check the system time.")
-    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+    return moment.isoformat(timespec=precision).replace("+00:00", "Z")
 
 
 def utc(seconds: float) -> str:
@@ -153,7 +153,9 @@ def validate(document, now: float) -> dict:
         "Name the issue one way: key, ID or linked item.",
     )
     validate_data(document["kind"], document["data"])
-    update = dict(document, happened_at=timestamp(document["happened_at"], "happened_at", now))
+    # A check is compared with the exact time an item was linked.
+    precision = "auto" if document["kind"] == "source_check" else "seconds"
+    update = dict(document, happened_at=timestamp(document["happened_at"], "happened_at", now, precision))
     update["observed_at"] = (
         timestamp(document["observed_at"], "observed_at", now) if "observed_at" in document else utc(now)
     )
@@ -335,15 +337,17 @@ def append(store, key: str, update: dict, user: str) -> tuple[int, str]:
     else:
         if update["kind"] == "status":
             # Checked under the writer lock, so a status never belongs to an issue without the link.
-            wanted = sources.item(update["data"]["link"])
-            known = {sources.item(link) for event in feature.events for link in sources.mentioned(event)}
+            sources.ensure_table(store.db)
+            _, wanted, name = sources.item(update["data"]["link"])
             require(
-                wanted[1] in {row[1] for row in known if row},
-                f"{key} is not linked to {wanted[2]}. Use dailies link {key} URL.",
+                wanted in {row["identity"] for row in sources.linked(store.db, "feature", key)},
+                f"{key} is not linked to {name}. Use dailies link {key} URL.",
             )
         payload = {k: v for k, v in update.items() if k not in ISSUE_FIELDS}
         changes = feature.change("record", at, update["actor"], user, topic=TOPIC, payload=payload)
         changes[0]["detail"] = summary(update)
+        if update["kind"] == "status":
+            changes[0]["source_item"] = wanted
         if update["kind"] == "commit_replaced":
             changes[0]["check_in"] = True
     return store.append(feature, changes), feature.project
