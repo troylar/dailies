@@ -127,6 +127,7 @@ class BoardCase(unittest.TestCase):
         status, _, page = self.page(query)
         self.assertEqual(status, 200)
         self.assertFalse(page.pop("demo"))
+        page.pop("settings")  # Only a browser needs these.
         self.assertEqual(page, shown)
         return shown
 
@@ -535,6 +536,16 @@ class Requests(BoardCase):
         status, _, changed = self.page(etag=tag, board=cache, daily=daily)
         self.assertEqual((status, changed["done"]["counts"]["tasks"]), (200, 1))
         self.assertEqual(changed, self.page()[2])
+
+    def test_page_follows_the_shared_appearance(self):
+        self.issue("A-1", "Task")
+        _, tag, before = self.page()
+        self.assertEqual(before["settings"]["appearance"], dict(value="system", revision=0))
+        self.run_cli(self.now, "settings", "appearance", "dark")
+        status, _, after = self.page(etag=tag)
+        self.assertEqual((status, after["settings"]["appearance"]["value"]), (200, "dark"))
+        with patch("time.time", return_value=self.now):
+            self.assertNotIn("settings", web.view(self.path, "view=now", None, True)[2])
 
     def test_refresh_rereads_only_issues_that_changed(self):
         for key in ("A-1", "A-2"):

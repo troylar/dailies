@@ -21,9 +21,13 @@ function remember(name, value) {
     // The page still works. It just starts from the defaults next time.
   }
 }
+function setTheme(value) {
+  if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
+  else delete document.documentElement.dataset.theme;
+}
+// This browser's copy avoids a flash on load. The shared setting arrives with the first report.
 try {
-  const theme = localStorage.getItem("dailies.appearance");
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  setTheme(localStorage.getItem("dailies.appearance"));
 } catch (_) {
   // Without storage the page follows the system.
 }
@@ -197,6 +201,14 @@ function draw() {
   put("next", nextSection(report.next));
   put("gaps", gapSection(report.gaps));
 }
+function followAppearance(setting) {
+  // Revision 0 means that nobody has shared a choice yet, so this browser keeps its own.
+  if (!setting?.revision) return;
+  setTheme(setting.value);
+  try { localStorage.setItem("dailies.appearance", setting.value); } catch (_) {
+    // The page still follows the shared choice while it is open.
+  }
+}
 async function load() {
   const mine = ++request;
   const project = route.get("project") || "";
@@ -219,6 +231,7 @@ async function load() {
       if (!response.ok) throw new Error(next.error);
       tag = response.headers.get("ETag");
       report = next;
+      followAppearance(next.settings?.appearance);
       draw();
     }
     $("#connection").textContent = "";

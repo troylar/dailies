@@ -562,10 +562,12 @@ def revision(db: sqlite3.Connection, now: float) -> list:
     ]
 
 
-def page(store, params: dict, viewer: str, now: float, etag: str | None, daily, cache) -> tuple:
+def page(
+    store, params: dict, viewer: str, now: float, etag: str | None, daily, cache, chosen=None
+) -> tuple:
     """Answer one request from the Now page, or 304 when nothing changed."""
     since, project = params.get("since", "overnight"), params.get("project", "")
-    state = [revision(store.db, now), since, project, viewer]
+    state = [revision(store.db, now), since, project, viewer, chosen]
     tag = '"' + sha256(json.dumps(state).encode()).hexdigest() + '"'
     if tag == etag:
         return 304, tag, None

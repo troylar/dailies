@@ -35,6 +35,7 @@ from . import (
     repository_evidence,
     roadmap,
     seen,
+    settings,
     sharing,
     shifts,
     sources,
@@ -243,6 +244,16 @@ def issue_page(
     }
 
 
+def page_settings(path, sample):
+    """Read shared settings for a page that shows no single issue. Team also works without a workspace."""
+    if sample:
+        return None
+    try:
+        return settings.current(settings.location(path, local_user()))
+    except (Error, sqlite3.Error):
+        return None  # The page keeps its own choice. Run dailies settings to see the problem.
+
+
 def view(
     path,
     query,
@@ -266,16 +277,16 @@ def view(
         revisions = sorted((doc["source"], doc["revision"], doc["published"]) for doc in snapshots)
         signed = bool(shared and shared.trust_path)
         encrypted = bool(shared and shared.recipient)
-        revision = (query, revisions, warnings, signed, encrypted, int(now // 30))
+        chosen = page_settings(path, sample)
+        revision = (query, revisions, warnings, signed, encrypted, int(now // 30), chosen)
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
             return 304, tag, None
         board = team_view.dashboard(snapshots, warnings, now, params)
-        return (
-            200,
-            tag,
-            dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample),
-        )
+        data = dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample)
+        if chosen:
+            data["settings"] = chosen
+        return 200, tag, data
     if mode == "now":
         if not vault.selected(path) and not path.is_file():
             return 200, "", dict(projects=[], demo=sample)
@@ -283,8 +294,13 @@ def view(
         with closing(store.db):
             store.db.execute("BEGIN")
             viewer = "Riley" if sample else local_user()
-            status, tag, report = live_board.page(store, params, viewer, now, etag, daily, board)
-            return status, tag, report and dict(report, demo=sample)
+            chosen = page_settings(path, sample)
+            status, tag, report = live_board.page(store, params, viewer, now, etag, daily, board, chosen)
+            if report is not None:
+                report["demo"] = sample
+                if chosen:
+                    report["settings"] = chosen
+            return status, tag, report
     if mode == "attachment-budget":
         require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
         store = Store(path, read_only=True)
@@ -447,6 +463,12 @@ def view(
             )
         viewer = "Riley" if sample else local_user()
         root = None if sample or vault.selected(path) else seen.folder(path, source, viewer)
+        chosen = None
+        if not sample and not vault.selected(path):
+            try:
+                chosen = settings.current(seen.folder(path, source, viewer, area="settings"))
+            except Error:
+                pass  # The page keeps its own choice. Run dailies settings to see the problem.
         priority_enabled = mode == "work" and root is not None
         saved_priorities = {}
         if priority_enabled:
@@ -475,6 +497,7 @@ def view(
             continuity.visible(sample),
             continuity.handoff_enabled(),
             saved_priorities,
+            chosen,
         )
         tag = '"' + sha256(repr(revision).encode()).hexdigest() + '"'
         if tag == etag:
@@ -497,6 +520,8 @@ def view(
         if pauses:
             data["publicationPauses"] = pauses
         data["priorityEnabled"] = priority_enabled
+        if chosen:
+            data["settings"] = chosen
         selected = data.pop("selected")
         data["demo"] = sample
         data["now"] = now
@@ -744,7 +769,63 @@ def compare_plan(path: Path, payload: dict) -> dict:
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
 
+    def reply(self, status, body):
+        content = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def settings_api(self):
+        """Read or change settings from this page or from a local script with the private token."""
+        if self.server.sample or vault.selected(self.server.database):
+            self.send_error(404)
+            return
+        host = f"127.0.0.1:{self.server.server_port}"
+        own = "http://" + host
+        writing = self.command == "POST"
+        origin = self.headers.get("Origin")
+        # A browser always names the page that sends a change. Reads from this page carry no origin.
+        page = self.headers.get("X-Dailies") == "1" and (origin == own or (not writing and origin is None))
+        if self.headers.get("Host") != host or origin not in (None, own):
+            self.send_error(403)
+            return
+        try:
+            user = local_user()
+            root = settings.location(self.server.database, user)
+            if not page and not settings.authorized(root, self.headers.get("Authorization")):
+                self.send_error(401)
+                return
+            if not writing:
+                names = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("history")
+                body = (
+                    dict(name=names[0], history=settings.history(root, names[0]))
+                    if names
+                    else dict(settings=settings.everything(root))
+                )
+                self.reply(200, dict(schema=settings.SCHEMA, **body))
+                return
+            require(self.headers.get_content_type() == "application/json", "Send JSON.")
+            length = int(self.headers.get("Content-Length", "0"))
+            require(0 < length <= 4096, "Invalid edit size.")
+            payload = json.loads(self.rfile.read(length))
+            result = settings.request(root, payload, route="Screen" if page else "API", actor=user)
+        except settings.Conflict as exc:
+            self.reply(409, dict(error=str(exc), setting=exc.current))
+        except (ValueError, RecursionError, sqlite3.Error, OSError) as exc:
+            self.reply(
+                400, dict(error=str(exc) if isinstance(exc, Error) else "Could not save the change.")
+            )
+        else:
+            self.reply(200, dict(schema=settings.SCHEMA, setting=result))
+
     def do_POST(self):
+        if self.path == "/api/settings":
+            self.settings_api()
+            return
         host = f"127.0.0.1:{self.server.server_port}"
         personal = (
             self.path in ("/api/seen", "/api/priority")
@@ -851,6 +932,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         route = urlsplit(self.path)
+        if route.path == "/api/settings":
+            self.settings_api()
+            return
         status, tag = 200, ""
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
