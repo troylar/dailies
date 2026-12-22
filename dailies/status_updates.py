@@ -207,17 +207,6 @@ def digest(update: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
-def linked_project(db: sqlite3.Connection, repository: str) -> tuple[str, str] | None:
-    """Return the ID and name of the project that owns a repository."""
-    if not projects.available(db):
-        return None
-    return db.execute(
-        """SELECT p.id,p.name FROM project_repositories r
-           JOIN project_registry p ON p.id=r.project WHERE r.remote=?""",
-        (repository,),
-    ).fetchone()
-
-
 def named_project(db: sqlite3.Connection, update: dict) -> str | None:
     names = []
     if uid := update.get("project_id"):
@@ -228,7 +217,7 @@ def named_project(db: sqlite3.Connection, update: dict) -> str | None:
         require(row, "Unknown project_id. Run dailies project list --json.")
         names.append(row[0])
     if repository := update.get("repository"):
-        row = linked_project(db, repository)
+        row = projects.linked_project(db, repository)
         require(
             row,
             f"{repository} is not linked to a project. Link it with dailies project repo PROJECT --add.",
@@ -388,7 +377,7 @@ def apply(store, document, user: str, *, hold: str | None = None) -> dict:
         if hold:
             # named_project refuses a repository that was unlinked in the meantime.
             project = named_project(db, update)
-            uid_project = linked_project(db, update["repository"])[0]
+            uid_project = projects.linked_project(db, update["repository"])[0]
             db.execute(
                 "INSERT OR REPLACE INTO received_updates VALUES (?,?,?,NULL,?,?,?)",
                 (uid, fingerprint, now, uid_project, hold, json.dumps(update)),
