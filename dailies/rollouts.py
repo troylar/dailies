@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from . import policy
+from . import policy, projects
 from .policy import check
 from .tracker import require
 
@@ -330,6 +330,7 @@ def activate(store, project, path, *, trust=None, checkpoint=None, baseline=None
             else:
                 counts = update_features(store, state, now, preview)
                 if not preview:
+                    projects.register(store.db, project, now, None, store.origin)
                     store.db.execute(
                         "INSERT INTO policy_rollouts VALUES(?,?,?,?,?)",
                         (project, number, candidate["revision"], candidate["digest"], json.dumps(state)),

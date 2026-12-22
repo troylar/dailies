@@ -9,7 +9,7 @@ from itertools import islice
 from pathlib import Path
 from typing import NamedTuple
 
-from . import policy, privacy, sharing
+from . import policy, privacy, projects, sharing
 from .tracker import IDLE, Feature, combine_estimates, is_description, require, scoped_eta, task_history
 
 
@@ -552,6 +552,7 @@ class Project:
                        VALUES (?,?,?,?,?,?,?)""",
                     (self.project, revision, base, json.dumps(goals), now, user, agent),
                 )
+                projects.register(self.db, self.project, now, user, self.store.origin)
                 stale = False
             else:
                 require(operation in ("diff", "apply"), "Unknown milestone operation.")
@@ -581,6 +582,7 @@ class Project:
                         "UPDATE milestone_plans SET approved=?,approver=? WHERE project=? AND revision=?",
                         (now, user, self.project, revision),
                     )
+                    projects.register(self.db, self.project, now, user, self.store.origin)
                     active = revision
                     base = self._base(active, goals)
                 elif approved is not None:

@@ -63,6 +63,7 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 
 - `dailies/tracker.py` handles transitions and time accounting. Test both live updates and replay of stored histories.
 - `dailies/storage.py` handles transactions and rebuildable summaries. Test upgrades against older data and run `python -B check_scale.py` for storage or dashboard performance changes.
+- `dailies/projects.py` handles project records, linked repositories and permanent IDs. Its tables are created on the first write.
 - `dailies/policy.py` validates team settings and evaluates evidence. Keep existing plans reproducible when configuration changes.
 - `dailies/rollouts.py` handles signed project updates and impact previews. `dailies/policy_cli.py` exposes administration commands. `dailies/recovery.py` snapshots local data and restores to an unused destination.
 - `tests/test_rollouts.py` exercises disconnected clients, rollback, holds, key and baseline checks, recovery and concurrent writes. Run `python -B -m unittest -v tests.test_rollouts` for a focused check. Use temporary keys, synthetic evidence and disposable files.

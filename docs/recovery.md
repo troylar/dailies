@@ -4,6 +4,8 @@ Use a backup to recover a database. To undo a change to the checklist, [publish 
 
 Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 and 0.5 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
+Projects, linked repositories and stored issue IDs also use schema 6. An earlier schema 6 client still opens the database and keeps them. It reports a different `issue_id` for issues created after the upgrade, so a handoff pin for one of those issues does not match there. Its `vault-import` stops at the tables it does not know. Use the newer client for both.
+
 ## Before an upgrade
 
 Keep the backup file separate from your working database. Inspect a disposable copy. Before 0.5.1.dev93, even [milestone checks](milestones.md#inspect-a-milestone-plan) could change a backup’s journal mode and checksum.

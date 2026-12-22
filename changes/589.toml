@@ -1,0 +1,8 @@
+title = "Know which repositories belong to a project"
+
+[[change]]
+label = "Project repositories"
+issue = 589
+text = "List your projects and link each one to its repositories. SSH and HTTPS clones of one repository count once. Projects and new issues also get permanent IDs in JSON output."
+command = "dailies project repo PROJECT --add"
+link = ["Link repositories to a project", "repository-status.md#link-repositories-to-a-project"]

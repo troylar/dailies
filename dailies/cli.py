@@ -47,6 +47,7 @@ from . import (
     workflow,
     writers,
 )
+from . import projects as project_registry
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
@@ -56,7 +57,7 @@ from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
-    "Plan and update": "plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "project plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
@@ -478,6 +479,7 @@ Start here
     status.add_argument("--hours", type=int, choices=WINDOWS, default=1)
     status.add_argument("--json", action="store_true")
     environment.register(sub, clean)
+    project_registry.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
         "update", help="Check PyPI for a newer stable release or install an exact update"
@@ -1539,6 +1541,7 @@ def main(args):
             "gate",
             "changelog",
         }
+        or (action == "project" and not project_registry.writing(opts))
         or (action == "workflow" and not workflow.writing(opts))
         or (action == "views" and not dashboards.writing(opts))
         or (action in ("profile", "inbox") and not inbox.writing(action, opts))
@@ -1572,7 +1575,12 @@ def main(args):
     memory = (
         sample
         or path == ":memory:"
-        or (query and not vault.selected(path) and not Path(path).expanduser().exists())
+        # Linking needs an existing project, so a missing store has nothing to write.
+        or (
+            (query or action == "project")
+            and not vault.selected(path)
+            and not Path(path).expanduser().exists()
+        )
     )
     require(
         not (action == "events" and opts["follow"] and memory),
@@ -1626,6 +1634,8 @@ def main(args):
 
 
 def execute(store, action, key, actor, opts, as_json, argv):
+    if action == "project":
+        return project_registry.command(store, opts, as_json)
     if action == "workflow":
         return workflow.command(store, key, actor, opts, as_json)
     if action == "revoke-access":

@@ -16,6 +16,7 @@ from . import (
     hierarchy,
     hook_scope,
     privacy,
+    projects,
     roadmap,
     rollouts,
     vault,
@@ -191,8 +192,11 @@ class Store:
                 body = binding["package"]["body"]
                 return body["rules"]["stages"], body["rollout"]
             if clear:
-                self.db.execute("DELETE FROM stage_defaults WHERE project=?", (project,))
+                removed = self.db.execute("DELETE FROM stage_defaults WHERE project=?", (project,))
+                if removed.rowcount:
+                    projects.register(self.db, project, self.clock(), None, self.origin)
             elif names:
+                projects.register(self.db, project, self.clock(), None, self.origin)
                 self.db.execute(
                     "INSERT OR REPLACE INTO stage_defaults VALUES (?,?)", (project, json.dumps(names))
                 )
@@ -279,10 +283,12 @@ class Store:
             "SELECT value, (SELECT min(seq) FROM events WHERE feature=?) FROM metadata WHERE key='source'",
             (detail["key"],),
         ).fetchone()
-        # The source and creation sequence survive backup and summary rebuild.
+        # The source, creation sequence and stored ID survive backup and summary rebuild.
         # Never derive the identity from user names, task titles or external refs.
         workspace = uuid.uuid5(uuid.NAMESPACE_URL, f"dailies:workspace:{source}")
-        issue = uuid.uuid5(workspace, f"issue:{first}")
+        # Issues created before stored IDs keep their derived value.
+        stored = projects.issue_id(self.db, first)
+        issue = uuid.UUID(stored) if stored else uuid.uuid5(workspace, f"issue:{first}")
         detail["workspace_id"] = str(workspace)
         detail["issue_id"] = str(issue)
         for task in detail["tasks"]:
@@ -524,6 +530,8 @@ class Store:
                 if binding:
                     changes.append(rollouts.transition(feature, binding, t))
             seq = self.append(feature, changes)
+            if action == "plan":
+                projects.register_issue(self.db, seq - len(changes) + 1)
             if action == "note":
                 # Resolve under the same writer lock. Another client may append
                 # immediately after commit, before the CLI prints a receipt.
@@ -538,6 +546,9 @@ class Store:
     def append(self, feature, changes):
         """Append inside the caller's transaction and update the same projection."""
         privacy.screen(changes, "event")
+        projects.register(
+            self.db, feature.project, changes[-1]["at"], changes[-1].get("actor"), self.origin
+        )
         self.db.executemany(
             "INSERT INTO events(feature,event) VALUES (?,?)",
             [(feature.key, json.dumps(e)) for e in changes],

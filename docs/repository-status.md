@@ -117,3 +117,24 @@ An ahead or behind count describes the recorded commits. A comparison from other
 5. Begin with manual refresh and local caching. Add opt-in polling with rate limits later. Keep the default workflow offline. Never fetch Git objects, edit the working tree, rebase, push or publish local history automatically.
 
 Validate adapters against sample responses for forks, renamed defaults, partial pages, changed heads, stale caches, offline use and revoked access before enabling a live provider.
+
+## Link repositories to a project
+
+A project can cover several repositories. Each repository belongs to one project. Try it with a practice database.
+
+<!-- walkthrough -->
+```sh
+dailies plan WEB-5 "Save a draft" --project Portal
+dailies project repo Portal --add --remote git@github.com:example/portal.git
+dailies project repo Portal --add --remote https://github.com/example/api
+dailies project list
+dailies project show Portal
+```
+
+`dailies project list` shows each project with its issue count and repositories. In a real checkout, leave out `--remote`. Dailies reads the `origin` address from the current directory, or from `--path DIR`, without contacting the remote. SSH and HTTPS addresses for the same repository count as one, so a second clone or worktree reports `already linked`. Letter case is ignored. An SSH port is dropped, and an HTTPS port stays part of the address.
+
+A repository linked elsewhere is refused with the name of that project. Remove it there first with `dailies project repo PROJECT --remove github.com/example/portal`. Removing a link leaves issues and their history alone.
+
+Dailies never stores a username or token from the address. It remembers where the checkout is on this computer, in the local database only. If you move the checkout, remove the link and add it again from the new place. No command prints that location, and `share` and `publish` leave out repositories entirely.
+
+With `--json`, `project list` and `project show` return `id`, `project`, `issues` and `repos`, where each repository has `remote`, `added` (seconds since 1970) and `actor`. The `id` is [permanent](web.md#local-identity). It is `null` for a project from an earlier version until the next change to that project.
