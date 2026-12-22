@@ -18,6 +18,7 @@ from . import (
     protected_copy,
     readiness,
     sharing,
+    sources,
     status_updates,
     team_batches,
     vault,
@@ -62,6 +63,8 @@ def tables(db):
         projects.ensure_tables(db)
     if "received_updates" in names:
         status_updates.ensure_table(db)
+    if "source_checks" in names:
+        sources.ensure_table(db)
     if "live_tools" in names:
         live_tools.ensure_tables(db)
     if "live_tool_receipts" in names:

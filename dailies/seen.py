@@ -141,6 +141,8 @@ def summarize(feature, offset, at):
                 preflight.TOPIC: "Preflight reports",
                 status_updates.TOPIC: "Commits",
             }.get(e.get("topic"), "Observations")
+            if group == "Commits" and e["payload"]["kind"] == "status":
+                group = "Jira and GitHub changes"
         if e.get("native") or e.get("native_gap"):
             group = "Tool events"
         counts[group] += 1

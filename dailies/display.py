@@ -9,7 +9,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 
-from . import roadmap, status_updates
+from . import roadmap, sources, status_updates
 from .reports import attention_items, choose, identity, last_change, pulls, snapshot
 from .reports import daily as daily
 from .reports import overview as overview
@@ -220,6 +220,8 @@ def lines(d, mode, w):
     if commits := d.get("commits"):
         latest = commits[0]
         yield f"  Commits   {len(commits)} · latest {latest['commit'][:7]} · {latest['subject'] or 'Subject not recorded'}"
+    for row in d.get("sources", []):
+        yield "  " + sources.line(row, d["at"])
     if resume := d.get("resume"):
         yield f"  {resume['label']}   {resume['action']}"
         yield f"  Last change   {clock(resume['changed'], '%Y-%m-%d %H:%M')} · {resume['by']}"

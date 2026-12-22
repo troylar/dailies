@@ -12,17 +12,18 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import policy, privacy, projects
+from . import policy, privacy, projects, sources
 from .repository_evidence import is_commit
 from .tracker import Error, require, web_url
 
-TOPIC = "dailies.update.v1"
+TOPIC = sources.TOPIC
 VERSION = 1
 MAX_INPUT = 256 * 1024
 MAX_BATCH = 100
 MAX_SUBJECT = 300
+MAX_STATUS = 100
 CLOCK_SKEW = 5 * 60
-KINDS = ("note", "commit", "commit_replaced")
+KINDS = ("note", "commit", "commit_replaced", "status", "source_check")
 ISSUE_FIELDS = ("issue_key", "issue_id", "issue_link")
 REQUIRED = {"version", "id", "kind", "source", "actor", "happened_at", "data"}
 OPTIONAL = {"project_id", "repository", "observed_at", "evidence", *ISSUE_FIELDS}
@@ -73,6 +74,10 @@ def utc(seconds: float) -> str:
     )
 
 
+def seconds(moment: str) -> float:
+    return datetime.fromisoformat(moment.replace("Z", "+00:00")).timestamp()
+
+
 def short(value, limit: int) -> bool:
     return policy.label(value) and len(value) <= limit
 
@@ -91,6 +96,24 @@ def validate_data(kind: str, data) -> None:
         require(
             all(short(data[name], MAX_SUBJECT) for name in ("branch", "subject") if name in data),
             f"Use one printable line of up to {MAX_SUBJECT} characters for branch and subject.",
+        )
+    elif kind == "status":
+        require(
+            data.keys() == {"link", "status"}
+            and short(data["link"], 4096)
+            and sources.item(data["link"])
+            and short(data["status"], MAX_STATUS),
+            f"A status needs link, a Jira or GitHub item, and status, up to {MAX_STATUS} characters.",
+        )
+    elif kind == "source_check":
+        require(
+            data == {"result": "complete"}
+            or (
+                data.keys() == {"result", "reason"}
+                and data["result"] == "failed"
+                and short(data["reason"], MAX_SUBJECT)
+            ),
+            'A source check needs the result "complete", or "failed" with a reason.',
         )
     else:
         require(
@@ -140,15 +163,33 @@ def validate(document, now: float) -> dict:
     if "repository" in document:
         update["repository"] = projects.normalize(document["repository"])
         require(update["repository"], "Use an SSH or HTTPS repository URL.")
-    require(update["kind"] == "note" or "repository" in update, "A commit needs its repository.")
+    kind = update["kind"]
+    require(not kind.startswith("commit") or "repository" in update, "A commit needs its repository.")
+    if kind == "status":
+        require("issue_key" in update, "A status needs issue_key. Run dailies sources --json.")
+        require(
+            sources.item(update["data"]["link"])[0] == update["source"],
+            "The source of a status must match its link: jira or github.",
+        )
+    if kind == "source_check":
+        require(update["source"] in sources.NAMES, "Use jira or github as the source of a check.")
+        require(
+            ("project_id" in update or "repository" in update)
+            and not any(name in update for name in ISSUE_FIELDS),
+            "A source check covers a project. Name it with project_id or repository, and no issue.",
+        )
     privacy.screen(update, "update")
     return update
 
 
 def identity(update: dict) -> str:
-    """Commits are identified by their hash, so two reporters cannot record one commit twice."""
+    """Identify commits and status changes by content, so two reporters cannot record one twice."""
     if update["kind"] == "note":
         return "id:" + update["id"]
+    if update["kind"] == "status":
+        data = update["data"]
+        parts = (update["issue_key"], sources.item(data["link"])[1], update["happened_at"], data["status"])
+        return "status:" + json.dumps(parts)
     return commit_identity(
         update["repository"], update["data"]["commit"], update["data"].get("replaced_by")
     )
@@ -259,6 +300,9 @@ def resolve(db: sqlite3.Connection, update: dict) -> str:
 
 def summary(update: dict) -> str:
     data = update["data"]
+    if update["kind"] == "status":
+        source, _, name = sources.item(data["link"])
+        return f"{sources.NAMES[source]} {name} moved to {data['status']} · {update['actor']}"
     if update["kind"] == "commit_replaced":
         return f"Commit {data['commit'][:7]} replaced by {data['replaced_by'][:7]}"
     branch = f" on {data['branch']}" if "branch" in data else ""
@@ -266,8 +310,12 @@ def summary(update: dict) -> str:
 
 
 def relabel(event: dict, item: dict) -> None:
-    """Name a commit in a dashboard entry instead of showing it as a plain record."""
-    if event["kind"] == "record" and event.get("topic") == TOPIC:
+    """Name an update in a dashboard entry instead of showing it as a plain record."""
+    if event["kind"] != "record" or event.get("topic") != TOPIC:
+        return
+    if event["payload"]["kind"] == "status":
+        item.update(label=sources.NAMES[event["payload"]["source"]], text=event["detail"])
+    else:
         item.update(label="Commit", text=event["detail"].removeprefix("Commit "))
 
 
@@ -285,6 +333,14 @@ def append(store, key: str, update: dict, user: str) -> tuple[int, str]:
             update={k: update[k] for k in ("id", "source", "happened_at", "observed_at")},
         )
     else:
+        if update["kind"] == "status":
+            # Checked under the writer lock, so a status never belongs to an issue without the link.
+            wanted = sources.item(update["data"]["link"])
+            known = {sources.item(link) for event in feature.events for link in sources.mentioned(event)}
+            require(
+                wanted[1] in {row[1] for row in known if row},
+                f"{key} is not linked to {wanted[2]}. Use dailies link {key} URL.",
+            )
         payload = {k: v for k, v in update.items() if k not in ISSUE_FIELDS}
         changes = feature.change("record", at, update["actor"], user, topic=TOPIC, payload=payload)
         changes[0]["detail"] = summary(update)
@@ -309,6 +365,8 @@ def apply(store, document, user: str, *, hold: str | None = None) -> dict:
     """Record one update once. With hold, keep an unmatched commit for its project instead of refusing."""
     now = store.clock()
     update = validate(document, now)
+    if update["kind"] == "source_check":
+        return apply_check(store, update)
     uid, fingerprint = identity(update), digest(update)
     db = store.db
     with db:
@@ -346,6 +404,20 @@ def apply(store, document, user: str, *, hold: str | None = None) -> dict:
             (uid, fingerprint, now, seq),
         )
     return dict(result="recorded", id=update["id"], project=project, issue=key)
+
+
+def apply_check(store, update: dict) -> dict:
+    """Remember that a source was checked. This adds nothing to any issue's history."""
+    # A launched session can update one issue only, so it cannot vouch for a whole project.
+    require(not store.binding, "Check a project outside a launched assistant session.")
+    db = store.db
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        project = named_project(db, update)
+        uid = db.execute("SELECT id FROM project_registry WHERE name=?", (project,)).fetchone()[0]
+        changed = sources.record_check(db, update, uid, seconds(update["happened_at"]))
+    result = "recorded" if changed else "already recorded"
+    return dict(result=result, id=update["id"], project=project, issue=None)
 
 
 def unmatched(db: sqlite3.Connection, project: str, limit: int) -> dict:
@@ -396,6 +468,8 @@ def commits(events: list[dict]) -> list[dict]:
         if event["kind"] != "record" or event.get("topic") != TOPIC:
             continue
         update = event["payload"]
+        if update["kind"] == "status":
+            continue
         data = update["data"]
         name = (update["repository"].casefold(), data["commit"])
         if update["kind"] == "commit_replaced":
@@ -463,6 +537,6 @@ def command(store, source: str | None, user: str, as_json: bool) -> int:
         print(json.dumps(dict(schema="dailies.post.v1", updates=results), ensure_ascii=False))
     else:
         for row in results:
-            where = row.get("error") or f"{row['project']} · {row['issue']}"
+            where = row.get("error") or f"{row['project']} · {row['issue'] or 'source check'}"
             print(f"{row['result'].capitalize()} · {where}")
     return int(any(row["result"] == "refused" for row in results))

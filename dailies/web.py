@@ -36,6 +36,7 @@ from . import (
     seen,
     sharing,
     shifts,
+    sources,
     status_updates,
     team,
     team_view,
@@ -447,6 +448,7 @@ def view(
             source,
             sequence,
             live_revision,
+            sources.revision(store.db),
             [(d["source"], d["revision"], d["published"]) for d in snapshots],
             warnings,
             plan_revision,
@@ -587,6 +589,7 @@ def view(
                 if live_revision is not None:
                     detail["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=feature.key)
                 detail["stages"] = feature.delivery.report(now)
+                detail["sources"] = sources.issue(store.db, feature, now)
                 detail["repositories"] = repository_evidence.evidence(feature, now, limit=12)
                 detail["preflight"] = preflight.evidence(feature, now, limit=preflight.OBSERVATIONS_LIMIT)
                 hierarchy_offset = int(params.get("hierarchyOffset", 0))
