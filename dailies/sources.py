@@ -268,7 +268,8 @@ def checked_text(row: dict, now: float) -> str:
     """Say how much to trust a status, in words that do not depend on color."""
     last = f"checked {age(now - row['checked_at'])}" if row["checked_at"] is not None else "never checked"
     if row["state"] == "failed":
-        return f"couldn't check {age(now - row['failed_at'])}: {row['reason']} · old, last {last}"
+        earlier = last if row["checked_at"] is None else f"old, last {last}"
+        return f"couldn't check {age(now - row['failed_at'])}: {row['reason']} · {earlier}"
     return last + (" · old" if row["state"] == "old" else "")
 
 
