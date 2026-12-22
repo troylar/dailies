@@ -26,6 +26,7 @@ from . import (
     hierarchy,
     hook_scope,
     inbox,
+    live_board,
     live_tools,
     photos,
     preflight,
@@ -65,6 +66,10 @@ ASSETS = {
     "/app.css": ("app.css", "text/css"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
+    "/now": ("now.html", "text/html; charset=utf-8"),
+    "/now.css": ("now.css", "text/css"),
+    "/now.js": ("now.js", "text/javascript"),
+    "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
 }
 PAGE_SIZE = 60
@@ -250,6 +255,7 @@ def view(
     shared=None,
     *,
     sample_time=None,
+    board=None,
 ):
     params = {key: values[0] for key, values in parse_qs(query).items()}
     mode = params.get("view", "work")
@@ -270,6 +276,15 @@ def view(
             tag,
             dict(team=board, configured=bool(shared), signed=signed, encrypted=encrypted, demo=sample),
         )
+    if mode == "now":
+        if not vault.selected(path) and not path.is_file():
+            return 200, "", dict(projects=[], demo=sample)
+        store = Store(path, read_only=True)
+        with closing(store.db):
+            store.db.execute("BEGIN")
+            viewer = "Riley" if sample else local_user()
+            status, tag, report = live_board.page(store, params, viewer, now, etag, daily, board)
+            return status, tag, report and dict(report, demo=sample)
     if mode == "attachment-budget":
         require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
         store = Store(path, read_only=True)
@@ -865,6 +880,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.forecasts,
                     self.server.shared,
                     sample_time=self.server.sample_time,
+                    board=self.server.board,
                 )
             except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
@@ -909,6 +925,7 @@ def server(path, port, sample, shared=None, *, sample_time=None, edit=False):
     http.shared = shared
     http.daily = web_overview.DailyCache()
     http.milestones = web_overview.MilestoneCache()
+    http.board = live_board.BoardCache()
     http.activity = web_activity.ActivityCache()
     http.forecasts = web_forecast.ForecastHistory()
     return http

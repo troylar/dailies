@@ -312,6 +312,28 @@ dailies note APP-42 "Reviewed the PR and checked the test status" --check-in
 
 A check-in appears in the timeline with its source and timestamp. It does not raise the issue, add a **New** badge or replace the last handoff note.
 
+## See what is done, now and next
+
+Run `dailies web` and choose **Now** in the header, or open `/now`. One page answers three questions for every project, or for the one you select.
+
+- **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Working** has a running task, workflow step, session or assistant tool. **Waiting** depends on someone else, a delivery step or a pull request. **Quiet** was started, but nothing has been reported for a while.
+- **Done** lists finished tasks, commits, merged pull requests, confirmed delivery steps and Jira or GitHub status changes, grouped by issue. A task that was reopened is left out. A commit counts when it was made, even if it was reported later.
+- **Next** shows each approved milestone with its progress, then open issues nobody is on. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
+
+Choose **Since 6 PM yesterday**, **Last 5 hours**, **Today** or **Last 7 days**. **Since your last visit** appears after the page has been closed for 30 minutes. **Simple** shows one line for each issue. **Full** adds issue keys, who reported each update and every listed change. Open one issue with its update count without changing the rest. This browser remembers both choices.
+
+**Could be missing** says what the page could not know, such as an old Jira check or commits that match no issue. An empty list means nothing was reported. It does not prove that nothing happened. Finished tasks never count as delivered.
+
+The terminal prints the same report. An assistant can read it as JSON:
+
+```sh
+dailies now
+dailies now --since 5h --project Portal
+dailies now --since 2026-01-15T18:00 --json
+```
+
+Long lists are shortened, but their totals cover everything. To choose which project a commit belongs to, see [Automatic updates](updates.md).
+
 ## Since you last looked
 
 In **0.5**, open an issue and keep it in the foreground for a moment. That first visit sets your starting point. When a person, assistant or integration reports new work, the issue gets a **New** badge. Open it to see how many updates arrived, when you last checked, and up to five highlights with their sources.

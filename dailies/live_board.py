@@ -1,0 +1,660 @@
+"""What was done, what is happening now and what is next, across every project.
+
+The terminal, JSON and the Now page all read this one projection. All times are Unix seconds.
+It reads what was reported and never changes work.
+"""
+
+import json
+import re
+import sqlite3
+from collections import Counter
+from datetime import datetime, timedelta
+from hashlib import sha256
+from threading import Lock
+
+from . import live_tools, projects, reports, roadmap, sources, status_updates
+from .milestones import Project, ProjectScope
+from .tracker import IDLE, Error, pr_key, require, web_url
+
+SCHEMA = "dailies.now.v1"
+EVENING = 18  # The local hour an evening starts, for "Since 6 PM yesterday".
+MAX_DAYS = 31
+TOOL_QUIET = 10 * 60  # Seconds. A tool call older than this no longer proves that somebody is working.
+DUE_SOON = 14  # Calendar days.
+DONE_ISSUES = 20
+DONE_ITEMS = 5
+NOW_ITEMS = 30
+NEXT_ISSUES = 12
+MILESTONES = 20
+TEXT = 160
+RANGES = {
+    "5h": "in the last 5 hours",
+    "overnight": "since 6 PM yesterday",
+    "today": "today",
+    "7d": "in the last 7 days",
+}
+# What each state means is fixed here, so the page and the terminal cannot disagree.
+STATES = ("stuck", "working", "waiting", "quiet")
+LABELS = dict(needs_you="Needs you", stuck="Stuck", working="Working", waiting="Waiting", quiet="Quiet")
+TOOLS = {
+    "Tests": "Running tests",
+    "Edit": "Editing files",
+    "Build": "Building",
+    "Commit": "Committing",
+    "Delegate": "Directing other assistants",
+    "Shell": "Running commands",
+    "Pull request": "Working on a pull request",
+}
+PULLS = {
+    "review": "waiting for review",
+    "changes": "has requested changes",
+    "approved": "approved, not merged yet",
+}
+
+
+def period(value: str, now: float) -> dict:
+    """Resolve a named period or an ISO 8601 time in the local time zone."""
+    moment = datetime.fromtimestamp(now)
+    midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    if value in RANGES:
+        # Calendar arithmetic keeps the wall clock right when daylight saving time changes.
+        since = {
+            "5h": now - 5 * 3600,
+            "overnight": (midnight - timedelta(days=1)).replace(hour=EVENING).timestamp(),
+            "today": midnight.timestamp(),
+            "7d": now - 7 * 86400,
+        }[value]
+        return dict(id=value, since=since, label=RANGES[value])
+    try:
+        since = datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        since = None
+    require(
+        since is not None,
+        "Choose " + ", ".join(RANGES) + " or an ISO 8601 time such as 2026-01-15T18:00.",
+    )
+    require(since <= now, "Choose a time in the past.")
+    require(now - since <= MAX_DAYS * 86400, f"Choose a time within the last {MAX_DAYS} days.")
+    return dict(id="custom", since=since, label="since " + clock(since, now))
+
+
+def clock(at: float, now: float) -> str:
+    """Say a local time briefly, adding the day when it is not today."""
+    moment = datetime.fromtimestamp(at)
+    text = moment.strftime("%I:%M %p").lstrip("0")
+    return (
+        text if moment.date() == datetime.fromtimestamp(now).date() else f"{moment:%b} {moment.day}, {text}"
+    )
+
+
+def shorten(text: str) -> str:
+    return text if len(text) <= TEXT else text[: TEXT - 1].rstrip() + "…"
+
+
+def plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" + ("" if count == 1 else "s")
+
+
+def pull_name(ref: str) -> str:
+    """Prefer the number people say aloud. Keep other references whole."""
+    match = re.fullmatch(r".+/.+#([0-9]+)", pr_key(ref))
+    return f"Pull request #{match[1]}" if match else f"Pull request {ref}"
+
+
+def finished(feature) -> list[dict]:
+    """List what one issue finished, newest first. Reopened tasks and replaced commits are left out."""
+    rows = []
+
+    def add(kind, at, text, actor, user="", url=None):
+        rows.append(dict(kind=kind, at=at, text=shorten(text), actor=actor or "", user=user or "", url=url))
+
+    for task in feature.leaves():
+        if task.status == "done":
+            add("task", task.since, task.name, task.actor, task.user)
+    for commit in status_updates.commits(feature.events):
+        repository = commit["repository"]
+        url = (
+            f"https://{repository}/commit/{commit['commit']}"
+            if repository.startswith("github.com/")
+            else None
+        )
+        at = status_updates.seconds(commit["happened_at"])
+        add("commit", at, commit["subject"] or f"Commit {commit['commit'][:7]}", commit["actor"], url=url)
+    for pull in feature.prs.values():
+        if pull["merged_at"] is not None and pull["status"] == "merged":
+            name = pull_name(pull["ref"])
+            text = f"{name}, {pull['title']}" if pull["title"] else name
+            add("merged", pull["merged_at"], text, pull["actor"], pull["user"], web_url(pull["ref"]))
+    for stage in feature.delivery.stages:
+        if stage["end"] is not None:
+            add("stage", stage["end"], stage["name"], stage["actor"], stage["user"])
+    for event in feature.events:
+        if event["kind"] == "record" and event.get("topic") == status_updates.TOPIC:
+            update = event["payload"]
+            if update["kind"] == "status":
+                source, _, name = sources.item(update["data"]["link"])
+                text = f"{sources.NAMES[source]} {name} moved to {update['data']['status']}"
+                at = status_updates.seconds(update["happened_at"])
+                add("moved", at, text, update["actor"], url=web_url(update["data"]["link"], issue=True))
+    return sorted(rows, key=lambda row: row["at"], reverse=True)
+
+
+class BoardCache:
+    """Reuse replayed histories between refreshes. Holds no database connection."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.source = None
+        self.sequence = 0
+        self.done = {}
+        self.scopes = {}
+
+    def reset(self, source: str, sequence: int) -> None:
+        """Forget everything after a restore, when event numbers can repeat."""
+        if self.source != source or sequence < self.sequence:
+            self.done, self.scopes = {}, {}
+        self.source, self.sequence = source, sequence
+
+    def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
+        """Read only issues that changed, and keep only those still in the chosen period."""
+        previous = self.done
+        self.done = {
+            key: previous[key]
+            if key in previous and previous[key][0] == revision
+            else (revision, finished(store.read(key)))
+            for key, revision in revisions.items()
+        }
+        return {key: rows for key, (_, rows) in self.done.items()}
+
+    def milestones(self, store, project: str, now: float) -> dict:
+        scope = self.scopes.setdefault(project, ProjectScope())
+        return Project(store, project, scope=scope).current(now)
+
+
+def done_section(store, rows, revisions, since, now, cache) -> dict:
+    """Group finished work by issue. Counts cover the whole period, even when rows are left out."""
+    # A report can arrive after the work, but never before it. An issue untouched since then has none.
+    changed = {row["key"]: row for row in rows if row["updated"] >= since}
+    found = cache.finished(store, {key: revisions[key] for key in changed})
+    totals = Counter(tasks=0, commits=0, merged=0, stages=0, moved=0)
+    names = dict(task="tasks", commit="commits", merged="merged", stage="stages", moved="moved")
+    issues = []
+    for key, items in found.items():
+        recent = [item for item in items if since <= item["at"] <= now]
+        if not recent:
+            continue
+        counts = Counter(names[item["kind"]] for item in recent)
+        totals.update(counts)
+        issues.append(
+            dict(
+                key=key,
+                title=changed[key]["title"],
+                project=changed[key]["project"],
+                at=recent[0]["at"],
+                delivered=changed[key]["status"] == "delivered",
+                counts=dict(counts),
+                text=done_text(counts),
+                items=recent[:DONE_ITEMS],
+                more=max(0, len(recent) - DONE_ITEMS),
+            )
+        )
+    issues.sort(key=lambda row: (-row["at"], row["key"]))
+    return dict(counts=dict(totals), total=len(issues), issues=issues[:DONE_ISSUES])
+
+
+def done_text(counts) -> str:
+    """Say what happened to one issue in a few words."""
+    parts = []
+    if counts["tasks"]:
+        parts.append(plural(counts["tasks"], "task") + " finished")
+    if counts["merged"]:
+        parts.append(plural(counts["merged"], "pull request") + " merged")
+    if counts["stages"]:
+        parts.append(plural(counts["stages"], "delivery step") + " confirmed")
+    if counts["commits"]:
+        parts.append(plural(counts["commits"], "commit"))
+    if counts["moved"]:
+        parts.append(plural(counts["moved"], "status change"))
+    return ", ".join(parts)
+
+
+def person(row) -> dict:
+    return dict(actor=row["actor"], user=row.get("user", ""))
+
+
+def same_person(provider: str, known: list[str]) -> dict:
+    """Name an assistant once when it reports as "Claude" and is observed as "Claude Code"."""
+    name = provider.casefold()
+    actor = next((actor for actor in known if name.startswith(actor.casefold())), provider)
+    return dict(actor=actor, user="")
+
+
+def workers(row, tools) -> list[tuple[float, dict, str]]:
+    """List who is on an issue now as (last heard, person, what), newest first."""
+    found = [(item["expires"] - IDLE, person(item), item["name"]) for item in row["running"]]
+    found += [(step["last"], person(step), step["name"]) for step in row["steps"] if not step["stale"]]
+    known = [who["actor"] for _, who, _ in found]
+    known += [item["actor"] for item in row["sessions"] if item["status"] == "running"]
+    found += [(tool["at"], same_person(tool["provider"], known), tool["text"]) for tool in tools]
+    named = {who["actor"] for _, who, _ in found}
+    # An open session alone says who is here, not what they are doing.
+    found += [
+        (item["last"], person(item), "Session open")
+        for item in row["sessions"]
+        if item["status"] == "running" and item["actor"] not in named
+    ]
+    return sorted(found, key=lambda item: -item[0])
+
+
+def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str | None, list[dict]]:
+    """Group the newest tool call of each assistant session by issue. None holds unlinked work."""
+    if live_tools.revision(db) is None:
+        return {}
+    found = {}
+    for row in live_tools.recent(db, now, now - IDLE, project, ""):
+        running = row["outcome"] == "running"
+        at = now if running else row["finished"] or row["started"]
+        if at < now - TOOL_QUIET or row["outcome"] == "stale":
+            continue
+        entry = dict(provider=row["provider"], at=at, text=TOOLS.get(row["name"], f"Using {row['name']}"))
+        known = found.setdefault(row["issue"], {})
+        if row["scope"] not in known or known[row["scope"]]["at"] < at:
+            known[row["scope"]] = entry
+    return {key: list(calls.values()) for key, calls in found.items()}
+
+
+def trouble(row) -> tuple[str, float] | None:
+    """Return the newest failure that is still open."""
+    failed = [(since, text) for kind, text, since in row["signals"] if kind in ("failed", "stopped")]
+    if not failed:
+        return None
+    since, text = max(failed)
+    return re.sub(r"^#\d+ ", "", text), since
+
+
+def waiting(row, viewer: str) -> tuple[str, float] | None:
+    """Return what an issue waits for when that is not the viewer."""
+    mine = viewer.casefold()
+    found = [
+        (ask["start"], f"Waiting for {ask['on']}: {ask['reason']}")
+        for ask in row["requests"]
+        if ask["on"].casefold() != mine
+    ]
+    asked = {ask["start"] for ask in row["requests"]}
+    found += [
+        (since, re.sub(r"^#\d+ ", "", text))
+        for kind, text, since in row["signals"]
+        if kind == "waiting" and since not in asked
+    ]
+    delivery = row["delivery"]
+    if delivery["waiting"]:
+        found.append((delivery["waiting"]["at"], f"{delivery['next']}: {delivery['waiting']['reason']}"))
+    found += [
+        (item["last"], f"Ready to pick up: {item['reason']}")
+        for item in row["sessions"]
+        if item["status"] == "handoff"
+    ]
+    for pull in row["prs"]:
+        status = "changes" if "changes_since" in pull and pull["status"] != "closed" else pull["status"]
+        if status in PULLS:
+            since = pull.get("changes_since", pull["transitions"][-1][0])
+            found.append((since, f"{pull_name(pull['ref'])} {PULLS[status]}"))
+    if not found:
+        return None
+    since, text = max(found)
+    return text, since
+
+
+def silent(row, running) -> tuple[str, float, list[dict]] | None:
+    """Return started work that stopped reporting, with the last time anything was heard."""
+    # Expired tasks are dropped from the current row, so take the person from the stored summary.
+    people = [(item["name"], person(item)) for item in running]
+    found = []
+    for kind, reason, since in row["signals"]:
+        if kind == "active":
+            name = re.sub(r"^#\d+ ", "", reason)
+            # The reason can end with a detail after the task's name.
+            who = next((who for task, who in people if name == task or name.startswith(task + " · ")), None)
+            found.append((since, name, who))
+    found += [(step["last"], step["name"], person(step)) for step in row["steps"]]
+    found += [
+        (item["last"], "Session open", person(item))
+        for item in row["sessions"]
+        if item["status"] == "stale"
+    ]
+    if not found:
+        return None
+    since, text, who = max(found, key=lambda item: item[0])
+    return text, since, [who] if who else []
+
+
+def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
+    """Give each open issue one state, and return every issue that has one.
+
+    Requests for the viewer are listed separately, first.
+    """
+    needs, items = [], []
+
+    def entry(row, state, text, at, who):
+        return dict(
+            state=state,
+            label=LABELS[state],
+            key=row["key"],
+            title=row["title"],
+            project=row["project"],
+            text=shorten(text),
+            at=at,
+            who=who,
+        )
+
+    for row in rows:
+        if row["status"] in ("delivered", "paused"):
+            continue
+        for ask in row["requests"]:
+            if ask["on"].casefold() == viewer.casefold():
+                needs.append(entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]))
+        active = workers(row, tools.get(row["key"], ()))
+        who = list({who["actor"]: who for _, who, _ in reversed(active)}.values())[::-1]
+        if failure := trouble(row):
+            items.append(entry(row, "stuck", *failure, who))
+        elif active:
+            items.append(entry(row, "working", active[0][2], active[0][0], who))
+        elif blocked := waiting(row, viewer):
+            items.append(entry(row, "waiting", *blocked, []))
+        elif quiet := silent(row, originals[row["key"]]["running"]):
+            items.append(entry(row, "quiet", *quiet))
+    for tool in tools.get(None, ()):
+        items.append(
+            dict(
+                state="working",
+                label=LABELS["working"],
+                key=None,
+                title="Work not linked to an issue",
+                project=None,
+                text=tool["text"],
+                at=tool["at"],
+                who=[dict(actor=tool["provider"], user="")],
+            )
+        )
+    counts = Counter(item["state"] for item in items)
+    needs.sort(key=lambda item: (item["at"], item["key"]))
+    items.sort(key=lambda item: (STATES.index(item["state"]), -item["at"], item["key"] or ""))
+    return dict(
+        counts=dict(needs_you=len(needs), **{state: counts[state] for state in STATES}),
+        needs_you=needs[:NOW_ITEMS],
+        items=items[:NOW_ITEMS],
+    ), {item["key"] for item in needs + items}
+
+
+def next_step(row) -> str:
+    """Say what remains without implying that finished tasks were delivered."""
+    status = row["status"]
+    if status == "paused":
+        return "Paused"
+    if status == "delivery pending":
+        return f"Confirm {row['delivery']['next']}"
+    if status == "tasks done":
+        return "All tasks finished, delivery not recorded"
+    if not row["total"]:
+        return "No tasks yet"
+    return plural(row["left"], "task") + " left" if row["left"] else "Workflow steps left"
+
+
+def next_section(store, rows, busy, project, now, cache) -> dict:
+    """List milestones, then open issues nobody is on, with the nearest due date first."""
+    today = datetime.fromtimestamp(now).date()
+    soon = str(today + timedelta(days=DUE_SOON))
+    issues = []
+    opened = [row for row in rows if row["status"] != "delivered"]
+    for row in opened:
+        plan = roadmap.public(row.get("roadmap", {}))
+        due = plan.get("due")
+        if row["key"] in busy and not (due and due <= soon):
+            continue
+        issues.append(
+            dict(
+                key=row["key"],
+                title=row["title"],
+                project=row["project"],
+                text=next_step(row),
+                due=due,
+                overdue=bool(due) and due < str(today),
+                rank=plan.get("rank"),
+                priority=plan.get("priority"),
+                updated=reports.last_change(row),
+            )
+        )
+    issues.sort(
+        key=lambda row: (
+            row["due"] is None or row["due"] > soon,
+            row["due"] or "",
+            row["text"] in ("Paused", "All tasks finished, delivery not recorded"),
+            row["priority"] or "P9",
+            row["rank"] or 10**10,
+            -row["updated"],
+            row["key"],
+        )
+    )
+    planned = [
+        name
+        for (name,) in store.db.execute(
+            "SELECT DISTINCT project FROM milestone_plans WHERE approved IS NOT NULL ORDER BY project"
+        )
+        if name in ({project} if project else {row["project"] for row in rows})
+    ]
+    milestones, unplanned = [], []
+    for name in planned:
+        report = cache.milestones(store, name, now)
+        for goal in report["milestones"]:
+            fields = {k: goal[k] for k in ("id", "name", "done", "total", "left", "percent", "blocked")}
+            milestones.append(dict(fields, project=name, due=None, changed=bool(goal["scope_changes"])))
+        if left := report["unassigned"]["left"]:
+            unplanned.append(dict(project=name, tasks=left))
+    # Finished milestones stay visible, after the ones that still need work.
+    milestones.sort(key=lambda goal: goal["total"] > 0 and not goal["left"])
+    return dict(
+        milestones=milestones[:MILESTONES],
+        milestones_total=len(milestones),
+        unplanned=unplanned,
+        issues=issues[:NEXT_ISSUES],
+        issues_total=len(issues),
+        open=len(opened),
+    )
+
+
+def unmatched(db: sqlite3.Connection, project: str, since: float) -> int:
+    """Count commits that reached a project in this period but fit no issue."""
+    if not (status_updates.available(db) and projects.available(db)):
+        return 0
+    return db.execute(
+        """SELECT count(*) FROM received_updates r JOIN project_registry p ON p.id=r.project
+           WHERE r.seq IS NULL AND r.received>=? AND (?='' OR p.name=?)
+           AND json_extract(r.body,'$.kind')='commit'""",
+        (since, project, project),
+    ).fetchone()[0]
+
+
+def gaps(db: sqlite3.Connection, names: list[str], project: str, since: float, now: float) -> list[dict]:
+    """Say what this report could not know, so silence never looks like nothing happened."""
+    found = []
+    for name in [project] if project else names:
+        for source, check in sources.checks(db, name, now).items():
+            if check["state"] != "current":
+                text = f"{sources.NAMES[source]} for {name}: {sources.checked_text(check, now)}"
+                found.append(dict(kind="source", project=name, text=shorten(text)))
+    if count := unmatched(db, project, since):
+        text = plural(count, "commit") + (" does" if count == 1 else " do") + " not match an issue"
+        found.append(dict(kind="unmatched", project=project or None, text=text))
+    return found
+
+
+def headline(done: dict, current: dict) -> str:
+    """Answer the first question in one line."""
+    counts = done["counts"]
+    first = next(
+        (
+            text
+            for number, text in (
+                (counts["tasks"], plural(counts["tasks"], "task") + " finished"),
+                (counts["merged"], plural(counts["merged"], "pull request") + " merged"),
+                (counts["stages"], plural(counts["stages"], "delivery step") + " confirmed"),
+                (counts["commits"], plural(counts["commits"], "commit") + " made"),
+            )
+            if number
+        ),
+        "Nothing reported finished",
+    )
+    working = current["counts"]["working"]
+    return f"{first}, {working or 'none'} in progress"
+
+
+def read(
+    store, viewer: str, now: float, *, since: str = "overnight", project: str = "", loaded=None, cache=None
+) -> dict:
+    """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions."""
+    chosen = period(since, now)
+    cache = cache or BoardCache()
+    rows, revisions = loaded or ({}, {})
+    if loaded is None:
+        store.refresh(rows, revisions=revisions)
+    names = sorted({row["project"] for row in rows.values()}, key=lambda name: (name.casefold(), name))
+    require(not project or project in names, "No issues in this project. Check dailies project list.")
+    current = reports.choose(rows, False, now, preserve_order=True)
+    if project:
+        current = [row for row in current if row["project"] == project]
+    source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+    with cache.lock:
+        cache.reset(source, store.latest_sequence())
+        done = done_section(store, current, revisions, chosen["since"], now, cache)
+        happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
+        upcoming = next_section(store, current, busy, project, now, cache)
+    return dict(
+        schema=SCHEMA,
+        at=now,
+        viewer=viewer,
+        project=project or None,
+        projects=names,
+        period=chosen,
+        headline=headline(done, happening),
+        done=done,
+        now=happening,
+        next=upcoming,
+        gaps=gaps(store.db, names, project, chosen["since"], now),
+    )
+
+
+def revision(db: sqlite3.Connection, now: float) -> list:
+    """Change whenever the report could, without building it."""
+    received = (
+        db.execute("SELECT count(*),max(received) FROM received_updates WHERE seq IS NULL").fetchone()
+        if status_updates.available(db)
+        else None
+    )
+    return [
+        db.execute(
+            "SELECT value,(SELECT coalesce(max(seq),0) FROM events) FROM metadata WHERE key='source'"
+        ).fetchone(),
+        db.execute("SELECT count(*),max(approved) FROM milestone_plans").fetchone(),
+        live_tools.revision(db),
+        sources.revision(db),
+        received,
+        int(now // 30),
+    ]
+
+
+def page(store, params: dict, viewer: str, now: float, etag: str | None, daily, cache) -> tuple:
+    """Answer one request from the Now page, or 304 when nothing changed."""
+    since, project = params.get("since", "overnight"), params.get("project", "")
+    state = [revision(store.db, now), since, project, viewer]
+    tag = '"' + sha256(json.dumps(state).encode()).hexdigest() + '"'
+    if tag == etag:
+        return 304, tag, None
+    loaded = daily.summaries(store, ()) if daily else None
+    try:
+        report = read(store, viewer, now, since=since, project=project, loaded=loaded, cache=cache)
+    except Error as exc:
+        return 400, "", dict(error=str(exc))
+    return 200, tag, report
+
+
+def arguments(sub, clean) -> None:
+    label = "Show what was done, what is happening now and what is next"
+    parser = sub.add_parser("now", help=label, description=label)
+    parser.add_argument("--project", type=clean)
+    parser.add_argument(
+        "--since",
+        default="overnight",
+        type=clean,
+        metavar="PERIOD",
+        help="5h, overnight (6 PM yesterday), today, 7d or an ISO 8601 time (default: overnight)",
+    )
+    parser.add_argument("--user", type=clean, help="whose requests to show under Needs you")
+    parser.add_argument("--json", action="store_true")
+
+
+def command(store, viewer: str, opts: dict, as_json: bool) -> None:
+    store.db.execute("BEGIN")
+    report = read(store, viewer, store.clock(), since=opts["since"], project=opts["project"] or "")
+    print(json.dumps(report, ensure_ascii=False) if as_json else "\n".join(lines(report)))
+
+
+def names(who: list[dict]) -> str:
+    return ", ".join(dict.fromkeys(item["actor"] for item in who if item["actor"]))
+
+
+def lines(report: dict) -> list[str]:
+    """Write the report for a terminal, in the order the page shows it."""
+    now = report["at"]
+    if not report["projects"]:
+        return ["Nothing here yet.", 'Start with dailies plan KEY "What you want to do" --project NAME.']
+    result = [f"{report['project'] or 'All projects'} · {report['headline']}"]
+    happening, done, upcoming = report["now"], report["done"], report["next"]
+
+    def section(title, rows, empty):
+        result.append(title)
+        result.extend(f"  {row}" for row in rows or [empty])
+
+    def current(item):
+        # The section title already says that these need the viewer.
+        label = None if item["state"] == "needs_you" else item["label"]
+        parts = [label, item["key"], item["title"], names(item["who"]), item["text"]]
+        return " · ".join([*filter(None, parts), sources.age(now - item["at"])])
+
+    if happening["needs_you"]:
+        section("Needs you", map(current, happening["needs_you"]), "")
+    finished_rows = [
+        f"{row['project']} · {row['key']} · {row['title']} · {row['text']} · {clock(row['at'], now)}"
+        for row in done["issues"]
+    ]
+    if done["total"] > len(done["issues"]):
+        finished_rows.append(f"{done['total'] - len(done['issues'])} more issues")
+    section(f"Done {report['period']['label']}", finished_rows, "Nothing was reported as finished.")
+    section("Now", list(map(current, happening["items"])), "Nobody has reported work in progress.")
+    goals = [
+        f"{goal['project']} · {goal['name']} · {progress(goal)} · {goal['due'] or 'No date set'}"
+        for goal in upcoming["milestones"]
+    ]
+    goals += [
+        f"{row['project']} · {plural(row['tasks'], 'open task')} not in a milestone"
+        for row in upcoming["unplanned"]
+    ]
+    issues = [
+        " · ".join(filter(None, [row["key"], row["title"], row["text"], due_text(row)]))
+        for row in upcoming["issues"]
+    ]
+    section("Next", goals + issues, "No open work.")
+    result.append(f"{plural(upcoming['open'], 'open issue')} in total")
+    if report["gaps"]:
+        section("Could be missing", [gap["text"] for gap in report["gaps"]], "")
+    return result
+
+
+def progress(goal: dict) -> str:
+    if not goal["total"]:
+        return "No tasks"
+    share = "Plan needs review" if goal["percent"] is None else f"{goal['percent']}%"
+    return f"{share}, {goal['done']} of {goal['total']} tasks"
+
+
+def due_text(row: dict) -> str:
+    return row["due"] and ("Overdue, was due " if row["overdue"] else "Due ") + row["due"]

@@ -50,6 +50,9 @@ HEIGHTS = {
     "delivery": 26,
     "sessions": 17,
 }
+# The Now page has its own files. No published screenshot shows it, so a change there leaves them current.
+NOW_PAGE = ("/now", "/now.css", "/now.js", "/rethink-sans.woff2")
+ASSETS = {route: asset for route, asset in web.ASSETS.items() if route not in NOW_PAGE}
 
 
 def terminal_row(line):
@@ -266,9 +269,7 @@ def browser_sample():
             responses["web-overlap"] = overlap_sample(Path(tmp) / "overlap.db")
             responses["web-order"] = watch_sample(Path(tmp) / "watch.db")
             responses["web-team"] = web.view(path, "view=team", None, True, shared=web.team.Folder(tmp))[2]
-    assets = {
-        route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in web.ASSETS.items()
-    }
+    assets = {route: (ROOT / "dailies/static" / name).read_text() for route, (name, _) in ASSETS.items()}
     return {**assets, **{name: json.dumps(body, sort_keys=True) for name, body in responses.items()}}
 
 
@@ -531,8 +532,8 @@ def capture_comparison(browser, sample):
         from urllib.parse import urlsplit
 
         path = urlsplit(route.request.url).path
-        if path in web.ASSETS:
-            route.fulfill(content_type=web.ASSETS[path][1], body=sample[path])
+        if path in ASSETS:
+            route.fulfill(content_type=ASSETS[path][1], body=sample[path])
         elif path == "/api/milestones/compare":
             assert route.request.post_data_json["releases"] == ["access", "profile"]
             route.fulfill(content_type="application/json", body=sample["comparison"])
@@ -619,8 +620,8 @@ def capture(pages, sample):
             from urllib.parse import parse_qs, urlsplit
 
             url = urlsplit(route.request.url)
-            if url.path in web.ASSETS:
-                route.fulfill(content_type=web.ASSETS[url.path][1], body=sample[url.path])
+            if url.path in ASSETS:
+                route.fulfill(content_type=ASSETS[url.path][1], body=sample[url.path])
                 return
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]
@@ -1122,7 +1123,7 @@ def derive(pages, sample):
     """Add every screen built from the sample data, so `pages` names each published screenshot."""
     pages["client-receipt"] = sample["client-receipt"]
     pages["client-discussion"] = sample["client-discussion"]
-    assets = {route: sample[route] for route in web.ASSETS}
+    assets = {route: sample[route] for route in ASSETS}
     for name in (
         "web",
         "web-milestones",

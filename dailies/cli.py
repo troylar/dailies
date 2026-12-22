@@ -34,6 +34,7 @@ from . import (
     inbox,
     integrations,
     kits,
+    live_board,
     live_tools,
     permissions,
     policy,
@@ -59,7 +60,7 @@ from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
-    "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
+    "Find work": "demo info now watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
     "Plan and update": "project post git-hook sources plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
@@ -485,6 +486,7 @@ Start here
     project_registry.arguments(sub, clean)
     status_updates.arguments(sub, clean)
     sources.arguments(sub, clean)
+    live_board.arguments(sub, clean)
     git_hook.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
@@ -1549,6 +1551,7 @@ def main(args):
             "gate",
             "changelog",
             "sources",
+            "now",
         }
         or (action == "project" and not project_registry.writing(opts))
         or (action == "workflow" and not workflow.writing(opts))
@@ -1650,6 +1653,9 @@ def execute(store, action, key, actor, opts, as_json, argv):
         return status_updates.command(store, opts["source"], user, as_json)
     if action == "sources":
         return sources.command(store, opts, as_json)
+    if action == "now":
+        viewer = opts["user"] or os.environ.get("DAILIES_USER") or getpass.getuser()
+        return live_board.command(store, viewer, opts, as_json)
     if action == "workflow":
         return workflow.command(store, key, actor, opts, as_json)
     if action == "revoke-access":
