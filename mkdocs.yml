@@ -47,6 +47,7 @@ nav:
       - Team rules and review: teams.md
       - Preflight before pushing: preflight.md
       - Publish a report: reports.md
+      - Automatic updates: updates.md
       - Build a hook: hooks.md
   - Team policies and data:
       - Try a rollback: policies.md

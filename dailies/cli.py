@@ -30,6 +30,7 @@ from . import (
     discussions,
     display,
     environment,
+    git_hook,
     inbox,
     integrations,
     kits,
@@ -41,6 +42,7 @@ from . import (
     schemes,
     sharing,
     shifts,
+    status_updates,
     subscriptions,
     vault,
     web_overview,
@@ -57,7 +59,7 @@ from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate environment run changelog update",
     "Find work": "demo info watch web list rollup search decision thread inbox profile views kit kit-review kit-roster attention show users milestones briefing",
-    "Plan and update": "project plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "project post git-hook plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
@@ -480,6 +482,8 @@ Start here
     status.add_argument("--json", action="store_true")
     environment.register(sub, clean)
     project_registry.arguments(sub, clean)
+    status_updates.arguments(sub, clean)
+    git_hook.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
         "update", help="Check PyPI for a newer stable release or install an exact update"
@@ -1263,6 +1267,8 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "git-hook":
+        return git_hook.command(path, opts, as_json)
     if action == "hook-status":
         require(
             Path(path).expanduser().exists(),
@@ -1575,9 +1581,9 @@ def main(args):
     memory = (
         sample
         or path == ":memory:"
-        # Linking needs an existing project, so a missing store has nothing to write.
+        # Linking and posting need an existing project or issue, so a missing store has nothing to write.
         or (
-            (query or action == "project")
+            (query or action in ("project", "post"))
             and not vault.selected(path)
             and not Path(path).expanduser().exists()
         )
@@ -1636,6 +1642,9 @@ def main(args):
 def execute(store, action, key, actor, opts, as_json, argv):
     if action == "project":
         return project_registry.command(store, opts, as_json)
+    if action == "post":
+        user = os.environ.get("DAILIES_USER") or getpass.getuser()
+        return status_updates.command(store, opts["source"], user, as_json)
     if action == "workflow":
         return workflow.command(store, key, actor, opts, as_json)
     if action == "revoke-access":
@@ -2002,6 +2011,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
             if memberships is not None:
                 data["milestones"] = memberships
             data["event_count"] = len(f.events)
+            data["commits"] = status_updates.commits(f.events)
             data["description"] = issue_description(f)
             data["attachments"] = artifacts.listing(store.db, key)
         if action == "show" and continuity.visible():

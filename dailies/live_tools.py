@@ -76,6 +76,21 @@ def remote_parts(url: str) -> tuple[str, str, str] | None:
     return target.scheme, domain, repo
 
 
+def branch_urls(domain: str, repo: str, branch: str) -> list[str]:
+    """List the web addresses a branch can have on its host."""
+    prefixes = ["tree"]
+    if domain == "bitbucket.org":
+        prefixes = ["branch"]
+    elif domain != "github.com":
+        prefixes += ["-/tree", "browse?at=refs%2Fheads%2F"]
+    return [
+        f"{scheme}://{domain}/{repo}/{prefix}{'' if prefix.endswith('%2F') else '/'}"
+        f"{quote(branch, safe='/' if not prefix.endswith('%2F') else '')}"
+        for scheme in ("https", "http")
+        for prefix in prefixes
+    ]
+
+
 def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
     """Only use checkout metadata. Never interpret the tool's shell command."""
     if not isinstance(directory, str) or not Path(directory).is_absolute():
@@ -97,18 +112,7 @@ def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
         remote = remote_parts(git(directory, "config", "--local", "--get", "remote.origin.url"))
         if not branch or not remote:
             return []
-        _, domain, repo = remote
-        prefixes = ["tree"]
-        if domain == "bitbucket.org":
-            prefixes = ["branch"]
-        elif domain != "github.com":
-            prefixes += ["-/tree", "browse?at=refs%2Fheads%2F"]
-        return [
-            f"{scheme}://{domain}/{repo}/{prefix}{'' if prefix.endswith('%2F') else '/'}"
-            f"{quote(branch, safe='/' if not prefix.endswith('%2F') else '')}"
-            for scheme in ("https", "http")
-            for prefix in prefixes
-        ]
+        return branch_urls(*remote[1:], branch)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
 

@@ -1,0 +1,16 @@
+title = "Record commits on the right issue automatically"
+
+[[change]]
+label = "Automatic commits"
+issue = 610
+text = "Install one Git hook and every commit reaches its issue, with or without an assistant running. Commits that match no single issue are listed instead of guessed."
+command = "dailies git-hook --install"
+link = ["Record commits automatically", "updates.md#record-commits-automatically"]
+
+[[change]]
+label = "Shared updates"
+issue = 609
+text = "Send updates from any person, assistant or tool in one JSON format. Sending the same update twice changes nothing."
+command = "dailies post --from update.json"
+link = ["Send an update from any tool", "updates.md#send-an-update-from-any-tool"]
+fixes = [589]

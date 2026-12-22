@@ -7,7 +7,7 @@ import textwrap
 from datetime import datetime
 from itertools import islice
 
-from . import display, welcome, withdrawals
+from . import display, status_updates, welcome, withdrawals
 from .dashboard import ESC, cell, ink, row
 from .tracker import require, web_url
 
@@ -2284,6 +2284,8 @@ def entry(f, e):
         kind = "Title corrected"
         target = f"Task #{e['id']}" if e["id"] else "Issue"
         text = f"{target} · {e['previous']} → {e['title']} · {e['reason']}"
+    elif kind == "record" and e.get("topic") == status_updates.TOPIC:
+        kind, text = "Commit", e["detail"].removeprefix("Commit ")
     elif e.get("native") or e.get("native_gap"):
         kind, text = "Tool", e["detail"]
     elif kind == "session":

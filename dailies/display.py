@@ -9,7 +9,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 
-from . import roadmap
+from . import roadmap, status_updates
 from .reports import attention_items, choose, identity, last_change, pulls, snapshot
 from .reports import daily as daily
 from .reports import overview as overview
@@ -63,6 +63,8 @@ def event_text(e):
 
 
 def event_detail(e):
+    if e["kind"] == "record" and e.get("topic") == status_updates.TOPIC:
+        return e["detail"]
     fields = [e["kind"]]
     if e.get("session"):
         if e.get("action"):
@@ -215,6 +217,9 @@ def lines(d, mode, w):
             f"  Attachment · {item['name']} · {item['bytes']} bytes · {'Unavailable' if item.get('unavailable') else item['status']} · {item['id']}"
             + (" · pinned" if item.get("pin") else "")
         )
+    if commits := d.get("commits"):
+        latest = commits[0]
+        yield f"  Commits   {len(commits)} · latest {latest['commit'][:7]} · {latest['subject'] or 'Subject not recorded'}"
     if resume := d.get("resume"):
         yield f"  {resume['label']}   {resume['action']}"
         yield f"  Last change   {clock(resume['changed'], '%Y-%m-%d %H:%M')} · {resume['by']}"
