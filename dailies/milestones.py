@@ -20,12 +20,68 @@ def load_plan(path):
         raise policy.ConfigError("Expected a UTF-8 milestone plan.") from exc
 
 
-def issue_memberships(feature, goals):
-    """Group this issue's current leaves in approved order, leaving new scope unassigned."""
+class TaskTree(NamedTuple):
+    parents: dict[int, int]  # Task ID to parent ID. 0 is the issue itself.
+    added: dict[int, float]  # Task ID to the time it was added, in Unix seconds.
+
+
+def task_tree(feature) -> TaskTree:
+    return TaskTree(
+        {t.id: t.parent for t in feature.tasks.values()},
+        {e["id"]: e["at"] for e in feature.events if e["kind"] == "add"},
+    )
+
+
+def place_new_tasks(
+    approved: dict[int, str], tree: TaskTree, leaves, since: float
+) -> tuple[dict[int, str], int]:
+    """Give one issue's tasks added after an approval a milestone. The approved plan stays unchanged.
+
+    A subtask follows its parent task. Any other task joins the milestone that holds the rest of its
+    group or issue. When those are split between milestones, a guess would make each percentage wrong,
+    so the task stays unassigned. Return the new placements and how many tasks were left for that reason.
+    Tasks that the approver already saw and left out stay out.
+    """
+    waiting = [task for task in leaves if task not in approved]
+    if not approved or not waiting:
+        return {}, 0
+
+    def path(task):
+        while task:
+            yield task
+            task = tree.parents[task]
+        yield 0
+
+    holders = defaultdict(set)
+    for task, milestone in approved.items():
+        for ancestor in path(task):
+            holders[ancestor].add(milestone)
+    placed, unclear = {}, 0
+    for task in waiting:
+        parent = next((step for step in path(task) if step in approved), None)
+        if parent is not None:
+            placed[task] = approved[parent]
+        elif tree.added[task] > since:
+            # The nearest group that existed at approval decides, or else the issue.
+            group = next(step for step in path(task) if not step or tree.added[step] <= since)
+            if len(holders[group]) == 1:
+                (placed[task],) = holders[group]
+            else:
+                unclear += len(holders[group]) > 1
+    return placed, unclear
+
+
+def issue_memberships(feature, goals, since):
+    """Group this issue's current leaves in approved order, with later tasks where they count."""
     remaining = {t.id: t.status == "done" for t in feature.leaves()}
+    approved = {task: goal["id"] for goal in goals for task in goal["tasks"].get(feature.key, ())}
+    placed, _ = place_new_tasks(approved, task_tree(feature), remaining, since)
+    members = defaultdict(list)
+    for task, milestone in (approved | placed).items():
+        members[milestone].append(task)
     result = []
     for goal in goals:
-        states = [remaining.pop(n) for n in goal["tasks"].get(feature.key, ()) if n in remaining]
+        states = [remaining.pop(n) for n in members[goal["id"]] if n in remaining]
         if states:
             result.append(dict(id=goal["id"], name=goal["name"], done=sum(states), total=len(states)))
     if remaining:
@@ -209,15 +265,22 @@ def totals(items):
 
 
 def compare(
-    project: str, active: int, old: list, proposed: list, leaves: dict, releases: list[str] | None
+    project: str,
+    active: int,
+    old: list,
+    proposed: list,
+    leaves: dict,
+    releases: list[str] | None,
+    before: dict,
+    retired: list[dict],
 ) -> dict:
-    """Hold task status fixed while comparing two sets of milestone assignments."""
+    """Hold task status fixed while comparing the current assignments, `before`, with a proposal."""
     names = [{g["id"]: g["name"] for g in plan} for plan in (old, proposed)]
     order = list(names[1] | names[0])
     selected = set(releases or order)
     require(selected.issubset(order), "Unknown milestone. Choose an ID in the approved or proposed plan.")
-    before, after = assignments(old), assignments(proposed)
-    retired = Counter(before[key] for key in before.keys() - leaves.keys())
+    after = assignments(proposed)
+    retired = Counter(ref["milestone"] for ref in retired)
     groups = [defaultdict(list), defaultdict(list)]
     assigned = [[], []]
     entered, exited = [], []
@@ -269,6 +332,7 @@ class FeatureScope(NamedTuple):
     tasks: dict
     today: Counter
     children: dict
+    tree: TaskTree
     identity: bytes
     unfinished: dict
     history: tuple
@@ -331,6 +395,7 @@ def project_tasks(feature, midnight):
         tasks,
         today,
         children,
+        task_tree(feature),
         identity,
         {a.id: a for a in leaves if a.status != "done"},
         task_history(leaves),
@@ -411,14 +476,32 @@ class Project:
 
     def issue_summary(self, feature):
         """Use the caller's read transaction without replaying other issues."""
-        revision, goals = self._latest(True)
-        return issue_memberships(feature, goals) if revision else None
+        revision, goals, since = self._latest(True)
+        return issue_memberships(feature, goals, since) if revision else None
 
     def current(self, now):
         """Read the approved plan inside the caller's snapshot."""
         leaves, today = self._refresh(now)
-        active, goals = self._latest(True)
-        return self._report(goals, leaves, today, self._base(active, goals), active, now)
+        active, goals, since = self._latest(True)
+        return self._report(goals, leaves, today, self._base(active, goals), active, now, since)
+
+    def _assign(self, goals, leaves, since):
+        """Map tasks to milestones, with those added after the approval in `since`, if any."""
+        mapping = assignments(goals)
+        if since is None:
+            return mapping, {}, 0
+        approved, open_tasks = defaultdict(dict), defaultdict(list)
+        for (key, task), milestone in mapping.items():
+            approved[key][task] = milestone
+        for key, task in leaves:
+            if (key, task) not in mapping:
+                open_tasks[key].append(task)
+        placed, unclear = {}, 0
+        for key, tasks in open_tasks.items():
+            found, left = place_new_tasks(approved[key], self.scope.features[key].tree, tasks, since)
+            placed.update(((key, task), milestone) for task, milestone in found.items())
+            unclear += left
+        return mapping, placed, unclear
 
     def _base(self, active, goals):
         digest = hashlib.sha256(self.source.encode())
@@ -428,8 +511,8 @@ class Project:
             digest.update(self.scope.features[key].identity)
         return f"v{active}/{self.scope.review_revision}/{digest.hexdigest()}"
 
-    def _retired(self, mapping, leaves):
-        """Find live successors of split tasks without assigning unapproved work."""
+    def _retired(self, mapping, placed, leaves):
+        """List approved tasks that left the plan. A split task whose parts are all counted has not."""
         for key, task in sorted(mapping.keys() - leaves.keys()):
             tree = self.scope.features[key].children
             pending = list(tree.get(task, ()))
@@ -440,6 +523,8 @@ class Project:
                     successors.append(child)
                 else:
                     pending.extend(tree.get(child, ()))
+            if successors and all((key, child) in placed for child in successors):
+                continue
             yield dict(
                 feature=key,
                 task=task,
@@ -450,7 +535,7 @@ class Project:
 
     def verify_capture(self, approved: str, features: set[str]) -> None:
         """Under the publication lock, reject newer approval or selected issue events."""
-        revision, _ = self._latest(True)
+        revision, _, _ = self._latest(True)
         require(f"v{revision}" == approved, "Approved plan changed. Review the selection again.")
         changed = self.db.execute(
             "SELECT feature FROM summaries WHERE project=? AND revision>?",
@@ -464,12 +549,12 @@ class Project:
     def _latest(self, approved):
         condition = "AND approved IS NOT NULL" if approved else ""
         row = self.db.execute(
-            "SELECT revision,plan FROM milestone_plans WHERE project=? "
+            "SELECT revision,plan,approved FROM milestone_plans WHERE project=? "
             + condition
             + " ORDER BY revision DESC LIMIT 1",
             (self.project,),
         ).fetchone()
-        return (row[0], json.loads(row[1])) if row else (0, [])
+        return (row[0], json.loads(row[1]), row[2]) if row else (0, [], None)
 
     def _history(self):
         rows = self.db.execute(
@@ -504,7 +589,7 @@ class Project:
             if operation == "show":
                 return self.current(now)
             leaves, today = self._refresh(now)
-            active, old = self._latest(True)
+            active, old, since = self._latest(True)
             base = self._base(active, old)
             if operation == "export" and draft:
                 require(re.fullmatch(r"v[1-9][0-9]{0,17}", draft), "Expected a draft ID such as v1.")
@@ -521,15 +606,20 @@ class Project:
                     milestones=json.loads(entry[1]),
                 )
             if operation == "export":
-                # Prune obsolete references when starting the next revision.
+                # Start the next revision from what counts today: without obsolete references, and with
+                # the tasks added since approval. Leaving those out would drop them from the percentage.
+                _, placed, _ = self._assign(old, leaves, since)
+                later = defaultdict(list)
+                for (key, task), milestone in placed.items():
+                    later[milestone, key].append(task)
                 for goal in old:
-                    goal["tasks"] = {
-                        k: [i for i in ids if (k, i) in leaves]
+                    current = {
+                        k: [i for i in ids if (k, i) in leaves] + sorted(later[goal["id"], k])
                         for k, ids in goal["tasks"].items()
-                        if any((k, i) in leaves for i in ids)
                     }
+                    goal["tasks"] = {k: ids for k, ids in current.items() if ids}
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
-            latest, _ = self._latest(False)
+            latest, _, _ = self._latest(False)
             if operation in ("draft", "compare"):
                 privacy.screen((self.project, user, agent, document), "milestone draft")
                 goals = validate(document, self.project, leaves)
@@ -545,7 +635,11 @@ class Project:
                         "Missing or stale base. Export the current plan before editing.",
                     )
                 if operation == "compare":
-                    return compare(self.project, active, old, goals, leaves, releases)
+                    mapping, placed, _ = self._assign(old, leaves, since)
+                    retired = list(self._retired(mapping, placed, leaves))
+                    return compare(
+                        self.project, active, old, goals, leaves, releases, mapping | placed, retired
+                    )
                 revision = latest + 1
                 self.db.execute(
                     """INSERT INTO milestone_plans(project,revision,base,plan,created,author,agent)
@@ -620,17 +714,20 @@ class Project:
             scope_changed=bool(changed),
         )
 
-    def _report(self, goals, leaves, today, base, active, now):
+    def _report(self, goals, leaves, today, base, active, now, since=None):
+        """Describe a plan. Pass `since` for an approved one, to count tasks added after that time."""
         groups = {g["id"]: dict(id=g["id"], name=g["name"], goal=g["goal"], tasks=[]) for g in goals}
         groups[None] = dict(
             id=None, name="Unassigned", goal="Choose a milestone in the next draft.", tasks=[]
         )
-        mapping = assignments(goals)
+        mapping, placed, unclear = self._assign(goals, leaves, since)
         for ref in sorted(leaves):
-            groups[mapping.get(ref)]["tasks"].append(leaves[ref])
-        retired = list(self._retired(mapping, leaves))
+            groups[mapping.get(ref, placed.get(ref))]["tasks"].append(leaves[ref])
+        retired = list(self._retired(mapping, placed, leaves))
+        added = Counter(placed.values())
         for group in groups.values():
             group.update(totals(group["tasks"]))
+            group["added"] = added[group["id"]]
             group["scope_changes"] = []
         for ref in retired:
             group = groups[ref["milestone"]]
@@ -652,5 +749,6 @@ class Project:
             ),
             milestones=list(groups.values()),
             unassigned=unassigned,
+            unclear=unclear,
             retired=retired,
         )

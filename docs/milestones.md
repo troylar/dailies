@@ -182,11 +182,26 @@ Each developer has independent task IDs. A YAML export from a different database
 
 A handwritten starter plan like the example can omit both `source` and `base` before the first approval. Verify the actual task names in the proposed plan before applying it. Keep both fields on every exported plan.
 
+## Count tasks added later
+
+A milestone's percentage covers the work known today. When someone adds a task to one of its issues after you approved the plan, the milestone counts it. The percentage can go down.
+
+For example, 4 of 5 tasks are done and the milestone shows 80%. Two tasks are added to one of its issues, so it shows 57% with **2 tasks added since approval**. Finish one of them and it shows 71%. Drop the other and it leaves the total.
+
+- A subtask counts in the same milestone as its parent task. The parts of a split task take its place.
+- Another new task counts in the milestone that holds the rest of its group, or of its issue.
+- When that group or issue is split between milestones, the task stays under **Unassigned**. Dailies says that it fits more than one milestone, because a guess would make both percentages wrong.
+- A task you left out of the approved plan stays out, and so do its new subtasks. A new task in an issue without a milestone also stays under **Unassigned**.
+
+The approved plan does not change. It stays the record of what was agreed. `dailies milestones export` includes the added tasks, so the next plan starts from what counts today. Remove a task from that file to leave it out. In JSON, `added` on each milestone is the number of tasks added since approval, and `unclear` is the number that fit more than one milestone.
+
+This applies to plans you approved earlier too, so a percentage can change when you upgrade. A [local handoff draft](web.md#local-handoff-drafts) still lists each task as the approved plan assigned it.
+
 ## Read the totals
 
 - Each current leaf counts once, including unassigned work. Moving a task affects the two milestone totals while preserving project progress.
-- Dropped tasks and parents stop counting. Old references appear as retired. Reopening a leaf restores its assignment if the approved plan still references it. Newly created children start unassigned.
-- **Scope changed** replaces a milestone’s percentage when an approved task is split or dropped. Review its retired IDs and successors, then export, assign or deliberately omit the new tasks, and approve the revised plan. Current project totals still count every live leaf once. JSON returns `percent: null` and `scope_changes` on the affected milestone. Each retired entry includes the milestone, reason and successor IDs.
+- Dropped tasks and parents stop counting. Old references appear as retired. Reopening a leaf restores its assignment if the approved plan still references it. [Tasks added later](#count-tasks-added-later) count in the milestone of their issue.
+- **Scope changed** replaces a milestone’s percentage when an approved task is dropped, or split into parts that were all dropped. Review its retired IDs, then export and approve the revised plan. Current project totals still count every live leaf once. JSON returns `percent: null` and `scope_changes` on the affected milestone. Each retired entry includes the milestone, reason and successor IDs.
 - Today’s starting point is local midnight for existing features or the initial scope for a new feature. The milestone’s finished-today count follows its current membership. Active, waiting, failed and stale tasks remain visible.
 - Task completion describes work done. Confirm the success condition and [delivery stages](teams.md) separately. Project totals do not predict a release date.
 
@@ -204,7 +219,7 @@ tasks:
   WEB-14: [2, 6]
 ```
 
-Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Newly added tasks stay unassigned until reviewed. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
+Drafting expands `all` into the current leaf task IDs. Inspect the diff before approval. Tasks added after approval [count in the same milestone](#count-tasks-added-later) while the rest of the issue is in it. A task can only contribute to one approved milestone. For overlapping views, use [Briefing watchlists](web.md#watch-a-group-of-issues).
 
 ## Release roadmap
 
