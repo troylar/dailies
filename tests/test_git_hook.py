@@ -288,7 +288,8 @@ class GitHook(unittest.TestCase):
             return self.data("git-hook", "--rewritten")
 
     def test_rewritten_in_any_order(self):
-        first, second = self.commit("First"), self.commit("Second")
+        with patch.dict(os.environ, GIT_COMMITTER_DATE="2020-01-02T03:04:05Z"):
+            first, second = self.commit("First"), self.commit("Second")
         # Neither commit was seen before, so a rebase of old history adds nothing.
         self.assertEqual(self.rewrite((first, second), ("bad", "line"), (first, first)), [])
         # An unmatched commit moves to its new hash.
@@ -309,6 +310,47 @@ class GitHook(unittest.TestCase):
         self.rewrite((fifth, sixth))
         self.record(fifth)
         self.assertEqual(self.commits("WEB-6"), [sixth])
+
+    def test_replacement_reported_before_either_commit(self):
+        """The hook starts each report in its own process, so an immediate amend can arrive first."""
+        for original, amended, expected in (
+            ("WEB-5: save", "WEB-5: save drafts", ("WEB-5", "WEB-5")),
+            ("WEB-5: save", "WEB-6: save", ("WEB-5", "WEB-6")),
+            ("WEB-5: save", "Save", ("WEB-5", "WEB-5")),
+            ("Save", "WEB-5: save", (None, "WEB-5")),
+            ("Save", "Save drafts", (None, None)),
+        ):
+            for late in ("original", "amended"):
+                with self.subTest(original=original, amended=amended, last=late):
+                    old = self.commit(original)
+                    new = self.commit(amended, "--amend")
+                    counts = {key: len(self.commits(key)) for key in ("WEB-5", "WEB-6")}
+                    self.assertEqual(self.rewrite((old, new)), [])
+                    self.assertNotIn(old, self.unmatched())
+                    self.assertNotIn(new, self.unmatched())
+                    for sha in (new, old) if late == "original" else (old, new):
+                        self.record(sha)
+                    for key in ("WEB-5", "WEB-6"):
+                        self.assertNotIn(old, self.commits(key))
+                        self.assertEqual(len(self.commits(key)), counts[key] + (key == expected[1]))
+                    self.assertNotIn(old, self.unmatched())
+                    self.assertEqual(new in self.unmatched(), expected[1] is None)
+
+    def test_two_amends_reported_backwards(self):
+        first = self.commit("WEB-5: one")
+        second = self.commit("WEB-5: two", "--amend")
+        third = self.commit("WEB-5: three", "--amend")
+        self.rewrite((second, third))
+        self.rewrite((first, second))
+        for sha in (third, second, first):
+            self.record(sha)
+        self.assertEqual(self.commits("WEB-5"), [third])
+        # Undoing an amend within one second gives the first hash again. The reports must not loop.
+        back, forth = self.commit("Back"), self.commit("Forth")
+        self.rewrite((back, forth))
+        self.rewrite((forth, back))
+        self.record(forth)
+        self.assertLessEqual(len(self.unmatched()), 1)
 
     def test_commit_details(self):
         self.git(

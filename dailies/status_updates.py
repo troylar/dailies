@@ -265,6 +265,12 @@ def summary(update: dict) -> str:
     return f"Commit {data['commit'][:7]}{branch} · {data.get('subject', 'Subject not recorded')}"
 
 
+def relabel(event: dict, item: dict) -> None:
+    """Name a commit in a dashboard entry instead of showing it as a plain record."""
+    if event["kind"] == "record" and event.get("topic") == TOPIC:
+        item.update(label="Commit", text=event["detail"].removeprefix("Commit "))
+
+
 def append(store, key: str, update: dict, user: str) -> tuple[int, str]:
     """Add one event inside the caller's transaction. Reports never change task or delivery state."""
     feature = store.read(key)
@@ -327,10 +333,13 @@ def apply(store, document, user: str, *, hold: str | None = None) -> dict:
             )
             return dict(result="unmatched", id=update["id"], project=project, issue=None, reason=hold)
         key = resolve(db, update)
-        require(
-            not store.binding or store.binding[0] == key,
-            "Update does not match this active assistant session.",
-        )
+        if store.binding:
+            bound_key, sid = store.binding
+            # An update names its own actor, so match the session itself and not who reported.
+            require(
+                key == bound_key and sid in store.read(key).live_sessions.values(),
+                "Update does not match this active assistant session.",
+            )
         seq, project = append(store, key, update, user)
         db.execute(
             "INSERT OR REPLACE INTO received_updates VALUES (?,?,?,?,NULL,NULL,NULL)",
@@ -343,7 +352,7 @@ def unmatched(db: sqlite3.Connection, project: str, limit: int) -> dict:
     """List commits that reached a project without an issue, newest first."""
     if not available(db):
         return dict(unmatched=[], unmatched_total=0)
-    where = "FROM received_updates WHERE seq IS NULL AND project=?"
+    where = "FROM received_updates WHERE seq IS NULL AND project=? AND json_extract(body,'$.kind')='commit'"
     rows = db.execute(f"SELECT reason,body {where} ORDER BY received DESC,id LIMIT ?", (project, limit))
     items = []
     for reason, raw in rows:
@@ -362,6 +371,16 @@ def unmatched(db: sqlite3.Connection, project: str, limit: int) -> dict:
     return dict(
         unmatched=items, unmatched_total=db.execute(f"SELECT count(*) {where}", (project,)).fetchone()[0]
     )
+
+
+def held_replacements(db: sqlite3.Connection, repository: str, commit: str) -> list[str]:
+    """List the new hashes of a commit whose replacement was reported before the commit itself."""
+    start = commit_identity(repository, commit) + ":"
+    rows = db.execute(
+        "SELECT body FROM received_updates WHERE seq IS NULL AND id>? AND id<? ORDER BY received,id",
+        (start, start + "g"),  # A hash has only hexadecimal digits, which all sort before "g".
+    )
+    return [json.loads(row[0])["data"]["replaced_by"] for row in rows]
 
 
 def discard(db: sqlite3.Connection, uid: str) -> None:

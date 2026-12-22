@@ -36,6 +36,7 @@ from . import (
     seen,
     sharing,
     shifts,
+    status_updates,
     team,
     team_view,
     vault,
@@ -599,6 +600,8 @@ def view(
                 detail["events"] = changelog.history(
                     feature, int(params.get("history", 30)), dashboard=True
                 )["entries"]
+                for item in detail["events"]:
+                    status_updates.relabel(feature.events[item["position"]], item)
                 # Restrict the response to fields the view uses. In particular don't send raw events.
                 for name in ("recent", "sessions", "signals", "running", "profile_digest"):
                     detail.pop(name)

@@ -12,7 +12,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import changelog, cli, projects, seen, status_updates
+from dailies import cli, projects, seen, status_updates, web
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -232,8 +232,12 @@ class Updates(unittest.TestCase):
         store = Store(self.path)
         with closing(store.db):
             feature = store.read("WEB-5")
-        self.assertEqual(changelog.entry(feature, feature.events[-1])["label"], "Commit")
-        self.assertEqual(seen.summarize(feature, 0, 0)["counts"]["Commits"], 3)
+        change = seen.summarize(feature, 0, 0)
+        self.assertEqual(change["counts"]["Commits"], 3)
+        [item] = [item for item in change["highlights"] if item["kind"] == "record"]
+        self.assertEqual((item["label"], item["text"]), ("Commit", "ccccccc · Subject not recorded"))
+        items = web.view(self.path, "view=work&key=WEB-5", None, True)[2]["issue"]["events"]
+        self.assertEqual({item["label"] for item in items if item["kind"] == "record"}, {"Commit"})
 
     def test_only_the_newest_commit_without_a_subject(self):
         self.post(commit(data=dict(commit=FIRST)))
@@ -256,6 +260,12 @@ class Updates(unittest.TestCase):
         with patch.dict(os.environ, DAILIES_FEATURE="WEB-5", DAILIES_SESSION="s-1"):
             self.assertEqual(self.post(update())[0]["result"], "recorded")
             self.assertRefused(update(id="2", issue_key="WEB-6"), "active assistant session")
+        # A process can outlive its session. Retries stay safe, but it cannot add anything new.
+        for change in (("end", "s-1"), ("start", "s-2")):
+            self.command("session", "WEB-5", *change, "--user", "Sam")
+            with patch.dict(os.environ, DAILIES_FEATURE="WEB-5", DAILIES_SESSION="s-1"):
+                self.assertRefused(update(id="3"), "active assistant session")
+                self.assertEqual(self.post(update())[0]["result"], "already recorded")
 
     def test_missing_store_is_not_created(self):
         missing = self.root / "none.db"

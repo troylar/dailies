@@ -25,7 +25,7 @@ Only issues in the repository's project count. If a message names two of them, o
 
 **What is stored:** the commit hash, branch, author time and subject line. The diff is never read. A subject that looks like it contains a password or token is left out. Nothing uses the network.
 
-**Amended and rebased commits** move to their new hash and count once. Commits made while a rebase is paused are recorded only if Git reports them as replacements at the end. Merge commits that Git creates by itself are not recorded.
+**Amended and rebased commits** move to their new hash and count once, in whichever order the reports arrive. Commits made while a rebase is paused are recorded only if Git reports them as replacements at the end. Merge commits that Git creates by itself are not recorded.
 
 **Existing hooks keep working.** Dailies adds a marked block near the top of a shell hook and leaves the rest alone. `dailies git-hook --remove` takes the block out again. If the hook is not a shell script, or is a link, Dailies changes nothing. Use `dailies git-hook --print post-commit` to see the lines to add yourself. With a custom `core.hooksPath`, the hook goes in that folder, which other repositories may share. Repositories without a linked project are ignored.
 
@@ -108,5 +108,7 @@ A commit that was amended or rebased:
 | `evidence` | Optional web address of the proof. |
 
 With `--json`, the result has one entry per update. `result` is `recorded`, `already recorded` or `refused`, with the `project` and `issue` it went to. A refused update has an `error`, plus `candidates` when more than one issue could fit. The others in the list are still saved. The exit code is 1 if any update was refused.
+
+Inside an assistant session that Dailies started, updates are accepted only for that session's issue and only until the session ends. Sending an earlier update again is still safe.
 
 Late updates are accepted. The timeline shows them when Dailies learned about them, and `happened_at` keeps the original time. If a reply is lost, send the same update again.

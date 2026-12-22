@@ -23,6 +23,7 @@ START, END = "# >>> dailies git-hook >>>", "# <<< dailies git-hook <<<"
 NEW_FILE = "# Dailies created this file."
 BLOCK = re.compile(re.escape(START.encode()) + rb"\n.*?" + re.escape(END.encode()) + rb"\n", re.S)
 MAX_UNMATCHED = 20
+REPORT_DELAY = 600  # Seconds. A background report is never this late.
 
 # Everything runs in a background subshell with closed streams, so a commit never waits for Dailies.
 FIND = """  dailies=$(command -v dailies) || dailies={fallback}
@@ -200,6 +201,7 @@ class Recorder:
         ref = branch_distance.read(root, "symbolic-ref", "--quiet", "HEAD") if branch is None else branch
         self.branch = (ref or "").removeprefix("refs/heads/")
         self.user = os.environ.get("DAILIES_USER") or getpass.getuser()
+        self.replaced = set()
 
     def commit(self, commit: str, fallback: str | None = None) -> dict:
         document, message = describe(
@@ -208,35 +210,49 @@ class Recorder:
         refs = live_tools.branch_urls(*self.remote.split("/", 1), self.branch) if self.branch else []
         key, reason = find_issue(self.store.db, self.project, message, refs)
         if key := key or fallback:
-            return status_updates.apply(self.store, dict(document, issue_key=key), self.user)
-        return status_updates.apply(self.store, document, self.user, hold=reason)
+            result = status_updates.apply(self.store, dict(document, issue_key=key), self.user)
+        else:
+            result = status_updates.apply(self.store, document, self.user, hold=reason)
+        # Look after writing. rewritten() writes before it looks, so one of the two always sees the other.
+        for new in status_updates.held_replacements(self.store.db, self.remote, commit):
+            if (commit, new) not in self.replaced:
+                self.rewritten(commit, new)
+        return result
+
+    def recent(self, commit: str) -> bool:
+        stamp = branch_distance.read(
+            self.root, "log", "-1", "--no-show-signature", "--format=%ct", commit, "--"
+        )
+        return bool(stamp) and int(stamp) >= self.store.clock() - REPORT_DELAY
 
     def rewritten(self, old: str, new: str) -> dict | None:
         """Carry an amended or rebased commit to its new hash without counting it twice."""
         db = self.store.db
-        before = status_updates.lookup(db, status_updates.commit_identity(self.remote, old))
+        self.replaced.add((old, new))
+        original = status_updates.commit_identity(self.remote, old)
         known = status_updates.lookup(db, status_updates.commit_identity(self.remote, new))
-        if not before and not known:
+        if not known and not status_updates.lookup(db, original) and not self.recent(old):
             return None  # Older than the hook. Rewriting it is not new work.
+        replacement = dict(
+            version=status_updates.VERSION,
+            id=status_updates.commit_identity(self.remote, old, new),
+            kind="commit_replaced",
+            source="git",
+            actor=self.user,
+            repository=self.remote,
+            happened_at=status_updates.utc(self.store.clock()),
+            data=dict(commit=old, replaced_by=new),
+        )
+        # Each report runs in its own process. Keep the replacement until the original commit arrives.
+        status_updates.apply(self.store, replacement, self.user, hold="Waiting for the original commit")
+        before = status_updates.lookup(db, original)
+        if not before and not known:
+            return None
         result = self.commit(new, before and before["issue"])
-        if target := (before and before["issue"]) or result["issue"]:
-            status_updates.apply(
-                self.store,
-                dict(
-                    version=status_updates.VERSION,
-                    id=status_updates.commit_identity(self.remote, old, new),
-                    kind="commit_replaced",
-                    source="git",
-                    actor=self.user,
-                    repository=self.remote,
-                    issue_key=target,
-                    happened_at=status_updates.utc(self.store.clock()),
-                    data=dict(commit=old, replaced_by=new),
-                ),
-                self.user,
-            )
-        if before and before["seq"] is None:
-            status_updates.discard(db, status_updates.commit_identity(self.remote, old))
+        if before and before["issue"]:
+            status_updates.apply(self.store, dict(replacement, issue_key=before["issue"]), self.user)
+        elif before:
+            status_updates.discard(db, original)
         return result
 
 
