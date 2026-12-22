@@ -2,7 +2,7 @@
 
 Use a backup to recover a database. To undo a change to the checklist, [publish a higher rollout](rollouts.md#roll-back-a-change) so work recorded since the change stays in place.
 
-Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 and 0.5 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
+Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 to 0.6 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
 Projects, linked repositories, stored issue IDs and [received updates](updates.md) also use schema 6. An earlier schema 6 client still opens the database and keeps them. It reports a different `issue_id` for issues created after the upgrade, so a handoff pin for one of those issues does not match there. Its `vault-import` stops at the tables it does not know. Use the newer client for both.
 
@@ -71,13 +71,29 @@ access and storage. An encrypted attempt may leave private staged files.
 Use a fresh destination. If a restore disagrees, stop and locate the matching
 backup and current independent record. Never drop a check to force recovery.
 
+## Upgrade from 0.5
+
+Dailies 0.6 keeps schema 6, so your database needs no migration and your history stays as it is.
+
+1. Stop dashboards, assistants and hooks, then make the [backup above](#before-an-upgrade).
+2. Upgrade with the tool you installed with: `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker` or `python -m pip install --upgrade dailies-tracker`.
+3. Run `dailies --version` and `dailies info --json`. Confirm the new version, the same database and schema 6.
+4. Run `dailies update --skills` to refresh the instructions your assistants read. If you use [native hooks](assistants.md#native-hooks), also run `dailies integrate --user --install`. Then restart your assistants. [Project copies are refreshed separately](assistants.md#upgrade-assistant-skills).
+
+Two defaults differ from 0.5:
+
+- **Update checks are off.** The dashboard contacts PyPI only when you select **Check for updates** or start it with `DAILIES_UPDATE_CHECK=1`.
+- **New issues can choose their project.** After you [link a repository to a project](repository-status.md#link-repositories-to-a-project), an issue created inside it goes to that project instead of Personal. Without a link nothing changes.
+
+To return to 0.5, install it again and [restore the backup](#recover-a-real-database) to a new path. Work recorded after the backup stays in the newer database.
+
 ## Upgrade from 0.3
 
-The published 0.3.0 package uses schema 5. Dailies 0.5.0 includes the changes from the 0.4 Git tag. You can upgrade directly.
+The published 0.3.0 package uses schema 5. You can upgrade directly to the current version.
 
-1. Stop older clients and hooks. Use a separate environment for 0.5.0. Confirm the database path and make the [backup above](#before-an-upgrade) with the new CLI.
+1. Stop older clients and hooks. Use a separate environment for the new version. Confirm the database path and make the [backup above](#before-an-upgrade) with the new CLI.
 2. Rehearse on a disposable copy with `DAILIES_DB="$workdir/restored.db" dailies restore "$backup"` after setting `workdir=$(mktemp -d)`. Inspect it with `DAILIES_DB="$workdir/restored.db" dailies list`.
-3. In the original shell verify `dailies info --json` still points to your real database and shows supported schema 6. If the existing schema is 5, run `dailies watch --once` once with 0.5.0. This opens the database for writing and migrates it. Status reads and the web dashboard refuse mismatched schemas.
+3. In the original shell verify `dailies info --json` still points to your real database and shows supported schema 6. If the existing schema is 5, run `dailies watch --once` once with the new version. This opens the database for writing and migrates it. Status reads and the web dashboard refuse mismatched schemas.
 4. Run `dailies info --json` again. Confirm schema 6, check a familiar issue and reconnect only updated clients. Keep the original backup private. To return to 0.3, restore the pre-upgrade backup to a fresh path using the old client. Later writes stay in the newer database.
 
 ## Rehearse on a new path

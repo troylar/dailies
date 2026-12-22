@@ -320,7 +320,7 @@ A check-in appears in the timeline with its source and timestamp. It does not ra
 
 ## Since you last looked
 
-In **0.5**, open an issue and keep it in the foreground for a moment. That first visit sets your starting point. When a person, assistant or integration reports new work, the issue gets a **New** badge. Open it to see how many updates arrived, when you last checked, and up to five highlights with their sources.
+Open an issue and keep it in the foreground for a moment. That first visit sets your starting point. When a person, assistant or integration reports new work, the issue gets a **New** badge. Open it to see how many updates arrived, when you last checked, and up to five highlights with their sources.
 
 [![A summary of updates from Claude and Codex on the same issue](images/web-catchup.png)](images/web-catchup.png)
 
@@ -458,7 +458,7 @@ Select **What’s new** in the header (the megaphone on smaller screens) or clic
 
 Search for `wait`, `#60` or a version. Select a command to copy it, or an issue number to open its GitHub discussion. Escape clears a populated search in Chromium. Press it again to return to work. The installed history and [standalone demo](#open-the-demo-without-a-web-server) work offline.
 
-The preview keeps automatic PyPI requests off by default. To opt in, run `DAILIES_UPDATE_CHECK=1 dailies web`. While visible, the dashboard then checks at most once per day per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
+Automatic PyPI requests are off by default. To opt in, run `DAILIES_UPDATE_CHECK=1 dailies web`. While visible, the dashboard then checks at most once per day per local profile. A dot on **What’s new** signals an update. **Check for updates** refreshes on demand. Only the terminal can [apply a chosen version](start.md#check-for-updates).
 
 The server requests the public `dailies-tracker` metadata from PyPI. No work, project, user or database fields are sent. It caches the result and check time in `~/.cache/dailies/pypi.json` for 24 hours, including failed attempts. On 0.5.0, automatic checks are on by default. To disable them, start with `DAILIES_UPDATE_CHECK=0 dailies web`. Manual checks remain available. The server demo skips automatic checks and the standalone file omits network checks entirely.
 

@@ -19,10 +19,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Local wheel** · Substitute the filename you downloaded. This example uses 0.5.0.
+**Local wheel** · Substitute the filename you downloaded. This example uses 0.6.0.
 
 ```sh
-python -m pip install ./dailies_tracker-0.5.0-py3-none-any.whl
+python -m pip install ./dailies_tracker-0.6.0-py3-none-any.whl
 ```
 
 **Source checkout** · If you have the source checkout, run `python -m pip install .` at its root. Use the same installation in every terminal.
@@ -32,17 +32,17 @@ dailies info --json
 dailies web --demo
 ```
 
-Check the installed version with `dailies --version`. A checkout reports the version in its `pyproject.toml`. Dailies 0.4 and 0.5 expect supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
+Check the installed version with `dailies --version`. A checkout reports the version in its `pyproject.toml`. Dailies 0.4 to 0.6 expect supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
 
 ### Install the published CLI
 
-Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Check your version first. PyPI may lag behind a tag or preview. Use `dailies demo` for the terminal or `dailies web --demo` on 0.4 and later. Coming from 0.3.0? [Back up and migrate your store](recovery.md#upgrade-from-03) before starting the dashboard. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
+Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Check your version first. PyPI may lag behind a tag or preview. Use `dailies demo` for the terminal or `dailies web --demo` on 0.4 and later. Coming from 0.5.0? [Follow the short upgrade](recovery.md#upgrade-from-05). Coming from 0.3.0? [Back up and migrate your store](recovery.md#upgrade-from-03) before starting the dashboard. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
 
 ## Check for updates
 
-In Dailies 0.5, `dailies changelog --latest` describes the installed build offline. `dailies update` asks PyPI for the latest stable version with a non-yanked wheel. A preview can be ahead of PyPI. A stable build replaces a preview with the same version number once available.
+`dailies changelog --latest` describes the installed build offline. `dailies update` asks PyPI for the latest stable version with a non-yanked wheel. A preview can be ahead of PyPI. A stable build replaces a preview with the same version number once available.
 
 ```sh
 dailies --version
