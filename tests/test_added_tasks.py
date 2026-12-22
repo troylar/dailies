@@ -177,6 +177,33 @@ class AddedTasks(unittest.TestCase):
         self.assertIn("2 new tasks fit more than one", self.cli("milestones", "show", "Portal"))
         self.assertEqual(self.figures(), {"login": (0, 3, 0, 1), "reports": (0, 2, 0, 1)})
 
+    def test_dropped_approved_work_still_needs_a_review(self):
+        self.issue("A", 2)
+        self.approve(login={"A": [1, 2]})
+        self.write("A", "add", name="Third")
+        self.write("A", "drop", id=2, detail="Not needed")
+        report = self.report()
+        self.assertEqual(self.figures()["login"], (0, 2, None, 1))
+        text = self.cli("milestones", "show", "Portal")
+        self.assertIn("Scope changed · 1 retired · review the plan", text)
+        self.assertIn("A #2 dropped", text)
+        screen = ESC.sub("", "\n".join(milestone_view.screen(report, 114, 24)[0]))
+        self.assertIn("1 task added since approval", screen)
+        self.assertIn("Scope changed", screen)
+        self.assertIn("1 retired", screen)
+
+    def test_an_outdated_draft_shows_the_split_it_missed(self):
+        self.issue("A", 2)
+        plan = dict(id="login", name="Login", goal="Works", tasks={"A": [1, 2]})
+        store = Store(self.path)
+        with closing(store.db):
+            project = Project(store, "Portal")
+            project.run("draft", document=dict(project.run("export"), milestones=[plan]))
+        self.write("A", "add", parent=2, name="Part")
+        text = self.cli("milestones", "diff", "Portal")
+        self.assertIn("Scope changed · 1 retired · review 1 successor tasks", text)
+        self.assertIn("A #2 split → #3", text)
+
     def test_refresh_matches_a_fresh_read(self):
         self.issue("A", 2)
         self.approve(login={"A": [1, 2]})
