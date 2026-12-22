@@ -135,6 +135,6 @@ dailies project show Portal
 
 A repository linked elsewhere is refused with the name of that project. Remove it there first with `dailies project repo PROJECT --remove github.com/example/portal`. Removing a link leaves issues and their history alone.
 
-Dailies never stores a username or token from the address. It remembers where the checkout is on this computer, in the local database only. No command prints that location, and `share` and `publish` leave out repositories entirely.
+Dailies never stores a username or token from the address. It remembers where the checkout is on this computer, in the local database only. If you move the checkout, remove the link and add it again from the new place. No command prints that location, and `share` and `publish` leave out repositories entirely.
 
 With `--json`, `project list` and `project show` return `id`, `project`, `issues` and `repos`, where each repository has `remote`, `added` (seconds since 1970) and `actor`. The `id` is [permanent](web.md#local-identity). It is `null` for a project from an earlier version until the next change to that project.
