@@ -155,7 +155,7 @@ dailies show WEB-5
 
 `dailies sources` lists every linked item in a project with its last status, plus the last check of each service. Inside a repository linked to a project, you can leave the project out. The web view shows the same status at the top of the issue.
 
-**To run a check** from your own script, follow these steps. An assistant with the Dailies skill [does this for you](#let-an-assistant-check-jira-and-github).
+**To run a check** from your own script, follow these steps. An assistant with the Dailies skill [can do this for you](#let-an-assistant-check-jira-and-github).
 
 1. Note the time, then run `dailies sources --json`. It lists the items to read, 100 at a time. Use `--offset` for more.
 2. Read each item's status changes. If the item has no status yet, you need only the latest change. Otherwise take every change since `changed_at`. Don't start from `checked_at`, because an interrupted check can leave a gap before it.
@@ -172,13 +172,19 @@ A status never finishes a task, moves a delivery stage or changes anything in Ji
 
 ## Let an assistant check Jira and GitHub
 
-The Dailies skill tells your assistant to read linked items with the Jira and GitHub access you already gave it. Dailies never sees that login.
+The Dailies skill shows your assistant how to read linked items with the Jira and GitHub access you already gave it. Dailies never sees that login.
 
-**At the start of a session.** In a repository linked to a project, the assistant reads what changed since the last status and tells you in one line what moved. A service whose items were all checked in the last hour is skipped. To check at any time, ask:
+Nothing is read until you ask. To check once, say:
 
 > Check the linked Jira and GitHub items in Dailies.
 
-Tell the assistant not to check, and it skips this step.
+**To check at the start of every session,** add this sentence to the instructions file your assistant reads, such as `AGENTS.md` or `CLAUDE.md` in the repository:
+
+> At the start of each session, check the linked Jira and GitHub items in Dailies.
+
+Everyone who uses an assistant in that repository then gets the check, with their own access. To turn it on only for yourself, put the sentence in your personal instructions file instead. Remove it to turn the check off.
+
+The assistant reads what changed since the last status and tells you in one line what moved. It skips a service that was fully checked in the last hour.
 
 **What it needs:**
 
@@ -191,6 +197,6 @@ If a service isn't set up, the assistant says so and leaves its statuses as they
 
 **What it reads.** Only the status, who changed it and when. GitHub items show as Open, Draft, Merged or Closed. Jira items show the name of the status in Jira. The assistant changes nothing in either service.
 
-**On a schedule.** This is off until you set it up. Use your assistant's own scheduler, open it in the linked repository, and give it the sentence above. One person's schedule is enough for a project. Before you schedule it at work, check that your organization allows assistants to run with your login unattended.
+**On a schedule.** This is off until you set it up. Use your assistant's own scheduler, open it in the linked repository, and ask it to check the linked items. One person's schedule is enough for a project. Before you schedule it at work, check that your organization allows assistants to run with your login unattended.
 
 A change made in Jira or GitHub still appears only after the next check. An assistant can also skip an instruction or lack permission to run a tool, so rely on the time beside each status.

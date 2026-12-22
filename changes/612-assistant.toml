@@ -3,6 +3,6 @@ title = "Assistants check Jira and GitHub for you"
 [[change]]
 label = "Assistant checks of Jira and GitHub"
 issue = 612
-text = "The Dailies skill tells an assistant to read linked Jira and GitHub items when it starts work, using the access you already gave it. It reports what moved, who moved it and when, and says when a service could not be checked."
+text = "Ask an assistant to check the linked Jira and GitHub items, or add one sentence to your project instructions to have it check at the start of every session. It uses the access you already gave it, reports what moved, who moved it and when, and says when a service could not be checked."
 command = "dailies sources --json"
 link = ["Let an assistant check Jira and GitHub", "updates.md#let-an-assistant-check-jira-and-github"]

@@ -131,13 +131,20 @@ class SourceSkill(UpdateCase):
         # The check stopped here. The item was read just now, but two changes were never sent.
         row = self.items()["jira"]
         self.assertGreater(row["checked_at"], row["changed_at"])
+        # The item alone looks current, so the skill must also look at the service.
+        [service] = [row for row in self.data("sources", "Portal")["sources"] if row["source"] == "jira"]
+        self.assertEqual((row["state"], service["state"]), ("current", "unchecked"))
+        self.assertIn("its own entry in `sources` and all its items have the `state` `current`", SECTION)
         again = self.report(JIRA, [move for move in moves if move[0] >= moves[0][0]])
         self.assertEqual([row["result"] for row in again], ["already recorded", "recorded", "recorded"])
         self.assertEqual(self.items()["jira"]["status"], "Done")
 
     def test_examples_are_accepted(self):
+        row = self.items()["github"]
         change, done = [json.loads(line) for line in re.findall(r'^ +(\{"version".+\})$', SECTION, re.M)]
         project = self.data("sources", "Portal")["project_id"]
+        self.assertIn("Take `issue_key` from the item's `issue`, and `link` from its `link`.", SECTION)
+        self.assertEqual((change["issue_key"], change["data"]["link"]), (row["issue"], row["link"]))
         self.assertEqual(self.post([change, done | dict(project_id=project)])[0]["result"], "recorded")
         self.assertEqual(self.code, 0)
         self.assertEqual(self.items()["github"]["status"], "Merged")
@@ -151,3 +158,11 @@ class SourceSkill(UpdateCase):
         self.assertEqual((row["status"], row["state"], row["reason"]), ("Open", "failed", reason))
         output = self.command("sources", "Portal")
         self.assertIn(f"GitHub · couldn't check just now: {reason} · never checked", output)
+
+    def test_reads_need_permission(self):
+        description = re.search(r"^description: (.+)$", SKILL, re.M)[1]
+        self.assertIn("instructions ask you to check linked Jira and GitHub items", description)
+        self.assertIn("Do this only when the person asks", SECTION)
+        [sentence] = re.findall(r"^> (.+)$", SECTION, re.M)
+        guide = Path(__file__).resolve().parents[1] / "docs" / "updates.md"
+        self.assertIn(f"> {sentence}", guide.read_text(encoding="utf-8"))
