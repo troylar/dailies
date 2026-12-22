@@ -19,6 +19,7 @@ from . import (
     projects,
     roadmap,
     rollouts,
+    status_updates,
     vault,
     withdrawals,
     workflow,
@@ -297,6 +298,10 @@ class Store:
     def write(self, key, action, actor, now=None, *, writer_request=None, **data):
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
         require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
+        require(
+            action != "record" or data.get("topic") != status_updates.TOPIC,
+            "Reserved update topic. Use dailies post.",
+        )
         privacy.screen((key, actor, self.origin), "issue identity")
         privacy.screen(
             data,

@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 
-from . import changelog, preflight, repository_evidence
+from . import changelog, preflight, repository_evidence, status_updates
 from .publishing import write_snapshot
 from .storage import Store
 from .tracker import is_routine, require
@@ -139,6 +139,7 @@ def summarize(feature, offset, at):
             group = {
                 repository_evidence.TOPIC: "Repository updates",
                 preflight.TOPIC: "Preflight reports",
+                status_updates.TOPIC: "Commits",
             }.get(e.get("topic"), "Observations")
         if e.get("native") or e.get("native_gap"):
             group = "Tool events"
@@ -153,6 +154,7 @@ def summarize(feature, offset, at):
                 item.update(label="Preflight", text="New check results in Preflight")
             if kind == "stage":
                 item["label"] = "Delivery"
+            status_updates.relabel(e, item)
             examples[group] = item
     return dict(
         since=at,

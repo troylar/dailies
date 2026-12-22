@@ -539,6 +539,7 @@ class Vault(unittest.TestCase):
             projects,
             recovery,
             sharing,
+            status_updates,
             vault_import,
         )
 
@@ -569,6 +570,18 @@ class Vault(unittest.TestCase):
             old.write("X", "plan", "Sam", title="Legacy synthetic", project="Example", refs=["demo/app#1"])
             old.write("X", "decision", "Sam", add="Example decision")
             projects.link(old, "Example", "Sam", "github.com/example/portal", "/work/portal")
+            report = dict(
+                version=1,
+                id="1",
+                kind="commit",
+                source="git",
+                actor="Sam",
+                repository="github.com/example/portal",
+                issue_key="X",
+                happened_at="2026-01-05T09:00:00Z",
+                data=dict(commit="a" * 40, subject="Save drafts"),
+            )
+            status_updates.apply(old, report, "Sam")
             project = projects.find(old.db, "Example")
             sample = self.root / "sample.txt"
             sample.write_text("Example evidence")
@@ -613,6 +626,7 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
+            self.assertIn("latest aaaaaaa · Save drafts", self.command("show", "X"))
             self.assertEqual(json.loads(self.command("project", "show", "Example", "--json")), project)
             self.assertIn("Check project", self.command("views", "local", "--user", "Sam"))
             with patch.dict(os.environ, DAILIES_USER="Sam"):

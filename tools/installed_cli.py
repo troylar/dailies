@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -95,6 +96,40 @@ def exercise(root):
     assert read("timeline", "WIN-1") == finished_history
     assert backup.read_bytes() == snapshot
     print("Installed backup, overwrite refusal and recovery passed")
+
+    # Real Git runs the installed hook, which must find the installed command.
+    checkout = root / "Local data" / "portal checkout"
+
+    def git(*args):
+        settings = ("user.name=Riley", "user.email=riley@example.com", "commit.gpgsign=false")
+        options = [part for setting in settings for part in ("-c", setting)]
+        subprocess.run(
+            ["git", *options, *args],
+            env=dict(env, DAILIES_DB=str(database)),
+            cwd=checkout,
+            check=True,
+            timeout=30,
+        )
+
+    checkout.mkdir()
+    git("init", "-q")
+    git("remote", "add", "origin", "https://github.com/example/portal")
+    run("project", "repo", "Portal", "--add", "--path", str(checkout))
+    root, workspace = checkout, root  # Run the next commands inside the checkout.
+    assert read("git-hook", "--install")["result"] == "installed"
+    subjects = []
+    for args in (("-m", "WIN-1: first try"), ("--amend", "-m", f"WIN-1: {title}")):
+        started = time.perf_counter()
+        git("commit", "-q", "--allow-empty", *args)
+        subjects.append(args[-1])
+        print(f"Commit with the hook took {time.perf_counter() - started:.2f}s")
+        deadline = time.monotonic() + 30
+        while [row["subject"] for row in read("show", "WIN-1")["commits"]] != subjects[-1:]:
+            assert time.monotonic() < deadline, "The hook did not record the commit"
+            time.sleep(0.2)
+    assert read("git-hook", "--remove")["result"] == "removed"
+    root = workspace
+    print("Installed Git hook recorded a commit and its replacement")
 
     if sys.platform == "win32":
         assert "require macOS or Linux" in run("web", "status", failure=True)
