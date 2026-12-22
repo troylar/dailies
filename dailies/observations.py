@@ -35,13 +35,65 @@ TOOLS = {
     "Delegate": {"agent", "task", "subagent", "use_subagent"},
 }
 PREFIX = r"^(?:\S+/)?(?:uv run |poetry run )?(?:\S+/)?(?:python[0-9.]* -m )?"
+GIT = r"^git (?:(?:-C|-c) \S+ |--no-pager )*"
+SCAN_LIMIT = 64 * 1024
+# One piece of a plain command line. Anything else, such as $(...), a pipe or a comment, ends the scan.
+# Repeats never give back what they matched, so an unclosed quote cannot make a long command slow.
+PIECE = re.compile(
+    r"""
+    (?P<join> && | ;(?!;) )
+  | (?P<gap> (?: [ \t\r] | \\\r?\n )++ )
+  | (?P<text> (?:
+        \\[^\n]
+      | '[^']*+'
+      | "(?: [^"\\$`] | \\. | \$\{\w+\} | \$(?![({]) )*+"
+      | \$\{\w+\} | \$(?![({'"])
+      | (?<=>)& | &(?=>)
+      | <(?!<)
+      | (?<![\s;&])\#
+      | [^\s\\'"$`;&|()<\#]
+    )++ )
+    """,
+    re.X | re.S,
+)
+# These make the commands after them conditional, repeated or unreachable.
+CONTROL = set("if then elif else fi while until for select do done case esac function".split()) | set(
+    "{ } [[ ! exit exec return break continue".split()
+)
 
 
-def classify(command):
-    """Recognize direct invocations only. Do not interpret scripts or expand shell syntax."""
-    line = " ".join(command[:4096].split())
+def chain(command: str) -> list[str]:
+    """Split commands joined by && or ; and stop at the first unclear syntax. Never expand anything."""
+    if len(command) > SCAN_LIMIT:
+        # Drop the last word, because the cut can shorten it into a known one.
+        command = "".join(re.split(r"(\s)", command[:SCAN_LIMIT])[:-1])
+    found, line, at = [], "", 0
+    command = command.strip()
+    while at < len(command):
+        piece = PIECE.match(command, at)
+        if not piece:
+            if command[at] == "\n" and not line.strip():
+                at += 1
+                continue
+            # Mark a word that continues with unclear syntax, so its beginning is not taken for all of it.
+            line += "" if command[at] in "\n|&" else "\0"
+            break
+        at = piece.end()
+        if piece["join"]:
+            found.append(line.strip())
+            line = ""
+        else:
+            line += " " if piece["gap"] else piece["text"]
+    found.append(line.strip())
+    for index, line in enumerate(found):
+        if line.partition(" ")[0] in CONTROL:
+            return found[:index]
+    return found
+
+
+def label(line: str) -> str | None:
     if re.match(PREFIX + r"dailies(?:\s|$)", line):
-        return None
+        return "Dailies"
     if re.match(
         PREFIX + r"(?:pytest|unittest|go test|cargo test|(?:npm|pnpm|yarn|make) test)(?:\s|$)", line
     ):
@@ -50,7 +102,31 @@ def classify(command):
         return "Build"
     if re.match(r"^gh pr (?:create|merge|close|reopen|ready)(?:\s|$)", line):
         return "Pull request"
-    return "Shell"
+    if re.match(GIT + r"commit(?:\s|$)", line):
+        return "Commit"
+    return None
+
+
+def classify(command: str) -> str | None:
+    """Name what a command runs, not whether it succeeded. Return None for Dailies itself."""
+    labels = [label(line) for line in chain(command)]
+    # One callback gets one name. Prefer the step that other people see.
+    for name in ("Pull request", "Commit", "Tests", "Build"):
+        if name in labels:
+            return name
+    return None if labels[:1] == ["Dailies"] else "Shell"
+
+
+def moves_first(command: str) -> bool:
+    """Tell whether a chain changes the folder or branch before its pull request step."""
+    for line in chain(command):
+        if label(line) == "Pull request":
+            return False
+        if re.match(
+            r"^(?:cd|pushd|popd|gh pr checkout)(?:\s|$)|" + GIT + r"(?:checkout|switch)(?:\s|$)", line
+        ):
+            return True
+    return False
 
 
 def digest(*parts):
@@ -78,20 +154,24 @@ def copilot_shell_failed(result):
     return bool(marker and int(marker[1]) <= 255)
 
 
+def shell_command(data: dict, provider: str) -> str:
+    args = data.get("tool_input") or data.get("toolArgs") or {}
+    if isinstance(args, str):
+        args = json.loads(args)
+    tool = data.get("tool_name") or data.get("toolName")
+    if provider == "codex" and tool == "exec_command" and "command" not in args:
+        return args.get("cmd", "")
+    return args.get("command", "")
+
+
 def normalize(session, phase, data, *, provider):
     tool = data.get("tool_name") or data.get("toolName")
     group = next((k for k, names in TOOLS.items() if str(tool).lower() in names), None)
     if not group:
         return None
-    args = data.get("tool_input") or data.get("toolArgs") or {}
-    if isinstance(args, str):
-        args = json.loads(args)
     name = group
     if group == "Shell":
-        command = args.get("command", "")
-        if provider == "codex" and tool == "exec_command" and "command" not in args:
-            command = args.get("cmd", "")
-        name = classify(command)
+        name = classify(shell_command(data, provider))
         if not name:
             return None
     call = native_call(data)
@@ -273,7 +353,8 @@ def receive(provider, phase):
                     PROVIDERS[provider].name,
                     store.clock(),
                 )
-                if finished:
+                # The branch was read before the command ran. After a move it can name another pull request.
+                if finished and not moves_first(shell_command(payload, provider)):
                     live_tools.schedule_pr(path, finished)
     except (
         KeyError,
