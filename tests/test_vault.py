@@ -582,6 +582,9 @@ class Vault(unittest.TestCase):
                 data=dict(commit="a" * 40, subject="Save drafts"),
             )
             status_updates.apply(old, report, "Sam")
+            check = dict(report, id="2", kind="source_check", source="jira", data=dict(result="complete"))
+            del check["issue_key"]
+            status_updates.apply(old, check, "Sam")
             project = projects.find(old.db, "Example")
             sample = self.root / "sample.txt"
             sample.write_text("Example evidence")

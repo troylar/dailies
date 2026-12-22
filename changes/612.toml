@@ -1,0 +1,8 @@
+title = "Show Jira and GitHub status with its age"
+
+[[change]]
+label = "Jira and GitHub status"
+issue = 612
+text = "See what a linked Jira or GitHub item last said, who changed it and when it was last checked. An old status or a failed check is marked, so it never looks current. An assistant or script sends the updates with your own access, and Dailies stores no login."
+command = "dailies sources PROJECT"
+link = ["Show Jira and GitHub status", "updates.md#show-jira-and-github-status"]

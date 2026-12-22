@@ -40,7 +40,7 @@ def commit(sha=FIRST, **changes):
     return update(**(dict(id=sha, kind="commit", source="git", repository=PORTAL, data=data) | changes))
 
 
-class Updates(unittest.TestCase):
+class UpdateCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -92,6 +92,8 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.rows(), before)
         return row
 
+
+class Updates(UpdateCase):
     def test_note_is_recorded_once(self):
         expected = dict(id="note-1", project="Portal", issue="WEB-5")
         self.assertEqual(self.post(update()), [dict(result="recorded", **expected)])
@@ -319,6 +321,7 @@ class Updates(unittest.TestCase):
         guide = Path(__file__).parents[1] / "docs" / "updates.md"
         examples = [json.loads(body) for body in re.findall(r"```json\n(.*?)```", guide.read_text(), re.S)]
         self.assertEqual({row["kind"] for row in examples}, set(status_updates.KINDS))
+        self.command("link", "WEB-5", "https://example.atlassian.net/browse/WEB-5")
         for row in examples:
             self.assertEqual(self.post(row)[0]["result"], "recorded", row["kind"])
 

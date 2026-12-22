@@ -899,12 +899,12 @@ sortControl.onchange = () => {
   $("#list").scrollTop = 0;
   load();
 };
-function lastUpdate(timestamp) {
+function lastUpdate(timestamp, verb = "Updated") {
   const seconds = Math.max(0, data.now - timestamp);
   const age = seconds < 60 ? "Just now" : seconds < 3600 ? Math.floor(seconds / 60) + "m ago"
     : seconds < 86400 ? Math.floor(seconds / 3600) + "h ago" : Math.floor(seconds / 86400) + "d ago";
   const date = stamp(timestamp);
-  return `<time datetime="${date.toISOString()}" title="Updated ${esc(date.toLocaleString())}">${age}</time>`;
+  return `<time datetime="${date.toISOString()}" title="${verb} ${esc(date.toLocaleString())}">${age}</time>`;
 }
 function setSelection(key, push = false, nextTab = null) {
   if (selected !== key) {
@@ -1814,6 +1814,22 @@ function timeline(issue) {
     .join("");
   return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
     ${issue.events.length === historyLimit && historyLimit < 1000 ? '<button id="more">Show earlier activity</button>' : ""}</div>`;
+}
+
+const sourceNames = {jira: "Jira", github: "GitHub"};
+function sourceStatuses(rows) {
+  if (!rows?.length) return "";
+  return `<section class="source-statuses" aria-label="Jira and GitHub status">${rows.map((row) => {
+    const checked = row.checked_at === null ? "Never checked" : `Checked ${lastUpdate(row.checked_at, "Checked")}`;
+    const note = row.state === "failed"
+      ? `<strong>Couldn’t check ${sourceNames[row.source]}</strong> ${lastUpdate(row.failed_at, "Tried")} · ${esc(row.reason)} · Last good check: ${row.checked_at === null ? "none" : lastUpdate(row.checked_at, "Checked")}`
+      : checked;
+    const old = row.state === "old" || row.state === "failed";
+    return `<div class="source-status"><div>
+      <a href="${esc(row.link)}" target="_blank" rel="noopener noreferrer">${sourceNames[row.source]} · ${esc(row.name)} ↗</a>
+      <small>${row.status ? `Changed by ${esc(row.changed_by)} ${lastUpdate(row.changed_at, "Changed")} · ` : ""}${note}</small></div>
+      <span class="status ${old || row.state === "unchecked" ? "warning" : "neutral"}">${row.status ? esc(row.status) : "Not reported"}${old ? " · old" : ""}</span></div>`;
+  }).join("")}</section>`;
 }
 
 const repositoryLabels = {
@@ -3062,6 +3078,7 @@ function render() {
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
     </div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+    ${sourceStatuses(issue.sources)}
     ${issueMilestones(issue)}
     ${fileHistory(issue)}
     ${issue.workflow ? `<p class="meta">Workflow · <strong>${esc(issue.workflow.label)}</strong> · ${esc(issue.workflow.scheme)} · ${esc(issue.workflow.revision)}</p>` : ""}

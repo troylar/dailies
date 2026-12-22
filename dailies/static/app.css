@@ -1491,6 +1491,24 @@ header .views button[aria-current="page"] {
   .forecast-bar span { font-size: 9px; overflow-wrap: anywhere; }
 }
 
+.source-statuses { margin: 12px 0; }
+.source-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.source-status > div { flex: 1 1 220px; min-width: 0; }
+.source-status a { color: var(--green); font-weight: 600; }
+.source-status small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.source-status time { font-size: inherit; }
+.source-status .status { max-width: 100%; text-transform: none; }
+
 .repository-observation {
   margin: 12px 0;
   padding: 14px;
