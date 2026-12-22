@@ -54,6 +54,28 @@ def git(directory, *args):
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def remote_parts(url: str) -> tuple[str, str, str] | None:
+    """Split an SSH or HTTP(S) remote into scheme, host and repository. Drops credentials."""
+    scp = re.fullmatch(r"[^@/]+@([^:/]+):(.+)", url)
+    try:
+        target = urlsplit(f"ssh://{scp[1]}/{scp[2]}" if scp else url)
+        port = target.port
+    except ValueError:
+        return None
+    repo = target.path.strip("/").removesuffix(".git")
+    if (
+        target.scheme not in ("ssh", "https", "http")
+        or not target.hostname
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", repo)
+        or any(part in (".", "..") for part in repo.split("/"))
+    ):
+        return None
+    domain = target.hostname
+    if target.scheme != "ssh" and port:
+        domain += f":{port}"
+    return target.scheme, domain, repo
+
+
 def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
     """Only use checkout metadata. Never interpret the tool's shell command."""
     if not isinstance(directory, str) or not Path(directory).is_absolute():
@@ -72,21 +94,10 @@ def branch_refs(directory: str, *, for_link: bool = False) -> list[str]:
                 or branch.casefold() in COMMON_BRANCHES
             ):
                 return []
-        remote = git(directory, "config", "--local", "--get", "remote.origin.url")
-        scp = re.fullmatch(r"[^@/]+@([^:/]+):(.+)", remote)
-        target = urlsplit(f"ssh://{scp[1]}/{scp[2]}" if scp else remote)
-        repo = target.path.strip("/").removesuffix(".git")
-        if (
-            not branch
-            or target.scheme not in ("ssh", "https", "http")
-            or not target.hostname
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", repo)
-            or any(part in (".", "..") for part in repo.split("/"))
-        ):
+        remote = remote_parts(git(directory, "config", "--local", "--get", "remote.origin.url"))
+        if not branch or not remote:
             return []
-        domain = target.hostname
-        if target.scheme != "ssh" and target.port:
-            domain += f":{target.port}"
+        _, domain, repo = remote
         prefixes = ["tree"]
         if domain == "bitbucket.org":
             prefixes = ["branch"]

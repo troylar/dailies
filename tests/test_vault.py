@@ -453,6 +453,11 @@ class Vault(unittest.TestCase):
         self.command("plan", "A", "Synthetic marker", "--project", "Example")
         self.command("roadmap", "A", "--rank", "150")
         self.command("decision", "A", "--add", "Original decision")
+        self.command("project", "repo", "Example", "--add", "--remote", "https://github.com/example/portal")
+        identity = [
+            self.command("project", "show", "Example", "--json"),
+            json.loads(self.command("show", "A", "--json"))["issue_id"],
+        ]
         with closing(Store(self.root).db) as writer:
             writer.execute("DELETE FROM summaries")
             writer.commit()
@@ -474,6 +479,8 @@ class Vault(unittest.TestCase):
             self.assertIn("Synthetic marker", self.command("list"))
             self.assertIn("Original decision", self.command("decision", "A"))
             self.assertIn("150", self.command("show", "A", "--json"))
+            self.assertEqual(self.command("project", "show", "Example", "--json"), identity[0])
+            self.assertEqual(json.loads(self.command("show", "A", "--json"))["issue_id"], identity[1])
             self.assertEqual(len(set(self.keys.values())), 2)
             with self.assertRaisesRegex(Error, "unused"):
                 self.command("restore", str(backup))
@@ -524,7 +531,16 @@ class Vault(unittest.TestCase):
                 self.command("restore", str(snapshot))
 
     def test_import(self):
-        from dailies import dashboards, hook_scope, inbox, live_tools, recovery, sharing, vault_import
+        from dailies import (
+            dashboards,
+            hook_scope,
+            inbox,
+            live_tools,
+            projects,
+            recovery,
+            sharing,
+            vault_import,
+        )
 
         path = self.root.with_name("old.db")
         source = self.root.with_name("legacy.db")
@@ -552,6 +568,8 @@ class Vault(unittest.TestCase):
             inbox.update(old.db, "Sam", old.clock(), dict(op="profile", revision=0, zone="Asia/Manila"))
             old.write("X", "plan", "Sam", title="Legacy synthetic", project="Example", refs=["demo/app#1"])
             old.write("X", "decision", "Sam", add="Example decision")
+            projects.link(old, "Example", "Sam", "github.com/example/portal", "/work/portal")
+            project = projects.find(old.db, "Example")
             sample = self.root / "sample.txt"
             sample.write_text("Example evidence")
             original = old.write("X", "attach", "Sam", add=str(sample))[0]["payload"]["attachment"]
@@ -595,6 +613,7 @@ class Vault(unittest.TestCase):
                 self.command("sharing", "pause")
             self.assertIn("Approve the example", self.command("show", "X"))
             self.assertIn("Example decision", self.command("decision", "X"))
+            self.assertEqual(json.loads(self.command("project", "show", "Example", "--json")), project)
             self.assertIn("Check project", self.command("views", "local", "--user", "Sam"))
             with patch.dict(os.environ, DAILIES_USER="Sam"):
                 self.assertNotIn("template", web.view(target, "view=views&id=local", None, False)[2])

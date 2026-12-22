@@ -425,7 +425,9 @@ Open the printed URL on this computer. Omit `--port` to choose an available port
 
 The preview adds `workspace_id`, `issue_id` and a `task_id` on each task in `dailies show KEY --json` and the live work view’s issue response. Continue using the short issue key and numeric task ID in commands. One local store represents one personal workspace across repositories. Projects organize work inside it and share the same access boundary.
 
-Independent stores give identical keys different IDs. A backup or restore keeps the workspace, issue and task identities, including the existing event feed source and sequence. These IDs identify records within one store lineage. Divergent copies can reuse sequences. Never combine writers or treat these IDs as permission to sync. Demo responses omit private identifiers. The local database still uses schema 6.
+Independent stores give identical keys different IDs. Each new issue gets a random `issue_id` when it is created, so two copies of one database give different IDs to issues added after the copy. Issues created by an earlier version keep the ID they already had. `dailies project list --json` returns a permanent `id` for each project in the same way. IDs appear only in JSON.
+
+A backup or restore keeps the workspace, project, issue and task identities, including the existing event feed source and sequence. Divergent copies can still reuse event sequences and share a `workspace_id`. Never combine writers or treat these IDs as permission to sync. Demo responses omit private identifiers. The local database still uses schema 6.
 
 ## Web performance
 
