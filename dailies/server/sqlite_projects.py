@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from .. import live_board, mcp, milestones, server_link, status_updates, sync_publish, sync_receive
@@ -16,6 +17,7 @@ from .. import projects as registry
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
+from . import commits, sqlite_receipts
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -31,6 +33,8 @@ TOOLS = {
     "change_task": Action.CHANGE,
     "send_update": Action.CHANGE,
 }
+COMMIT = "record_commit"  # Sent by the Git hook on somebody's own computer.
+RECEIPT_DAYS = 90
 
 
 @contextmanager
@@ -150,6 +154,39 @@ class Projects:
         mcp.check_arguments(chosen, arguments)
         with plain_errors():
             return chosen.run(entry, **arguments)
+
+    def send(
+        self, caller: Caller, name: str, tool: str, arguments: dict, uid: str, *, days: int = RECEIPT_DAYS
+    ) -> dict:
+        """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
+        require(tool in TOOLS or tool == COMMIT, "Unknown tool. Update Dailies on the server.")
+        if TOOLS.get(tool) == Action.READ:
+            return self.call(caller, name, tool, arguments)
+        require(status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
+        entry = self._enter(caller, Action.CHANGE, name)
+        same = sqlite_receipts.digest(tool, arguments)
+        with self._open(entry, write=True) as store:
+            if known := sqlite_receipts.find(store.db, caller.person, uid, same):
+                return known
+
+            def keep(db: sqlite3.Connection, answer: dict) -> None:
+                sqlite_receipts.add(db, caller.person, uid, same, answer, store.clock(), days)
+
+            if tool == COMMIT:
+                answer = commits.record(store, entry, arguments, days)
+            else:
+                chosen = mcp.TOOLS[tool]
+                mcp.check_arguments(chosen, arguments)
+                if tool == "send_update" and arguments.get("kind", "note") == "note":
+                    # An assistant that tries again a moment later still means the same note.
+                    first = mcp.first_time(store.db, arguments["id"])
+                    arguments = arguments | (dict(happened_at=first) if first else {})
+                answer = chosen.run(replace(entry, saved=keep), **arguments)
+            if tool in (COMMIT, "send_update"):
+                # These recognize a repeated update by its own ID, so the receipt can follow.
+                with store.db as db:
+                    keep(db, answer)
+            return answer
 
     def note(self, caller: Caller, name: str, issue: str, text: str, uid: str) -> dict:
         """Add a person's own note. Sending the same uid again adds nothing."""

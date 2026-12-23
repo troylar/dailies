@@ -34,6 +34,7 @@ select = ["E4", "E7", "E9", "F", "I", "B"]
 [project.optional-dependencies]
 encrypted-team = ["cryptography>=51"]
 test = ["coverage>=7.18,<8"]
+connect = ["keyring>=25,<27"]
 photos = ["Pillow>=12,<14"]
 server = [
     "authlib>=1.10,<2",

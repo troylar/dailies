@@ -91,10 +91,12 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | `limits.request_seconds` | `15` | Seconds to send a whole request before it is cut off. 5 to 300. |
 | `limits.connections` | `1000` | Connections to handle at once. More are asked to wait. 10 to 10000. |
 | `limits.connections_each` | `100` | Connections that one address can hold. Raise it if many people share one. 5 to 10000. |
+| `limits.assistant_calls` | `240` | Requests allowed for each assistant key every minute. 10 to 10000. |
+| `limits.receipt_days` | `90` | Days to recognize a change that a computer sends again. Longer than anyone stays offline. 7 to 3650. |
 
 ## features
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `features.assistants` | `true` | Let people make keys for assistants. |
+| `features.assistants` | `true` | Let people make keys for assistants, and let those keys work. |
 | `features.clients` | `true` | Let clients open their view. |

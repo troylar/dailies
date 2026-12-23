@@ -85,6 +85,12 @@ class Work(Base):
                 Action.CHANGE,
                 lambda who: self.work.note(who, project, key, "Hello", f"n-{who.person}"),
             ),
+            "send": (
+                Action.CHANGE,
+                lambda who: self.work.send(
+                    who, project, "add_tasks", dict(issue=key, tasks=["Sent"]), f"s-{who.person}"
+                ),
+            ),
             "now": (Action.READ, lambda who: self.work.now(who, project, {})),
             "plan": (Action.READ, lambda who: self.work.plan(who, project)),
             "draft_plan": (Action.CHANGE, lambda who: self.work.draft_plan(who, project, PLAN)),

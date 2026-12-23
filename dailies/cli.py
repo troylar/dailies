@@ -24,6 +24,7 @@ from . import (
     assistants,
     changelog,
     client_board,
+    connected,
     dashboards,
     decisions,
     discussions,
@@ -69,7 +70,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
-    "Work as a team": "sync",
+    "Work as a team": "sync server",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer revoke-access record observe hook-status",
 }
 
@@ -497,6 +498,7 @@ Start here
     live_board.arguments(sub, clean)
     settings.arguments(sub, clean)
     mcp.arguments(sub, clean)
+    connected.arguments(sub, clean)
     git_hook.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
@@ -1292,9 +1294,14 @@ def main(args):
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
     if action == "sync":
         return sync.command(path, opts, as_json)
+    if action == "server":
+        return connected.command(path, opts, as_json)
     sync_background.revive(path)
     if person:
         path = sync.reading(path, person, time.time())
+    elif key or action == "list":
+        if (code := connected.issue_command(path, action, key, opts, as_json)) is not None:
+            return code
     if action == "git-hook":
         return git_hook.command(path, opts, as_json)
     if action == "hook-status":
@@ -1680,7 +1687,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         return project_registry.command(store, opts, as_json)
     if action == "post":
         user = os.environ.get("DAILIES_USER") or getpass.getuser()
-        return status_updates.command(store, opts["source"], user, as_json)
+        path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+        return status_updates.command(store, opts["source"], user, as_json, path)
     if action == "sources":
         return sources.command(store, opts, as_json)
     if action == "now":

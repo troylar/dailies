@@ -169,7 +169,17 @@ SETTINGS = (
         10000,
         "Connections that one address can hold. Raise it if many people share one.",
     ),
-    switch("features.assistants", True, "Let people make keys for assistants."),
+    number(
+        "limits.assistant_calls", 240, 10, 10000, "Requests allowed for each assistant key every minute."
+    ),
+    number(
+        "limits.receipt_days",
+        90,
+        7,
+        3650,
+        "Days to recognize a change that a computer sends again. Longer than anyone stays offline.",
+    ),
+    switch("features.assistants", True, "Let people make keys for assistants, and let those keys work."),
     switch("features.clients", True, "Let clients open their view."),
 )
 BY_NAME = {setting.name: setting for setting in SETTINGS}

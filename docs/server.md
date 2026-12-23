@@ -2,7 +2,7 @@
 
 Share projects with a team on a server you host. People sign in with Google or GitHub, see only their own projects, and work through the same rules as local Dailies. Your own Dailies works as before and does not need a server.
 
-**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. Connections from other computers, backups and the client view come later.
+**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. Backups and the client view come later.
 
 ## Set it up
 
@@ -105,6 +105,31 @@ dailies-server check change --project Portal --key-file ~/laptop.dailies-key
 - **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work.
 - **Every key expires,** after 30 days unless you choose 1 to 365 with `--days`.
 - **The key is shown once.** The server keeps only a SHA-384 hash of it, so make a new key if you lose one.
+
+## Use a server project from your computer
+
+Make a key on the server's **More** page. Then, inside the project's repository:
+
+```sh
+pip install 'dailies-tracker[connect]'
+dailies server connect https://dailies.example.com --project Portal
+```
+
+Paste the key when asked. It goes into your computer's key store. Use `--key-file` for a private file instead, and `--certificate` if the server made its own certificate.
+
+Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) now use the server for that project. Everything else stays on your computer.
+
+- **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
+- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
+- **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
+- **A refused change stays in `dailies server status`** until you use `dailies server retry` or `dailies server drop`.
+- **A canceled or expired key loses nothing.** Unsent changes wait until you connect with a new key. Saved copies are removed.
+- **The Git hook sends** the commit's hash, time and the issue keys in its message, never its words or your code. Connect with `--commit-titles` to also send the first line and branch.
+- **An issue key that exists in two places is never guessed.** Run the command inside the repository of the one you mean. With several servers, a key this computer has not seen is not sent to any of them.
+
+Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also refuses a server without a post-quantum key exchange. Before that, only the server decides, so keep `security.level` at `standard`. The live activity that [assistant hooks](assistants.md#native-hooks) record stays on your computer. Changes made with a key show the key's name and your address.
+
+`--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
 
 ## Remove access
 

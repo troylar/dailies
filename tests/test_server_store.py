@@ -266,7 +266,7 @@ class Sqlite(StoreContract, unittest.TestCase):
 class OneStorageLayer(unittest.TestCase):
     def test_sql_stays_in_the_sqlite_modules(self):
         for path in Path(server.__file__).parent.rglob("*.py"):
-            if path.name in ("sqlite_store.py", "sqlite_projects.py"):
+            if path.name.startswith("sqlite_"):
                 continue
             for node in ast.walk(ast.parse(path.read_text())):
                 names = (

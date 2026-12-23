@@ -517,8 +517,10 @@ def arguments(sub, clean) -> None:
     parser.add_argument("--json", action="store_true")
 
 
-def command(store, source: str | None, user: str, as_json: bool) -> int:
+def command(store, source: str | None, user: str, as_json: bool, path: str) -> int:
     """Report each update separately, so one mistake cannot lose the others."""
+    from . import connected
+
     results = []
     try:
         batch = read_input(source)
@@ -527,7 +529,7 @@ def command(store, source: str | None, user: str, as_json: bool) -> int:
         results.append(dict(result="refused", id=None, error=str(error)))
     for document in batch:
         try:
-            results.append(apply(store, document, user))
+            results.append(connected.posted(path, document) or apply(store, document, user))
         except Error as error:
             uid = document.get("id") if isinstance(document, dict) else None
             row = dict(result="refused", id=uid if short(uid, 200) else None, error=str(error))

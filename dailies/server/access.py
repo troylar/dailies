@@ -238,6 +238,11 @@ class Access:
                 raise Refused(NO_ACCESS, "unknown person")
             return Caller(person.id)
 
+    def key_id(self, secret: str) -> str | None:
+        """Return the key that a secret belongs to, even if it no longer works. Records nothing."""
+        key = self.store.key_by_digest(key_digest(secret))
+        return key.id if key else None
+
     def use_key(self, secret: str) -> Caller:
         """Recognize an assistant by its key. Its first use each day is recorded."""
         with self._request(None, "key.use", write=False):
@@ -297,11 +302,16 @@ class Access:
         return project
 
     def rights(self, caller: Caller) -> list[tuple[Project, frozenset[Action]]]:
-        """List the caller's projects with what they may do on each."""
+        """Return the caller's projects and what they can do on each. A key never sees more than its own."""
         with self._request(caller, "project.list", write=False):
-            person = self._human(caller, fresh=False)
-            found = self.store.projects(None if person.owner else person.id)
-            return [(p, allowed(person.owner, self.store.role(person.id, p.id))) for p in found]
+            person = self._person(caller)
+            key = self._working_key(self.store.key(caller.key)) if caller.key else None
+            limit = frozenset(Action) if key is None else KEY_READ_ONLY if key.read_only else KEY_ALLOWED
+            return [
+                (project, limit & allowed(person.owner, self.store.role(person.id, project.id)))
+                for project in self.store.projects(None if person.owner else person.id)
+                if key is None or project.id in key.projects
+            ]
 
     def projects(self, caller: Caller) -> list[Project]:
         with self._request(caller, "project.list", write=False):
