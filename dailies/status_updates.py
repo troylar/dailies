@@ -483,6 +483,7 @@ def commits(events: list[dict]) -> list[dict]:
                 subject=data.get("subject"),
                 happened_at=update["happened_at"],
                 actor=update["actor"],
+                user=event.get("user") or "",
             )
     # Git times have whole seconds. Commits from the same second keep the order they arrived in.
     current = [row for name, row in reversed(found.items()) if name not in replaced]

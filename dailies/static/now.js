@@ -73,7 +73,7 @@ const issueUrl = (key) => "/#" + new URLSearchParams({view: "work", issue: key, 
 const projectUrl = (name, milestone) => "/#" + new URLSearchParams({view: "portfolio", project: name, ...(milestone ? {milestone} : {})});
 const link = (url, text, id) => `<a href="${esc(url)}"${id ? ` id="${esc(id)}"` : ""}>${esc(text)}</a>`;
 const people = (who) => who.map((one) =>
-  detail === "full" && one.user && one.user !== one.actor ? `${one.actor} for ${one.user}` : one.actor || one.user).filter(Boolean).join(", ");
+  (detail === "full" || sharedServer) && one.user && one.user !== one.actor ? `${one.actor} for ${one.user}` : one.actor || one.user).filter(Boolean).join(", ");
 const where = (row) => [detail === "full" ? row.key : null, report.project ? null : row.project].filter(Boolean).join(" · ");
 
 function card(row) {

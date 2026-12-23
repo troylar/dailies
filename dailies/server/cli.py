@@ -571,6 +571,14 @@ ALONE = (  # These do not open the server's data first.
 )
 
 
+def account() -> str:
+    """Name the account that runs this command. In a container it often has only a number."""
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):  # Python before 3.13 raises KeyError.
+        return f"account {os.getuid()}"
+
+
 def main(argv: list[str]) -> None:
     args = parser().parse_args(argv)
     if args.run in ALONE:
@@ -583,7 +591,7 @@ def main(argv: list[str]) -> None:
         os.environ.pop(name, None)
     creating = args.run is init
     with closing(SqliteStore(folder / FILE, create=creating)) as store:
-        access = Access(store, via=f"command line ({getpass.getuser()})", rules=rules)
+        access = Access(store, via=f"command line ({account()})", rules=rules)
         if creating:
             try:
                 init(access, args)

@@ -60,6 +60,8 @@ for _ in $(seq 30); do
   sleep 1
 done
 docker exec dailies-try dailies-server health
+# The account has only a number here, and people must still be able to manage the server.
+docker exec dailies-try dailies-server person list | grep -q "olive@example.com"
 docker logs dailies-try 2>&1 | grep -q "https://dailies.test:8443/invite#"
 result=$(docker exec dailies-try dailies-server tls)
 echo "$result"

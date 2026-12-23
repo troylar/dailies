@@ -28,7 +28,7 @@ The file explains every setting. Everything else has a safe default. [See every 
 DAILIES_UID=$(id -u) DAILIES_GID=$(id -g) docker compose up
 ```
 
-This builds the image, because none is published yet.
+This builds the image, because none is published yet. Run any command below inside it, such as `docker compose exec dailies dailies-server person list`.
 
 ## Invite people
 
@@ -85,7 +85,7 @@ dailies-server call find_issues --project Portal
 
 ## How projects stay apart
 
-Each project has its own database file on the server. A request is checked against the person, their role and their key before the server knows which file to open, so a mistake in a search cannot show another project's work. Changes are saved under the person's email address, or the key's name together with its maker's address, whatever name the request claims.
+Each project has its own database file on the server. A request is checked against the person, their role and their key before the server knows which file to open, so a mistake in a search cannot show another project's work. Changes are saved under the person's email address, or the key's name together with its maker's address, whatever name the request claims. A key's name cannot hold an email address, and pages show whose key it is.
 
 ## Choose a role
 

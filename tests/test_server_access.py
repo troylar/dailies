@@ -406,6 +406,12 @@ class Commands(unittest.TestCase):
         self.fails("does not work", "check", "read", "--project", "Portal", "--key-file", str(file))
         self.assertIn("Nobody can open it", run(*olive, "project", "remove", "Portal"))
 
+    def test_commands_work_for_an_account_without_a_name(self):
+        with patch.object(cli.getpass, "getuser", side_effect=OSError("No username set")):
+            self.run_command("project", "add", "Portal")
+            entry = json.loads(self.run_command("log", "export").splitlines()[-2])
+        self.assertEqual(entry["via"], f"command line (account {os.getuid()})")
+
     def test_an_expired_key_says_so(self):
         self.run_command("project", "add", "Portal")
         self.run_command("key", "add", "k", "--project", "Portal", "--days", "1")
