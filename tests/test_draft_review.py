@@ -9,6 +9,7 @@ import unittest
 from contextlib import closing, redirect_stdout
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 from unittest.mock import patch
 
 from dailies import cli, milestones, web
@@ -221,6 +222,7 @@ class DraftReview(unittest.TestCase):
 
     def test_two_busy_writers_never_block_a_review(self):
         stop, errors = threading.Event(), []
+        written = dict.fromkeys("AB", 0)
 
         def work(key):
             store = Store(self.path)
@@ -231,6 +233,9 @@ class DraftReview(unittest.TestCase):
                         number += 1
                         store.write(key, "note", "Codex", user="Sam", detail=f"Step {number}")
                         store.write(key, "add", "Codex", user="Sam", name=f"Extra {number}")
+                        written[key] = number
+                        # SQLite does not queue writers. Leave a gap, as real assistants do.
+                        stop.wait(0.02)
                 except Error as error:
                     errors.append(error)
 
@@ -242,7 +247,13 @@ class DraftReview(unittest.TestCase):
                 document = self.run_plan("export")
                 document["milestones"] = [goal("login", {"A": [1, 2], "B": [1]}), goal("pilot", {"B": [2]})]
                 draft = self.run_plan("draft", document=document)["draft"]
-                self.assertFalse(self.run_plan("diff", draft=draft)["stale_draft"])
+                before, deadline = dict(written), monotonic() + 30
+                while any(written[key] < before[key] + 2 for key in written) and monotonic() < deadline:
+                    stop.wait(0.01)
+                review = self.run_plan("diff", draft=draft)
+                self.assertFalse(review["stale_draft"])
+                # Both writers added work after this draft was saved.
+                self.assertEqual({row["feature"] for row in review["added_since_draft"]}, {"A", "B"})
                 self.assertEqual(self.run_plan("apply", draft=draft)["approved"], f"v{round_number}")
         finally:
             stop.set()
