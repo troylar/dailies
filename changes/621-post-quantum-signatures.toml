@@ -1,0 +1,15 @@
+title = "More post-quantum protection for a shared server"
+
+[[change]]
+label = "Post-quantum passkeys"
+issue = 621
+text = "A shared server asks for a post-quantum passkey first, and accepts an ordinary one from devices that cannot make it. You can also require the new kind."
+command = "dailies-server serve"
+link = ["What protects a connection", "server.md#what-protects-a-connection"]
+
+[[change]]
+label = "Post-quantum server certificate"
+issue = 621
+text = "A shared server can hold a second certificate with a post-quantum signature, for connected computers that trust it. Browsers keep the ordinary one."
+command = "dailies-server tls"
+link = ["What protects a connection", "server.md#what-protects-a-connection"]

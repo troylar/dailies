@@ -183,9 +183,6 @@ class SignIn:
                 name=person.name,
                 owner=person.owner,
                 confirmed=not person.owner or session.confirmed is not None,
-                passkeys=[
-                    dict(name=key.name, created=key.created) for key in self.store.passkeys(person.id)
-                ],
                 can_add_passkey=self._may_add(person, session),
             )
 

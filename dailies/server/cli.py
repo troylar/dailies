@@ -447,15 +447,21 @@ def health(args: argparse.Namespace) -> None:
 
 
 def tls_check(args: argparse.Namespace) -> None:
-    from .tls import probe
+    from .tls import QUANTUM_SIGNATURE, probe
 
     chosen = settings(args)
+    place = chosen["address.listen"], chosen["address.port"], chosen.host
     own = None if chosen.certificate else chosen.folder / "self-signed.crt"
-    trusted = Path(args.certificate).expanduser() if args.certificate else own
-    rows = probe(chosen["address.listen"], chosen["address.port"], chosen.host, trusted)
+    rows = probe(*place, Path(args.certificate).expanduser() if args.certificate else own)
+    if chosen.quantum_certificate:
+        rows += probe(*place, chosen.quantum_certificate, QUANTUM_SIGNATURE)
 
     def line(row: dict) -> str:
-        result = f"accepted, {row['negotiated']} with {row['cipher']}" if row["accepted"] else "refused"
+        result = (
+            f"accepted, {row['negotiated']} with {row['cipher']}, signed with {row['signature']}"
+            if row["accepted"]
+            else "refused"
+        )
         return f"{row['version']} {row['offered']}: {result}"
 
     shown(args, rows, "\n".join(map(line, rows)))
