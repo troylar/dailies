@@ -1,7 +1,8 @@
 """Time server access at ten times a large team, and try every way into another project.
 
 Run python -m tools.server_scale. The defaults are 500 people, 200 projects, 5,000 keys and
-1,000,000 log entries. It uses a temporary folder and made-up names only.
+1,000,000 log entries, and 50 projects with work, the first of them with 10,000 issues.
+It uses a temporary folder and made-up names only.
 """
 
 import argparse
@@ -18,8 +19,12 @@ from pathlib import Path
 from dailies.server import access, activity
 from dailies.server.access import DAY, Access, Caller, Refused
 from dailies.server.roles import Action, Role
+from dailies.server.sqlite_projects import Projects
 from dailies.server.sqlite_store import SqliteStore
 from dailies.server.store import Entry, Key, Person, Project
+from dailies.storage import Store
+from dailies.tracker import Error
+from tools.sync_scale import fill as fill_issues
 
 
 def fill(store: SqliteStore, people: int, projects: int, keys: int, entries: int, now: int) -> dict:
@@ -94,9 +99,52 @@ def cross_checks(server: Access, made: dict) -> dict:
     return {"tried": tried, "wrong": wrong}
 
 
+def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
+    """Time requests on one large project, then try each of the others with a key for that one."""
+    work = Projects(server, folder)
+    owner = server.act_as("person0@example.com")
+    with tempfile.TemporaryDirectory() as home:
+        source = Path(home) / "work.db"
+        fill_issues(source, issues, 1)
+        local = Store(source)
+        with closing(local.db):
+            started = time.perf_counter()
+            work.bring_in(owner, "Project 0", local)
+            result = {"import_s": round(time.perf_counter() - started, 1)}
+    for number in range(1, files):
+        work.add(owner, f"Other {number}")
+        work.call(owner, f"Other {number}", "create_issue", dict(key="O-1", title=f"Secret {number}"))
+    caller = server.use_key(server.add_key(owner, "scale", ["Project 0"])[1])
+    keys = [f"WEB-{n}" for n in random.Random(3).sample(range(issues), min(100, issues))]
+
+    def run(tool: str, **fields):
+        return lambda key: work.call(caller, "Project 0", tool, {k: v or key for k, v in fields.items()})
+
+    result["find_issues"] = measure(run("find_issues", query=""), keys[:20])
+    result["show_issue"] = measure(run("show_issue", issue=""), keys)
+    result["add_tasks"] = measure(run("add_tasks", issue="", tasks=["One more"]), keys)
+    result["now"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:10])
+    leaked = 0
+    for number in range(1, files):
+        for name, key in ((f"Other {number}", "O-1"), ("Project 0", "O-1")):
+            try:
+                work.call(caller, name, "show_issue", dict(issue=key))
+                leaked += 1
+            except Error:
+                pass
+    return result | {"other_files_tried": 2 * (files - 1), "leaked": leaked}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name, size in (("people", 500), ("projects", 200), ("keys", 5000), ("entries", 1_000_000)):
+    for name, size in (
+        ("people", 500),
+        ("projects", 200),
+        ("keys", 5000),
+        ("entries", 1_000_000),
+        ("issues", 10_000),
+        ("files", 50),
+    ):
         parser.add_argument(f"--{name}", type=int, default=size)
     args = parser.parse_args()
     now = int(time.time())
@@ -126,8 +174,12 @@ def main() -> None:
             server.verify_log(owner)
             result["verify_log_s"] = round(time.perf_counter() - started, 1)
             result["other_projects"] = cross_checks(server, made)
+        with closing(SqliteStore(Path(home) / "work" / "access.db", create=True)) as store:
+            server = Access(store, via="scale")
+            server.start("person0@example.com", "")
+            result["work"] = work_checks(server, Path(home) / "work", args.issues, args.files)
     print(json.dumps(result, indent=2))
-    sys.exit(1 if result["other_projects"]["wrong"] else 0)
+    sys.exit(1 if result["other_projects"]["wrong"] or result["work"]["leaked"] else 0)
 
 
 if __name__ == "__main__":
