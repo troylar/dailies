@@ -90,7 +90,7 @@ class CompareTests(unittest.TestCase):
         with self.assertRaisesRegex(Error, "different database"):
             self.compare()
         self.plan = self.view.run("export")
-        self.store.write("W", "add", "planner", name="Child", parent=2)
+        self.store.write("W", "drop", "planner", id=2, detail="Not needed")
         self.plan["milestones"][0]["tasks"]["W"] = [1]
         with self.assertRaisesRegex(Error, "stale base"):
             self.compare()

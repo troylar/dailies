@@ -1,0 +1,8 @@
+title = "Count new tasks in milestone percentages"
+
+[[change]]
+label = "New tasks count in milestones"
+issue = 613
+text = "A milestone's percentage now includes tasks added to its issues after you approved the plan, and shows how many were added. 80% done means 80% of the work known today, so the figure can go down when work grows. Plans you approved earlier follow the same rule."
+command = "dailies milestones show PROJECT"
+link = ["Count tasks added later", "milestones.md#count-tasks-added-later"]

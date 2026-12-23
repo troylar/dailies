@@ -54,6 +54,7 @@ class MilestoneCache:
 
         self.plan_key = None
         self.goals = []
+        self.approved = None
 
     def memberships(self, store, feature, source, revision):
         """Read one approved plan and count only current leaves of this issue."""
@@ -61,13 +62,13 @@ class MilestoneCache:
         with self.lock:
             if identity != self.plan_key:
                 row = store.db.execute(
-                    "SELECT plan FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
+                    "SELECT plan,approved FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
                     (feature.project, revision),
                 ).fetchone()
-                self.goals = json.loads(row[0])
+                self.goals, self.approved = json.loads(row[0]), row[1]
                 self.plan_key = identity
-            goals = self.goals
-        return issue_memberships(feature, goals)
+            goals, since = self.goals, self.approved
+        return issue_memberships(feature, goals, since)
 
     def read(self, store, project, now, source, sequence):
         with self.lock:
@@ -173,7 +174,12 @@ def portfolio_data(
                     next=keys[end] if end < len(keys) else None,
                 )
             group["scopeChanged"] = bool(group.pop("scope_changes"))
-        result["plan"] = {"approved": model["approved"], "groups": groups, "forecast": model["forecast"]}
+        result["plan"] = {
+            "approved": model["approved"],
+            "groups": groups,
+            "unclear": model["unclear"],
+            "forecast": model["forecast"],
+        }
     return result
 
 
@@ -338,7 +344,17 @@ def add_progress(brief, rows, project, milestone_report):
         groups = list(report["milestones"])
         if report["approved"] and report["unassigned"]["total"]:
             groups.append(report["unassigned"])
-        fields = ("id", "name", "done", "total", "percent", "blocked", "finished_today", "forecast")
+        fields = (
+            "id",
+            "name",
+            "done",
+            "total",
+            "percent",
+            "blocked",
+            "finished_today",
+            "added",
+            "forecast",
+        )
         brief["goals"] = [{k: g[k] for k in fields} for g in groups]
 
 
