@@ -6,6 +6,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import (
@@ -25,7 +26,7 @@ from . import (
     workflow,
 )
 from .observations import Observations
-from .reports import overview
+from .reports import outdated, overview
 from .tracker import (
     DESCRIPTION_PREFIX,
     IDLE,
@@ -67,6 +68,7 @@ class Store:
         self.clock = clock or time.time
         self.origin = "Python"
         self.binding = None
+        self.together = False  # True while one transaction covers several writes.
         self.workspace = None
         if vault.selected(path):
             require(
@@ -253,11 +255,9 @@ class Store:
                 revisions[key] = seq
             row = decode(body)
             row.pop("dependency_tasks", None)  # Private to explicit dependency queries.
-            # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
-            # affected rows until the next write replaces the cached projection.
-            gate = row.get("gate")
-            if gate and "block_changes" not in gate:
-                row = overview(self.read(key), row["updated"])
+            # Fill the row in place. A caller that keeps decoded rows then replays each history once.
+            if outdated(row):
+                row.update(overview(self.read(key), row["updated"]))
             cache[key] = row
             after = max(after, seq)
         return after
@@ -295,7 +295,22 @@ class Store:
         for task in detail["tasks"]:
             task["task_id"] = str(uuid.uuid5(issue, f"task:{task['id']}"))
 
-    def write(self, key, action, actor, now=None, *, writer_request=None, **data):
+    @contextmanager
+    def transaction(self):
+        """Hold the write lock. Writes inside are saved together, or not at all if one is refused."""
+        if self.together:
+            yield
+            return
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.together = True
+            try:
+                yield
+            finally:
+                self.together = False
+
+    def write(self, key, action, actor, now=None, *, writer_request=None, session_actor=None, **data):
+        """Save one change. session_actor is the launched assistant that makes a person's own change."""
         require(action != "record" or data.get("topic") != withdrawals.TOPIC, "Reserved withdrawal topic.")
         require(action != "record" or data.get("topic") != workflow.TOPIC, "Reserved workflow topic.")
         require(
@@ -315,8 +330,7 @@ class Store:
         )
         if action == "attach" and data.get("add"):
             data["add"] = artifacts.prepare(data["add"])
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self.transaction():
             if writer_request is not None:
                 require(action == "note" and writer_request.feature == key, "Invalid writer target.")
                 now = self.clock()
@@ -327,7 +341,8 @@ class Store:
             if self.binding:
                 bound_key, sid = self.binding
                 require(
-                    key == bound_key and sid == feature.live_sessions.get((data.get("user"), actor)),
+                    key == bound_key
+                    and sid == feature.live_sessions.get((data.get("user"), session_actor or actor)),
                     "Update does not match this active assistant session.",
                 )
             if (expected := data.pop("expected_events", None)) is not None:

@@ -346,6 +346,11 @@ dailies now --since 2026-01-15T18:00 --json
 
 Long lists are shortened, but their totals cover everything. To choose which project a commit belongs to, see [Automatic updates](updates.md).
 
+### If a page fails
+
+- **Can’t reach Dailies** means that the server gave no answer. Run `dailies web start`.
+- **Dailies is running, but this page failed** names the place that failed, for example `KeyError, live_board.py line 235`. Your work is safe. Include that text when you [report it](https://github.com/troylar/dailies/issues). It contains nothing from your issues.
+
 ## Ask your assistant
 
 Every page ends with the same dark bar. Type a question and choose **Copy**, then paste it into your assistant. The copied text tells the assistant to use the Dailies skill and to run `dailies now --json` for the current facts. Dailies never sends your question anywhere.

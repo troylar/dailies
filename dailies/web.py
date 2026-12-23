@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import time
+import traceback
 import webbrowser
 from contextlib import closing
 from hashlib import sha256
@@ -287,6 +288,13 @@ def list_page(path, params, etag, sample, daily, board, now):
             if chosen:
                 data["settings"] = chosen
         return status, tag, data
+
+
+def fault(exc: Exception) -> str:
+    """Name an unexpected failure and its place. The message itself could quote somebody's work."""
+    last = traceback.extract_tb(exc.__traceback__)[-1]
+    place = f"{type(exc).__name__}, {Path(last.filename).name} line {last.lineno}"
+    return f"Dailies is running, but this page failed ({place}). Your work is safe."
 
 
 def view(
@@ -1013,6 +1021,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
+            except Exception as exc:
+                # Always answer. A dropped connection looks like a stopped server.
+                status, result = 500, {"error": fault(exc)}
             if result is not None and self.server.edit:
                 result["editable"] = True
             body = b"" if result is None else json.dumps(result).encode()
