@@ -62,6 +62,9 @@ def next_action(feature, data, direct, now):
         return "Waiting on you", direct["text"]
     if data["status"] == "paused":
         return "Paused", "Confirm ownership and scope before resuming"
+    if answers := data.get("answers"):
+        first = min(answers, key=lambda answer: answer["at"])
+        return "Answered", f"#{first['task']} {first['name']} · {first['by']}: {first['text']}"
     for item in attention_items([data], now):
         if item["kind"] != "idle":
             labels = {

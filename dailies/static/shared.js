@@ -1,5 +1,5 @@
 "use strict";
-// The parts that every page shares: links to the sister tools and the Ask bar.
+// The parts that every page shares: links to the sister tools, the Ask bar and the Answer dialog.
 {
   // The same marks and order in all three tools.
   const marks = {
@@ -65,6 +65,120 @@
     }));
     if (focused) nav.querySelector(`[data-tool="${focused}"]`)?.focus();
   };
+
+  const esc = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+  // A wait can be a question or a plain statement, so the verb follows the text.
+  window.asks = (who, text, full = text) => who ? `${who} ${/[?？]\s*$/.test(full) ? "asks" : "says"}: ${text}` : text;
+  // One request, on every page: {key, task, name, at, question, actor, user, viewer, can}.
+  window.answerButton = (id, ask) => `<button type="button" class="answer" id="answer-${esc(id)}" data-ask="${
+    esc(JSON.stringify(ask))}" aria-label="${esc("Answer: " + ask.question)}">Answer</button>`;
+  const box = document.createElement("dialog");
+  box.id = "answer-box";
+  box.setAttribute("aria-labelledby", "answer-title");
+  document.body.append(box);
+  const drafts = new Map(); // Text typed for a question and not saved yet.
+  const requests = () => [...document.querySelectorAll("[data-ask]")];
+  let opener = {};
+  const quote = (text) => "'" + text.replaceAll("'", "'\\''") + "'";
+  const line = (text) => text.trim().split(/\s+/).join(" ");
+  async function copy(text, done) {
+    const status = box.querySelector("[role=status]");
+    try {
+      await navigator.clipboard.writeText(text);
+      status.textContent = done;
+    } catch (_) {
+      status.textContent = "Couldn’t copy. Select the text above instead.";
+    }
+  }
+  function openAnswer(button) {
+    const ask = JSON.parse(button.dataset.ask);
+    const draft = [ask.key, ask.task, ask.at].join("\n");
+    opener = {id: button.id, index: requests().indexOf(button)};
+    const who = ask.actor || ask.user;
+    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` for ${ask.user}` : "";
+    box.innerHTML = `<form>
+      <h2 id="answer-title">Answer ${esc(who + behalf)}</h2>
+      <blockquote>${esc(ask.question)}</blockquote>
+      <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name)}</p>
+      <label for="answer-text">Your answer</label>
+      <textarea id="answer-text" rows="3" maxlength="2000" required>${esc(drafts.get(draft))}</textarea>
+      ${ask.can ? "" : "<p>Nothing is saved from this page. Run this command in your terminal.</p><pre></pre>"}
+      <p role="status"></p>
+      <div class="choices"><button type="submit" class="answer">${ask.can ? "Save answer" : "Copy command"}</button>
+        <button type="button" data-close>Cancel</button></div></form>`;
+    const form = box.querySelector("form");
+    const field = form.querySelector("textarea");
+    const status = form.querySelector("[role=status]");
+    const command = () => ["dailies answer", quote(ask.key), ask.task, "--", quote(line(field.value) || "…")].join(" ");
+    const typed = () => {
+      drafts.set(draft, field.value);
+      if (!ask.can) form.querySelector("pre").textContent = command();
+    };
+    field.oninput = typed;
+    typed();
+    field.onkeydown = (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) form.requestSubmit();
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const text = line(field.value);
+      if (!text) {
+        status.textContent = "Type an answer first.";
+        field.focus();
+        return;
+      }
+      if (!ask.can) return copy(command(), "Copied. Paste it into your terminal.");
+      const save = form.querySelector("[type=submit]");
+      save.disabled = true;
+      status.textContent = "";
+      const reply = await send("/api/answer", {key: ask.key, task: ask.task, asked: ask.at, text}).catch(() => null);
+      if (!reply?.ok) {
+        const problem = await reply?.json().catch(() => null);
+        status.textContent = problem?.error || "Couldn’t save. Check that Dailies is running. Your text is still here.";
+        save.disabled = false;
+        return;
+      }
+      drafts.delete(draft);
+      await load(true);
+      answered(ask, text, who);
+    };
+    if (!box.open) box.showModal();
+    field.focus();
+  }
+  function answered(ask, text, who) {
+    // Dailies cannot wake an assistant. It can hand over the words that do.
+    const mine = !ask.user || ask.user.toLowerCase() === ask.viewer.toLowerCase();
+    const person = who === ask.user;
+    const message = `${ask.viewer} answered your question on ${ask.key}, task #${ask.task} (${ask.name}): “${text}” Check it with: dailies show ${quote(ask.key)}. Then carry on.`;
+    const reach = person ? mine ? "It’s on the issue." : `${who} sees it in the Inbox.`
+      : mine ? `${who} finds it the next time it opens ${ask.key}. To get it going now, paste this into ${who}.`
+        : `${ask.user} sees it in the Inbox, and ${who} the next time it opens ${ask.key}.`;
+    const next = requests().length;
+    box.innerHTML = `<h2 id="answer-title">Answer saved</h2>
+      <blockquote>${esc(text)}</blockquote>
+      <p>${esc(reach)}</p>
+      ${mine && !person ? `<pre>${esc(message)}</pre>` : ""}
+      <p role="status"></p>
+      <div class="choices">${mine && !person ? '<button type="button" class="answer" data-copy>Copy message</button>' : ""}
+        ${next ? '<button type="button" data-next>Next question</button>' : ""}
+        <button type="button" data-close>Done</button></div>`;
+    box.querySelector("[data-copy]")?.addEventListener("click", () => copy(message, `Copied. Paste it into ${who}.`));
+    box.querySelector("[data-next]")?.addEventListener("click", () => openAnswer(nearest()));
+    box.querySelector(".choices button").focus();
+  }
+  // A saved request is gone from the page, so the one that took its place comes next.
+  const nearest = () => requests()[Math.min(opener.index, requests().length - 1)];
+  box.addEventListener("click", ({target}) => { if (target.closest("[data-close]")) box.close(); });
+  box.addEventListener("close", () => {
+    const back = document.getElementById(opener.id) || nearest() || document.querySelector("h1");
+    if (back.localName === "h1") back.tabIndex = -1;
+    back.focus();
+  });
+  document.addEventListener("click", ({target}) => {
+    const button = target.closest("[data-ask]");
+    if (button) openAnswer(button);
+  });
 
   document.addEventListener("submit", async (event) => {
     const form = event.target;

@@ -147,6 +147,15 @@ def sources(db):
         json_extract(r.value,'$.start') at,json_extract(r.value,'$.task') task,NULL message,
         coalesce(nullif(json_extract(r.value,'$.user'),''),json_extract(r.value,'$.actor')) author,json_extract(r.value,'$.reason') subject
         FROM summaries s,json_each(s.body,'$.requests') r WHERE mine(json_extract(r.value,'$.on'))"""
+    # Tell a person who asked. It retires when the task moves on. An assistant reads it on the issue.
+    sql += """
+        UNION ALL SELECT 'following',s.feature,
+        item_id('answer',s.feature,json_extract(r.value,'$.task'),json_extract(r.value,'$.at')),
+        json_extract(r.value,'$.at'),json_extract(r.value,'$.task'),NULL,json_extract(r.value,'$.by'),
+        'Answered: '||json_extract(r.value,'$.text')
+        FROM summaries s,json_each(s.body,'$.answers') r
+        WHERE mine(coalesce(nullif(json_extract(r.value,'$.asked_for'),''),json_extract(r.value,'$.asked_by')))
+        AND NOT mine(json_extract(r.value,'$.by'))"""
     # Select the last receipt *before* filtering by participant. A reassignment
     # or terminal step must retire the old alert, including on pre-index stores.
     sql += """

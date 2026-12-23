@@ -264,6 +264,16 @@ function morePage() {
   return `<div class="more">${groups.map(([name, items]) => `<section><h2>${name}</h2><ul>${items.filter(Boolean).join("")}</ul></section>`).join("")}</div>`;
 }
 
+// The button for a task that waits for the viewer.
+function answerFor(issue, task, place) {
+  const {start, reason, actor, user} = task.waits.at(-1);
+  return window.dailiesSnapshot ? "" : answerButton(`${place}-${task.id}`, {
+    key: issue.key, task: task.id, name: task.name, at: start, question: reason, actor, user,
+    viewer: data.viewer, can: Boolean(data.canAnswer),
+  });
+}
+const waitsForMe = (task) => task.status === "waiting" && task.waits.at(-1)?.on?.toLowerCase() === data.viewer.toLowerCase();
+
 // One issue. Simple says where it stands, what is left and what happened.
 function issueHeader(issue, full) {
   const {state, label, text, at, who} = issue.standing;
@@ -273,9 +283,10 @@ function issueHeader(issue, full) {
     `${issue.total ? `${issue.done} of ${many(issue.total, "task")} done.` : "No tasks yet."}${people.length ? " " + esc(listed(people)) : ""}`,
     full ? `<button id="copy" title="Copy the issue key">${esc(issue.key)}</button>` : "",
   ].filter(Boolean).join(" · ");
-  const asks = state === "needs_you" && names.length ? `${names.at(-1)} asks: ${text}` : text;
+  const asked = state === "needs_you" ? issue.tasks.find((task) => waitsForMe(task) && task.waits.at(-1).start === at) : null;
+  const words = state === "needs_you" ? asks(names.at(-1), text, asked?.waits.at(-1).reason) : text;
   // A failure is stored as "task · reason". The reason answers the question, so it goes first.
-  const [task, ...reason] = state === "stuck" ? asks.split(" · ") : [asks];
+  const [task, ...reason] = state === "stuck" ? words.split(" · ") : [words];
   const lead = reason.length ? reason.join(" · ") : task;
   setHeader({
     title: issue.title, line,
@@ -283,7 +294,7 @@ function issueHeader(issue, full) {
       : `href="${hash({view: "work"})}" data-view="work"`),
     share: issue.total ? issue.done / issue.total : 0, compact: issue.tasks.length > COMPACT || issue.title.length > 60,
     callout: `<div class="card row ${state === "needs_you" ? "needs" : ""}">${stateMark(state, label)}<div class="what"><p class="lead">${esc(lead)}</p>
-      ${reason.length ? `<p>While working on: ${esc(task)}</p>` : ""}</div><span class="count">${state === "quiet" ? "Last update " : ""}${ago(at)}</span></div>`,
+      ${reason.length ? `<p>While working on: ${esc(task)}</p>` : ""}</div><span class="count">${state === "quiet" ? "Last update " : ""}${ago(at)}</span>${asked ? answerFor(issue, asked, "top") : ""}</div>`,
     ask: `What’s left on ${issue.title}?`,
   });
 }
@@ -293,9 +304,8 @@ function simpleTasks(issue) {
   const tasks = issue.tasks.filter((task) => !task.children.length && task.status !== "dropped");
   if (!tasks.length) return '<p class="note">No tasks yet. Add one with <code>dailies add</code>.</p>';
   const dense = tasks.length > COMPACT;
-  const mine = (task) => task.waits.at(-1)?.on?.toLowerCase() === data.viewer.toLowerCase();
   const rows = tasks.map((task) => {
-    const state = task.paused_at != null ? "paused" : task.status === "waiting" ? mine(task) ? "needs_you" : "waiting" : taskStates[task.status];
+    const state = task.paused_at != null ? "paused" : task.status === "waiting" ? waitsForMe(task) ? "needs_you" : "waiting" : taskStates[task.status];
     return {task, state};
   });
   if (dense) rows.sort((a, b) => Object.keys(stateLabels).indexOf(a.state) - Object.keys(stateLabels).indexOf(b.state));
@@ -304,9 +314,10 @@ function simpleTasks(issue) {
   return `<ul class="rows">${shown.map(({task, state}) => {
     const who = listed([...new Set([task.user, task.actor].filter(Boolean))]);
     const line = state === "done" ? [who, task.finished && clock(task.finished)].filter(Boolean).join(", ")
-      : ["waiting", "needs_you"].includes(state) && task.waits.length ? task.waits.at(-1).reason : who || "No owner yet";
+      : ["waiting", "needs_you"].includes(state) && task.waits.length ? task.waits.at(-1).reason
+        : task.answer ? `${task.answer.by} answered: ${task.answer.text}` : who || "No owner yet";
     return `<li class="row task-line ${state === "needs_you" ? "needs" : ""}" data-focus-task="${task.id}" data-state="${state}" tabindex="-1">${stateMark(state, stateLabels[state])}
-      <div class="what"><h3 title="${esc(task.name)}">${esc(task.name)}</h3><p>${esc(line)}</p></div></li>`;
+      <div class="what"><h3 title="${esc(task.name)}">${esc(task.name)}</h3><p>${esc(line)}</p></div>${state === "needs_you" ? answerFor(issue, task, "task") : ""}</li>`;
   }).join("")}</ul>${dense && rows.length - TASKS_FIRST > 2 ? `<p class="buttons"><button class="pill" id="all-tasks">${all ? "Show fewer" : `Show all ${rows.length}`}</button></p>` : ""}`;
 }
 function simpleHistory(issue) {

@@ -52,6 +52,11 @@ def task_clock(task, now):
     )
 
 
+def answered(tasks):
+    """List the answers that nobody has acted on yet."""
+    return [dict(a.answer, task=a.id, name=a.name) for a in tasks if a.answer]
+
+
 def overview(f, t):
     done, total = f.counts()
     tasks = f.leaves()
@@ -131,6 +136,7 @@ def overview(f, t):
         "profile_digest": f.profile.get("digest"),
         "refs": f.refs,
         "requests": [a.waits[-1] for a in tasks if a.status == "waiting" and a.waits[-1]["on"]],
+        **({"answers": answers} if (answers := answered(tasks)) else {}),
         **({"parent": f.parent} if f.parent is not None else {}),
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
@@ -269,6 +275,7 @@ def snapshot(f, mode, t, hist, day=None):
             "actor": a.actor,
             "user": a.user,
             "detail": a.detail,
+            **({"answer": a.answer} if a.answer else {}),
             "status": "group" if kids else "stale" if a.stale(t) else a.status,
             **task_clock(a, t),
             "links": list(attached[a.id].values()),
@@ -465,6 +472,10 @@ def attention_items(rows, t, mine=None, *, include_title: bool = False):
                         wait["start"],
                         0,
                     )
+            for answer in r.get("answers", []):
+                if mine.casefold() in (answer["asked_by"].casefold(), answer["asked_for"].casefold()):
+                    text = f"{answer['by']} answered {answer['asked_by']}: {answer['text']}"
+                    add("answered", f"#{answer['task']} {answer['name']} · {text}", answer["at"])
             continue
         delivered = r["status"] == "delivered"
         gate = r.get("gate")

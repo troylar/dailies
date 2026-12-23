@@ -62,7 +62,7 @@ from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 GROUPS = {
     "Get started": "init integrate mcp environment run changelog update",
     "Find work": "demo info now watch web list rollup search decision thread inbox profile settings views kit kit-review kit-roster attention show users milestones briefing",
-    "Plan and update": "project post git-hook sources plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
+    "Plan and update": "project post git-hook sources plan describe correct attach roadmap link depends hierarchy add start note wait answer pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
@@ -857,6 +857,7 @@ Start here
         ("start", "Claim or resume a task"),
         ("done", "Complete a task"),
         ("wait", "Record a blocker"),
+        ("answer", "Answer a wait that names you and end it"),
         ("pause", "Pause a feature or release one task"),
         ("result", "Pass completes a test, fail marks it failed. Use --partial for a subset"),
         ("drop", "Remove a task from scope with its history intact"),
@@ -892,7 +893,7 @@ Start here
                 help="link this dedicated Git branch and start the task together",
             )
         else:
-            if verb in ("note", "wait", "drop"):
+            if verb in ("note", "wait", "answer", "drop"):
                 a.add_argument("detail", type=clean)
             else:
                 a.add_argument("detail", nargs="?", type=clean, default=None)

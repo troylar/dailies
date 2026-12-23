@@ -408,6 +408,48 @@ def check_label_contrast(browser, url):
             page.close()
 
 
+def check_answers(page, url, cli):
+    """Answer by keyboard in the default view. Focus never sits behind the bar at the bottom."""
+    for task, question in (("1", "Which inbox should we use?"), ("2", "Waiting for a go-ahead")):
+        cli("wait", task, question, "--on", "me")
+    page.goto(url.split("#")[0] + "now")
+    buttons = page.locator("[data-ask]")
+    expect(buttons).to_have_count(2)
+    expect(page.locator("#now")).to_contain_text("Riley asks: Which inbox should we use?")
+    expect(page.locator("#now")).to_contain_text("Riley says: Waiting for a go-ahead")
+    for _ in range(25):
+        page.keyboard.press("Tab")
+        assert page.evaluate("""() => {
+            const bar = document.querySelector("#ask"), item = document.activeElement;
+            if (getComputedStyle(bar).position !== "sticky" || bar.contains(item) || item === document.body) return true;
+            return item.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1;
+        }""")
+    buttons.first.press("Enter")
+    field = page.locator("#answer-text")
+    expect(field).to_be_focused()
+    field.fill("Not finished")
+    page.keyboard.press("Escape")
+    expect(buttons.first).to_be_focused()
+    buttons.first.press("Enter")
+    expect(field).to_have_value("Not finished")
+    # Somebody changes the question while the dialog is open.
+    cli("wait", "1", "Which shared inbox?", "--on", "me")
+    field.press("Control+Enter")
+    expect(page.locator("#answer-box [role=status]")).to_contain_text("The question changed")
+    expect(field).to_have_value("Not finished")
+    page.keyboard.press("Escape")
+    expect(page.locator("#now")).to_contain_text("Which shared inbox?", timeout=15000)
+    for left, words in ((1, "Go ahead"), (0, "The shared one")):
+        buttons.first.press("Enter")
+        field.fill(words)
+        page.get_by_role("button", name="Save answer").press("Enter")
+        expect(page.locator("#answer-title")).to_have_text("Answer saved")
+        expect(buttons).to_have_count(left)
+        page.get_by_role("button", name="Done").press("Enter")
+        expect(buttons if left else page.locator("h1")).to_be_focused()
+    assert [task["answer"]["text"] for task in cli("show")["tasks"]] == ["The shared one", "Go ahead"]
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -475,6 +517,14 @@ def exercise(root, browser):
             assert view.evaluate("document.documentElement.scrollWidth <= innerWidth")
             check_team_notices(view, url)
             view.close()
+
+    with dashboard(root, env) as url:
+        cli("reopen", "1")
+        for width in (1366, 375):
+            page = open_page(browser, url, width, checks)
+            check_answers(page, url, cli)
+            page.close()
+        cli("done", "1")
 
     with dashboard(root, env, "--edit") as url:
         page = open_page(browser, url, 1366, checks)
