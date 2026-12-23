@@ -1,0 +1,8 @@
+title = "Decide who can use a Dailies server"
+
+[[change]]
+label = "Server access"
+issue = 620
+text = "Prepare a shared server: add people, give each one a role per project, make a separate key for each assistant, and see every change of access in one log. This first part runs from the command line on the server itself. Nobody can connect over a network yet."
+command = "dailies server people"
+link = ["Manage server access", "server.md#add-people"]
