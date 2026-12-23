@@ -62,10 +62,13 @@ def next_action(feature, data, direct, now):
         return "Waiting on you", direct["text"]
     if data["status"] == "paused":
         return "Paused", "Confirm ownership and scope before resuming"
-    if answers := data.get("answers"):
+    items = attention_items([data], now)
+    answers = data.get("answers")
+    # An answer lets one task go on. It never hides a problem elsewhere in the issue.
+    if answers and not any(item["kind"] in ("failed", "stopped", "policy", "changes") for item in items):
         first = min(answers, key=lambda answer: answer["at"])
         return "Answered", f"#{first['task']} {first['name']} · {first['by']}: {first['text']}"
-    for item in attention_items([data], now):
+    for item in items:
         if item["kind"] != "idle":
             labels = {
                 "stale": "Confirm before resuming",

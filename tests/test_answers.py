@@ -35,6 +35,16 @@ class AnswerCase(UpdateCase):
 
 
 class Answers(AnswerCase):
+    def test_an_answer_never_hides_a_failure(self):
+        self.ask()
+        self.command("answer", "WEB-5", "1", "Rust")
+        self.assertEqual(self.data("show", "WEB-5")["resume"]["label"], "Answered")
+        self.command("add", "WEB-5", "Check the contrast", "--test")
+        self.command("result", "WEB-5", "2", "fail", "Too pale")
+        resume = self.data("show", "WEB-5")["resume"]
+        self.assertEqual(resume["label"], "Investigate failure")
+        self.assertIn("Too pale", resume["action"])
+
     def test_answer_ends_the_wait_and_stays_until_the_task_moves_on(self):
         self.ask()
         before = self.rows()
