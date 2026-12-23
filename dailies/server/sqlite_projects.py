@@ -173,6 +173,8 @@ class Projects:
         entry = self._enter(caller, Action.READ, name)
         with self._open(entry) as store:
             store.db.execute("BEGIN")
+            if not store.db.execute("SELECT 1 FROM summaries LIMIT 1").fetchone():
+                return 200, "", dict(empty=True, at=store.clock())
             return live_board.page(store, params, entry.user, store.clock(), etag, None, None)
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:

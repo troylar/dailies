@@ -1,18 +1,63 @@
-# Prepare a shared server
+# Run a shared server
 
-Decide who may open which project before a team shares one Dailies server. You can add people, give them roles, make keys for assistants, move projects in and read a log of every change and refusal.
+Share projects with a team on a server you host. People sign in with Google or GitHub, see only their own projects, and work through the same rules as local Dailies. Your own Dailies works as before and does not need a server.
 
-The server is not finished. It runs only as commands in a terminal. There is no sign-in, web page or network connection yet. Your own Dailies works as before and does not need it.
+**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. Connections from other computers, backups and the client view come later.
 
 ## Set it up
 
+You need Python 3.15 with OpenSSL 3.5, a name such as `dailies.example.com`, and a Google or GitHub sign-in app.
+
 ```sh
-dailies-server init --email olive@example.com --name Olive
-dailies-server project add Portal
-dailies-server person add dana@example.com --name Dana --project Portal --role member
+pip install 'dailies-tracker[server]'
+dailies-server settings new settings.toml
+dailies-server --settings settings.toml serve
 ```
 
-The person in `init` is the first owner. Data goes in `~/.dailies-server`. Choose another folder with `--data` or `DAILIES_SERVER_DATA`. Only your account can open the file.
+1. **Make a sign-in app** at Google or GitHub. Its return address is your server's address followed by `/sign-in/google` or `/sign-in/github`.
+2. **Fill in the settings file:** your email, the address, one way to sign in and its client ID. Put the client secret in its own file and run `chmod 600` on it.
+3. **Start the server and open the link it prints.** It works once, for your address only. Then make a passkey.
+
+The file explains every setting. Everything else has a safe default. [See every setting](server-settings.md).
+
+## Use Docker
+
+`examples/server/compose.yaml` runs the same server without root and with a read-only system. Put `settings.toml` and `secrets` in a folder named `dailies` beside it, then:
+
+```sh
+DAILIES_UID=$(id -u) DAILIES_GID=$(id -g) docker compose up
+```
+
+This builds the image, because none is published yet.
+
+## Invite people
+
+Add someone to a project on the People page, then choose **Invite link** and send it to them yourself. On the server, use `dailies-server person invite EMAIL`.
+
+- **A link works once,** for three days, with an account that has that verified address.
+- **After that the account's permanent ID counts,** not its address. Somebody who takes over the address later gets nothing.
+- **Lost an account or passkey?** An owner makes a new link. Using it replaces the old account and passkeys and ends every session. `dailies-server person sign-out EMAIL` ends sessions at once.
+
+## What protects a connection
+
+The server accepts only TLS 1.3 with a post-quantum key exchange and AES-256, so traffic recorded today should stay private from a future quantum computer. Browsers without that key exchange are refused. Run `dailies-server tls` to see what your server really accepts.
+
+**Not post-quantum yet:** the certificate, passkeys, and sign-in with Google and GitHub use today's signatures. An attacker would have to break those at the time of the attack. Recorded traffic would not help.
+
+Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
+
+**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
+
+Do not put a proxy that ends TLS in front of the server. Browsers would get the proxy's protection instead of this one, and all visitors would share one limit for sign-in tries.
+
+## Manage it from a terminal
+
+```sh
+dailies-server --settings settings.toml project add Portal
+dailies-server --settings settings.toml person add dana@example.com --name Dana --project Portal --role member
+```
+
+Set `DAILIES_SERVER_SETTINGS` to leave out `--settings`. Without a settings file, the commands use `~/.dailies-server`, `--data` or `DAILIES_SERVER_DATA`, and `dailies-server init` creates the data.
 
 **Anyone who can use this account on the server has full control.** `--as EMAIL` chooses who a command acts for and applies that person's limits. It is not a sign-in.
 
@@ -45,7 +90,7 @@ Each project has its own database file on the server. A request is checked again
 | Manager | Yes | Yes | Yes | Yes | Members and clients |
 | Owner | Yes | Yes | Yes | Yes | Everyone |
 
-A client, member or manager has that role on one project at a time. An owner has the whole server. Only an owner can add projects, managers and other owners. Add a second owner before you remove the only one.
+A client, member or manager has that role on one project at a time. An owner has the whole server. Only an owner can add projects, managers and other owners. Add a second owner before you remove the only one. A new owner needs a new invite link, even if they already sign in, so that they can make a passkey.
 
 Someone who is not on a project gets the same answer as if it did not exist.
 
@@ -80,7 +125,7 @@ dailies-server log export > log.jsonl
 dailies-server log verify
 ```
 
-The log records access changes, refusals and the first use of each key every day. It does not keep keys or the names people typed for projects that do not exist. Entries stay for one year. Change that with `dailies-server log keep DAYS`, from 30 days up. Run `dailies-server log prune` to drop older ones.
+The log records every sign-in, access change and refusal, and the first use of each key every day. Requests that fail before anyone is recognized, such as ones from another website or a sign-in that did not finish, are recorded once a minute for each address, and at most 60 a minute in all, so nobody can flood the log. A session that ended is not a refusal. The log does not keep keys or the names people typed for projects that do not exist. Entries stay for one year. Change that with `log.days` in the settings file, or `dailies-server log keep DAYS`, from 30 days up. A running server drops older entries by itself.
 
 `log verify` finds entries that were changed or removed. Someone who can rewrite the whole file could also rebuild the checks, so save the line it prints somewhere else. Later, `dailies-server log verify --seen NUMBER:HASH` tells you whether the log still contains that entry.
 

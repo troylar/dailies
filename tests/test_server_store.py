@@ -236,7 +236,7 @@ class Sqlite(StoreContract, unittest.TestCase):
             (
                 "new.db",
                 f"PRAGMA application_id={APPLICATION_ID};PRAGMA user_version=99",
-                "different version",
+                "newer version",
             ),
         ):
             path = self.path.with_name(name)
@@ -254,7 +254,7 @@ class Sqlite(StoreContract, unittest.TestCase):
 
     def test_a_failed_setup_leaves_nothing_behind(self):
         path = self.path.with_name("fresh.db")
-        with unittest.mock.patch("dailies.server.sqlite_store.SCHEMA", "nonsense;"):
+        with unittest.mock.patch("dailies.server.sqlite_store.STEPS", ("nonsense;",)):
             with self.assertRaises(StoreError):
                 SqliteStore(path, create=True)
         self.assertFalse(path.exists())

@@ -1,1 +1,1 @@
-"""People, access and history for a shared Dailies server. Nothing here listens on a network."""
+"""A shared Dailies server: people, access, projects, sign-in and web pages."""

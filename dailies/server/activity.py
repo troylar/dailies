@@ -5,12 +5,43 @@ import json
 from collections.abc import Iterator
 
 from ..tracker import Error, require
+from .roles import MEANING
 from .store import AccessStore, Entry
 
 DONE, REFUSED = "done", "refused"
 ANCHOR = "log.anchor"  # The last entry that was dropped, as NUMBER:HASH. The chain continues from it.
 START = "0:"
 PAGE = 2000
+WORDS = {
+    "server.start": "set up the server",
+    "person.act": "act as someone",
+    "person.add": "add a person",
+    "person.remove": "remove a person",
+    "person.list": "list people",
+    "person.invite": "make an invite link",
+    "person.sign-out": "sign someone out everywhere",
+    "account.link": "tie an account to a person",
+    "request": "send a request",
+    "session.start": "sign in",
+    "session.end": "sign out",
+    "passkey.add": "add a passkey",
+    "passkey.use": "confirm with a passkey",
+    "owner.add": "add an owner",
+    "role.set": "set a role",
+    "role.remove": "take someone off a project",
+    "project.add": "add a project",
+    "project.remove": "remove a project",
+    "project.list": "list projects",
+    "key.add": "make a key",
+    "key.remove": "remove a key",
+    "key.use": "use a key",
+    "key.list": "list keys",
+    "log.read": "read the log",
+    "log.export": "export the log",
+    "log.verify": "check the log",
+    "log.keep": "set how long the log is kept",
+    "log.prune": "drop old log entries",
+} | {f"project.{action}": meaning for action, meaning in MEANING.items()}
 
 
 def digest(previous: str, entry: Entry) -> str:

@@ -28,6 +28,7 @@ NAME_LENGTH = 100
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 BAD_KEY = "This key does not work. Ask for a new one."
 NO_ACCESS = "You do not have access to this server."
+SIGN_IN = "Sign in again."
 
 
 class Refused(Error):
@@ -39,11 +40,33 @@ class Refused(Error):
 
 
 @dataclass(frozen=True)
+class Rules:
+    """What the server's settings decide. They can shorten what keys may do, never extend it."""
+
+    confirm: int = 5 * 60  # Seconds. How long one passkey check covers an owner's changes.
+    key_days: int = KEY_DAYS
+    key_days_most: int = KEY_DAYS_MOST
+    log_days: int | None = None  # None leaves it to the log keep command.
+
+
+DEFAULT_RULES = Rules()
+
+
+class SignedOut(Refused):
+    """The session ended or was removed."""
+
+
+class NeedsPasskey(Refused):
+    """An owner has to confirm with a passkey first."""
+
+
+@dataclass(frozen=True)
 class Caller:
     """Who is asking. It carries no rights: those are read again on every request."""
 
     person: str
     key: str = ""
+    session: str = ""  # The digest of a browser session. Empty for keys and the terminal.
 
 
 def key_digest(secret: str) -> str:
@@ -70,8 +93,15 @@ def hidden(name: str, detail: str, project: str = "") -> Refused:
 
 
 class Access:
-    def __init__(self, store: AccessStore, *, via: str, clock: Callable[[], float] = time.time):
-        self.store, self.via, self.clock = store, via, clock
+    def __init__(
+        self,
+        store: AccessStore,
+        *,
+        via: str,
+        clock: Callable[[], float] = time.time,
+        rules: Rules = DEFAULT_RULES,
+    ):
+        self.store, self.via, self.clock, self.rules = store, via, clock, rules
 
     def now(self) -> int:
         return int(self.clock())
@@ -125,11 +155,22 @@ class Access:
 
     # Checks. These run inside a request.
 
-    def _person(self, caller: Caller) -> Person:
+    def _person(self, caller: Caller, fresh: bool = False) -> Person:
         person = self.store.person(caller.person)
         if person is None or person.removed is not None:
             raise Refused(NO_ACCESS, "person removed")
+        if caller.session:
+            self._live_session(caller, person, fresh)
         return person
+
+    def _live_session(self, caller: Caller, person: Person, fresh: bool) -> None:
+        session = self.store.session(caller.session)
+        if session is None or session.person != person.id or session.expires <= self.now():
+            raise SignedOut(SIGN_IN, "session ended")
+        if not person.owner:
+            return
+        if session.confirmed is None or (fresh and self.now() - session.confirmed > self.rules.confirm):
+            raise NeedsPasskey("Confirm with your passkey to continue.", "passkey needed")
 
     def _working_key(self, key: Key | None) -> Key:
         if key is None:
@@ -141,7 +182,8 @@ class Access:
         return key
 
     def _permit(self, caller: Caller, action: Action, name: str) -> Project:
-        person = self._person(caller)
+        # An owner's change needs a recent passkey check. Reading does not.
+        person = self._person(caller, fresh=action not in KEY_READ_ONLY)
         key = self._working_key(self.store.key(caller.key)) if caller.key else None
         project = self.store.project_named(name)
         if project is None:
@@ -158,13 +200,13 @@ class Access:
             raise Refused(message, f"{role} cannot {action}", project=project.id)
         return project
 
-    def _human(self, caller: Caller) -> Person:
+    def _human(self, caller: Caller, fresh: bool = True) -> Person:
         if caller.key:
             raise Refused("A key cannot manage access. Ask a person to do it.", "key cannot manage access")
-        return self._person(caller)
+        return self._person(caller, fresh)
 
-    def _owner(self, caller: Caller) -> Person:
-        person = self._human(caller)
+    def _owner(self, caller: Caller, fresh: bool = True) -> Person:
+        person = self._human(caller, fresh)
         if not person.owner:
             raise Refused("Only an owner can do that.", "not an owner")
         return person
@@ -254,9 +296,16 @@ class Access:
             self._record(caller, "project.remove", project=project.id)
         return project
 
+    def rights(self, caller: Caller) -> list[tuple[Project, frozenset[Action]]]:
+        """List the caller's projects with what they may do on each."""
+        with self._request(caller, "project.list", write=False):
+            person = self._human(caller, fresh=False)
+            found = self.store.projects(None if person.owner else person.id)
+            return [(p, allowed(person.owner, self.store.role(person.id, p.id))) for p in found]
+
     def projects(self, caller: Caller) -> list[Project]:
         with self._request(caller, "project.list", write=False):
-            person = self._human(caller)
+            person = self._human(caller, fresh=False)
             return self.store.projects(None if person.owner else person.id)
 
     # People and roles
@@ -268,6 +317,7 @@ class Access:
             person = self._found_or_added(caller, email, name)
             require(not person.owner, f"{email} is already an owner.")
             self.store.make_owner(person.id)
+            self.store.drop_sessions(person.id)
             self._record(caller, "owner.add", subject=person.id)
         return person
 
@@ -279,7 +329,10 @@ class Access:
             place = self._permit(caller, Action.PEOPLE, project)
             self._may_assign(caller, place, role)
             person = self._found_or_added(caller, email, name)
-            require(not person.owner, f"{email} can already open every project.")
+            # A manager must not learn who owns the server, so for them an owner is like anyone else.
+            # The role changes nothing for an owner.
+            known = person.owner and self._person(caller).owner
+            require(not known, f"{email} can already open every project.")
             before = self.store.role(person.id, place.id)
             self._may_assign(caller, place, before, person.id)
             if before == role:
@@ -300,7 +353,8 @@ class Access:
             if person is None or role is None:
                 raise Error(f"{email} has no role on {place.name}.")
             self._may_assign(caller, place, role, person.id)
-            self.store.drop_roles(person.id, place.id)
+            # An owner opens every project without a role, so their keys must not depend on one.
+            self.store.drop_roles(person.id, place.id, keys=not person.owner)
             self._record(caller, "role.remove", project=place.id, subject=person.id, detail=str(role))
 
     def remove_person(self, caller: Caller, email: str) -> None:
@@ -317,14 +371,29 @@ class Access:
             now = self.now()
             self.store.remove_keys(person.id, now)
             self.store.drop_roles(person.id)
+            self.store.forget_sign_in(person.id)
             self.store.remove_person(person.id, now)
             self._record(caller, "person.remove", subject=person.id)
 
+    def sign_out(self, caller: Caller, email: str) -> None:
+        """End every browser session of one person. An owner can do it for anyone."""
+        email = checked_email(email)
+        with self._request(caller, "person.sign-out"):
+            asker = self._human(caller)
+            person = self.store.person_by_email(email)
+            if person is None or (person.id != asker.id and not asker.owner):
+                raise Refused(f"No {email} that you can sign out.", "not an owner")
+            self.store.drop_sessions(person.id)
+            self._record(caller, "person.sign-out", subject=person.id)
+
     def people(self, caller: Caller) -> list[Membership]:
-        """List everyone for an owner. A manager sees the people on projects they manage."""
+        """List everyone for an owner. A manager sees who is on their projects, not who is an owner."""
         with self._request(caller, "person.list", write=False):
-            person = self._human(caller)
-            return self.store.memberships(None if person.owner else person.id)
+            person = self._human(caller, fresh=False)
+            if person.owner:
+                return self.store.memberships(None)
+            rows = self.store.memberships(person.id)
+            return [replace(row, person=replace(row.person, owner=False)) for row in rows]
 
     def _may_assign(self, caller: Caller, project: Project, role: Role | None, subject: str = "") -> None:
         if role is Role.MANAGER and not self._person(caller).owner:
@@ -336,9 +405,11 @@ class Access:
             )
 
     def _found_or_added(self, caller: Caller, email: str, name: str) -> Person:
+        # Check this first, so that the answer does not tell who is already here.
+        name = checked_name(name or email)
         person = self.store.person_by_email(email)
         if person is None:
-            person = Person(str(uuid.uuid4()), email, checked_name(name or email), False, self.now())
+            person = Person(str(uuid.uuid4()), email, name, False, self.now())
             self.store.add_person(person)
             self._record(caller, "person.add", subject=person.id)
         return person
@@ -351,14 +422,15 @@ class Access:
         name: str,
         projects: Iterable[str],
         *,
-        days: int = KEY_DAYS,
+        days: int | None = None,
         read_only: bool = False,
     ) -> tuple[Key, str]:
         """Make a key and return it with its secret, which cannot be read again."""
         name = checked_name(name)
         wanted = list(projects)
         require(wanted, "Choose at least one project for the key.")
-        require(1 <= days <= KEY_DAYS_MOST, f"A key can last 1 to {KEY_DAYS_MOST} days.")
+        days, most = self.rules.key_days if days is None else days, self.rules.key_days_most
+        require(1 <= days <= most, f"A key can last 1 to {most} days.")
         secret = KEY_PREFIX + secrets.token_urlsafe(32)
         with self._request(caller, "key.add"):
             person = self._human(caller)
@@ -375,7 +447,7 @@ class Access:
     def keys(self, caller: Caller) -> list[Key]:
         """List every key for an owner, or the caller's own."""
         with self._request(caller, "key.list", write=False):
-            person = self._human(caller)
+            person = self._human(caller, fresh=False)
             return self.store.keys(None if person.owner else person.id)
 
     def remove_key(self, caller: Caller, id: str) -> Key:
@@ -394,14 +466,19 @@ class Access:
     # Activity log
 
     def log(
-        self, caller: Caller, limit: int, *, refused: bool = False
+        self, caller: Caller, limit: int, *, refused: bool = False, before: int | None = None
     ) -> tuple[list[Entry], dict[str, str]]:
         """Return the newest entries, oldest first, with names for the IDs in them."""
         with self._request(caller, "log.read", write=False):
-            self._owner(caller)
-            entries = self.store.recent(limit, activity.REFUSED if refused else None)[::-1]
+            self._owner(caller, fresh=False)
+            entries = self.store.recent(limit, activity.REFUSED if refused else None, before)[::-1]
             ids = {id for entry in entries for id in (entry.actor, entry.key, entry.project, entry.subject)}
             return entries, self.store.names(ids)
+
+    def note_refusal(self, action: str, detail: str) -> None:
+        """Record something that was refused before anyone was recognized."""
+        with self.store.transaction():
+            self._record(None, action, outcome=activity.REFUSED, detail=detail)
 
     def export_log(self, caller: Caller) -> Iterator[Entry]:
         """Yield every entry. The export itself is recorded first, so it is included."""
@@ -413,11 +490,11 @@ class Access:
 
     def verify_log(self, caller: Caller, seen: str | None = None) -> str:
         with self._request(caller, "log.verify", write=False):
-            self._owner(caller)
+            self._owner(caller, fresh=False)
             return activity.verify(self.store, seen)
 
     def log_days(self) -> int:
-        return int(self.store.setting(LOG_SETTING) or LOG_DAYS)
+        return self.rules.log_days or int(self.store.setting(LOG_SETTING) or LOG_DAYS)
 
     def keep_log(self, caller: Caller, days: int) -> int:
         """Set how long entries are kept, then drop older ones. Return how many were dropped."""
@@ -427,6 +504,9 @@ class Access:
         )
         with self._request(caller, "log.keep"):
             self._owner(caller)
+            require(
+                self.rules.log_days is None, "log.days in the settings file decides this. Change it there."
+            )
             self.store.set_setting(LOG_SETTING, str(days))
             self._record(caller, "log.keep", detail=f"{days} days")
             return self._prune(caller)
@@ -437,7 +517,13 @@ class Access:
             self._owner(caller)
             return self._prune(caller)
 
-    def _prune(self, caller: Caller) -> int:
+    def tidy(self) -> None:
+        """Drop expired sessions, invites and old log entries. The server does this by itself."""
+        with self._request(None, "log.prune"):
+            self.store.drop_expired(self.now())
+            self._prune(None)
+
+    def _prune(self, caller: Caller | None) -> int:
         newest = max((entry.number for entry in self.store.recent(1)), default=0)
         keep = self.store.first_entry_since(self.now() - self.log_days() * DAY) or newest
         before = self.store.entries(keep - 2, 1)

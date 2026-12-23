@@ -13,7 +13,9 @@ from pathlib import Path
 
 from ..storage import Store
 from ..tracker import Error, require
-from .access import KEY_DAYS, KEY_DAYS_MOST, LOG_DAYS_LEAST, Access, Caller
+from . import settings as options
+from .access import KEY_DAYS, KEY_DAYS_MOST, LOG_DAYS_LEAST, Access, Caller, Rules
+from .activity import WORDS
 from .roles import MEANING, Action, Role
 from .sqlite_projects import TOOLS, Projects
 from .sqlite_store import SqliteStore
@@ -22,28 +24,6 @@ from .store import Entry, Key, Membership
 DATA = "DAILIES_SERVER_DATA"
 FILE = "access.db"
 SECRET_LIMIT = 200
-WORDS = {
-    "server.start": "set up the server",
-    "person.act": "act as someone",
-    "person.add": "add a person",
-    "person.remove": "remove a person",
-    "person.list": "list people",
-    "owner.add": "add an owner",
-    "role.set": "set a role",
-    "role.remove": "take someone off a project",
-    "project.add": "add a project",
-    "project.remove": "remove a project",
-    "project.list": "list projects",
-    "key.add": "make a key",
-    "key.remove": "remove a key",
-    "key.use": "use a key",
-    "key.list": "list keys",
-    "log.read": "read the log",
-    "log.export": "export the log",
-    "log.verify": "check the log",
-    "log.keep": "set how long the log is kept",
-    "log.prune": "drop old log entries",
-} | {f"project.{action}": meaning for action, meaning in MEANING.items()}
 
 
 def count(text: str) -> int:
@@ -55,10 +35,13 @@ def count(text: str) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="dailies-server",
-        description="Manage who can use a Dailies server. Nothing here listens on a network yet.",
+        description="Run a shared Dailies server and manage who can use it.",
         allow_abbrev=False,
     )
     p.add_argument("--data", help=f"folder for the server's data (default: {DATA} or ~/.dailies-server)")
+    p.add_argument(
+        "--settings", metavar="FILE", help=f"the server's settings file (default: {options.FILE}, if set)"
+    )
     p.add_argument("--as", dest="email", metavar="EMAIL", help="person this command acts for")
     areas = p.add_subparsers(dest="area", required=True)
 
@@ -71,6 +54,17 @@ def parser() -> argparse.ArgumentParser:
     def area(name: str, text: str):
         a = areas.add_parser(name, help=text, description=text, allow_abbrev=False)
         return a.add_subparsers(dest="command", required=True)
+
+    chosen = area("settings", "Write, check or explain the settings file")
+    c = command(chosen, "new", settings_new, "Write a settings file that explains every setting")
+    c.add_argument("file")
+    command(chosen, "check", settings_check, "Check the settings file and show what it decides")
+    command(chosen, "list", settings_list, "List every setting with its default and range")
+
+    command(areas, "serve", serve, "Start the server")
+    command(areas, "health", health, "Check that the running server answers")
+    c = command(areas, "tls", tls_check, "Try each kind of connection and show what the server accepts")
+    c.add_argument("--certificate", metavar="FILE", help="trust this certificate for the check")
 
     c = command(areas, "init", init, "Create the server's data and its first owner")
     c.add_argument("--email", required=True, dest="owner")
@@ -103,13 +97,16 @@ def parser() -> argparse.ArgumentParser:
     where.add_argument("--project", help="take them off this project only")
     where.add_argument("--everywhere", action="store_true", help="remove them and cancel their keys")
 
+    c = command(people, "invite", person_invite, "Make a one-time sign-in link for someone")
+    c.add_argument("address", metavar="EMAIL")
+    c = command(people, "sign-out", person_sign_out, "End someone's browser sessions")
+    c.add_argument("address", metavar="EMAIL")
+
     keys = area("key", "Make, list or remove keys for assistants")
     c = command(keys, "add", key_add, "Make a key that can never do more than you can")
     c.add_argument("name", help="what the key is for, such as laptop-claude")
     c.add_argument("--project", action="append", required=True, help="repeat to choose more")
-    c.add_argument(
-        "--days", type=count, default=KEY_DAYS, help=f"1 to {KEY_DAYS_MOST} (default: {KEY_DAYS})"
-    )
+    c.add_argument("--days", type=count, help=f"1 to {KEY_DAYS_MOST} (default: {KEY_DAYS})")
     c.add_argument("--read-only", action="store_true")
     c.add_argument("--to", metavar="FILE", help="save the key to a new private file instead of showing it")
     command(keys, "list", key_list, "List keys that have not been removed")
@@ -189,7 +186,8 @@ def person_add(access: Access, args: argparse.Namespace, caller: Caller) -> None
     )
     if args.owner:
         person = access.add_owner(caller, args.address, args.name)
-        shown(args, {"email": person.email, "owner": True}, f"{person.email} is now an owner.")
+        text = f"{person.email} is now an owner. They need a new invite, to make a passkey."
+        shown(args, {"email": person.email, "owner": True}, text)
         return
     changed = access.set_role(caller, args.address, args.project, args.role, args.name)
     word = "is now" if changed else "is already"
@@ -224,6 +222,21 @@ def person_remove(access: Access, args: argparse.Namespace, caller: Caller) -> N
         access.remove_person(caller, args.address)
         text = f"{args.address} was removed. Their keys no longer work."
     shown(args, {"email": args.address, "project": args.project, "removed": True}, text)
+
+
+def person_invite(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    from .sign_in import SignIn
+
+    chosen = settings(args)
+    code = SignIn(access, chosen.lengths).invite(caller, args.address)
+    link = f"{chosen.url}/invite#{code}"
+    text = f"Send this link to {args.address} yourself. It works once, for {chosen['invites.days']} days.\n{link}"
+    shown(args, {"email": args.address, "link": link}, text)
+
+
+def person_sign_out(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    access.sign_out(caller, args.address)
+    shown(args, {"email": args.address, "signed_out": True}, f"{args.address} has to sign in again.")
 
 
 def key_data(key: Key) -> dict:
@@ -350,19 +363,111 @@ def log_prune(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     shown(args, {"dropped": dropped}, f"Dropped {dropped} older entries.")
 
 
+def settings_file(args: argparse.Namespace) -> str | None:
+    return args.settings or os.environ.get(options.FILE)
+
+
+def settings(args: argparse.Namespace) -> options.Settings:
+    path = settings_file(args)
+    require(path, f"Name the settings file with --settings FILE or {options.FILE}.")
+    return options.load(Path(path).expanduser())
+
+
+def settings_new(args: argparse.Namespace) -> None:
+    path = Path(args.file).expanduser()
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
+        file.write(options.starter())
+    text = f"Wrote {path}. Fill in the owner, the address and one way to sign in."
+    shown(args, {"file": str(path)}, text)
+
+
+def settings_check(args: argparse.Namespace) -> None:
+    chosen = settings(args)
+    lines = [
+        f"{name} = {'(not set)' if value is None else json.dumps(value)}"
+        for name, value in chosen.values.items()
+    ]
+    shown(args, dict(chosen.values), "\n".join(lines) + "\nThese settings are valid.")
+
+
+def settings_list(args: argparse.Namespace) -> None:
+    rows = [
+        dict(
+            name=item.name,
+            default=item.default,
+            least=item.least if item.kind is int else None,
+            most=item.most if item.kind is int else None,
+            choices=list(item.choices),
+            variable=item.variable,
+            help=item.help,
+        )
+        for item in options.SETTINGS
+    ]
+    shown(args, rows, "\n".join(f"{row['name']}\n  {row['help']}\n  {row['variable']}" for row in rows))
+
+
+def with_server(run: Callable[[], None]) -> None:
+    try:
+        run()
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").startswith("dailies"):
+            raise
+        raise Error("The server needs more parts. Run pip install 'dailies-tracker[server]'.") from exc
+
+
+def serve(args: argparse.Namespace) -> None:
+    def start() -> None:
+        from .serve import run
+
+        run(settings(args))
+
+    with_server(start)
+
+
+def health(args: argparse.Namespace) -> None:
+    def ask() -> None:
+        from .serve import healthy
+
+        require(healthy(settings(args)), "The server does not answer.")
+        shown(args, {"healthy": True}, "The server answers.")
+
+    with_server(ask)
+
+
+def tls_check(args: argparse.Namespace) -> None:
+    from .tls import probe
+
+    chosen = settings(args)
+    own = None if chosen.certificate else chosen.folder / "self-signed.crt"
+    trusted = Path(args.certificate).expanduser() if args.certificate else own
+    rows = probe(chosen["address.listen"], chosen["address.port"], chosen.host, trusted)
+
+    def line(row: dict) -> str:
+        result = f"accepted, {row['negotiated']} with {row['cipher']}" if row["accepted"] else "refused"
+        return f"{row['version']} {row['offered']}: {result}"
+
+    shown(args, rows, "\n".join(map(line, rows)))
+
+
 def data_folder(args: argparse.Namespace) -> Path:
+    if settings_file(args) and not args.data:
+        return settings(args).folder
     return Path(args.data or os.environ.get(DATA) or "~/.dailies-server").expanduser()
 
 
 def main(argv: list[str]) -> None:
     args = parser().parse_args(argv)
+    if args.run in (settings_new, settings_check, settings_list, serve, health, tls_check):
+        args.run(args)
+        return
     folder = data_folder(args)
+    rules = settings(args).rules if settings_file(args) else Rules()
     # A launched assistant's own session must not limit or label what the server saves.
     for name in ("DAILIES_FEATURE", "DAILIES_SESSION"):
         os.environ.pop(name, None)
     creating = args.run is init
     with closing(SqliteStore(folder / FILE, create=creating)) as store:
-        access = Access(store, via=f"command line ({getpass.getuser()})")
+        access = Access(store, via=f"command line ({getpass.getuser()})", rules=rules)
         if creating:
             try:
                 init(access, args)
