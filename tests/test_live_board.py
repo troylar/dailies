@@ -455,7 +455,17 @@ class Next(BoardCase):
             self.do(HOUR, "done", f"M-{number}", "1")
         report = self.report()["next"]
         self.assertEqual(len(report["milestones"]), live_board.MILESTONES)
-        self.assertEqual((report["done"], report["total"]), (25, 50))
+        self.assertEqual((report["done"], report["total"], report["percent"]), (25, 50, 50))
+
+    def test_share_done_has_no_percentage_while_a_plan_needs_review(self):
+        self.issue("A-1", "Keep", "Leave out")
+        self.assertIsNone(self.report()["next"]["percent"])
+        self.approve("Portal", ("Pilot", {"A-1": [1, 2]}))
+        self.do(MINUTE, "done", "A-1", "1")
+        self.do(MINUTE, "drop", "A-1", "2", "Deferred")
+        report = self.report()["next"]
+        # One of one task left is done, but nobody approved the smaller plan.
+        self.assertEqual((report["done"], report["total"], report["percent"]), (1, 1, None))
 
     def test_unfinished_workflow_is_not_called_finished(self):
         self.issue("A-1", "Task")
@@ -628,7 +638,10 @@ class Requests(BoardCase):
 
         output = self.path.parent / "demo.html"
         demo_html.build(output)
-        self.assertNotIn('href="/now"', output.read_text(encoding="utf-8"))
+        page = output.read_text(encoding="utf-8")
+        self.assertNotIn('href="/now"', page)
+        data = page.split('<script id="demo-data" type="application/json">')[1].split("</script>")[0]
+        self.assertTrue(json.loads(data)["rows"])
 
     def test_routes_over_http(self):
         with web.server(self.path, 0, False) as http:

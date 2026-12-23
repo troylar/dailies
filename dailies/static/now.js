@@ -180,17 +180,16 @@ function put(id, html) {
   box.innerHTML = html;
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
-function drawShare({done, total}) {
+function drawShare({done, total, percent}) {
   // Without an approved milestone there is no whole to show a share of.
   $("#share").hidden = !total;
   if (!total) return;
-  // Round down, so the arcs close only when everything is done.
-  const percent = Math.floor((100 * done) / total);
-  $("#share-words").textContent = `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done`;
-  $("#share text").textContent = percent + "%";
+  $("#share-words").textContent = `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done${
+    percent === null ? ". A plan needs review." : ""}`;
+  $("#share text").textContent = percent === null ? "" : percent + "%";
   // The first frame draws them empty, so they rise when the page opens.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent} 100`);
+    for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
   }));
 }
 let finished = null; // What this page has already shown as done, and for which choices.

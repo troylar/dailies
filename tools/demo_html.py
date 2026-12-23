@@ -139,8 +139,8 @@ def build(output):
     fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
     for name in ("shared.css", "app.css"):
         style = (assets / name).read_text(encoding="utf-8")
-        for font, data in fonts.items():
-            style = style.replace("/" + font, "data:font/woff2;base64," + data)
+        for font, encoded in fonts.items():
+            style = style.replace("/" + font, "data:font/woff2;base64," + encoded)
         page = page.replace(f'<link rel="stylesheet" href="/{name}" />', f"<style>{style}</style>")
     for name in SCRIPTS:
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")

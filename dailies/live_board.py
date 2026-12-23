@@ -455,11 +455,15 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
             unplanned.append(dict(project=name, tasks=left))
     # Finished milestones stay visible, after the ones that still need work.
     milestones.sort(key=lambda goal: goal["total"] > 0 and not goal["left"])
+    done, total = (sum(goal[field] for goal in milestones) for field in ("done", "total"))
+    # A plan with removed or split tasks has no percentage, so neither does a sum that includes it.
+    review = any(goal["changed"] for goal in milestones)
     return dict(
         milestones=milestones[:MILESTONES],
         milestones_total=len(milestones),
-        done=sum(goal["done"] for goal in milestones),
-        total=sum(goal["total"] for goal in milestones),
+        done=done,
+        total=total,
+        percent=100 * done // total if total and not review else None,
         unplanned=unplanned,
         issues=issues[:NEXT_ISSUES],
         issues_total=len(issues),
