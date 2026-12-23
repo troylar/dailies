@@ -26,18 +26,28 @@ Run `dailies mcp` in a terminal to see the setup line again. If the assistant ca
 | --- | --- | --- |
 | `find_issues` | "What is waiting on me?" | No |
 | `show_issue` | "What is left on APP-42?" | No |
+| `create_issue` | "Create an issue for exporting drafts, with two tasks." | Adds one issue and its first tasks |
+| `add_tasks` | "Add a task to APP-42: check it on a phone." | Adds tasks to one issue |
+| `change_task` | "I'm done with the email on APP-42." | Starts, finishes, blocks, pauses, drops or reopens one task |
 | `send_update` | "Add a note to APP-42 that the draft is ready." | Adds one entry to the issue's history |
 | `read_settings` | "Which settings can I change?" | No |
 | `change_setting` | "Use dark colors and sort my issues by due date." | Changes your own [view settings](web.md#change-settings-without-the-browser) |
 
 - **An unclear name changes nothing.** The assistant needs the exact key or full title. Otherwise it gets a list of similar issues to ask you about.
 - **Two issues that both fit need your answer.** Dailies tells the assistant to ask which one you mean before it changes anything. Naming the key is quickest.
-- **A repeated update counts once.** The assistant gives each update an ID, so a retry after a lost reply adds nothing.
+- **A repeated change counts once.** If a reply gets lost and the assistant tries again, nothing is added twice.
+- **A misspelled project is refused.** A new project starts only when you ask for one. Without a project name, the issue goes to the project linked to the current repository, or to Personal.
+- **Work that another assistant has active stays theirs.** You can ask your assistant to finish a task that you started yourself. The history then shows your name and that the change came through that assistant.
+- **A finished task never means delivered.** Delivery stages stay as they are.
 - **A setting can be undone.** Its history shows the assistant's name and that the change came through MCP. Preview is available too.
 - **Notes carry the assistant's own name.** A note cannot claim to come from you.
 - **Other update kinds** follow the [shared update format](updates.md#send-an-update-from-any-tool), with the same checks as `dailies post`.
 
-An assistant cannot yet create issues, start or finish tasks, or change milestones, stages or access through MCP. Use the [commands](commands.md) for those.
+An assistant cannot yet change titles, milestones, delivery stages or access through MCP. Use the [commands](commands.md) for those.
+
+## Long issues and many issues
+
+Answers stay short, because an assistant pays for everything it reads. A list of issues comes 25 at a time. One issue shows its unfinished tasks first, then the ones closed most recently, 40 at a time. Long texts end with "…", and an answer says how many links or commits it left out. The assistant can ask for the next part. Use `dailies show APP-42` for the full text.
 
 ## Long issues and many issues
 
