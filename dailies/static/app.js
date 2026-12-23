@@ -3228,7 +3228,7 @@ async function load(force = false) {
     const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
     if (response.status !== 304) {
       const next = await response.json();
-      if (!response.ok) throw new Error(next.error);
+      if (!response.ok) throw Object.assign(new Error(next.error), {failed: response.status === 500});
       const oldScope = taskViewKey();
       const reorder = followSettings(next.settings || {}, !data);
       showTools(next.settings);
@@ -3296,8 +3296,8 @@ async function load(force = false) {
     $("#connection").textContent = "Not connected";
     $("#connection").className = "connection";
 
-    $("#error").textContent =
-      "Updates paused. Check the server and run dailies info to check the database. Retrying automatically.";
+    $("#error").textContent = error.failed ? error.message + " Trying again."
+      : "Updates paused. Check the server and run dailies info to check the database. Retrying automatically.";
     $("#error").hidden = false;
   } finally {
     if (request === controller) request = null;
