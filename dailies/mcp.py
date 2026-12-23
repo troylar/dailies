@@ -188,16 +188,34 @@ def find_issues(
     return result
 
 
+def by_need(tasks: list[dict], events: list[dict]) -> list[dict]:
+    """Put what is left first, in task order, then closed tasks with the last closed first."""
+    parents = {task["id"]: task["parent"] for task in tasks}
+    closed = {e["id"]: n for n, e in enumerate(events) if e["kind"] in ("done", "result", "drop")}
+    left, last = set(), {}
+    for task in tasks:
+        if task["status"] == "group":
+            continue  # A group is as open, or as recently closed, as the tasks in it.
+        uid, still_open = task["id"], task["status"] not in ("done", "dropped")
+        moment = closed.get(uid, 0)
+        while uid:
+            if still_open:
+                left.add(uid)
+            last[uid] = max(last.get(uid, 0), moment)
+            uid = parents.get(uid)
+    first = sorted((task for task in tasks if task["id"] in left), key=lambda task: task["id"])
+    rest = [task for task in tasks if task["id"] not in left]
+    return first + sorted(rest, key=lambda task: (-last.get(task["id"], 0), task["id"]))
+
+
 def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
     store = open_store(caller, read_only=True)
     with closing(store.db) as db:
         db.execute("BEGIN")
         key = one_issue(db, issue, caller.project)
-        data = issue_report.detail(store, store.read(key), caller.user, store.clock())
-    # What is left comes first, then the newest finished work.
-    ordered = sorted(data["tasks"], key=lambda task: (task["status"] == "done", task["id"]))
-    left = sum(task["status"] != "done" for task in ordered)
-    ordered[left:] = reversed(ordered[left:])
+        feature = store.read(key)
+        data = issue_report.detail(store, feature, caller.user, store.clock())
+    ordered = by_need(data["tasks"], feature.events)
     following = task_offset + TASK_PAGE
     result = dict(
         brief(data),

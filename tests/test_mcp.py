@@ -117,6 +117,20 @@ class MCP(UpdateCase):
         self.assertEqual(seen, [*range(91, 101), *range(90, 0, -1)])
         self.assertLess(len(json.dumps(self.works("find_issues")).encode()), 4 * 1024)
 
+    def test_tasks_are_listed_by_what_is_left_and_then_by_when_they_closed(self):
+        for name in ("Late", "Early", "Group", "Open group", "Dropped"):
+            self.command("add", "WEB-5", name)
+        self.command("add", "WEB-5", "Inside", "--parent", "3")
+        self.command("add", "WEB-5", "Still open", "--parent", "4")
+        for task in ("2", "6"):
+            self.command("start", "WEB-5", task)
+            self.command("done", "WEB-5", task)
+        self.command("drop", "WEB-5", "5", "Not needed")
+        self.command("start", "WEB-5", "1")
+        self.command("done", "WEB-5", "1")
+        issue = self.works("show_issue", issue="WEB-5")
+        self.assertEqual([task["id"] for task in issue["task_list"]], [4, 7, 1, 5, 3, 6, 2])
+
     def test_many_issue_settings_are_shortened_in_the_overview(self):
         self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-5")
         self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-6")

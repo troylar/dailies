@@ -41,7 +41,7 @@ An assistant cannot yet create issues, start or finish tasks, or change mileston
 
 ## Long issues and many issues
 
-Answers stay short, because an assistant pays for everything it reads. A list of issues comes 25 at a time. One issue shows its unfinished tasks first, then the newest finished ones, 40 at a time. Long texts end with "…", and an answer says how many links or commits it left out. The assistant can ask for the next part. Use `dailies show APP-42` for the full text.
+Answers stay short, because an assistant pays for everything it reads. A list of issues comes 25 at a time. One issue shows its unfinished tasks first, then the ones closed most recently, 40 at a time. Long texts end with "…", and an answer says how many links or commits it left out. The assistant can ask for the next part. Use `dailies show APP-42` for the full text.
 
 ## Show only one project
 
