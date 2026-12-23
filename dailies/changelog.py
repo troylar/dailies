@@ -13,6 +13,77 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.6.0",
+        date="2026-12-23",
+        status="Released",
+        title="Work that reports itself",
+        issues={
+            "Project repositories": 589,
+            "Current project": 590,
+            "New issues go to the right project": 591,
+            "Shared updates": 609,
+            "Automatic commits": 610,
+            "Assistant commands": 611,
+            "Assistant checks of Jira and GitHub": 612,
+            "Jira and GitHub status": 612,
+            "Sidebar priority from anywhere": 622,
+            "Settings from anywhere": 622,
+        },
+        fixes={"Shared updates": [589]},
+        changes=[
+            (
+                "Project repositories",
+                "List your projects and link each one to its repositories. SSH and HTTPS clones of one repository count once. Projects and new issues also get permanent IDs in JSON output.",
+                "dailies project repo PROJECT --add",
+            ),
+            (
+                "Current project",
+                "Inside any clone or worktree of a linked repository, Dailies names its project and says how it knows. If DAILIES_PROJECT names another project, it points out the difference.",
+                "dailies project current",
+            ),
+            (
+                "New issues go to the right project",
+                "An issue you or an assistant creates inside a linked repository goes to that project instead of Personal, without --project. Saved updates name the project they went to.",
+                "dailies plan KEY TITLE",
+            ),
+            (
+                "Shared updates",
+                "Send updates from any person, assistant or tool in one JSON format. Sending the same update twice changes nothing.",
+                "dailies post --from update.json",
+            ),
+            (
+                "Automatic commits",
+                "Install one Git hook and every commit reaches its issue, with or without an assistant running. Commits that match no single issue are listed instead of guessed.",
+                "dailies git-hook --install",
+            ),
+            (
+                "Assistant commands",
+                "Commits, pull requests, tests and builds that an assistant runs as part of a longer command now show under their own name instead of Shell. Anything unclear stays Shell.",
+                "dailies activity KEY",
+            ),
+            (
+                "Assistant checks of Jira and GitHub",
+                "Ask an assistant to check the linked Jira and GitHub items, or add one sentence to your project instructions to have it check at the start of every session. It uses the access you already gave it, reports what moved, who moved it and when, and says when a service could not be checked.",
+                "dailies sources --json",
+            ),
+            (
+                "Jira and GitHub status",
+                "See what a linked Jira or GitHub item last said, who changed it and when it was last checked. An old status or a failed check is marked, so it never looks current. An assistant or script sends the updates with your own access, and Dailies stores no login.",
+                "dailies sources PROJECT",
+            ),
+            (
+                "Sidebar priority from anywhere",
+                "Pin or lower an issue in your sidebar from the command line or the local API, with undo and a history of who changed it. Priorities you already chose are kept.",
+                "dailies settings",
+            ),
+            (
+                "Settings from anywhere",
+                "Set the appearance and the order of the issue list from the screen, the command line or a local API, with the same checks and one shared history. Open pages follow the change, and every browser you use with the workspace shows the same choice. You can preview and undo a change.",
+                "dailies settings",
+            ),
+        ],
+    ),
+    dict(
         version="0.5.1.dev96",
         date="2026-12-18",
         status="Preview",

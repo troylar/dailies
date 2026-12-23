@@ -1,8 +1,0 @@
-title = "Change view settings from the terminal or a script"
-
-[[change]]
-label = "Settings from anywhere"
-issue = 622
-text = "Set the appearance and the order of the issue list from the screen, the command line or a local API, with the same checks and one shared history. Open pages follow the change, and every browser you use with the workspace shows the same choice. You can preview and undo a change."
-command = "dailies settings"
-link = ["Change settings without the browser", "web.md#change-settings-without-the-browser"]

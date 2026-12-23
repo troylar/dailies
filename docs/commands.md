@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 114 commands with `dailies` or `python -m dailies`.
+Use these 119 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.5.1.dev96 (preview). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.6.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -148,6 +148,14 @@ Set a local name, photo, role and quiet hours.
 dailies profile [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--name NAME] [--role ROLE] [--zone ZONE] [--quiet QUIET] [--revision REVISION] [--reset] [--preview] [--photo FILE | --gravatar | --remove-photo]
 ```
 
+### settings
+
+Show or change how your web view looks and sorts.
+
+```text
+dailies settings [-h] [--issue KEY] [--undo | --history | --api-token | --api-off] [--preview] [--revision N] [--json] [name] [value]
+```
+
 ### views
 
 Save, inspect or reuse local dashboards.
@@ -287,6 +295,38 @@ dailies briefing [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [
 ```
 
 ## Plan and update
+
+### project
+
+List projects and link their repositories.
+
+```text
+dailies project [-h] {list,show,repo,current} ...
+```
+
+### post
+
+Send updates as JSON from any person, assistant or tool.
+
+```text
+dailies post [-h] [--from FILE] [--json]
+```
+
+### git-hook
+
+Record commits on the right issue through a Git hook you install.
+
+```text
+dailies git-hook [-h] [--install | --status | --remove | --print {post-commit,post-rewrite} | --commit REV | --rewritten] [--branch BRANCH] [--json]
+```
+
+### sources
+
+Show linked Jira and GitHub items and when they were last checked.
+
+```text
+dailies sources [-h] [--offset N] [--limit N] [--json] [project]
+```
 
 ### plan
 
