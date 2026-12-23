@@ -87,6 +87,7 @@ class Caller:
     project: str | None = None  # The only project this server may show, if it is limited.
     # A shared server saves its receipt here, in the same transaction as the change itself.
     saved: Callable[[sqlite3.Connection, dict], None] | None = None
+    shared: bool = False  # Several people use this workspace, so nobody may speak for somebody else.
 
     def keep(self, db: sqlite3.Connection, result: dict) -> dict:
         if self.saved:
@@ -271,6 +272,8 @@ def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
                 by=event["actor"],
                 kind=event["kind"],
                 text=short(event.get("detail") or event.get("name") or event.get("title") or ""),
+                # A key's name alone does not say whose key it is.
+                **(dict(user=event["user"]) if caller.shared and event.get("user") else {}),
             )
             for event in data["recent"][:RECENT]
         ],
@@ -319,6 +322,8 @@ def send_update(caller: Caller, **fields) -> dict:
         elif document["kind"] == "source_check":
             # Its time stays required. A retry must not make an old check look new.
             document.setdefault("actor", caller.actor)
+        if caller.shared:
+            document["actor"] = caller.actor
         if "issue_key" in document:
             document["issue_key"] = one_issue(db, document["issue_key"], caller.project)
         allow = partial(within, caller.project) if caller.project else None

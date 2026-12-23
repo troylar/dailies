@@ -162,7 +162,7 @@
         await ask("/api/note", {project, issue: key, text: text.value, id: note});
         draw();
       })] : []),
-      h("h2", {}, "Recent"), list(found.recent.map((item) => row(item.text || word(item.kind), `${item.by || "Unknown"} · ${when(item.at)}`)), "Nothing yet.")];
+      h("h2", {}, "Recent"), list(found.recent.map((item) => row(item.text || word(item.kind), `${item.user && item.user !== item.by ? `${item.by} for ${item.user}` : item.by || "Unknown"} · ${when(item.at)}`)), "Nothing yet.")];
   }
   async function plan(route) {
     const project = route.get("project");

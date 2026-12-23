@@ -1,0 +1,8 @@
+title = "Manage a server in Docker and see who made each change"
+
+[[change]]
+label = "Server names"
+issue = 620
+text = "Run every dailies-server command inside Docker, also when the container's account has no name. Changes made with an assistant key now always show whose key it is, and a key's name can no longer hold an email address."
+command = "docker compose exec dailies dailies-server person list"
+link = ["Use Docker", "server.md#use-docker"]

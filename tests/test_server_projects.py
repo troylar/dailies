@@ -186,6 +186,22 @@ class Work(Base):
             ],
         )
 
+    def test_nobody_can_speak_for_somebody_else(self):
+        _, secret = self.access.add_key(self.dana, "laptop", ["Portal"])
+        key = self.access.use_key(secret)
+        moment = dict(happened_at="2026-01-05T09:00:00Z")
+        sent = dict(repository="github.com/calvin/portal", commit="b" * 40, keys="P-1", **moment)
+        self.work.send(key, "Portal", "record_commit", sent, "c1")
+        forged = dict(id="c2", kind="commit", source="git", actor="olive@example.com", issue_key="P-1")
+        forged |= dict(repository=sent["repository"], data=dict(commit="a" * 40), **moment)
+        self.work.send(key, "Portal", "send_update", forged, "c2")
+        found = self.work.call(self.dana, "Portal", "show_issue", dict(issue="P-1"))
+        whose = [(row["by"], row["user"]) for row in found["recent"][:2]]
+        self.assertEqual(whose, [("laptop", "dana@example.com")] * 2)
+        self.assertEqual({(c["actor"], c["user"]) for c in found["commits"]}, set(whose))
+        with self.assertRaisesRegex(Error, "Leave out email addresses"):
+            self.access.add_key(self.dana, "olive@example.com", ["Portal"])
+
     def test_a_manager_approves_a_members_draft(self):
         self.work.draft_plan(self.dana, "Portal", PLAN)
         self.assertRaises(Refused, self.work.approve_plan, self.dana, "Portal", "v1")

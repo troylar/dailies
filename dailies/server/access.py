@@ -446,6 +446,7 @@ class Access:
     ) -> tuple[Key, str]:
         """Make a key and return it with its secret, which cannot be read again."""
         name = checked_name(name)
+        require("@" not in name, "Name what the key is for, such as laptop. Leave out email addresses.")
         wanted = list(projects)
         require(wanted, "Choose at least one project for the key.")
         days, most = self.rules.key_days if days is None else days, self.rules.key_days_most

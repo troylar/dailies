@@ -119,7 +119,14 @@ def finished(feature) -> list[dict]:
             else None
         )
         at = status_updates.seconds(commit["happened_at"])
-        add("commit", at, commit["subject"] or f"Commit {commit['commit'][:7]}", commit["actor"], url=url)
+        add(
+            "commit",
+            at,
+            commit["subject"] or f"Commit {commit['commit'][:7]}",
+            commit["actor"],
+            commit["user"],
+            url,
+        )
     for pull in feature.prs.values():
         if pull["merged_at"] is not None and pull["status"] == "merged":
             name = pull_name(pull["ref"])
@@ -135,7 +142,8 @@ def finished(feature) -> list[dict]:
                 source, _, name = sources.item(update["data"]["link"])
                 text = f"{sources.NAMES[source]} {name} moved to {update['data']['status']}"
                 at = status_updates.seconds(update["happened_at"])
-                add("moved", at, text, update["actor"], url=web_url(update["data"]["link"], issue=True))
+                link = web_url(update["data"]["link"], issue=True)
+                add("moved", at, text, update["actor"], event.get("user"), link)
     return sorted(rows, key=lambda row: row["at"], reverse=True)
 
 

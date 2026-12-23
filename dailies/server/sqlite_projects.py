@@ -80,7 +80,7 @@ class Projects:
         path = self._path(project)
         require(path.exists(), f"The data for {project.name} is missing. Restore a backup.")
         check_private(path)
-        return mcp.Caller(str(path), person.email, key or person.email, project.name)
+        return mcp.Caller(str(path), person.email, key or person.email, project.name, shared=True)
 
     @contextmanager
     def _open(self, entry: mcp.Caller, *, write: bool = False) -> Iterator[Store]:
