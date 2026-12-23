@@ -454,7 +454,10 @@ TOOLS = {
         " and nobody else's view. Send value, or undo with the current revision.",
         dict(
             name=NAME,
-            value=text("New value. read_settings lists the allowed ones."),
+            value=text(
+                "New value. read_settings lists the allowed ones. A setting for where a tool opens"
+                " also takes a web address or the path of an HTML file."
+            ),
             issue=SETTING_ISSUE,
             undo=dict(type="boolean", description="Go back to the value before the last change."),
             revision=dict(
