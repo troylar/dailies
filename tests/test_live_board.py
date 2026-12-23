@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from dailies import cli, live_board, live_tools, status_updates, web
 from dailies.milestones import Project
+from dailies.reports import overview
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -623,6 +624,31 @@ class Requests(BoardCase):
             self.page(board=cache)
         self.assertEqual(reads, ["A-2"])
 
+    def test_work_saved_by_an_older_version_reads_the_same(self):
+        self.issue("A-1", "Draft")
+        self.do(MINUTE, "begin", "A-1", "tests")
+        self.issue("A-2", "Review")
+        self.do(MINUTE, "wait", "A-2", "1", "Choose a name", "--on", "Riley")
+        expected = self.page()[2]
+        self.assertEqual(expected["now"]["counts"]["working"], 1)
+        self.assertEqual(expected["now"]["counts"]["needs_you"], 1)
+        with self.store() as store, store.db:
+            for key, body in store.db.execute("SELECT feature,body FROM summaries").fetchall():
+                row = json.loads(body)
+                for step in row["steps"]:
+                    del step["last"]  # Not stored up to 0.5.0.
+                if key == "A-2":
+                    del row["requests"]  # Not stored up to 0.2.0.
+                store.db.execute("UPDATE summaries SET body=? WHERE feature=?", (json.dumps(row), key))
+        self.assertEqual(self.page()[2], expected)
+        with (
+            web.server(self.path, 0, False) as http,
+            patch("dailies.storage.overview", wraps=overview) as made,
+        ):
+            for _ in range(3):
+                self.assertEqual(self.page(daily=http.daily)[2], expected)
+        self.assertEqual(made.call_count, 2)  # Once for each issue, not on every refresh.
+
     def test_restored_database_is_read_again(self):
         self.issue("A-1", "Task")
         self.do(HOUR, "done", "A-1", "1")
@@ -664,6 +690,18 @@ class Requests(BoardCase):
                     client.request("GET", "/api/work?view=now", headers={"X-Dailies": "1"})
                     result = json.loads(client.getresponse().read())
                 self.assertEqual((result["schema"], result["viewer"]), ("dailies.now.v1", "Riley"))
+                with (
+                    patch.object(live_board, "read", side_effect=KeyError("Secret title")),
+                    closing(HTTPConnection(*http.server_address, timeout=5)) as client,
+                ):
+                    client.request("GET", "/api/work?view=now", headers={"X-Dailies": "1"})
+                    response = client.getresponse()
+                    message = json.loads(response.read())["error"]
+                self.assertEqual(response.status, 500)
+                self.assertRegex(
+                    message, r"^Dailies is running, but this page failed \(KeyError, \S+ line \d+\)"
+                )
+                self.assertNotIn("Secret", message)
             finally:
                 http.shutdown()
                 thread.join()

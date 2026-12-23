@@ -48,6 +48,7 @@ from . import (
     sources,
     status_updates,
     subscriptions,
+    sync,
     vault,
     web_overview,
     workflow,
@@ -67,6 +68,7 @@ GROUPS = {
     "Trace the day": "today timeline session sessions handoff shift",
     "Review and deliver": "config defaults stages stage delivery pr prs repo-distance repo-open repo preflight review gate",
     "Manage local data": "policy permissions scheme workflow sharing withdraw withdrawal-checkpoint retirement-checkpoint grant-checkpoint backup restore storage storage-check archive-review vault-create vault-import",
+    "Work as a team": "sync",
     "Report and integrate": "report client-board client-feedback client-priority publish share team-keygen team-checkpoint team-notice-keygen team-notice team-retire team-grant team-plan team-send team-receive team-outbox team-compare team-suspend team-progress team-dependency events hook receipt subscription writer revoke-access record observe hook-status",
 }
 
@@ -131,10 +133,14 @@ Start here
     )
     p.add_argument("--version", action="version", version=f"Dailies {__version__}")
     p.add_argument("--origin", type=clean, help="source label for new events, e.g. CI or Claude Desktop")
+    p.add_argument(
+        "--person", type=clean, metavar="NAME", help="read a teammate's synced work, e.g. --person Dana now"
+    )
     sub = p.add_subparsers(dest="action", prog=p.prog, help=argparse.SUPPRESS, metavar="COMMAND")
 
     subscriptions.register(sub, clean)
     writers.register(sub, clean)
+    sync.arguments(sub, clean)
     access.register(sub, clean)
     browser = sub.add_parser("web", help="Open the local, live dashboard (read-only by default)")
     browser.add_argument(
@@ -1225,6 +1231,8 @@ def main(args):
     action = opts.pop("action")
     origin = opts.pop("origin") or os.environ.get("DAILIES_ORIGIN")
     require(not origin or (origin.isprintable() and len(origin) <= 100), "Use a short source label.")
+    person = opts.pop("person")
+    require(not person or action in sync.READS, sync.READ_ONLY)
     key = opts.pop("key", None)
     as_json = opts.pop("json", False)
     if action == "archive-review":
@@ -1281,6 +1289,10 @@ def main(args):
     # use the agent or fall back to the user as the event actor.
     actor = None if action in ("milestones", "run") else opts.pop("agent", None) or opts.get("user")
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
+    if action == "sync":
+        return sync.command(path, opts, as_json)
+    if person:
+        path = sync.reading(path, person, time.time())
     if action == "git-hook":
         return git_hook.command(path, opts, as_json)
     if action == "hook-status":
@@ -1597,6 +1609,7 @@ def main(args):
         )
         or (action == "policy" and opts["operation"] == "status")
     )
+    require(not person or query, sync.READ_ONLY)
     # An empty installation can still show the onboarding hints. Never create
     # or silently migrate the user's database for an inspection.
     memory = (

@@ -1,0 +1,8 @@
+title = "Work saved by an older version opens on every page"
+
+[[change]]
+label = "Older work on the Now page"
+issue = 654
+text = "Now, Projects and People open issues last saved by an older version. Before, one such issue with an open workflow step could stop the whole page. If a page fails for another reason, it now says that Dailies is running and names the place that failed, instead of saying that Dailies cannot be reached."
+command = "dailies web"
+link = ["Find a page that fails", "web.md#if-a-page-fails"]
