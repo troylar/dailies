@@ -16,11 +16,19 @@ dailies sync run
 
 Choose a folder that only your team can open. Your database stays where it is, outside that folder. Someone who only reads can skip `dailies sync on`.
 
-To keep syncing every minute, leave this running in a terminal:
+## Keep syncing
 
 ```sh
-dailies sync run --follow
+dailies sync start
 ```
+
+Dailies now syncs every minute in the background. You can close the terminal. Choose another pace with `--interval SECONDS`, at least 10.
+
+- **After you restart the computer**, it starts again with your next `dailies` command, except in an assistant session that Dailies launched. It does not start by itself when you log in.
+- **After an update**, your next `dailies` command replaces the running process with the new version.
+- **To stop**, run `dailies sync stop`. Your choices and the copies you received stay as they are.
+
+`dailies sync run` syncs once. `dailies sync run --follow` repeats in the terminal and shows each result.
 
 ## See a teammate's work
 
@@ -67,7 +75,7 @@ This takes the project out of the folder. Teammates lose their copy the next tim
 
 ## Check that it works
 
-`dailies sync status` shows the last successful sync, your projects, and how old each teammate's work is. Someone whose last update is over an hour old may have stopped syncing.
+`dailies sync status` shows the last successful sync, whether background sync is running, your projects, and how old each teammate's work is. Someone whose last update is over an hour old may have stopped syncing.
 
 | Message | What to do |
 | --- | --- |

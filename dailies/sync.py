@@ -9,14 +9,14 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import privacy, projects, seen, sharing, sync_publish, sync_receive, vault
+from . import privacy, projects, seen, sharing, sync_background, sync_publish, sync_receive, vault
 from .sources import age
 from .storage import Store
+from .sync_background import MIN_INTERVAL
 from .sync_format import MAX_NAME, name, new_id
 from .tracker import Error, require
 
 SETUP = 'Choose a shared folder first: dailies sync folder DIR --as "Your name".'
-MIN_INTERVAL = 10
 # Commands that can read a teammate's copy. Each one is read-only for its whole run.
 READS = frozenset(
     "now list show attention timeline today activity delivery sessions prs users search decision thread "
@@ -37,6 +37,8 @@ def arguments(sub, clean) -> None:
         ("on", "Sync everything written in a project"),
         ("off", "Stop syncing a project and take it out of the folder"),
         ("run", "Send your projects and read your teammates' work"),
+        ("start", "Keep syncing in the background, without an open terminal"),
+        ("stop", "Stop syncing in the background"),
         ("restart", "Send everything again after a restore, as the only copy of this database"),
     ):
         command = commands.add_parser(operation, help=text, description=text)
@@ -49,9 +51,11 @@ def arguments(sub, clean) -> None:
             command.add_argument(
                 "--follow", action="store_true", help="keep syncing until you press Ctrl+C"
             )
-            command.add_argument(
-                "--interval", type=int, default=60, metavar="SECONDS", help="with --follow (default: 60)"
+        if operation in ("run", "start"):
+            text = (
+                "with --follow (default: 60)" if operation == "run" else "between two syncs (default: 60)"
             )
+            command.add_argument("--interval", type=int, default=60, metavar="SECONDS", help=text)
         command.add_argument("--json", action="store_true")
 
 
@@ -154,6 +158,7 @@ def report(store, database: str) -> dict:
         name=settings.get("name"),
         last_success=settings.get("checked"),
         error=settings.get("error"),
+        background=sync_background.describe(database),
         paused=bool(sharing.state(db)[0]),
         projects=[
             dict(id=row["id"], project=row["project"], issues=row["issues"], sync=row["id"] in chosen)
@@ -190,6 +195,13 @@ def describe_status(result: dict) -> list[str]:
     rows = [f"Folder  {result['folder']}", f"You are  {result['name']}"]
     last = result["last_success"]
     rows.append("Last synced  " + (age(now - last) if last else "not yet. Run dailies sync run."))
+    background = result["background"]
+    if background["running"] and background["wanted"]:
+        rows.append(f"Background  running, every {background['interval']} seconds")
+    elif background["wanted"]:
+        rows.append("Background  not running. Start it with dailies sync start.")
+    else:
+        rows.append("Background  off. Start it with dailies sync start.")
     if result["error"]:
         rows.append("Problem  " + result["error"])
     if result["paused"]:
@@ -259,18 +271,22 @@ def command(path: str, opts: dict, as_json: bool) -> int:
         operation == "status" or not os.environ.get("DAILIES_SESSION"),
         "Change what syncs outside a launched assistant session.",
     )
-    database = str(Path(path).expanduser())
+    database = str(Path(path).expanduser().absolute())
     actor = os.environ.get("DAILIES_USER") or getpass.getuser()
     # Somebody who only reads teammates' work can start without any project.
     if operation != "folder":
         require(Path(database).exists(), SETUP)
-    if operation == "run":
+    if operation in ("run", "start"):
         require(opts["interval"] >= MIN_INTERVAL, f"Use an interval of at least {MIN_INTERVAL} seconds.")
+    if operation == "run":
         if opts["follow"]:
             follow(database, opts["interval"], as_json)
         result = run(database)
         lines = describe_run(result) or ["Nothing new"]
         code = int(failed(result))
+    elif operation in ("start", "stop"):
+        result, lines = switch_background(database, operation, opts)
+        code = 0
     elif operation == "status":
         store = Store(database, read_only=True)
         with closing(store.db) as db:
@@ -284,6 +300,20 @@ def command(path: str, opts: dict, as_json: bool) -> int:
             result, lines, code = change(store, database, operation, opts, actor)
     print(json.dumps(result, ensure_ascii=False) if as_json else "\n".join(lines))
     return code
+
+
+def switch_background(database: str, operation: str, opts: dict) -> tuple[dict, list[str]]:
+    if operation == "stop":
+        result = dict(result=sync_background.stop(database))
+        return result, [f"Background sync {result['result']}. Your choices and copies stay as they are."]
+    store = Store(database, read_only=True)
+    with closing(store.db):
+        require("folder" in sync_publish.state(store.db), SETUP)
+    result = dict(result=sync_background.start(database, opts["interval"]), interval=opts["interval"])
+    return result, [
+        f"Background sync {result['result']}, every {opts['interval']} seconds",
+        "After a restart, it starts again with your next dailies command. Stop it with dailies sync stop.",
+    ]
 
 
 def change(store, database: str, operation: str, opts: dict, actor: str) -> tuple[dict, list[str], int]:
