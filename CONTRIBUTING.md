@@ -70,6 +70,7 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 - `dailies/reports.py` supplies shared data for the terminal, JSON and published reports.
 - `dailies/mcp.py` lets an assistant use the same functions as the command line. `dailies/issue_report.py` describes one issue for both. Keep rules and calculations out of the MCP tools. Every setting in `dailies/settings.py` must work through them.
 - `dailies/sync.py` holds the team sync commands. `dailies/sync_format.py` defines and checks the shared files, `dailies/sync_publish.py` writes them and `dailies/sync_receive.py` builds read-only copies of teammates' work. Treat everything in the shared folder as untrusted. Run `python -m tools.sync_scale` for performance changes.
+- `dailies/server_access.py` decides who may do what on a server and keeps the activity log. `dailies/server_admin.py` holds its commands. The default answer is no: ask `decide` before every read or change, and never keep an earlier answer. Neither module may open a network connection.
 - `dailies/hooks.py` streams committed events. Use the [hook example](examples/summary.py) to try an external integration. Consumers should handle repeated deliveries.
 
 ## Add a change fragment
