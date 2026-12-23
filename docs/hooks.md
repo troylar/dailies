@@ -10,7 +10,7 @@ Use the JSON Lines feed to connect another program to Dailies without depending 
 - Use explicit CLI commands for changes. Check the exit status, preserve stderr and verify the result before retrying a write.
 - Use the versioned event feed below for local automation. A hook inherits your environment. Only run a trusted program with the data it needs.
 
-The web dashboard uses private loopback endpoints. Dailies 0.5 can save [personal reading positions](web.md#since-you-last-looked) outside the issue database. Task changes require `dailies web --edit`. Use CLI queries for unattended status checks. An assistant on the same computer can use [MCP](mcp.md). Dailies currently has no supported public network API. Keep the tracker local. For team use, [publish selected projects](team-dashboard.md). A skill guides the assistant's behavior. It cannot enforce access controls on a process with shell access.
+The web dashboard uses private loopback endpoints. Dailies 0.5 can save [personal reading positions](web.md#since-you-last-looked) outside the issue database. It can also save [your answer to a request](web.md#answer-a-request). Other task changes require `dailies web --edit`. Use CLI queries for unattended status checks. An assistant on the same computer can use [MCP](mcp.md). Dailies currently has no supported public network API. Keep the tracker local. For team use, [publish selected projects](team-dashboard.md). A skill guides the assistant's behavior. It cannot enforce access controls on a process with shell access.
 
 Create a plan before running `dailies events --follow`. If the database is missing, the command exits with instructions so you can retry after initialization.
 

@@ -8,7 +8,7 @@ from itertools import islice
 from threading import Lock
 
 from . import reports
-from .milestones import Project, ProjectScope, day_scope, issue_memberships, roadmap
+from .milestones import Project, ProjectScope, day_scope, issue_memberships, plan_cutoff, roadmap
 from .tracker import require
 
 MAX_ITEMS = 12
@@ -54,7 +54,7 @@ class MilestoneCache:
 
         self.plan_key = None
         self.goals = []
-        self.approved = None
+        self.written = None
 
     def memberships(self, store, feature, source, revision):
         """Read one approved plan and count only current leaves of this issue."""
@@ -62,12 +62,13 @@ class MilestoneCache:
         with self.lock:
             if identity != self.plan_key:
                 row = store.db.execute(
-                    "SELECT plan,approved FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
+                    "SELECT plan,base,approved FROM milestone_plans WHERE project=? AND revision=? AND approved IS NOT NULL",
                     (feature.project, revision),
                 ).fetchone()
-                self.goals, self.approved = json.loads(row[0]), row[1]
+                self.goals = json.loads(row[0])
+                self.written = plan_cutoff(store.db, row[1], row[2])
                 self.plan_key = identity
-            goals, since = self.goals, self.approved
+            goals, since = self.goals, self.written
         return issue_memberships(feature, goals, since)
 
     def read(self, store, project, now, source, sequence):

@@ -4,14 +4,14 @@
   font-family: "Rethink Sans";
   src: url("/rethink-sans.woff2") format("woff2");
   font-weight: 400 800;
-  font-display: swap;
+  font-display: block;
 }
 /* Fraunces at weight 800, softest and wonky, cut to Latin letters. */
 @font-face {
   font-family: "Fraunces Headline";
   src: url("/fraunces-headline.woff2") format("woff2");
   font-weight: 800;
-  font-display: swap;
+  font-display: block;
 }
 :root {
   color-scheme: light dark;
@@ -47,6 +47,13 @@
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+/* start.js hides a page until it is drawn. Meanwhile the page before stays on screen, for 400 ms at most. */
+@view-transition { navigation: auto; }
+:root { background: var(--bg); }
+.starting body { visibility: hidden; }
+::view-transition-new(root) { display: none; }
+::view-transition-old(root) { animation: held 0.5s; mix-blend-mode: normal; }
+@keyframes held { from { opacity: 1; } to { opacity: 1; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -76,7 +83,30 @@ h1, h2, .brand { font-family: var(--headline); font-weight: 800; letter-spacing:
 #ask :focus-visible { outline: 3px solid var(--on-bar); outline-offset: 2px; }
 #asked { flex-basis: 100%; }
 #asked:empty { display: none; }
+/* Nothing that has keyboard focus may sit behind the bar. */
+html { scroll-padding-bottom: 90px; }
+
+/* Answering a request. The button is the opposite of the bar it sits on. */
+.answer { flex: none; min-height: 44px; padding: 0 22px; border: 0; border-radius: var(--radius-control); background: var(--ink); color: var(--ink-inverse); font: 700 16px/1.2 var(--font); cursor: pointer; }
+.needs .answer { background: var(--ink-inverse); color: var(--ink); }
+.answer:hover { text-decoration: underline; text-underline-offset: 4px; }
+#answer-box { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px 26px; overflow: auto; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: 500 16px/1.45 var(--font); overflow-wrap: anywhere; }
+#answer-box::backdrop { background: rgb(26 46 26 / 60%); }
+#answer-box h2 { margin: 0 0 14px; font: 800 28px/1.1 var(--headline); }
+#answer-box blockquote { margin: 0 0 12px; padding: 4px 0 4px 14px; border-left: 5px solid var(--stripe-3); font-size: 18px; font-weight: 700; }
+#answer-box p { margin: 0 0 14px; color: var(--ink); font-size: 16px; }
+#answer-box p[role="status"]:empty { display: none; }
+#answer-box p[role="status"] { font-weight: 700; }
+#answer-box label { display: block; margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+#answer-box textarea { display: block; width: 100%; margin: 0 0 14px; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 14px; background: transparent; color: var(--ink); font: 500 16px/1.4 var(--font); resize: vertical; }
+#answer-box pre { max-height: 180px; margin: 0 0 14px; padding: 12px 14px; overflow: auto; border: 0; border-radius: 14px; background: var(--side); color: var(--ink); font: 500 15px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+#answer-box .choices { display: flex; flex-wrap: wrap; gap: 10px; }
+#answer-box .choices button { min-height: 44px; margin: 0; padding: 0 22px; border: 2px solid var(--ink); border-radius: var(--radius-control); background: transparent; color: var(--ink); font: 700 16px/1.2 var(--font); cursor: pointer; }
+#answer-box .choices .answer { background: var(--ink); color: var(--ink-inverse); }
+#answer-box .choices :disabled { opacity: 0.6; }
+#answer-box :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 @media (max-width: 700px) {
+  html { scroll-padding-bottom: 0; }
   /* On a phone the bar ends the page, so it never covers the work. */
   #ask { position: static; gap: 10px; }
   #ask label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

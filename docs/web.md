@@ -131,7 +131,7 @@ dailies info
 dailies web
 ```
 
-The browser opens automatically. Keep the terminal running. The page checks for changes to your work every two seconds while visible. Time-based status changes refresh within 30 seconds. Try adding a note to an existing issue in another terminal.
+The browser opens automatically. Keep the terminal running. The page checks for changes to your work every two seconds while visible. Time-based status changes refresh within 30 seconds. A refresh redraws only what changed, so the row under your pointer, an open list and your place on the page stay as they are. When you move between pages, the page before stays on screen until the next one is ready. If that takes longer than 0.4 seconds, you see **Loading your work**. Try adding a note to an existing issue in another terminal.
 
 ```sh
 dailies note APP-42 "Review ready"
@@ -408,7 +408,7 @@ dailies link APP-42 https://jira.example.org/browse/OPS-41 --kind issue --label 
 dailies web --edit
 ```
 
-The default browser shows commands you can copy. With **--edit**, use **Start**, **Pause**, **Resume**, **Wait** and **Link** to save updates locally as the reporting user. If another writer updates the issue while a form is open, close the form, review the latest state and retry. Use this option only on a trusted machine. Local processes able to reach this port can submit changes. Stop it with **Ctrl+C**. The demo always stays read-only.
+The default browser shows commands you can copy. It saves only [answers to your own requests](#answer-a-request). With **--edit**, use **Start**, **Pause**, **Resume**, **Wait** and **Link** to save updates locally as the reporting user. If another writer updates the issue while a form is open, close the form, review the latest state and retry. Use this option only on a trusted machine. Local processes able to reach this port can submit changes. Stop it with **Ctrl+C**. The demo always stays read-only.
 
 A task shows its first recorded start, current pause or finish, and accumulated active time. A spinner means work is running. Reduced motion keeps the indicator still. A missing start remains unknown. Dates reflect when Dailies recorded the change. An active task clock caps each uninterrupted span at 90 minutes without an update. Check a stale task before restarting it.
 
@@ -426,6 +426,20 @@ dailies pause APP-42 1
 ```
 
 Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. **Wait history** shows when each wait began and ended, who it was assigned to, and the reason. The current wait and total waiting time appear separately from active work time. **Task waits** in the assistant timeline counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
+
+### Answer a request
+
+Choose **Answer** on a card in **Now**, at the top of an issue or beside the task. Type what you decided and choose **Save answer**. The answer is saved on the issue, the wait ends and the task goes back to **Not started**, because nobody has picked it up yet. Until someone does, the issue says **Answered, ready to resume**. **Next question** opens the next request.
+
+An assistant finds the answer the next time it reads the issue. Dailies cannot wake an assistant that has stopped. Choose **Copy message** and paste it into the assistant to get it going now. A person who asked sees the answer in **Following** in their [Inbox](#personal-inbox).
+
+```sh
+dailies answer APP-42 1 "Use the shared test inbox"
+```
+
+An answer is one paragraph of up to 2,000 characters. Line breaks become spaces. You can only answer a wait that names you. If the question changed or somebody answered it in another window, nothing is saved and your text stays in the box.
+
+Answering works in the default view, without **--edit**. Any process on your computer that can reach the dashboard's port can answer for you, but it cannot change anything else. The demo shows a command to copy instead. So does a protected workspace, unless you start it with **--edit**.
 
 ## Update sources
 
@@ -869,13 +883,14 @@ in the database. Anyone with local edit access can correct a message.
 
 Open **More → Inbox**. **Needs you** lists current waits
 addressed to your local user, even for deferred issues. **Following** shows
-one entry per discussion you started, replied to or explicitly followed.
+one entry per discussion you started, replied to or explicitly followed. It
+also lists answers to your own requests until the task moves on.
 Open the subject to focus the exact task or latest reply from someone else.
 Opening an item leaves its read status alone.
 
 - **Mark read** clears that alert. The request stays visible under All and
-  Needs you until the task stops waiting on you. Only **End wait** or a
-  separate task change can end the wait.
+  Needs you until the task stops waiting on you. Only an
+  [answer](#answer-a-request), **End wait** or a separate task change can end the wait.
 - **Snooze 1 hour** silences one item. Use **Snoozed** to wake it earlier.
   A new reply gets its own unread status and replaces the earlier digest.
 - **Mute** in a discussion hides it from Following. **Reset** returns to

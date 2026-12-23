@@ -165,6 +165,17 @@ def brief(row: dict) -> dict:
     ]
     add_list(result, "working_on", row["working"], MAX_WAITS)
     add_list(result, "waiting_on", waits, MAX_WAITS)
+    if answers := row.get("answers"):
+        fields = ("name", "question", "text")
+        add_list(
+            result,
+            "answers",
+            [
+                dict({k: short(a[k], MAX_REASON) for k in fields}, task=a["task"], by=a["by"])
+                for a in answers
+            ],
+            MAX_WAITS,
+        )
     return result
 
 

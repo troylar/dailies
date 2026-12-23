@@ -379,6 +379,21 @@ class Now(BoardCase):
         )
         self.assertIn("Working · Work not linked to an issue · Codex", self.run_cli(self.now, "now"))
 
+    def test_a_session_that_links_its_branch_shows_once(self):
+        self.issue("A-1", "Task")
+        self.tool("one", "Shell", 3 * MINUTE, issue=None)
+        self.assertEqual(self.states(), [("working", None, "Running commands")])
+        self.tool("one", "Edit", 2 * MINUTE)
+        self.assertEqual(self.states(), [("working", "A-1", "Editing files")])
+        self.tool("two", "Tests", 4 * MINUTE, issue=None)  # Somebody else stays unlinked.
+        self.assertEqual(
+            self.states(), [("working", "A-1", "Editing files"), ("working", None, "Running tests")]
+        )
+        self.tool("one", "Shell", 1 * MINUTE, issue=None)  # The first session left its issue again.
+        self.assertEqual([key for _, key, _ in self.states()], [None, "A-1", None])
+        self.tool("one", "Tests", 90, outcome="running")  # An older call still runs on the issue.
+        self.assertEqual([key for _, key, _ in self.states()], ["A-1", None, None])
+
     def test_a_call_across_a_pause_does_not_prove_work(self):
         self.issue("A-1", "Task")
         self.do(6 * MINUTE, "pause", "A-1")

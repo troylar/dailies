@@ -135,6 +135,8 @@ def summarize(feature, offset, at):
             "begin": "Workflow",
             "end": "Workflow",
         }.get(kind, "Other updates")
+        if e.get("answer"):
+            group = "Answers"
         if kind == "record":
             group = {
                 repository_evidence.TOPIC: "Repository updates",

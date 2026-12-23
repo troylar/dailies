@@ -2228,6 +2228,9 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), textarea, select), #bri
 /* Rust is dark on a dark page, so every fill keeps an outline in the color of the text. */
 .milestone-track progress, .activity-track, .forecast-bar { outline: 1px solid var(--ink); outline-offset: -1px; }
 
+@media (min-width: 701px) {
+  #callout .card:has(.answer) { grid-template-columns: 114px minmax(0, 1fr) auto auto; }
+}
 @media (min-width: 971px) {
   body:has(#tour:not([hidden])) { padding-left: 340px; }
 }
@@ -2264,6 +2267,7 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), textarea, select), #bri
   .row .what { grid-column: 1 / -1; grid-row: 2; }
   .row .count { grid-column: 2; grid-row: 1; }
   .row.measured progress { grid-column: 1 / -1; grid-row: 3; }
+  #callout .answer { grid-row: 3; justify-self: start; }
   .row.idle .count { grid-row: auto; }
   .dense .row:not(.needs) { padding: 9px 0; }
   .dense .row:not(.needs) .what { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -2272,9 +2276,9 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), textarea, select), #bri
   .happened li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #arcs .filled { transition: stroke-dasharray 0.7s ease-out; }
-  #arcs { animation: rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-  #arcs.whole { animation: bounce 0.6s ease-out; }
+  :root:not(.starting) #arcs .filled { transition: stroke-dasharray 0.7s ease-out; }
+  :root:not(.opened, .starting) #arcs { animation: rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+  :root #arcs.whole { animation: bounce 0.6s ease-out; }
   .landed { animation: land 1.1s ease-out; }
   .landed .state svg { animation: bounce 0.6s ease-out; }
   @keyframes rise { from { clip-path: inset(100% 0 0); transform: translateY(24px); } to { clip-path: inset(-10% 0 0); } }

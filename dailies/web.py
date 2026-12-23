@@ -66,6 +66,7 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
+    "/start.js": ("start.js", "text/javascript"),
     "/shared.css": ("shared.css", "text/css"),
     "/shared.js": ("shared.js", "text/javascript"),
     "/tour.js": ("tour.js", "text/javascript"),
@@ -791,6 +792,34 @@ def edit_task(path, payload):
         store.write(key, action, user, user=user, **data)
 
 
+def answer(path, payload):
+    """End a wait that names the viewer. Nothing else can be changed here."""
+    require(
+        isinstance(payload, dict)
+        and set(payload) == {"key", "task", "asked", "text"}
+        and isinstance(payload["key"], str)
+        and type(payload["task"]) is int
+        and type(payload["asked"]) in (int, float)
+        and isinstance(payload["text"], str),
+        "Invalid answer.",
+    )
+    store = Store(path, existing=True)
+    store.origin = "Web"
+    with closing(store.db):
+        user = local_user()
+        # The text box takes several lines. An answer is one paragraph, like the question.
+        text = " ".join(payload["text"].split())
+        store.write(
+            payload["key"],
+            "answer",
+            user,
+            user=user,
+            id=payload["task"],
+            asked=payload["asked"],
+            detail=text,
+        )
+
+
 def compare_plan(path: Path, payload: dict) -> dict:
     """Compare in one local read snapshot. Never open a client-supplied path."""
     from . import milestones, policy
@@ -883,7 +912,7 @@ class Handler(BaseHTTPRequestHandler):
             self.path in ("/api/seen", "/api/open")
             and not self.server.sample
             and not vault.selected(self.server.database)
-        )
+        ) or (self.path == "/api/answer" and self.server.answers)
         comparison = self.path == "/api/milestones/compare" and not self.server.sample
         if (
             not comparison
@@ -951,6 +980,8 @@ class Handler(BaseHTTPRequestHandler):
                     apply(store.db, local_user(), store.clock(), payload)
             elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
+            elif self.path == "/api/answer":
+                answer(self.server.database, payload)
             elif self.path == "/api/open":
                 settings.open_link(settings.location(self.server.database, local_user()), payload)
             else:
@@ -1025,13 +1056,16 @@ class Handler(BaseHTTPRequestHandler):
                 status, result = 500, {"error": fault(exc)}
             if result is not None and self.server.edit:
                 result["editable"] = True
+            if result is not None and self.server.answers:
+                result["canAnswer"] = True
             body = b"" if result is None else json.dumps(result).encode()
         else:
             self.send_error(404)
             return
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Cache-Control", "no-store")
+        # A kept font is ready for the first paint. Everything else can hold private or changing work.
+        self.send_header("Cache-Control", "max-age=86400" if mime == "font/woff2" else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
@@ -1059,6 +1093,8 @@ def server(path, port, sample, shared=None, *, sample_time=None, edit=False):
     http = LoopbackServer(("127.0.0.1", port), Handler)
     http.database = Path(path).expanduser()
     http.edit = edit and not sample
+    # Anyone who can read a wait here can answer it, except in a protected workspace.
+    http.answers = http.edit or not (sample or vault.selected(http.database))
     http.sample = sample
     http.sample_time = sample_time
     http.shared = shared

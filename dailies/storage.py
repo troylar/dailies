@@ -323,6 +323,7 @@ class Store:
             {
                 "note": "note",
                 "decision": "decision",
+                "answer": "answer",
                 "link": "link",
                 "record": "observation",
                 "roadmap": "planning fields",
