@@ -1661,17 +1661,18 @@ function taskRow(t, scoped, indent) {
         actions.push(actionButton("wait",t.id,waiting ? "Assign" : "Wait"));
     }
   }
+  const answer = !scoped && issueOpen() && waitsForMe(t) ? answerFor(data.issue, t, "task") : "";
   return `<div class="task tracked ${tone(t.status)}" data-focus-task="${t.id}" tabindex="-1">${indent}${statusMark(t.status)}
     <div class="task-body">
       <div class="task-first"><span title="Task #${t.id}">${esc(t.name)}</span>
         <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
       </div>
-      ${t.detail ? "<small>"+esc(t.detail)+"</small>" : ""}
+      ${t.answer ? `<small>${esc(t.answer.question)}</small><small>${esc(t.answer.by)} answered: ${esc(t.detail)}</small>` : t.detail ? "<small>"+esc(t.detail)+"</small>" : ""}
       ${clock.length ? '<small class="task-dates">'+clock.join(" · ")+"</small>" : ""}
       ${waitHistory(t)}
       <div class="task-tools">${(t.links||[]).map(attachment).join("")}
         <small class="task-source">${esc([...new Set([t.user,t.actor,t.origin || "Source unknown"].filter(Boolean))].join(" · "))}</small>
-        <div class="actions">${actions.join("")}</div></div>
+        <div class="actions">${answer}${actions.join("")}</div></div>
     </div></div>`;
 }
 function issueOpen() { return !data.issue.delivery.finished && data.issue.status !== "paused"; }
@@ -1685,7 +1686,7 @@ function attentionBar(issue) {
     return `<div class="now blocked wait-call">${icon("alert")}<strong>${title}</strong>
        <span>${esc(w.reason)}<small>#${w.task} · ${esc(w.actor)} · ${esc(w.origin || "Source unknown")} · since ${instant(w.start)}</small></span>
        ${stopwatch(w.seconds,true)}
-       ${!data.demo && issueOpen() ? actionButton(mine?"pause":"wait",w.task,mine?"End wait":"Assign"):""}</div>`;
+       ${!issueOpen() ? "" : mine ? answerFor(issue, issue.tasks.find(t=>t.id===w.task), "bar") : data.demo ? "" : actionButton("wait",w.task,"Assign")}</div>`;
   }).join("") + (other.length ? `<div class="now blocked">${icon("alert")}<strong>Needs a look</strong>
     <ul class="attention-evidence">${other.map(reason => `<li>${updateEvidence(reason, "attention-" + reason)}</li>`).join("")}</ul>
     </div>`:"");

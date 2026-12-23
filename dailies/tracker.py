@@ -114,6 +114,7 @@ class Task:
     started: float | None = None
     paused_at: float | None = None
     origin: str | None = None
+    answer: dict | None = None  # Set until the task moves on.
 
     def stale(self, t):
         return self.status == "active" and t - self.since > IDLE
@@ -128,6 +129,17 @@ class Task:
             self.spans.append((self.since, min(t, self.since + IDLE)))
         if self.status == "waiting":
             self.waits[-1].update(end=t, end_origin=self.origin)
+        self.answer = None
+        if event.get("answer"):
+            wait = self.waits[-1]
+            self.answer = dict(
+                text=event["detail"],
+                at=t,
+                by=event["user"],
+                question=wait["reason"],
+                asked_by=wait["actor"],
+                asked_for=wait["user"],
+            )
         if event["state"] == "waiting":
             self.waits.append(
                 dict(
@@ -617,7 +629,7 @@ class Feature:
             emit(id=data.get("id"), detail=data["detail"], **fields)
         if kind == "add":
             self._add(data, emit)
-        if kind in ("start", "wait", "pause", "done", "result", "drop", "reopen"):
+        if kind in ("start", "wait", "answer", "pause", "done", "result", "drop", "reopen"):
             self._task_change(kind, at, actor, user, data, emit)
         if kind in ("flow", "begin", "end", "pulse"):
             self._workflow(kind, at, actor, user, data, emit)
@@ -794,6 +806,9 @@ class Feature:
             raise Error(
                 f"Group progress is calculated from its children. Run dailies show {shlex.quote(self.key)}."
             )
+        if kind == "answer":
+            self._answer(task, at, user, data, emit)
+            return
         if kind == "reopen":
             require(old in ("done", "dropped"), "Task is already open.")
             if old == "dropped":
@@ -849,6 +864,34 @@ class Feature:
         if old == "waiting":
             extra["wait_seconds"] = at - task.since
         emit(id=task.id, state=state, detail=data.get("detail", ""), outcome=data.get("outcome"), **extra)
+
+    def _answer(self, task, at, user, data, emit):
+        """End a wait that names this person, and keep what they decided."""
+        if task.answer:
+            raise Error(f"{task.answer['by']} already answered this. Nothing was saved.")
+        require(task.status == "waiting", "This task is not waiting for an answer.")
+        wait = task.waits[-1]
+        require(wait["on"], "This wait names nobody. Use wait with --on to choose who answers.")
+        require(wait["on"].casefold() == user.casefold(), f"This question is for {wait['on']}.")
+        require(
+            data.get("asked") in (None, wait["start"]),
+            "The question changed. Read it again before you answer.",
+        )
+        text = data["detail"].strip()
+        require(
+            0 < len(text) <= 2000 and text.isprintable(),
+            "Write an answer of up to 2,000 printable characters.",
+        )
+        # Older readers replay this as a pause that ends the wait, with the answer as its note.
+        emit(
+            event_kind="pause",
+            id=task.id,
+            state="todo",
+            detail=text,
+            outcome=None,
+            answer=True,
+            wait_seconds=at - task.since,
+        )
 
     def _workflow(self, kind, at, actor, user, data, emit):
         lane = data["lane"]

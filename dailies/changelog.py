@@ -2343,6 +2343,8 @@ def entry(f, e):
         or kind
     )
     raw_kind = kind
+    if e.get("answer"):
+        labels["pause"] = "Answered"
     if kind in labels:
         name = f"#{e['id']} {f.tasks[e['id']].name}" if e.get("id") else ""
         text = " · ".join(s for s in (name, e.get("outcome"), e.get("detail")) if s)

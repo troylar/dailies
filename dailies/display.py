@@ -65,7 +65,7 @@ def event_text(e):
 def event_detail(e):
     if e["kind"] == "record" and e.get("topic") == status_updates.TOPIC:
         return e["detail"]
-    fields = [e["kind"]]
+    fields = ["answered" if e.get("answer") else e["kind"]]
     if e.get("session"):
         if e.get("action"):
             fields.append(e["action"])
@@ -388,6 +388,9 @@ def lines(d, mode, w):
         for label, field in [("Started", "started"), ("Paused", "paused_at"), ("Finished", "finished")]:
             if a[field] is not None:
                 yield f"    {label} {clock(a[field], '%Y-%m-%d %H:%M:%S')}"
+        if answer := a.get("answer"):
+            yield f"    {answer['asked_by']} asked: {answer['question']}"
+            yield f"    {answer['by']} answered: {answer['text']}"
         if state == "stale":
             yield "    Timer expired " + clock(a["expires"], "%Y-%m-%d %H:%M:%S")
         for item in a["links"]:

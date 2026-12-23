@@ -79,7 +79,7 @@ function card(row) {
   const who = people(row.who);
   // A quiet issue names its last sign of life. The others say when their state began or was confirmed.
   const when = row.state === "quiet" ? "Last update " + age(row.at) : age(row.at);
-  const line = row.state === "needs_you" && who ? `${who} asks: ${row.text}`
+  const line = row.state === "needs_you" && who ? asks(who, row.text, row.question)
     : ["working", "quiet"].includes(row.state) && who ? `${who}: ${row.text}` : row.text;
   // Only a request keeps its time, because one issue can have several. Other times move with each
   // report, and an ID that moves would lose keyboard focus.
@@ -90,7 +90,10 @@ function card(row) {
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
     <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
-    <p>${esc(line)}</p></li>`;
+    <p>${esc(line)}</p>${row.state === "needs_you" ? answerButton(id, {
+      key: row.key, task: row.task, name: row.task_name, at: row.at, question: row.question,
+      ...row.who[0], viewer: report.viewer, can: Boolean(report.canAnswer),
+    }) : ""}</li>`;
 }
 function nowSection({needs_you: needs, items, counts}) {
   const cards = [...needs, ...items];

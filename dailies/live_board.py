@@ -380,7 +380,14 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
             continue
         for ask in row["requests"]:
             if ask["on"].casefold() == viewer.casefold():
-                needs.append(entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]))
+                needs.append(
+                    dict(
+                        entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]),
+                        task=ask["task"],
+                        task_name=ask["name"],
+                        question=ask["reason"],
+                    )
+                )
         if found := standing(row, originals[row["key"]]["running"], tools.get(row["key"], ()), viewer):
             items.append(entry(row, *found))
     for tool in tools.get(None, ()):
@@ -411,6 +418,8 @@ def next_step(row) -> str:
     status = row["status"]
     if status == "paused":
         return "Paused"
+    if row.get("answers"):
+        return "Answered, ready to resume"
     if status == "delivery pending":
         return f"Confirm {row['delivery']['next']}"
     if status == "tasks done":

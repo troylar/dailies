@@ -65,6 +65,7 @@ fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: po
 .card h3 { margin-top: 6px; font-size: 21px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
 h3 a { text-decoration: none; }
 h3 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.card .answer { align-self: flex-start; margin-top: auto; }
 .where { font-size: 15px; }
 .slab .plain { font-size: 19px; font-weight: 600; }
 .button { min-height: 44px; padding: 0 18px; border-radius: var(--radius-control); border: 2px solid currentColor; background: transparent; font-weight: 700; }
@@ -75,10 +76,11 @@ h3 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-un
 .slab:has(.compact) #share svg { width: 100px; height: 50px; }
 .slab:has(.compact) #share span { padding-bottom: 6px; }
 .cards.compact { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.compact .card { display: grid; grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.6fr); align-items: center; gap: 0 18px; min-height: 44px; padding: 4px 16px; border-radius: 10px; }
+.compact .card { display: grid; grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.6fr) 92px; align-items: center; gap: 0 18px; min-height: 44px; padding: 4px 16px; border-radius: 10px; }
 .compact .card > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compact .card h3 { margin: 0; font-size: 16px; letter-spacing: 0; }
 .compact .card .where { order: 1; text-align: right; }
+.compact .card .answer { order: 2; min-height: 36px; margin: 0; padding: 0 16px; overflow: visible; }
 
 #connection:empty, #gaps:empty { display: none; }
 #connection { padding: 12px var(--gutter); background: var(--ink); color: var(--ink-inverse); font-weight: 600; }
@@ -122,6 +124,8 @@ code { font: 600 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
   #share text { font-size: 20px; }
   main { grid-template-columns: minmax(0, 1fr); }
   .compact .card { grid-template-columns: minmax(0, 1fr); padding: 8px 16px; }
+  .compact .card .where { text-align: left; }
+  .compact .card .answer { justify-self: start; margin: 6px 0 4px; }
   .slab:has(.compact) #share { display: none; }
 }
 @media (max-width: 480px) {
