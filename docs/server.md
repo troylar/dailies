@@ -1,8 +1,8 @@
 # Prepare a shared server
 
-Decide who may open which project before a team shares one Dailies server. You can add people, give them roles, make keys for assistants and read a log of every change and refusal.
+Decide who may open which project before a team shares one Dailies server. You can add people, give them roles, make keys for assistants, move projects in and read a log of every change and refusal.
 
-This is the first part of the server. It runs only as commands in a terminal. There is no sign-in, web page or network connection yet, and it does not hold your issues. Your own Dailies works as before and does not need it.
+The server is not finished. It runs only as commands in a terminal. There is no sign-in, web page or network connection yet. Your own Dailies works as before and does not need it.
 
 ## Set it up
 
@@ -15,6 +15,26 @@ dailies-server person add dana@example.com --name Dana --project Portal --role m
 The person in `init` is the first owner. Data goes in `~/.dailies-server`. Choose another folder with `--data` or `DAILIES_SERVER_DATA`. Only your account can open the file.
 
 **Anyone who can use this account on the server has full control.** `--as EMAIL` chooses who a command acts for and applies that person's limits. It is not a sign-in.
+
+## Move a project in
+
+```sh
+dailies-server project import Portal --from ~/.local/share/dailies/dailies.db
+dailies-server call find_issues --project Portal
+```
+
+`dailies info` shows where your database is. The copy keeps the project's history, decisions, milestones, linked repositories and permanent IDs. Your own database stays, and other projects are not copied.
+
+- **Attached files, checkout folders and personal settings stay behind.** Links to files are kept.
+- **Finish or pause active tasks first.** A task that is active during the move stays under your local name.
+- **Text that looks like a password or key stops the import.** [Withdraw it](recovery.md#withdraw-a-note), or add `--leave-out` to skip those issues.
+- **A project uses the server or [folder sync](sync.md), never both.** Turn folder sync off first. Afterwards it cannot be turned on again for that project.
+
+`call` runs the same tools an [assistant uses](mcp.md#what-an-assistant-can-do) and applies the same limits. Add `--key-file` to try a key.
+
+## How projects stay apart
+
+Each project has its own database file on the server. A request is checked against the person, their role and their key before the server knows which file to open, so a mistake in a search cannot show another project's work. Changes are saved under the person's email address, or the key's name together with its maker's address, whatever name the request claims.
 
 ## Choose a role
 

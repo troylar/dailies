@@ -266,7 +266,7 @@ class Sqlite(StoreContract, unittest.TestCase):
 class OneStorageLayer(unittest.TestCase):
     def test_sql_stays_in_the_sqlite_modules(self):
         for path in Path(server.__file__).parent.rglob("*.py"):
-            if path.name == "sqlite_store.py":
+            if path.name in ("sqlite_store.py", "sqlite_projects.py"):
                 continue
             for node in ast.walk(ast.parse(path.read_text())):
                 names = (
@@ -279,3 +279,5 @@ class OneStorageLayer(unittest.TestCase):
                 self.assertFalse({"sqlite3", "sqlcipher3"} & set(names), f"{path.name} imports a database")
                 called = isinstance(node, ast.Attribute) and node.attr in ("execute", "executemany")
                 self.assertFalse(called, f"{path.name} runs SQL")
+                opened = isinstance(node, ast.Name) and node.id == "Store" and path.name != "cli.py"
+                self.assertFalse(opened, f"{path.name} opens a project without the access check")

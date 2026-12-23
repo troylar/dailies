@@ -11,9 +11,11 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..storage import Store
 from ..tracker import Error, require
 from .access import KEY_DAYS, KEY_DAYS_MOST, LOG_DAYS_LEAST, Access, Caller
 from .roles import MEANING, Action, Role
+from .sqlite_projects import TOOLS, Projects
 from .sqlite_store import SqliteStore
 from .store import Entry, Key, Membership
 
@@ -76,6 +78,12 @@ def parser() -> argparse.ArgumentParser:
 
     projects = area("project", "Add, list or remove projects")
     command(projects, "add", project_add, "Add a project").add_argument("name")
+    c = command(projects, "import", project_import, "Copy a project from a local Dailies database")
+    c.add_argument("name")
+    c.add_argument("--from", dest="source", required=True, metavar="FILE", help="the local database")
+    c.add_argument(
+        "--leave-out", action="store_true", help="skip issues with text that looks like a password or key"
+    )
     command(projects, "list", project_list, "List the projects you can open")
     command(
         projects, "remove", project_remove, "Remove a project and everyone's access to it"
@@ -112,6 +120,12 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--project", required=True)
     c.add_argument("--key-file", metavar="FILE", help="check this key. Use - to read it from input")
 
+    c = command(areas, "call", call, "Run one assistant tool on a project, as a person or with a key")
+    c.add_argument("tool", choices=list(TOOLS))
+    c.add_argument("--project", required=True)
+    c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="the tool's arguments")
+    c.add_argument("--key-file", metavar="FILE", help="use this key. Use - to read it from input")
+
     log = area("log", "Read, export and check the activity log")
     c = command(log, "show", log_show, "Show the newest entries")
     c.add_argument("--limit", type=count, default=50)
@@ -138,9 +152,24 @@ def init(access: Access, args: argparse.Namespace) -> None:
     shown(args, asdict(person), f"Server data created. {person.email} is the owner.")
 
 
+def work(access: Access, args: argparse.Namespace) -> Projects:
+    return Projects(access, data_folder(args))
+
+
 def project_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
-    project = access.add_project(caller, args.name)
+    project = work(access, args).add(caller, args.name)
     shown(args, asdict(project), f"Added {project.name}. Only owners can open it so far.")
+
+
+def project_import(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    source = Store(args.source, existing=True, existing_timeout=8)
+    source.origin = "Server import"
+    with closing(source.db):
+        project, report = work(access, args).bring_in(caller, args.name, source, leave_out=args.leave_out)
+    text = f"Copied {project.name} with {report['issues']} issues. Only owners can open it so far."
+    if report["left_out"]:
+        text += "\nLeft out: " + ", ".join(report["left_out"])
+    shown(args, asdict(project) | report, text)
 
 
 def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> None:
@@ -254,8 +283,22 @@ def read_secret(source: str) -> str:
         return file.read(SECRET_LIMIT).strip()
 
 
+def identity(access: Access, args: argparse.Namespace) -> Caller:
+    return access.use_key(read_secret(args.key_file)) if args.key_file else access.act_as(args.email)
+
+
+def call(access: Access, args: argparse.Namespace) -> None:
+    try:
+        fields = json.loads(args.fields)
+    except (ValueError, RecursionError) as exc:
+        raise Error("Use a JSON object with --with.") from exc
+    require(isinstance(fields, dict), "Use a JSON object with --with.")
+    result = work(access, args).call(identity(access, args), args.project, args.tool, fields)
+    print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
+
+
 def check(access: Access, args: argparse.Namespace) -> None:
-    caller = access.use_key(read_secret(args.key_file)) if args.key_file else access.act_as(args.email)
+    caller = identity(access, args)
     project = access.permit(caller, args.action, args.project)
     who = "This key" if args.key_file else "This person"
     shown(
@@ -307,9 +350,16 @@ def log_prune(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     shown(args, {"dropped": dropped}, f"Dropped {dropped} older entries.")
 
 
+def data_folder(args: argparse.Namespace) -> Path:
+    return Path(args.data or os.environ.get(DATA) or "~/.dailies-server").expanduser()
+
+
 def main(argv: list[str]) -> None:
     args = parser().parse_args(argv)
-    folder = Path(args.data or os.environ.get(DATA) or "~/.dailies-server").expanduser()
+    folder = data_folder(args)
+    # A launched assistant's own session must not limit or label what the server saves.
+    for name in ("DAILIES_FEATURE", "DAILIES_SESSION"):
+        os.environ.pop(name, None)
     creating = args.run is init
     with closing(SqliteStore(folder / FILE, create=creating)) as store:
         access = Access(store, via=f"command line ({getpass.getuser()})")
@@ -319,8 +369,8 @@ def main(argv: list[str]) -> None:
             except BaseException:
                 (folder / FILE).unlink()
                 raise
-        elif args.run is check:
-            check(access, args)
+        elif args.run in (check, call):
+            args.run(access, args)
         else:
             args.run(access, args, access.act_as(args.email))
 

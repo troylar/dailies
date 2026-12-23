@@ -216,14 +216,31 @@ class Access:
         with self._request(caller, f"project.{action}", write=False):
             return self._permit(caller, action, project)
 
+    def describe(self, caller: Caller) -> tuple[Person, str]:
+        """Return the person behind a request, and the name of the key they use, if any."""
+        with self.store.reading():
+            key = self.store.key(caller.key) if caller.key else None
+            return self._person(caller), key.name if key else ""
+
     # Projects
 
-    def add_project(self, caller: Caller, name: str) -> Project:
-        project = Project(str(uuid.uuid4()), checked_name(name), self.now())
+    def add_project(
+        self,
+        caller: Caller,
+        name: str,
+        *,
+        id: str | None = None,
+        prepare: Callable[[Project], None] = lambda project: None,
+    ) -> Project:
+        """Add a project. If prepare fails, for example to create its file, nothing is added."""
+        project = Project(id or str(uuid.uuid4()), checked_name(name), self.now())
         with self._request(caller, "project.add"):
             self._owner(caller)
             require(self.store.project_named(project.name) is None, "A project already has that name.")
+            known = "This project is already on the server, or was removed from it."
+            require(not self.store.names([project.id]), known)
             self.store.add_project(project)
+            prepare(project)
             self._record(caller, "project.add", project=project.id)
         return project
 
