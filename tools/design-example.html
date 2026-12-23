@@ -210,12 +210,35 @@ const WORK = [
   ["not-started", "Invoice export", "Needs a look: no date for the first step", "No owner yet", "Jan 29"],
   ["done", "Faster reports", "Finished 6 min ago", "Morgan", "Jan 12"],
 ];
+const NEEDS = [["Approve the plan for the new sign-up page", "Approve"], ["Choose a date for the invoice export", "Choose"], ["Answer Casey about the holiday calendar", "Answer"]];
 const LONG = "Replace the old customer address book and everything that still depends on it, in every region";
 const GROUPS = [["stuck", 4], ["working", 34], ["waiting", 16], ["not-started", 26], ["done", 1240]];
 
-const status = (state) => `<span class="status"><svg aria-hidden="true"><use href="#${state}"/></svg>${WORDS[state]}</span>`;
-const row = ([state, name, why, who, when]) => `<li>${status(state)}<span class="what"><b title="${name}"><a href="#">${name}</a></b><small>${why}</small></span><span class="who">${who}</span><span class="when">${when}</span></li>`;
-const ask = (what, button) => `<div class="needs">${status("needs-you")}<p>${what}</p><button class="button">${button}</button></div>`;
+// Builds one element. Text always goes in as text, never as HTML, because names come from people and other tools.
+function h(tag, attributes, ...children) {
+  const element = document.createElementNS(tag === "svg" || tag === "use" ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xhtml", tag);
+  for (const [name, value] of Object.entries(attributes)) if (value !== null) element.setAttribute(name, value);
+  element.append(...children);
+  return element;
+}
+const icon = (id) => h("svg", {"aria-hidden": "true"}, h("use", {href: "#" + id}));
+const status = (state) => h("span", {class: "status"}, icon(state), WORDS[state]);
+const row = ([state, name, why, who, when]) => h("li", {},
+  status(state),
+  h("span", {class: "what"}, h("b", {title: name}, h("a", {href: "#"}, name)), h("small", {}, why)),
+  h("span", {class: "who"}, who),
+  h("span", {class: "when"}, when));
+const rowList = (rows) => h("ul", {class: "rows"}, ...rows.map(row));
+const ask = ([what, button]) => h("div", {class: "needs"}, status("needs-you"), h("p", {}, what), h("button", {class: "button"}, button));
+function group([state, count], index) {
+  const sample = WORK.find((one) => one[0] === state);
+  const rows = Array.from({length: Math.min(10, count)}, (_, at) => [state, at === 1 ? LONG : at ? `${sample[1]}, part ${at + 1}` : sample[1], ...sample.slice(2)]);
+  const total = count.toLocaleString("en-US");
+  return h("details", {open: index < 2 ? "" : null},
+    h("summary", {}, h("h2", {}, WORDS[state]), h("span", {}, total)),
+    rowList(rows),
+    ...(count > 10 ? [h("button", {class: "link"}, `Show all ${total}`)] : []));
+}
 
 function draw() {
   const words = location.hash.slice(1).split(",");
@@ -229,23 +252,14 @@ function draw() {
   document.body.classList.toggle("full", full);
   $("brand").textContent = name;
   $("brand-mark").setAttribute("href", "#" + tool);
-  $("menu").innerHTML = menu.map((item, index) => `<a href="#"${index === (full ? 1 : 0) ? ' aria-current="page"' : ""}>${item}</a>`).join("");
-  $("tools").innerHTML = Object.entries(TOOLS).map(([id, other]) => {
-    const mark = `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
-    return id === tool ? `<span role="img" aria-label="You're in ${other.name}">${mark}</span>`
-      : `<a class="${id}" href="#${[id, ...words.filter((word) => !TOOLS[word] && word)].join(",")}" aria-label="Open ${other.name}">${mark}</a>`;
-  }).join("");
+  $("menu").replaceChildren(...menu.map((item, index) => h("a", {href: "#", "aria-current": index === (full ? 1 : 0) ? "page" : null}, item)));
+  $("tools").replaceChildren(...Object.entries(TOOLS).map(([id, other]) => id === tool
+    ? h("span", {role: "img", "aria-label": `You're in ${other.name}`}, icon(id))
+    : h("a", {class: id, href: "#" + [id, ...words.filter((word) => word && !TOOLS[word])].join(","), "aria-label": `Open ${other.name}`}, icon(id))));
   $("headline").textContent = headline[full ? 1 : 0];
   $("sub").textContent = full ? "What needs you comes first" : "Nothing else is late";
-  $("needs").innerHTML = [["Approve the plan for the new sign-up page", "Approve"], ...(full ? [["Choose a date for the invoice export", "Choose"], ["Answer Casey about the holiday calendar", "Answer"]] : [])].map((one) => ask(...one)).join("");
-  $("work").innerHTML = full
-    ? GROUPS.map(([state, count], index) => {
-      const sample = WORK.find((one) => one[0] === state);
-      const rows = Array.from({length: Math.min(10, count)}, (_, at) => row([state, at === 1 ? LONG : at ? `${sample[1]}, part ${at + 1}` : sample[1], ...sample.slice(2)]));
-      const total = count.toLocaleString("en-US");
-      return `<details${index < 2 ? " open" : ""}><summary><h2>${WORDS[state]}</h2><span>${total}</span></summary><ul class="rows">${rows.join("")}</ul>${count > 10 ? `<button class="link">Show all ${total}</button>` : ""}</details>`;
-    }).join("")
-    : `<h2>${tool === "flightdeck" ? "Runs" : "Projects"}</h2><ul class="rows">${WORK.map(row).join("")}</ul>`;
+  $("needs").replaceChildren(...NEEDS.slice(0, full ? 3 : 1).map(ask));
+  $("work").replaceChildren(...(full ? GROUPS.map(group) : [h("h2", {}, tool === "flightdeck" ? "Runs" : "Projects"), rowList(WORK)]));
   $("question").placeholder = question;
 }
 addEventListener("hashchange", draw);
