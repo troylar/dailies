@@ -946,7 +946,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
-            if route.path == "/" and vault.selected(self.server.database):
+            if route.path in ("/", "/now") and vault.selected(self.server.database):
                 body = body.replace(b"<html ", b"<html data-protected ", 1)
         elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
             from . import updates

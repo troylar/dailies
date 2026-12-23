@@ -6,6 +6,7 @@ const esc = (value) =>
 const REFRESH = 5000;
 const AWAY = 30 * 60; // Seconds without this page open before the next look counts as a new visit.
 const FIRST_CARDS = 8;
+const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const shapes = {
   needs_you: '<path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--ink)" stroke-width="2.2"/>',
   stuck: '<path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>',
@@ -276,6 +277,13 @@ async function load() {
     if (!document.hidden) remember("seen", Date.now() / 1000);
   } catch (_) {
     if (mine !== request) return;
+    if (protectedWorkspace) {
+      // Never leave protected work on screen when it can no longer be read.
+      document.title = "Dailies · Workspace unavailable";
+      document.body.replaceChildren();
+      location.replace("/locked.html");
+      return;
+    }
     tag = null;
     if (!report) $("#headline").textContent = "Can’t read your work";
     $("#connection").textContent = report
@@ -285,7 +293,8 @@ async function load() {
 }
 function choose(name, value) {
   if (value) route.set(name, value); else route.delete(name);
-  history.replaceState(null, "", "#" + route);
+  // Browser history keeps addresses, so a protected project name stays out of them.
+  if (!protectedWorkspace) history.replaceState(null, "", "#" + route);
   tag = null;
   load();
 }
