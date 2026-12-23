@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shlex
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from itertools import islice
@@ -10,7 +11,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import policy, privacy, projects, sharing
-from .tracker import IDLE, Feature, combine_estimates, is_description, require, scoped_eta, task_history
+from .tracker import (
+    IDLE,
+    Error,
+    Feature,
+    combine_estimates,
+    is_description,
+    require,
+    scoped_eta,
+    task_history,
+)
 
 
 def load_plan(path):
@@ -69,6 +79,48 @@ def place_new_tasks(
             else:
                 unclear += len(holders[group]) > 1
     return placed, unclear
+
+
+def parse_base(base) -> tuple[int, int, str] | None:
+    """Split a base into the approved revision, the last project event it covers and its digest."""
+    match = (
+        re.fullmatch(r"v([0-9]{1,18})/([0-9]{1,18})/([0-9a-f]{64})", base)
+        if isinstance(base, str)
+        else None
+    )
+    return (int(match[1]), int(match[2]), match[3]) if match else None
+
+
+def plan_cutoff(db, base: str, approved: float) -> float:
+    """Return when the plan was written. Its author cannot have seen a task added after that."""
+    parsed = parse_base(base)
+    row = (
+        parsed
+        and db.execute(
+            "SELECT json_extract(event, '$.at') FROM events WHERE seq=?", (parsed[1],)
+        ).fetchone()
+    )
+    return min(row[0], approved) if row else approved
+
+
+def scope_identity(feature) -> bytes:
+    """Digest what a plan refers to: the issue's title and task tree, without progress."""
+    # Include the tree, not just numeric IDs. Copies of one database can diverge
+    # at the same event sequence. Hash once per changed feature.
+    tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
+    return hashlib.sha256(json.dumps([feature.key, feature.title, tree]).encode()).digest()
+
+
+def with_placed(goals: list, placed: dict) -> list:
+    """Copy a plan with later tasks added to the milestones where they count."""
+    later = defaultdict(list)
+    for (key, task), milestone in placed.items():
+        later[milestone, key].append(task)
+    result = []
+    for goal in goals:
+        tasks = {key: [*ids, *sorted(later[goal["id"], key])] for key, ids in goal["tasks"].items()}
+        result.append(dict(goal, tasks=tasks))
+    return result
 
 
 def issue_memberships(feature, goals, since):
@@ -172,6 +224,22 @@ def changes(old, new):
 
 
 RELEASE_PAGE_SIZE = 20
+SHOWN_CHANGES = 5  # Changed tasks named in one message. JSON lists all of them.
+
+
+def when(at: float) -> str:
+    """Give a local date and time for a message."""
+    return f"{datetime.fromtimestamp(at):%Y-%m-%d %H:%M}"
+
+
+def changed_label(row: dict) -> str:
+    """Describe one planned task that is no longer what the draft's author chose."""
+    label = f"{row['feature']} #{row['task']} was {row['reason']}"
+    if row["reason"] == "renamed":
+        return f"{label}, previously {row['previous']}"
+    if row["successors"]:
+        return f"{label} into " + ", ".join(f"#{task}" for task in row["successors"])
+    return label
 
 
 def _page_bounds(count: int, page: int) -> tuple[int, int, int]:
@@ -384,10 +452,6 @@ def project_tasks(feature, midnight):
             finished_today=t.id in finished_today,
             issue_delivery=delivery,
         )
-    # Include the tree, not just numeric IDs. Copies of one database can diverge
-    # at the same event sequence. Hash once per changed feature.
-    tree = [(t.id, t.parent, t.name, t.test, t.status == "dropped") for t in feature.tasks.values()]
-    identity = hashlib.sha256(json.dumps([feature.key, feature.title, tree]).encode()).digest()
     children = {t.id: t.children for t in feature.tasks.values() if t.children}
     leaves = feature.leaves()
     return FeatureScope(
@@ -396,7 +460,7 @@ def project_tasks(feature, midnight):
         today,
         children,
         task_tree(feature),
-        identity,
+        scope_identity(feature),
         {a.id: a for a in leaves if a.status != "done"},
         task_history(leaves),
         feature.paused,
@@ -503,13 +567,97 @@ class Project:
             unclear += left
         return mapping, placed, unclear
 
-    def _base(self, active, goals):
+    def _digest(self, goals, identities: dict[str, bytes]) -> str:
         digest = hashlib.sha256(self.source.encode())
         # Independent copies can approve different plans at the same revision.
         digest.update(json.dumps(goals, sort_keys=True).encode())
-        for key in sorted(self.scope.features):
-            digest.update(self.scope.features[key].identity)
-        return f"v{active}/{self.scope.review_revision}/{digest.hexdigest()}"
+        for key in sorted(identities):
+            digest.update(identities[key])
+        return digest.hexdigest()
+
+    def _base(self, active, goals):
+        digest = self._digest(goals, {key: scope.identity for key, scope in self.scope.features.items()})
+        return f"v{active}/{self.scope.review_revision}/{digest}"
+
+    def _later_issues(self, sequence: int) -> list[str]:
+        rows = self.db.execute(
+            "SELECT feature FROM summaries WHERE project=? AND revision>? ORDER BY feature",
+            (self.project, sequence),
+        )
+        return [key for (key,) in rows]
+
+    def _history_problem(self, base, active, goals) -> str | None:
+        """Say why a plan cannot continue from its base, or None when this history contains it.
+
+        The base names one point in this project's history. Rebuild only the issues that changed after
+        it, and compare the digest. A copy that has taken another path does not match.
+        """
+        if base == self._base(active, goals):
+            return None
+        parsed = parse_base(base)
+        if parsed and parsed[0] < active:
+            approver, approved = self.db.execute(
+                "SELECT approver,approved FROM milestone_plans WHERE project=? AND revision=?",
+                (self.project, active),
+            ).fetchone()
+            return f"v{active} was approved by {approver} on {when(approved)}, after this plan was written."
+        if parsed and parsed[0] == active:
+            identities = {key: scope.identity for key, scope in self.scope.features.items()}
+            for key in self._later_issues(parsed[1]):
+                events = self.db.execute(
+                    "SELECT event FROM events WHERE feature=? AND seq<=? ORDER BY seq", (key, parsed[1])
+                ).fetchall()
+                if events:
+                    identities[key] = scope_identity(Feature(json.loads(event) for (event,) in events))
+                else:
+                    del identities[key]
+            if self._digest(goals, identities) == parsed[2]:
+                return None
+        return "It does not match this project's history here."
+
+    def _changed_since(self, goals, base, created, leaves) -> list[dict]:
+        """List the plan's own tasks that were dropped, split or renamed after its draft was saved."""
+        found = [
+            dict(
+                feature=row["feature"],
+                task=row["task"],
+                reason=row["reason"],
+                successors=row["successors"],
+                previous=None,
+            )
+            for row in self._retired(assignments(goals), {}, leaves)
+        ]
+        planned = assignments(goals)
+        sequence = parse_base(base)[1]
+        for key in {key for key, _ in planned}.intersection(self._later_issues(sequence)):
+            previous = {}
+            for (raw,) in self.db.execute(
+                """SELECT event FROM events WHERE feature=? AND seq>?
+                   AND json_extract(event, '$.kind')='correct' ORDER BY seq""",
+                (key, sequence),
+            ):
+                event = json.loads(raw)
+                if event["at"] >= created:
+                    previous.setdefault((key, event["id"]), event["previous"])
+            for ref, name in previous.items():
+                if ref in planned and ref in leaves and leaves[ref]["name"] != name:
+                    found.append(
+                        dict(feature=key, task=ref[1], reason="renamed", successors=[], previous=name)
+                    )
+        return sorted(found, key=lambda row: (row["feature"], row["task"]))
+
+    def _added_since(self, goals, base, created, leaves) -> list[dict]:
+        """List tasks that the plan's author could not have seen, in the issues that the plan covers."""
+        cutoff = plan_cutoff(self.db, base, created)
+        mapping, placed, _ = self._assign(goals, leaves, cutoff)
+        covered = {key for key, _ in mapping}
+        return [
+            dict(feature=key, task=task, name=leaves[key, task]["name"], milestone=placed.get((key, task)))
+            for key, task in sorted(leaves)
+            if key in covered
+            and (key, task) not in mapping
+            and self.scope.features[key].tree.added[task] > cutoff
+        ]
 
     def _retired(self, mapping, placed, leaves):
         """List approved tasks that left the plan. A split task whose parts are all counted has not."""
@@ -547,14 +695,17 @@ class Project:
         )
 
     def _latest(self, approved):
+        """Return the newest plan, and for an approved one when it was written."""
         condition = "AND approved IS NOT NULL" if approved else ""
         row = self.db.execute(
-            "SELECT revision,plan,approved FROM milestone_plans WHERE project=? "
+            "SELECT revision,plan,approved,base FROM milestone_plans WHERE project=? "
             + condition
             + " ORDER BY revision DESC LIMIT 1",
             (self.project,),
         ).fetchone()
-        return (row[0], json.loads(row[1]), row[2]) if row else (0, [], None)
+        if not row:
+            return 0, [], None
+        return row[0], json.loads(row[1]), plan_cutoff(self.db, row[3], row[2]) if approved else None
 
     def _history(self):
         rows = self.db.execute(
@@ -578,7 +729,7 @@ class Project:
     def run(
         self, operation="show", *, document=None, draft=None, user="", agent="", now=None, releases=None
     ):
-        """Pin each proposal to both the approved plan and the project review cursor."""
+        """Pin each proposal to the approved plan and to one point in this project's history."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE" if operation in ("draft", "apply") else "BEGIN")
             now = self.store.clock() if now is None else now
@@ -609,20 +760,16 @@ class Project:
                 # Start the next revision from what counts today: without obsolete references, and with
                 # the tasks added since approval. Leaving those out would drop them from the percentage.
                 _, placed, _ = self._assign(old, leaves, since)
-                later = defaultdict(list)
-                for (key, task), milestone in placed.items():
-                    later[milestone, key].append(task)
+                old = with_placed(old, placed)
                 for goal in old:
-                    current = {
-                        k: [i for i in ids if (k, i) in leaves] + sorted(later[goal["id"], k])
-                        for k, ids in goal["tasks"].items()
-                    }
+                    current = {k: [i for i in ids if (k, i) in leaves] for k, ids in goal["tasks"].items()}
                     goal["tasks"] = {k: ids for k, ids in current.items() if ids}
                 return dict(version=1, project=self.project, source=self.source, base=base, milestones=old)
             latest, _, _ = self._latest(False)
             if operation in ("draft", "compare"):
                 privacy.screen((self.project, user, agent, document), "milestone draft")
                 goals = validate(document, self.project, leaves)
+                written = base
                 # A handwritten first plan may omit both fields. Exported plans
                 # are tied to the original database, even before any approval.
                 if active or "source" in document or "base" in document:
@@ -630,24 +777,35 @@ class Project:
                         document.get("source") == self.source,
                         "Missing source or different database. Export a local plan and remap the task IDs.",
                     )
+                    problem = self._history_problem(document.get("base"), active, old)
                     require(
-                        document.get("base") == base,
-                        "Missing or stale base. Export the current plan before editing.",
+                        problem is None,
+                        f"Missing or stale base. {problem} Export the current plan before editing.",
                     )
+                    # Work that arrived since the export was not part of the author's choice.
+                    written = document["base"]
                 if operation == "compare":
                     mapping, placed, _ = self._assign(old, leaves, since)
                     retired = list(self._retired(mapping, placed, leaves))
+                    _, later, _ = self._assign(goals, leaves, plan_cutoff(self.db, written, now))
                     return compare(
-                        self.project, active, old, goals, leaves, releases, mapping | placed, retired
+                        self.project,
+                        active,
+                        old,
+                        with_placed(goals, later),
+                        leaves,
+                        releases,
+                        mapping | placed,
+                        retired,
                     )
                 revision = latest + 1
                 self.db.execute(
                     """INSERT INTO milestone_plans(project,revision,base,plan,created,author,agent)
                        VALUES (?,?,?,?,?,?,?)""",
-                    (self.project, revision, base, json.dumps(goals), now, user, agent),
+                    (self.project, revision, written, json.dumps(goals), now, user, agent),
                 )
                 projects.register(self.db, self.project, now, user, self.store.origin)
-                stale = False
+                created, problem, changed = now, None, []
             else:
                 require(operation in ("diff", "apply"), "Unknown milestone operation.")
                 require(operation != "apply" or draft, "Select a draft with --draft vN.")
@@ -658,20 +816,22 @@ class Project:
                 )
                 revision = int(draft[1:])
                 row = self.db.execute(
-                    "SELECT base,plan,approved FROM milestone_plans WHERE project=? AND revision=?",
+                    """SELECT base,plan,created,approved,approver FROM milestone_plans
+                       WHERE project=? AND revision=?""",
                     (self.project, revision),
                 ).fetchone()
                 require(row, "Unknown milestone draft.")
-                draft_base, raw, approved = row
+                written, raw, created, approved, approver = row
                 goals = json.loads(raw)
-                stale = base != draft_base
                 if operation == "apply":
                     privacy.screen((user, goals), "milestone approval")
-                    require(approved is None, "This plan was already applied.")
-                    require(
-                        not stale and revision == latest,
-                        "Stale or superseded draft. Export, review and draft again.",
-                    )
+                    if approved is not None:
+                        raise Error(f"{draft} was already applied by {approver} on {when(approved)}.")
+                elif approved is not None:
+                    raise policy.ConfigError("Already applied. Use milestones show or history.")
+                problem, changed = self._review(draft, latest, active, old, goals, written, created, leaves)
+                if operation == "apply":
+                    require(problem is None, problem)
                     self.db.execute(
                         "UPDATE milestone_plans SET approved=?,approver=? WHERE project=? AND revision=?",
                         (now, user, self.project, revision),
@@ -679,18 +839,41 @@ class Project:
                     projects.register(self.db, self.project, now, user, self.store.origin)
                     active = revision
                     base = self._base(active, goals)
-                elif approved is not None:
-                    raise policy.ConfigError("Already applied. Use milestones show or history.")
-                else:
-                    stale = stale or revision != latest
-            result = self._report(goals, leaves, today, base, active, now)
+            applied = operation == "apply"
+            since = plan_cutoff(self.db, written, created)
+            result = self._report(goals, leaves, today, base, active, now, since if applied else None)
             result.update(
                 draft=f"v{revision}",
-                applied=operation == "apply",
-                stale_draft=stale,
+                applied=applied,
+                stale_draft=problem is not None,
+                stale_reason=problem,
+                changed_since_draft=changed,
+                added_since_draft=self._added_since(goals, written, created, leaves),
                 changes=changes(old, goals),
             )
             return result
+
+    def _review(self, draft, latest, active, old, goals, base, created, leaves):
+        """Say what stops a draft from being approved, if anything, and which of its tasks changed.
+
+        Progress, notes and new tasks never do. The approver would still get the plan they read.
+        """
+        problem = self._history_problem(base, active, old)
+        if problem:
+            return f"Stale draft. {problem} Export, review and draft again.", []
+        if draft != f"v{latest}":
+            return f"{draft} was superseded by a newer draft, v{latest}. Review that one.", []
+        changed = self._changed_since(goals, base, created, leaves)
+        if not changed:
+            return None, []
+        shown = "; ".join(map(changed_label, changed[:SHOWN_CHANGES]))
+        more = f"; and {len(changed) - SHOWN_CHANGES} more" if len(changed) > SHOWN_CHANGES else ""
+        return (
+            f"Stale draft. Changed since it was saved: {shown}{more}. Run dailies milestones export "
+            f"{shlex.quote(self.project)} --draft {draft}, correct those tasks and draft again. "
+            "The rest can stay.",
+            changed,
+        )
 
     def _forecast(self, tasks, now, changed, unplanned=0):
         by_issue = defaultdict(list)

@@ -667,6 +667,14 @@ class WebTests(unittest.TestCase):
         self.addCleanup(writer.db.close)
         web.milestone_demo(writer)
         writer.write("API-24", "add", "Sam", name="Excluded sibling", parent=4)
+        # A person sees the new task and leaves it out of the next approved plan.
+        plan = Project(writer, "Portal")
+        document = plan.run("export", now=now)
+        excluded = len(writer.read("API-24").tasks)
+        for goal in document["milestones"]:
+            if excluded in goal["tasks"].get("API-24", []):
+                goal["tasks"]["API-24"].remove(excluded)
+        plan.run("apply", draft=plan.run("draft", document=document, now=now)["draft"], now=now)
         query = "view=portfolio&project=Portal&milestone=profile&taskIssue=API-24"
         with patch("dailies.storage.time.time", return_value=now):
             overview = web.view(self.path, query, None, True)[2]["overview"]

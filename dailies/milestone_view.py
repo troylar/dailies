@@ -10,6 +10,8 @@ from .dashboard import bar, cell, ink, row, surface
 from .display import clock, duration, span
 from .tracker import require
 
+SHOWN_ADDED = 10  # New tasks listed under a draft. JSON lists all of them.
+
 
 def rate(group):
     return f"{group['percent']}%" if group["percent"] is not None else "—"
@@ -170,6 +172,23 @@ def print_group(group, now):
         )
 
 
+def review_notes(report: dict) -> None:
+    """Show what happened to the work after a draft was written."""
+    if report["stale_reason"]:
+        print(" ", report["stale_reason"])
+    added = report["added_since_draft"]
+    if not added:
+        return
+    note = "" if report["applied"] or report["stale_reason"] else ". You can still approve it"
+    print(f"  {tasks(len(added))} added since this draft was written{note}")
+    names = {g["id"]: g["name"] for g in report["milestones"]}
+    for item in added[:SHOWN_ADDED]:
+        place = f"counts in {names[item['milestone']]}" if item["milestone"] else "stays unassigned"
+        print(f"    {item['feature']} #{item['task']} {item['name']} · {place}")
+    if len(added) > SHOWN_ADDED:
+        print(f"    and {len(added) - SHOWN_ADDED} more. Use --json to list all of them.")
+
+
 def snapshot(report, as_json=False):
     if as_json:
         print(json.dumps(report, ensure_ascii=False))
@@ -210,6 +229,7 @@ def snapshot(report, as_json=False):
             print(
                 f"  {move['feature']} #{move['task']}   {move['from'] or 'unassigned'} → {move['to'] or 'unassigned'}"
             )
+        review_notes(report)
     for group in groups(report):
         print_group(group, report["at"])
     if report["unclear"]:

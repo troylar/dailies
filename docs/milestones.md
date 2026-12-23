@@ -121,8 +121,8 @@ Repeat `--release ID` to combine milestones. Without a filter the comparison
 includes every named milestone, including planning buckets. New and removed
 milestones stay visible. Tasks moved between selected milestones count once.
 An empty group or an approved group with retired task references shows a
-dash instead of a percentage. If a task changed since export, refresh the
-plan and review again. Comparison creates no draft and grants no approval.
+dash instead of a percentage. Tasks added since the export count where they
+would after approval. If the approved plan changed since the export, export it again. Comparison creates no draft and grants no approval.
 
 JSON includes `approved`, `before`, `proposed`, `entered`, `exited`, `moved`,
 `milestones` and project-wide `unassigned` totals. Use `entered.done` to explain
@@ -168,23 +168,31 @@ Run `dailies milestones watch Portal` to see updates. In another terminal, set `
 
 ## Change the plan safely
 
-1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `source` and `base` values unchanged. They identify the database, approved revision, latest project change requiring review and task tree.
+1. Export the current plan with `dailies milestones export Portal > plan.yaml`. Keep its `source` and `base` values unchanged. They identify the database, the approved plan and the point in the project's history that you started from.
 2. Rename a milestone by keeping its ID and changing the name. To move a task, remove it from the old list and add it to the new one. Remove an empty feature entry. A plan replaces the whole prior plan.
 3. Draft again. Check the moves, removals and unassigned work with `dailies milestones diff Portal`. Apply the exact new draft ID. Review earlier versions with `history` and `export --draft vN`.
 
-A routine `dailies note APP-42 --check-in "No change"` stays in the timeline and leaves the proposal valid. This also works for task check-ins. Use an ordinary note for new information that a reviewer should see.
+### Approve while work continues
 
-A newer proposal or any other event in that project makes an earlier draft stale. That includes ordinary notes, description edits, task updates and policy changes. A check-in after a change cannot undo the need for review. Export the current plan again, reconcile the changes and submit a fresh proposal. Events in another project do not invalidate your draft. Applying a managed rollout can append a policy event to every open feature. If a rollout arrives during review, check the draft again before applying it. A policy revision and a milestone draft number are independent.
+Assistants can keep working while you review a draft. Notes, progress, descriptions, due dates, policy changes and check-ins do not affect it. You approve the plan that you read, and `diff` shows current progress.
+
+- **New tasks do not block approval.** `diff` lists tasks added to the plan's issues since the draft was written, and says where each one will count. After approval they count as [tasks added later](#count-tasks-added-later).
+- **A changed task does.** If a task in the draft was dropped, split or renamed, `apply` refuses and names it. Run `dailies milestones export Portal --draft v2 > revision.yaml`, correct only that task and draft again.
+- **So does another plan.** If someone approved a different plan first, `apply` names that plan, the person and the time. Export the current plan and draft again. A newer draft also replaces an older one.
+
+The same rules apply between `export` and `draft`, so work that arrives while you edit the YAML does not waste your edits. The draft lists tasks added since the export.
+
+With `--json`, `stale_draft` says whether approval is blocked and `stale_reason` says why. `changed_since_draft` lists the changed tasks and `added_since_draft` lists the new ones.
 
 ### Moving a plan between machines
 
-Each developer has independent task IDs. A YAML export from a different database is rejected even if both projects have identical names and task numbers. Independently edited copies with different task trees or approved plans also fail the base check. Export the destination project, compare its task names with `dailies milestones show PROJECT`, then map the intended outcomes to local IDs and review the diff. If an older client saved a pending proposal immediately after a check-in, it may still use the earlier event numbering rule. If flagged stale after upgrade, re-export and review once. Re-export plans and redraft pending proposals created before 0.2.0. Approved history remains readable.
+Each developer has independent task IDs. A YAML export from a different database is rejected even if both projects have identical names and task numbers. Independently edited copies with different task trees or approved plans also fail the base check. Export the destination project, compare its task names with `dailies milestones show PROJECT`, then map the intended outcomes to local IDs and review the diff. Drafts saved by an earlier version follow the same rules after an upgrade. Re-export plans and redraft pending proposals created before 0.2.0. Approved history remains readable.
 
 A handwritten starter plan like the example can omit both `source` and `base` before the first approval. Verify the actual task names in the proposed plan before applying it. Keep both fields on every exported plan.
 
 ## Count tasks added later
 
-A milestone's percentage covers the work known today. When someone adds a task to one of its issues after you approved the plan, the milestone counts it. The percentage can go down.
+A milestone's percentage covers the work known today. When someone adds a task to one of its issues after the plan was written, the milestone counts it. The percentage can go down.
 
 For example, 4 of 5 tasks are done and the milestone shows 80%. Two tasks are added to one of its issues, so it shows 57% with **2 tasks added since approval**. Finish one of them and it shows 71%. Drop the other and it leaves the total.
 
@@ -193,7 +201,7 @@ For example, 4 of 5 tasks are done and the milestone shows 80%. Two tasks are ad
 - When that group or issue is split between milestones, the task stays under **Unassigned**. Dailies says that it fits more than one milestone, because a guess would make both percentages wrong.
 - A task you left out of the approved plan stays out, and so do its new subtasks. A new task in an issue without a milestone also stays under **Unassigned**.
 
-The approved plan does not change. It stays the record of what was agreed. `dailies milestones export` includes the added tasks, so the next plan starts from what counts today. Remove a task from that file to leave it out. In JSON, `added` on each milestone is the number of tasks added since approval, and `unclear` is the number that fit more than one milestone.
+The approved plan does not change. It stays the record of what was agreed. `dailies milestones export` includes the added tasks, so the next plan starts from what counts today. Remove a task from that file to leave it out. In JSON, `added` on each milestone is the number of tasks added since approval, including any that arrived while you reviewed the draft, and `unclear` is the number that fit more than one milestone.
 
 This applies to plans you approved earlier too, so a percentage can change when you upgrade. A [local handoff draft](web.md#local-handoff-drafts) still lists each task as the approved plan assigned it.
 
