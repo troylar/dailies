@@ -840,8 +840,9 @@ class Project:
                     active = revision
                     base = self._base(active, goals)
             applied = operation == "apply"
-            since = plan_cutoff(self.db, written, created)
-            result = self._report(goals, leaves, today, base, active, now, since if applied else None)
+            # Show the totals that approval gives. A blocked draft shows its own tasks as they stand.
+            since = plan_cutoff(self.db, written, created) if problem is None else None
+            result = self._report(goals, leaves, today, base, active, now, since)
             result.update(
                 draft=f"v{revision}",
                 applied=applied,

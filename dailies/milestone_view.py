@@ -31,8 +31,8 @@ def tasks(count):
     return f"{count} task" + ("" if count == 1 else "s")
 
 
-def added_notice(group):
-    return f"{tasks(group['added'])} added since approval"
+def added_notice(group, since="approval"):
+    return f"{tasks(group['added'])} added since {since}"
 
 
 def unclear_notice(report):
@@ -151,7 +151,7 @@ def selected(report, uid, as_json):
     print("\nOpen an issue with dailies show KEY.")
 
 
-def print_group(group, now):
+def print_group(group, now, since="approval"):
     print(
         f"\n{group['name']}  [{group['id'] or 'unassigned'}]   {group['done']}/{group['total']}   "
         f"{rate(group)}   ·   {group['blocked']} blocked"
@@ -159,7 +159,7 @@ def print_group(group, now):
     print(" ", group["goal"])
     print(" ", effort(group["forecast"]))
     if group["added"]:
-        print(" ", added_notice(group))
+        print(" ", added_notice(group, since))
     if group["scope_changes"]:
         print(" ", scope_notice(group))
         for ref in group["scope_changes"]:
@@ -230,8 +230,9 @@ def snapshot(report, as_json=False):
                 f"  {move['feature']} #{move['task']}   {move['from'] or 'unassigned'} → {move['to'] or 'unassigned'}"
             )
         review_notes(report)
+    since = "this draft" if report.get("applied") is False else "approval"
     for group in groups(report):
-        print_group(group, report["at"])
+        print_group(group, report["at"], since)
     if report["unclear"]:
         print("\n" + unclear_notice(report))
     if not report["milestones"]:

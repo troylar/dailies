@@ -93,10 +93,12 @@ class DraftReview(unittest.TestCase):
         self.assertIn("A #3 Third · counts in Login", text)
         self.assertIn("B #3 Unclear · stays unassigned", text)
         self.assertNotIn("C #3 Elsewhere ·", text)
+        self.assertNotIn("since approval", text)
         applied = self.run_plan("apply", draft=draft)
         self.assertEqual(applied["added_since_draft"], added)
         shown = self.run_plan("show")
-        for report in (applied, shown):
+        # The review shows the same totals that approval gives.
+        for report in (review, applied, shown):
             self.assertEqual([(g["total"], g["added"]) for g in report["milestones"]], [(4, 1), (1, 0)])
             self.assertEqual(report["unclear"], 1)
         # The record is still the plan that the person read, and the issue's own page agrees.
