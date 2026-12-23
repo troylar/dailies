@@ -1,0 +1,37 @@
+name: Server image
+
+on:
+  pull_request:
+    paths: ['docker/**', 'dailies/**', 'pyproject.toml', 'examples/server/**', '.dockerignore', '.github/workflows/server-image.yml', 'tools/server_image.sh']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Builds and tries the image. It never publishes one.
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+          - runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -f docker/Dockerfile -t dailies-server:try .
+      - name: Start it without a network and check what it accepts
+        run: bash tools/server_image.sh dailies-server:try
+      - name: Run it on an older processor without AVX2
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq qemu-user-static
+          bash tools/server_image.sh dailies-server:try --old-processor

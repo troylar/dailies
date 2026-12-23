@@ -1,0 +1,207 @@
+# Run a shared server
+
+Share projects with a team on a server you host. People sign in with Google or GitHub, see only their own projects, and work through the same rules as local Dailies. Your own Dailies works as before and does not need a server.
+
+**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`.
+
+## Set it up
+
+You need Python 3.15 with OpenSSL 3.5, a name such as `dailies.example.com`, and a Google or GitHub sign-in app.
+
+```sh
+pip install 'dailies-tracker[server]'
+dailies-server settings new settings.toml
+dailies-server --settings settings.toml serve
+```
+
+1. **Make a sign-in app** at Google or GitHub. Its return address is your server's address followed by `/sign-in/google` or `/sign-in/github`.
+2. **Fill in the settings file:** your email, the address, one way to sign in and its client ID. Put the client secret in its own file and run `chmod 600` on it.
+3. **Start the server and open the link it prints.** It works once, for your address only. Then make a passkey.
+
+The file explains every setting. Everything else has a safe default. [See every setting](server-settings.md).
+
+## Use Docker
+
+`examples/server/compose.yaml` runs the same server without root and with a read-only system. Put `settings.toml` and `secrets` in a folder named `dailies` beside it, then:
+
+```sh
+DAILIES_UID=$(id -u) DAILIES_GID=$(id -g) docker compose up
+```
+
+This builds the image, because none is published yet.
+
+## Invite people
+
+Add someone to a project on the People page, then choose **Invite link** and send it to them yourself. On the server, use `dailies-server person invite EMAIL`.
+
+- **A link works once,** for three days, with an account that has that verified address.
+- **After that the account's permanent ID counts,** not its address. Somebody who takes over the address later gets nothing.
+- **Lost an account or passkey?** An owner makes a new link. Using it replaces the old account and passkeys and ends every session. `dailies-server person sign-out EMAIL` ends sessions at once.
+
+## What protects a connection
+
+The server accepts only TLS 1.3 with a post-quantum key exchange and AES-256, so traffic recorded today should stay private from a future quantum computer. Browsers without that key exchange are refused. Run `dailies-server tls` to see what your server really accepts.
+
+**Not post-quantum yet:** the certificate, passkeys, and sign-in with Google and GitHub use today's signatures. An attacker would have to break those at the time of the attack. Recorded traffic would not help.
+
+Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
+
+**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
+
+Do not put a proxy that ends TLS in front of the server. Browsers would get the proxy's protection instead of this one, and all visitors would share one limit for sign-in tries.
+
+## Manage it from a terminal
+
+```sh
+dailies-server --settings settings.toml project add Portal
+dailies-server --settings settings.toml person add dana@example.com --name Dana --project Portal --role member
+```
+
+Set `DAILIES_SERVER_SETTINGS` to leave out `--settings`. Without a settings file, the commands use `~/.dailies-server`, `--data` or `DAILIES_SERVER_DATA`, and `dailies-server init` creates the data.
+
+**Anyone who can use this account on the server has full control.** `--as EMAIL` chooses who a command acts for and applies that person's limits. It is not a sign-in.
+
+## Move a project in
+
+```sh
+dailies-server project import Portal --from ~/.local/share/dailies/dailies.db
+dailies-server call find_issues --project Portal
+```
+
+`dailies info` shows where your database is. The copy keeps the project's history, decisions, milestones, linked repositories and permanent IDs. Your own database stays, and other projects are not copied.
+
+- **Attached files, checkout folders and personal settings stay behind.** Links to files are kept.
+- **Finish or pause active tasks first.** A task that is active during the move stays under your local name.
+- **Text that looks like a password or key stops the import.** [Withdraw it](recovery.md#withdraw-a-note), or add `--leave-out` to skip those issues.
+- **A project uses the server or [folder sync](sync.md), never both.** Turn folder sync off first. Afterwards it cannot be turned on again for that project.
+
+`call` runs the same tools an [assistant uses](mcp.md#what-an-assistant-can-do) and applies the same limits. Add `--key-file` to try a key.
+
+## How projects stay apart
+
+Each project has its own database file on the server. A request is checked against the person, their role and their key before the server knows which file to open, so a mistake in a search cannot show another project's work. Changes are saved under the person's email address, or the key's name together with its maker's address, whatever name the request claims.
+
+## Choose a role
+
+| Role | Client view | Read | Change issues and tasks | Approve milestone plans | Add people |
+| --- | --- | --- | --- | --- | --- |
+| Client | Yes | No | No | No | No |
+| Member | Yes | Yes | Yes | No | No |
+| Manager | Yes | Yes | Yes | Yes | Members and clients |
+| Owner | Yes | Yes | Yes | Yes | Everyone |
+
+A client, member or manager has that role on one project at a time. An owner has the whole server. Only an owner can add projects, managers and other owners. Add a second owner before you remove the only one. A new owner needs a new invite link, even if they already sign in, so that they can make a passkey.
+
+Someone who is not on a project gets the same answer as if it did not exist.
+
+## Give an assistant a key
+
+```sh
+dailies-server --as dana@example.com key add laptop --project Portal --to ~/laptop.dailies-key
+dailies-server check change --project Portal --key-file ~/laptop.dailies-key
+```
+
+- **A key can do only what its maker can do now,** on the projects you name. If Dana becomes a client, her key can no longer change anything.
+- **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work.
+- **Every key expires,** after 30 days unless you choose 1 to 365 with `--days`.
+- **The key is shown once.** The server keeps only a SHA-384 hash of it, so make a new key if you lose one.
+
+## Use a server project from your computer
+
+Make a key on the server's **More** page. Then, inside the project's repository:
+
+```sh
+pip install 'dailies-tracker[connect]'
+dailies server connect https://dailies.example.com --project Portal
+```
+
+Paste the key when asked. It goes into your computer's key store. Use `--key-file` for a private file instead, and `--certificate` if the server made its own certificate.
+
+Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) now use the server for that project. Everything else stays on your computer.
+
+- **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
+- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
+- **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
+- **A refused change stays in `dailies server status`** until you use `dailies server retry` or `dailies server drop`.
+- **A canceled or expired key loses nothing.** Unsent changes wait until you connect with a new key. Saved copies are removed.
+- **The Git hook sends** the commit's hash, time and the issue keys in its message, never its words or your code. Connect with `--commit-titles` to also send the first line and branch.
+- **An issue key that exists in two places is never guessed.** Run the command inside the repository of the one you mean. With several servers, a key this computer has not seen is not sent to any of them.
+
+Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also refuses a server without a post-quantum key exchange. Before that, only the server decides, so keep `security.level` at `standard`. The live activity that [assistant hooks](assistants.md#native-hooks) record stays on your computer. Changes made with a key show the key's name and your address.
+
+`--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
+
+## Show a client their progress
+
+Add someone with the **Client** role, then open **Projects → Client view → Change what clients see**. A manager or owner decides what is shown:
+
+1. Choose milestones from the approved plan, and add single issues if you want.
+2. Write a plain title for each one, and a summary and date if they help.
+3. Select **Preview**. It is the exact page that clients get. Then select **Share this with clients**.
+
+- **Clients see only that wording, the dates, a state such as "In progress" and a percentage.** Progress updates by itself. New work changes the percentage, but its name stays hidden.
+- **Clients never get** project names, issue keys, task names, notes, people, branches, commits or links. The server refuses every other page and request.
+- **Technical words are caught before you share.** The server refuses text that looks like an issue key, branch, commit, path or web address, or that names this project's repository. It cannot judge anything else, so read the preview as your client would.
+- **Finished tasks are not called finished work** while a review or release is still open. The client sees "Final checks". The same goes for a milestone whose tasks changed until a manager approves the new plan.
+- **An open page updates itself** every 30 seconds.
+- **Stop sharing** works on the next request. Nobody can take back what a client already read.
+
+Turn all client views off with `features.clients`.
+
+## Back up the server
+
+```sh
+dailies-server --settings settings.toml backup key secrets/backup-key
+```
+
+**Copy that key somewhere else now,** such as a password manager. Nobody can open a backup without it, and that includes you. Then set `backups.to` and `backups.key_file` in the settings file and restart the server.
+
+- **Where:** a folder on another disk, or any storage that speaks S3. For S3, run `pip install 'dailies-tracker[s3]'` first. The Docker image already has it.
+- **When:** every day, keeping the newest 30. Change both with `backups.every_hours` and `backups.keep`.
+- **What:** all projects, people, roles and the activity log. The settings file, its secrets and your certificate are not included, so keep your own copy of those.
+- **How:** each backup is encrypted with AES-256 before it leaves the server. AES-256 is expected to stay safe from quantum computers. The storage sees only the size, time and number of backups.
+- **Checked:** the server fetches each new backup again and opens it. `backups.check` turns that off.
+
+A failed backup is recorded in the activity log and tried again an hour later. `dailies-server backup status` fails when the newest one is too old, so your monitoring can watch it.
+
+Someone who takes over the server can also delete the backups it can reach. Turn on versions or object lock in your storage, or use an access key that cannot delete and set `backups.keep` to 0.
+
+### Restore
+
+On the new server, use the same settings file and backup key, with an empty `storage.folder`:
+
+```sh
+dailies-server --settings settings.toml backup list
+dailies-server --settings settings.toml backup restore
+```
+
+Only backups made with this key are listed, kept to the chosen number or deleted. Files that somebody else puts there are ignored.
+
+A restore never replaces existing data, and refuses a backup that is damaged, changed or made with another key. Everyone signs in again, and assistant keys are canceled so that none you removed since comes back. `--keep-keys` keeps them.
+
+**Check the people before you start the server.** Roles, removed people and passkeys are as they were when the backup was made, so anyone you removed or gave a smaller role since then has the old access back. Try a restore now and then with another `storage.folder`.
+
+## Remove access
+
+```sh
+dailies-server person remove dana@example.com --project Portal
+dailies-server person remove dana@example.com --everywhere
+dailies-server key list
+dailies-server key remove KEY-ID
+```
+
+Access is checked again on every request, so a removal works on the next one. Keys that person made lose the project too, and do not get it back if the person returns.
+
+## Read the activity log
+
+```sh
+dailies-server log show --refused
+dailies-server log export > log.jsonl
+dailies-server log verify
+```
+
+The log records every sign-in, access change and refusal, and the first use of each key every day. Requests that fail before anyone is recognized, such as ones from another website or a sign-in that did not finish, are recorded once a minute for each address, and at most 60 a minute in all, so nobody can flood the log. A session that ended is not a refusal. The log does not keep keys or the names people typed for projects that do not exist. Entries stay for one year. Change that with `log.days` in the settings file, or `dailies-server log keep DAYS`, from 30 days up. A running server drops older entries by itself.
+
+`log verify` finds entries that were changed or removed. Someone who can rewrite the whole file could also rebuild the checks, so save the line it prints somewhere else. Later, `dailies-server log verify --seen NUMBER:HASH` tells you whether the log still contains that entry.
+
+Removed people stay in the log by email address until their entries are too old to keep. Their record stays in the server's data so older entries still have a name.

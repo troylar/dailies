@@ -1,0 +1,9 @@
+# Send only what the server image needs.
+*
+!docker
+!dailies
+!pyproject.toml
+!PYPI.md
+!LICENSE
+**/__pycache__
+**/*.db*

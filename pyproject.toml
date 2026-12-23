@@ -22,6 +22,7 @@ Issues = "https://github.com/troylar/dailies/issues"
 
 [project.scripts]
 dailies = "dailies.startup:entrypoint"
+dailies-server = "dailies.server.cli:entrypoint"
 
 [tool.ruff]
 target-version = "py311"
@@ -33,7 +34,17 @@ select = ["E4", "E7", "E9", "F", "I", "B"]
 [project.optional-dependencies]
 encrypted-team = ["cryptography>=51"]
 test = ["coverage>=7.18,<8"]
+connect = ["keyring>=25,<27"]
 photos = ["Pillow>=12,<14"]
+server = [
+    "authlib>=1.10,<2",
+    "httpx2>=2.18,<3",
+    "joserfc>=1.8,<2",
+    "starlette>=1.11,<2",
+    "uvicorn>=0.58,<1",
+    "webauthn>=3.1,<4",
+]
+s3 = ["boto3>=1.45,<2"]
 protected = ["keyring>=25,<27", "sqlcipher3==0.6.5"]
 
 [tool.coverage.run]

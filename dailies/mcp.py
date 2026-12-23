@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import sys
+from collections.abc import Callable
 from contextlib import closing, redirect_stdout
 from dataclasses import dataclass, field
 from functools import partial
@@ -84,6 +85,13 @@ class Caller:
     user: str
     actor: str
     project: str | None = None  # The only project this server may show, if it is limited.
+    # A shared server saves its receipt here, in the same transaction as the change itself.
+    saved: Callable[[sqlite3.Connection, dict], None] | None = None
+
+    def keep(self, db: sqlite3.Connection, result: dict) -> dict:
+        if self.saved:
+            self.saved(db, result)
+        return result
 
 
 def text(description: str, **extra) -> dict:
@@ -380,7 +388,7 @@ def create_issue(
             require(not twins, "This project already has this issue. Nothing changed: " + candidates(twins))
             details = dict(description=description) if description else {}
             store.write(key, "plan", caller.actor, user=caller.user, title=title, project=name, **details)
-        return dict(result=result, **added(store, caller, key, names))
+        return caller.keep(db, dict(result=result, **added(store, caller, key, names)))
 
 
 def added(store: Store, caller: Caller, key: str, names: list[str], **options) -> dict:
@@ -411,7 +419,9 @@ def add_tasks(
     with closing(store.db) as db, store.transaction():
         key = one_issue(db, issue, caller.project)
         options = dict(parent=one_task(store.read(key), group).id) if group else {}
-        return dict(result="added", **added(store, caller, key, names, test=test, **options))
+        return caller.keep(
+            db, dict(result="added", **added(store, caller, key, names, test=test, **options))
+        )
 
 
 def one_task(feature: Feature, wanted: str, *, dropped: bool = False) -> Task:
@@ -478,7 +488,7 @@ def change_task(
             feature = store.read(key)
             item = feature.tasks[item.id]
         row = overview(feature, store.clock())
-        return dict(
+        answer = dict(
             result="already so" if already else "changed",
             issue=key,
             title=feature.title,
@@ -487,6 +497,7 @@ def change_task(
             before=before["status"],
             tasks=dict(done=row["done"], total=row["total"], left=row["left"]),
         )
+        return caller.keep(db, answer)
 
 
 def first_time(db: sqlite3.Connection, uid: str) -> str | None:
@@ -767,8 +778,16 @@ class Server:
         if not isinstance(arguments, dict):
             raise Refused(INVALID_PARAMS, "Expected an object in arguments.")
         try:
+            from . import connected
+
             check_arguments(tool, arguments)
-            body, failed = tool.run(self.caller(client), **arguments), False
+            body = connected.with_desk(self.path, lambda desk: desk.tool(name, arguments, self.project))
+            if body is None:
+                body = tool.run(self.caller(client), **arguments)
+                if name == "find_issues" and not (self.project or arguments.get("project")):
+                    if others := connected.names(self.path):
+                        body["more_projects_on_a_server"] = others
+            failed = False
         except status_updates.Unmatched as error:
             body, failed = dict(error=str(error), candidates=error.candidates), True
         except settings.Conflict as error:

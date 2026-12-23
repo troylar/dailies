@@ -9,7 +9,17 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import privacy, projects, seen, sharing, sync_background, sync_publish, sync_receive, vault
+from . import (
+    privacy,
+    projects,
+    seen,
+    server_link,
+    sharing,
+    sync_background,
+    sync_publish,
+    sync_receive,
+    vault,
+)
 from .sources import age
 from .storage import Store
 from .sync_background import MIN_INTERVAL
@@ -97,6 +107,7 @@ def switch(store, project: str, on: bool, actor: str) -> dict:
         row = projects.find(db, project)
         uid = projects.register(db, project, store.clock(), actor, store.origin)
         if on:
+            server_link.refuse_moved(db, uid, project)
             changed = db.execute(
                 "INSERT OR IGNORE INTO sync_projects(project,since,actor) VALUES (?,?,?)",
                 (uid, store.clock(), actor),

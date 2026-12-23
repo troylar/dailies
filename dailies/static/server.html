@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-tool="dailies">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Dailies</title>
+    <link rel="stylesheet" href="/shared.css" />
+    <link rel="stylesheet" href="/now.css" />
+    <link rel="stylesheet" href="/server.css" />
+    <script src="/start.js"></script>
+    <script defer src="/server.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#view" id="skip">Skip to the page</a>
+    <header class="slab">
+      <div class="bar">
+        <a class="brand" href="/now">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
+          Dailies
+        </a>
+        <nav class="views" aria-label="Dailies">
+          <a href="/now">Now</a>
+          <a href="/#view=portfolio">Projects</a>
+          <a href="/#view=people">People</a>
+          <a href="/#view=more">More</a>
+        </nav>
+        <a class="find" href="/#view=work&amp;find=1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0" /></svg>
+          Find
+        </a>
+      </div>
+      <h1 id="title" tabindex="-1">Loading</h1>
+    </header>
+    <p id="connection" role="status"></p>
+    <main class="single" id="view"></main>
+    <noscript>This page needs JavaScript.</noscript>
+  </body>
+</html>

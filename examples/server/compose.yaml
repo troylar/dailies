@@ -1,0 +1,24 @@
+# One folder holds everything: ./dailies/settings.toml, ./dailies/secrets and ./dailies/data.
+# Set DAILIES_UID and DAILIES_GID to the account that owns that folder (run: id -u; id -g).
+services:
+  dailies:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile
+    user: "${DAILIES_UID:-1000}:${DAILIES_GID:-1000}"
+    environment:
+      # Inside the container only. The ports line below decides who can reach it.
+      DAILIES_SERVER_SET_ADDRESS_LISTEN: 0.0.0.0
+      DAILIES_SERVER_SET_ADDRESS_PORT: "8443"
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./dailies:/dailies
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    mem_limit: 1g
+    restart: unless-stopped
