@@ -137,7 +137,7 @@ def text(body: dict, name: str, default: str | None = None) -> str:
 
 
 def session_state(desk: Desk, body: dict) -> dict:
-    return desk.sign_in.state(desk.me())
+    return desk.passkeys.state(desk.me())
 
 
 def list_projects(desk: Desk, body: dict) -> dict:
@@ -478,7 +478,12 @@ class Site:
                 access,
                 sign_in,
                 Projects(access, self.settings.folder, self.caches),
-                Passkeys(sign_in, self.settings.host, self.settings.url),
+                Passkeys(
+                    sign_in,
+                    self.settings.host,
+                    self.settings.url,
+                    quantum_only=self.settings["passkeys.post_quantum"] == "require",
+                ),
                 self.providers,
                 self.settings,
             )

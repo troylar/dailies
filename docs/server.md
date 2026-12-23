@@ -42,7 +42,13 @@ Add someone to a project on the People page, then choose **Invite link** and sen
 
 The server accepts only TLS 1.3 with a post-quantum key exchange and AES-256, so traffic recorded today should stay private from a future quantum computer. Browsers without that key exchange are refused. Run `dailies-server tls` to see what your server really accepts.
 
-**Not post-quantum yet:** the certificate, passkeys, and sign-in with Google and GitHub use today's signatures. An attacker would have to break those at the time of the attack. Recorded traffic would not help.
+**Passkeys can be post-quantum.** The server asks for an ML-DSA passkey first and accepts an ordinary one from devices that cannot make it, which is most of them today. The standard for these passkeys is still a draft, and we have tested it only with a software passkey. **More → Passkeys** shows which kind you have.
+
+Set `passkeys.post_quantum` to `require` to refuse ordinary ones. Each start then signs out owners who still have an ordinary passkey. Add a post-quantum passkey first. A new invite helps only if you have a device that can make one. If you lock yourself out, set it back to `prefer` and restart.
+
+**Connected computers can check a post-quantum certificate.** Set `security.quantum_certificate` to `true` and restart. The server then also makes `quantum.crt` beside its data. Copy that file to each computer over a channel you trust, and name it with `--certificate` when you [connect](#use-a-server-project-from-your-computer). That computer then refuses anything else. Today's browsers do not support such certificates and keep getting the ordinary one. A program that supports post-quantum certificates but does not trust this file, such as a recent `curl` or a computer that connected without it, can no longer connect. That is why it is off at first. The file lasts `security.quantum_certificate_days`, and the server says at each start how many are left. To make a new one sooner, remove `quantum.crt` and `quantum.key`, restart, and copy the new file.
+
+**Not post-quantum yet:** the certificate that browsers check, ordinary passkeys, and sign-in with Google and GitHub use today's signatures. An attacker would have to break those at the time of the attack. Recorded traffic would not help.
 
 Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
 

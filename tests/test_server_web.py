@@ -4,7 +4,9 @@ import asyncio
 import json
 import unittest
 import uuid
+from contextlib import closing, redirect_stdout
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,10 +15,13 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
+from dailies.server import serve
 from dailies.server.access import Refused, SignedOut
 from dailies.server.roles import Action, Role
 from dailies.server.sign_in import SignIn
-from dailies.server.web import CHANGES, FILES, READS, Limit
+from dailies.server.sqlite_store import SqliteStore
+from dailies.server.store import Passkey
+from dailies.server.web import CHANGES, FILES, READS, Limit, Site
 
 DAY = 86400
 
@@ -329,6 +334,67 @@ class Sessions(Web):
         self.assertEqual(browser.post("/api/passkey/use", answer).status_code, 400, "a step works once")
         evil = Authenticator("https://evil.example")
         self.assertEqual(browser.add_passkey(evil).status_code, 403)
+
+    def test_a_post_quantum_passkey_comes_first(self):
+        browser = self.owner()
+        offered = [
+            each["alg"] for each in browser.post("/api/passkey/offer").json()["options"]["pubKeyCredParams"]
+        ]
+        self.assertEqual(offered[:3], [-49, -50, -48])
+        self.assertIn(-7, offered, "other devices still work")
+        device = Authenticator(quantum=True)
+        self.assertEqual(browser.add_passkey(device, "New phone").status_code, 200)
+        self.assertEqual(browser.confirm(device).status_code, 200)
+        self.assertEqual(browser.confirm(self.device).status_code, 200)
+        kinds = {
+            each["name"]: each["post_quantum"] for each in browser.get("/api/session").json()["passkeys"]
+        }
+        self.assertEqual(kinds.pop("New phone"), True)
+        self.assertEqual(list(kinds.values()), [False])
+        other = Authenticator(quantum=True)
+        device.key = other.key
+        self.assertEqual(browser.confirm(device).status_code, 403, "another key's signature is refused")
+
+    def test_a_server_can_insist_on_post_quantum_passkeys(self):
+        browser, device = self.owner(), Authenticator(quantum=True)
+        asked = browser.post("/api/passkey/ask").json()
+        now = self.server.settings
+        now = replace(now, values={**now.values, "passkeys.post_quantum": "require"})
+        self.server.site = Site(
+            now, clock=lambda: self.server.time, transport=self.server.outside.transport
+        )
+        with redirect_stdout(StringIO()) as output:
+            serve.insist(now)
+        self.assertIn("No owner has a post-quantum passkey", output.getvalue())
+        self.assertEqual(
+            browser.get("/api/session").status_code, 401, "it may have used an ordinary passkey"
+        )
+        browser.sign_in(OWNER, 7)
+        self.assertFalse(browser.get("/api/session").json()["passkeys"][0]["accepted"])
+        old = dict(step=asked["step"], credential=self.device.get(asked["options"]))
+        self.assertEqual(browser.post("/api/passkey/use", old).status_code, 403)
+        refused = browser.post("/api/passkey/ask")
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("ordinary one", refused.json()["error"])
+        browser.sign_in(OWNER, 7, invite=self.server.invite(self, OWNER))
+        self.assertEqual(browser.add_passkey(self.device).status_code, 403, "an ordinary one is not saved")
+        self.assertEqual(browser.add_passkey(device).status_code, 200)
+        self.assertEqual(browser.confirm(device).status_code, 200)
+        with redirect_stdout(StringIO()) as output:
+            serve.insist(now)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(browser.get("/api/projects").status_code, 200, "a post-quantum session continues")
+
+    def test_a_damaged_passkey_hides_nothing(self):
+        browser = self.owner()
+        damaged = (b"", b"\x00", b"\xa0", b"\x81\x01", bytes(40), b"\xa2\x01\x07\x03\x38")
+        with closing(SqliteStore(self.server.settings.folder / "access.db")) as store, store.transaction():
+            person = store.person_by_email(OWNER).id
+            for number, key in enumerate(damaged):
+                store.add_passkey(Passkey(f"bad{number}", person, key, 0, "Bad", 1))
+        kinds = [each["post_quantum"] for each in browser.get("/api/session").json()["passkeys"]]
+        self.assertEqual(kinds, [False] * 7)
+        self.assertEqual(browser.confirm(self.device).status_code, 200)
 
     def test_a_passkey_step_belongs_to_its_session(self):
         first = self.owner()
