@@ -14,7 +14,7 @@ MARKERS = (
         re.compile(r"\b(?:bearer|authorization\s*:\s*basic)\s+[-A-Za-z0-9_./+=]{8,}", re.I),
     ),
     ("URL with credentials", re.compile(r"\bhttps?://[^/\s?#@]+@", re.I)),
-    ("access token", re.compile(r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{20,}")),
+    ("access token", re.compile(r"\b(?:gh[pousr]_|github_pat_|sk-|dls_)[A-Za-z0-9_-]{20,}")),
 )
 
 
