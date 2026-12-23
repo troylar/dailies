@@ -331,6 +331,25 @@ def silent(row, running) -> tuple[str, float, list[dict]] | None:
     return text, since, [who] if who else []
 
 
+def standing(row, running, tools, viewer) -> tuple[str, str, float, list[dict]] | None:
+    """Give one open issue its state, what is happening, since when and who. None means nobody is on it.
+
+    Every page reads this, so no two pages can disagree. Running holds the stored tasks, before
+    expired ones were dropped.
+    """
+    active = workers(row, tools)
+    who = list({who["actor"]: who for _, who, _ in reversed(active)}.values())[::-1]
+    if failure := trouble(row):
+        return ("stuck", *failure, who)
+    if active:
+        return "working", active[0][2], active[0][0], who
+    if blocked := waiting(row, viewer):
+        return ("waiting", *blocked, [])
+    if quiet := silent(row, running):
+        return ("quiet", *quiet)
+    return None
+
+
 def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
     """Give each open issue one state, and return every issue that has one.
 
@@ -356,16 +375,8 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
         for ask in row["requests"]:
             if ask["on"].casefold() == viewer.casefold():
                 needs.append(entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]))
-        active = workers(row, tools.get(row["key"], ()))
-        who = list({who["actor"]: who for _, who, _ in reversed(active)}.values())[::-1]
-        if failure := trouble(row):
-            items.append(entry(row, "stuck", *failure, who))
-        elif active:
-            items.append(entry(row, "working", active[0][2], active[0][0], who))
-        elif blocked := waiting(row, viewer):
-            items.append(entry(row, "waiting", *blocked, []))
-        elif quiet := silent(row, originals[row["key"]]["running"]):
-            items.append(entry(row, "quiet", *quiet))
+        if found := standing(row, originals[row["key"]]["running"], tools.get(row["key"], ()), viewer):
+            items.append(entry(row, *found))
     for tool in tools.get(None, ()):
         items.append(
             dict(
@@ -455,9 +466,15 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
             unplanned.append(dict(project=name, tasks=left))
     # Finished milestones stay visible, after the ones that still need work.
     milestones.sort(key=lambda goal: goal["total"] > 0 and not goal["left"])
+    done, total = (sum(goal[field] for goal in milestones) for field in ("done", "total"))
+    # A plan with removed or split tasks has no percentage, so neither does a sum that includes it.
+    review = any(goal["changed"] for goal in milestones)
     return dict(
         milestones=milestones[:MILESTONES],
         milestones_total=len(milestones),
+        done=done,
+        total=total,
+        percent=100 * done // total if total and not review else None,
         unplanned=unplanned,
         issues=issues[:NEXT_ISSUES],
         issues_total=len(issues),

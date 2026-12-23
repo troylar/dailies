@@ -10,7 +10,7 @@ Keep your rollback backup untouched. Use a disposable copy for inspection, espec
 
 ## Check issue delivery
 
-In **Portfolio**, choose a project and select one or more milestones. Choose **No stages** to find issues whose delivery is unknown, **Pending** for unfinished stages or **Delivered** for completed stages. Open a row to see Delivery. Browser Back restores your selection.
+In **Projects**, choose a project and select one or more milestones. Choose **No stages** to find issues whose delivery is unknown, **Pending** for unfinished stages or **Delivered** for completed stages. Open a row to see Delivery. Browser Back restores your selection.
 
 ```sh
 dailies milestones show --demo --release profile --delivery unknown
@@ -129,9 +129,11 @@ JSON includes `approved`, `before`, `proposed`, `entered`, `exited`, `moved`,
 completed work entering scope. The summary omits individual task notes.
 Use the draft diff below to review exact moves, order and success conditions.
 
-### Compare a plan in Portfolio
+<a id="compare-a-plan-in-portfolio"></a>
 
-Open a local project in **Portfolio** and choose **Compare plan** on the release roadmap.
+### Compare a plan in Projects
+
+Open a local project in **Projects** and choose **Compare plan** on the release roadmap.
 Select milestones first to narrow the comparison, or clear the selection for all milestones.
 Choose an exported YAML proposal up to 1 MiB. The local server checks its contents without saving a draft or changing assignments. This action is unavailable in demos and offline snapshots.
 
@@ -225,7 +227,7 @@ Drafting expands `all` into the current leaf task IDs. Inspect the diff before a
 
 ### Inspect remaining tasks
 
-In **Portfolio**, select **First sign-in** and **Profile ready** on the demo roadmap.
+In **Projects**, select **First sign-in** and **Profile ready** on the demo roadmap.
 Choose **2 left** to see the two tasks behind the combined percentage.
 The inbox check is waiting and the profile test is active. Open either row
 to inspect the issue’s **Tasks** tab. The issue can also contain tasks
@@ -245,7 +247,7 @@ while you read. Review any missing or changed milestones before relying on
 the count. Use `--delivery` separately for issue stages.
 
 
-Open **Portfolio**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
+Open **Projects**, select a project and choose the milestones under **Release roadmap**. Choose one again to remove it. **Clear selection** resets the comparison. Open a row in **Milestones** to inspect its issues and tasks. In an ordinary workspace bookmark the page to save your choices locally. Keep the URL private. Protected workspaces keep the selection in the page.
 
 ```sh
 dailies milestones show --demo --release profile
@@ -256,12 +258,12 @@ Use IDs from the approved plan. Each ID counts once. Finishing 1 of 2 tasks and 
 
 ### Check issue delivery
 
-Portfolio, Briefing, watched groups and saved dashboards show delivery separately from task progress. For example, three issues can have all tasks done while only one has finished its final stage, one still has a stage pending and one has no stages recorded. Check the issue before reporting it as shipped.
+Projects, Briefing, watched groups and saved dashboards show delivery separately from task progress. For example, three issues can have all tasks done while only one has finished its final stage, one still has a stage pending and one has no stages recorded. Check the issue before reporting it as shipped.
 
 In these summaries, `delivered`, `pending_delivery` and `without_stages` add up to `issues`. The last count means delivery is unknown. In task progress, `unplanned` counts issues without tasks. Saved dashboard reports include the delivery counts without adding individual stage names or notes.
 
 
-In Portfolio, select milestones under **Release roadmap**. The percentage measures tasks. The delivery line counts each issue with a current task in the selection once, even across milestones. It uses the stages for the whole issue. When none of the issues have stages, the roadmap shows **Delivery unknown**. An empty selection of current tasks has no issues to evaluate.
+In Projects, select milestones under **Release roadmap**. The percentage measures tasks. The delivery line counts each issue with a current task in the selection once, even across milestones. It uses the stages for the whole issue. When none of the issues have stages, the roadmap shows **Delivery unknown**. An empty selection of current tasks has no issues to evaluate.
 
 For example, finish all three tasks on two issues. Record the last stage on one and leave the other without stages. The roadmap shows **100% tasks done** and **1 of 2 issues delivered**. Reopen that stage and the delivery count drops to zero. Task progress stays at 100%.
 
@@ -269,7 +271,7 @@ Run `dailies milestones show --demo --release profile --release access --json`. 
 
 ### Catch up on a release
 
-Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Portfolio. Six of eight tasks are done. One task is active and one is blocked. Use the **1 blocked** shortcut to open the affected milestone without dropping the selection. Press Enter on the shortcut to focus the milestone heading. If the blocker clears while you are reading the heading, the dashboard keeps it visible. Scroll away and the next refresh leaves you there. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
+Run `dailies milestones show --demo --release profile --release access` or choose those two milestones in Projects. Six of eight tasks are done. One task is active and one is blocked. Use the **1 stuck** shortcut to open the affected milestone without dropping the selection. Press Enter on the shortcut to focus the milestone heading. If the blocker clears while you are reading the heading, the dashboard keeps it visible. Scroll away and the next refresh leaves you there. In the CLI, use the ID next to the blocked milestone with `--milestone ID`.
 
 For the selected tasks, `roadmap.finished_today` counts tasks now complete that were not complete at local midnight. A reopened task leaves that count. This uses the current assignments, so it does not measure changes in plan size. `roadmap.active` excludes overdue activity signals, counted under `roadmap.stale`. Waiting and failed tasks count as blocked. The offline snapshot keeps the totals and omits the daily activity line.
 
@@ -287,8 +289,8 @@ This is a static copy. It cannot be withdrawn by pausing publication later. Save
 
 ## Remaining task time
 
-Select a project in **Briefing** or **Portfolio**, or run `dailies milestones show PROJECT`.
-In Briefing, tab to a milestone and press Enter. Portfolio opens with focus on the
+Select a project in **Projects** or the **Daily summary**, or run `dailies milestones show PROJECT`.
+In Briefing, tab to a milestone and press Enter. Projects opens with focus on the
 milestone heading. Press Tab to reach its first issue when one is available.
 
 The project includes unassigned tasks. Each milestone counts only its current leaves.

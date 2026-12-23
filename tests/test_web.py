@@ -864,6 +864,58 @@ class WebTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(result), expected)
 
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the offline viewer")
+    def test_offline_lists_match_live(self):
+        from tools import demo_html
+
+        queries = [
+            "view=more",
+            "view=projects",
+            "view=projects&q=riley",
+            "view=projects&state=look",
+            "view=people",
+            "view=people&q=codex",
+            "view=people&kind=assistant",
+            "view=issues",
+            "view=issues&open=next:1",
+            "view=issues&state=waiting",
+            "view=issues&sort=oldest",
+            "view=issues&sort=project",
+            "view=issues&project=Portal",
+            "view=issues&q=portal",
+            "view=issues&status=blocked",
+            "view=issues&delivery=pending",
+            "view=project&project=Portal",
+            "view=project&project=Portal&state=working",
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            data = json.loads(json.dumps(demo_html.snapshot(Path(folder))))
+            path = Path(folder) / "sample.db"
+            live = [
+                web.view(path, query, None, True, sample_time=demo_html.SAMPLE_TIME)[2] for query in queries
+            ]
+        script = """
+        global.window = global;
+        global.location = {hash:"#view=work"};
+        const [data, queries] = JSON.parse(require("fs").readFileSync(0,"utf8"));
+        global.document = {querySelector:()=>({textContent:JSON.stringify(data)})};
+        require("./tools/demo_offline.js");
+        Promise.all(queries.map(async q => (await dailiesSnapshot("/api/work?"+q,{headers:{}})).json()))
+          .then(results=>console.log(JSON.stringify(results)));
+        """
+        offline = json.loads(
+            subprocess.check_output(
+                ["node", "-e", script], input=json.dumps([data, queries]), text=True, cwd=demo_html.ROOT
+            )
+        )
+        ignored = {"counts"}  # Chips that a page does not use, checked below where it does.
+        for query, expected, found in zip(queries, json.loads(json.dumps(live)), offline, strict=True):
+            with self.subTest(query=query):
+                if "people" not in query:
+                    self.assertEqual(found.get("counts"), expected.get("counts"))
+                for name in expected.keys() - ignored:
+                    self.assertEqual(found.get(name), expected[name], name)
+
     def test_offline_demo_has_real_calendar_windows(self):
         from tools.demo_html import snapshot
 
@@ -990,6 +1042,7 @@ class WebTests(unittest.TestCase):
             self.assertIn("#view=team&tour=team", output.getvalue())
             launch.assert_called_once()
             self.assertEqual(cli.main(["web", "--no-open", "--port", "0"]), 0)
+            self.assertRegex(output.getvalue(), r"http://127\.0\.0\.1:\d+/now ")
             launch.assert_called_once()
         with self.assertRaises(Error):
             web.server(self.path, 65536, False)

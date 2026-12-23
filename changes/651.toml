@@ -1,0 +1,3 @@
+internal = true
+issues = [651]
+reason = "Only the tests changed: they reuse the command parser, so the hosted test job finishes sooner."

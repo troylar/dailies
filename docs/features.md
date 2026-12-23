@@ -8,7 +8,7 @@ These options need 0.6.0 or later. On 0.5.0, start with [the 0.5 features](#adde
 
 | Your question | Where to look |
 | --- | --- |
-| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
+| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Projects to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
 | Does the backup match the team stream permissions I recorded? | [Check grants before restoring](recovery.md#check-stream-grants-before-restoring) with an independently saved checkpoint. |
 | Which protected backup am I restoring? | [Check the saved backup ID](recovery.md#confirm-a-protected-backup) before creating a workspace. |
 | What can I start now? | [Watch five issues](#five-issues-one-launch). Check prerequisites, then look for an owner or outstanding decision. |
@@ -72,7 +72,7 @@ Copy the printed database path into the command below. Leave the terminal open w
 DAILIES_DB="/replace/with/printed/launch.db" DAILIES_USER=Riley dailies web
 ```
 
-Open **Briefing** with **All projects** selected. Choose **+ Watch** for each of the five issues, then expand **See task order**. Compare the counts above. **Clear watchlist** returns to the overall view. [Save a layout](web.md#saved-dashboards) if you want to return to the same selection.
+Open **More → Daily summary** with **All projects** selected. Under **Choose issues to watch**, choose **+ Watch** for each of the five issues, then expand **See task order**. Compare the counts above. **Clear watchlist** returns to the overall view. [Save a layout](web.md#saved-dashboards) if you want to return to the same selection.
 
 ### When there is enough history
 
@@ -88,7 +88,7 @@ The 0.5.0 PyPI package includes the features from the 0.4 Git tag. [Upgrade dire
 | --- | --- |
 | [Catch up](web.md#since-you-last-looked) | Order issues by activity, spot running work and review changes since your last visit. |
 | [Task details](web.md#task-details) | Trace branches and PRs to tasks. Inspect active time and start and finish dates. Opt into local edits. |
-| [Waiting on you](web.md#waiting-on-you) | Identify who needs a decision and follow wait time separately from effort. |
+| [Needs you](web.md#waiting-on-you) | Identify who needs a decision and follow wait time separately from effort. |
 | [Assistant hooks](assistants.md#native-hooks) | Observe tool calls and retries, check the source and hand off between assistants. |
 | [Release history](web.md#whats-new) | Search packaged changes, see the version date, check PyPI and choose when to upgrade. |
 
@@ -111,7 +111,7 @@ Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installat
 
 | Capability | What you can do |
 | --- | --- |
-| [Guided web dashboard](web.md) | Follow work and its timeline side by side. Browse projects, milestones and daily briefings. Use light or dark mode. |
+| [Guided web dashboard](web.md) | Follow work and its timeline side by side. Browse projects, milestones and daily summaries. Use light or dark mode. |
 | [Feature hierarchy](hierarchy.md) | Roll up issues and nested features. Use a local feature or link it to an external tracker issue. |
 | [Activity and forecasts](web.md#estimate-remaining-effort) | Compare agent attempts and timings. See an active-work estimate when ten comparable completed runs support it. |
 | [Preflight](preflight.md) | Import local evidence and check changed-line coverage, whole-repository coverage and team standards for the reported revision. |
@@ -126,7 +126,7 @@ Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installat
 | Test duration | `dailies time` runs the test command and records elapsed time and exit status. |
 | Preflight and coverage | Import evidence from your test tools. A changed revision or policy can require a fresh receipt. |
 | PR checks | Run a read-only refresh for the linked PR or import an observation from a file. Human review evidence is recorded separately. |
-| Team updates | Each contributor publishes selected projects. The sync service delivers the snapshots and the Team view reads them. |
+| Team updates | Each contributor publishes selected projects. The sync service delivers the snapshots and the team report reads them. |
 
 The launcher tests use local stand-ins. Verify skill discovery and permissions with the actual assistants your team uses. Estimates cover active work. Add review, integration and deployment evidence when discussing a ship date.
 
