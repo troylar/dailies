@@ -123,6 +123,14 @@ class IssueLists(PagesCase):
         self.assertEqual(len(pages.cut("a", "A", rows * 2, 0, full=False, closed=False)["rows"]), 10)
         self.assertEqual(len(pages.cut("a", "A", rows * 5, 1, full=False, closed=True)["rows"]), 50)
 
+    def test_each_press_shows_more_of_a_group_that_opened_by_itself(self):
+        self.many(105)
+        for query in ("", "&state=todo"):
+            for presses, rows in (("", 50), ("&open=todo:1", 100), ("&open=todo:2", 105)):
+                with self.subTest(query=query, presses=presses):
+                    [group] = self.ask("view=issues" + query + presses)["groups"]
+                    self.assertEqual(len(group["rows"]), rows)
+
     def test_filters(self):
         self.one_of_each()
         for query, keys in (

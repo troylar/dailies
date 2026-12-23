@@ -95,7 +95,9 @@ def grouped(entries: list, labels: dict, params: dict, *, closed=(), key="state"
     presses = opened(params)
     if chosen or len(groups) == 1:
         # Somebody who asked for one group, or has only one, should not have to open it.
-        presses.setdefault(chosen or next(iter(groups)), 1)
+        # The browser counts only its own presses, so this one comes on top of them.
+        name = chosen or next(iter(groups))
+        presses[name] = presses.get(name, 0) + 1
     return dict(
         counts={name: len(groups[name]) for name in labels if groups[name]},
         chosen=chosen or None,
