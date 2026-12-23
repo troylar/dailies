@@ -365,7 +365,9 @@ def exercise():
                         assert payload["counts"].get("working", 0) >= active * (
                             query != "view=project&project=Project-0"
                         )
-                        assert all(len(group["rows"]) <= 52 for group in payload["groups"])
+                        # The only group on a page opens by itself, so the press in the query adds 50 more.
+                        rows = 102 if "&open=" in query and len(payload["groups"]) == 1 else 52
+                        assert all(len(group["rows"]) <= rows for group in payload["groups"])
                         assert sum(payload["counts"].values()) == payload["issues"]
                     if query == "view=activity":
                         view = payload["activity"]
