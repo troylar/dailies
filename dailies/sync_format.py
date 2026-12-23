@@ -12,7 +12,6 @@ out of order can never be mistaken for each other. The format carries no paths a
 import gzip
 import hashlib
 import json
-import math
 import re
 import uuid
 import zlib
@@ -104,7 +103,7 @@ def encode_manifest(body: dict) -> bytes:
 
 
 def number(value) -> bool:
-    return type(value) in NUMBER and math.isfinite(value) and 0 <= value < 10**11
+    return type(value) in NUMBER and 0 <= value < 10**11  # False for infinity and NaN too.
 
 
 def count(value) -> bool:
