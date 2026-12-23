@@ -131,7 +131,7 @@ dailies info
 dailies web
 ```
 
-The browser opens automatically. Keep the terminal running. The page checks for changes to your work every two seconds while visible. Time-based status changes refresh within 30 seconds. Try adding a note to an existing issue in another terminal.
+The browser opens automatically. Keep the terminal running. The page checks for changes to your work every two seconds while visible. Time-based status changes refresh within 30 seconds. A refresh redraws only what changed, so the row under your pointer, an open list and your place on the page stay as they are. When you move between pages, the page before stays on screen until the next one is ready. If that takes longer than 0.4 seconds, you see **Loading your work**. Try adding a note to an existing issue in another terminal.
 
 ```sh
 dailies note APP-42 "Review ready"

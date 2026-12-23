@@ -4,14 +4,14 @@
   font-family: "Rethink Sans";
   src: url("/rethink-sans.woff2") format("woff2");
   font-weight: 400 800;
-  font-display: swap;
+  font-display: block;
 }
 /* Fraunces at weight 800, softest and wonky, cut to Latin letters. */
 @font-face {
   font-family: "Fraunces Headline";
   src: url("/fraunces-headline.woff2") format("woff2");
   font-weight: 800;
-  font-display: swap;
+  font-display: block;
 }
 :root {
   color-scheme: light dark;
@@ -47,6 +47,13 @@
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
+/* start.js hides a page until it is drawn. Meanwhile the page before stays on screen, for 400 ms at most. */
+@view-transition { navigation: auto; }
+:root { background: var(--bg); }
+.starting body { visibility: hidden; }
+::view-transition-new(root) { display: none; }
+::view-transition-old(root) { animation: held 0.5s; mix-blend-mode: normal; }
+@keyframes held { from { opacity: 1; } to { opacity: 1; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 

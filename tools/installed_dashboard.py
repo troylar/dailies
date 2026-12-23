@@ -450,6 +450,66 @@ def check_answers(page, url, cli):
     assert [task["answer"]["text"] for task in cli("show")["tasks"]] == ["The shared one", "Go ahead"]
 
 
+def check_steady_pages(browser, url, cli):
+    """Never show an empty page before a drawn one, and never rebuild what a refresh did not change."""
+    root = url.partition("#")[0]
+    watch = """
+        localStorage.setItem("dailies.appearance", "dark");
+        window.firstSeen = [];
+        document.addEventListener("DOMContentLoaded", () => {
+          const root = document.documentElement;
+          const note = () => {
+            const seen = getComputedStyle(document.body).visibility === "visible";
+            if (seen && !firstSeen.length) firstSeen.push(document.querySelector("#headline").textContent);
+          };
+          firstSeen.theme = root.dataset.theme;
+          note();
+          new MutationObserver(note).observe(root, {attributes: true, attributeFilter: ["class"]});
+        });
+    """
+    # Without the time limit of start.js, a slow test machine cannot reveal the page early.
+    unlimited = """
+        const later = window.setTimeout;
+        window.setTimeout = (step, wait, ...rest) => wait === 400 ? 0 : later(step, wait, ...rest);
+    """
+    page = browser.new_page(viewport={"width": 1366, "height": 850}, color_scheme="light")
+    page.add_init_script(watch + unlimited)
+    show_full_detail(page)
+    for path in ("now", "#view=portfolio", "now", "#view=work&issue=WIN-2"):
+        page.goto(root + path)
+        expect(page.locator("#headline")).to_be_visible(timeout=15000)
+        first = page.evaluate("[...firstSeen]")
+        assert len(first) == 1 and first[0] != "Loading your work", (path, first)
+        assert page.evaluate("firstSeen.theme") == "dark", path
+        page.goto("about:blank")
+
+    page.goto(url)
+    title = page.locator('[data-focus-task="1"]')
+    expect(title).to_be_visible()
+    page.evaluate("""() => {
+        window.keptNodes = [...document.querySelectorAll("#tasks *, #issue-priority")];
+        document.querySelector("#issue-priority")?.focus();
+    }""")
+    cli("note", "The refresh keeps every task in place")
+    expect(page.locator("#detail")).to_contain_text("The refresh keeps every task in place", timeout=15000)
+    assert page.evaluate("keptNodes.length > 5")
+    assert not page.evaluate("keptNodes.filter(node => !node.isConnected).length")
+    page.close()
+
+    # A slow server gets an honest loading page instead of a blank one.
+    page = browser.new_page(viewport={"width": 375, "height": 850})
+    page.add_init_script(watch)
+    held = []
+    page.route("**/api/work?*", lambda route: held.append(route))
+    page.goto(root + "now")
+    expect(page.locator("#headline")).to_have_text("Loading your work")
+    expect(page.locator("#headline")).to_be_visible()
+    for route in held:
+        route.abort()
+    page.close()
+    print("Pages stay hidden until they are drawn, and a refresh keeps what did not change")
+
+
 def exercise(root, browser):
     env = dict(
         {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
@@ -517,6 +577,7 @@ def exercise(root, browser):
             assert view.evaluate("document.documentElement.scrollWidth <= innerWidth")
             check_team_notices(view, url)
             view.close()
+        check_steady_pages(browser, url, cli)
 
     with dashboard(root, env) as url:
         cli("reopen", "1")

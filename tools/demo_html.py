@@ -158,6 +158,12 @@ def build(output):
         for font, encoded in fonts.items():
             style = style.replace("/" + font, "data:font/woff2;base64," + encoded)
         page = page.replace(f'<link rel="stylesheet" href="/{name}" />', f"<style>{style}</style>")
+    # One file has nothing to wait for, so it needs no start script and no preloaded fonts.
+    page = page.replace('    <script src="/start.js"></script>\n', "")
+    for font in fonts:
+        page = page.replace(
+            f'    <link rel="preload" href="/{font}" as="font" type="font/woff2" crossorigin />\n', ""
+        )
     for name in SCRIPTS:
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")
     page = (

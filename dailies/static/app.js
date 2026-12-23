@@ -2062,11 +2062,11 @@ function hierarchyView(tree) {
 function showPanel() {
   const issue = data.issue;
   $("#detail").dataset.selectedTab = tab;
-  $("#tasks").innerHTML = tasksView(issue);
-  $("#panel").innerHTML = tab === "Tasks" ? "" : tab === "Delivery" ? activity(issue)
+  redraw($("#tasks"), tasksView(issue), issue.key);
+  redraw($("#panel"), tab === "Tasks" ? "" : tab === "Delivery" ? activity(issue)
     : tab === "Repositories" ? repositoryView(issue.repositories)
     : tab === "Preflight" ? preflightView(issue.preflight)
-    : tab === "Hierarchy" ? hierarchyView(issue.hierarchy) : pulls(issue);
+    : tab === "Hierarchy" ? hierarchyView(issue.hierarchy) : pulls(issue), issue.key + "\n" + tab);
   $("#panel").hidden = tab === "Tasks";
   document
     .querySelectorAll("[data-tab]")
@@ -2888,7 +2888,7 @@ function teamWorkspace(board) {
     title: "Team report", crumb: backToMore(), ask: "What is the team stuck on?",
     line: `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck`,
   });
-  $("#detail").innerHTML = `<section class="team-board">
+  redraw($("#detail"), `<section class="team-board">
     <div class="overview-heading">
     ${board.sources.length ? `<label>Person <select id="team-person"><option value="">Everyone</option>${board.sources.map((source) =>
       `<option value="${esc(source.owner)}" ${teamPerson === source.owner ? "selected" : ""}>${esc(source.owner)} · ${teamCount(source.count, "item")}${source.stale ? " · Stale" : ""}</option>`).join("")}</select></label>` : ""}
@@ -2909,7 +2909,7 @@ function teamWorkspace(board) {
     ${board.items.map(teamItem).join("")}` : `<p>${empty}</p>`}
     ${board.more || board.page ? `<div class="pager"><button data-page="-1" ${board.page ? "" : "disabled"}>Previous</button>
        <span>Page ${board.page + 1}</span><button data-page="1" ${board.more ? "" : "disabled"}>Next</button></div>` : ""}
-  </section>`;
+  </section>`, "team");
   if ($("#team-person")) $("#team-person").onchange = (event) => {
     teamPerson = event.target.value;
     page = 0;
@@ -3068,12 +3068,13 @@ function render() {
   showProjects(data.projects || [], projectName);
   showControls(name);
   const lists = {projects: projectsPage, project: projectPage, people: peoplePage, more: morePage, issues: issuesPage};
+  const scope = [name, selected, projectName].join("\n");
   if (name !== "work") {
-    $("#detail").innerHTML = lists[name] ? lists[name]()
+    redraw($("#detail"), lists[name] ? lists[name]()
       : view === "portfolio" ? portfolioView(data.overview)
       : view === "activity" ? activityView(data.activity)
       : view === "forecast" ? forecastView(data.forecast, $("#forecast-evidence")?.open)
-      : briefingView(data.briefing);
+      : briefingView(data.briefing), scope);
     document.querySelectorAll(".milestone-track progress").forEach((bar) => {
       bar.style.flexGrow = bar.value;
     });
@@ -3093,7 +3094,7 @@ function render() {
   }
   issueHeader(issue, full());
   if (!full()) {
-    $("#detail").innerHTML = issueSimple(issue);
+    redraw($("#detail"), issueSimple(issue), scope + "\nsimple");
     celebrate(issue);
     return;
   }
@@ -3110,7 +3111,7 @@ function render() {
   ];
   const estimate = issue.eta ? [...new Set([issue.eta[0], issue.eta[2]].map((n) => duration(Math.round(n / 60) * 60)))].join(" to ") + " left" : "See what the estimate needs";
   const editable = !data.demo && !window.dailiesSnapshot;
-  $("#detail").innerHTML = `
+  redraw($("#detail"), `
     ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     ${sourceStatuses(issue.sources)}
     ${issue.workflow ? `<p class="meta">Workflow · <strong>${esc(issue.workflow.label)}</strong> · ${esc(issue.workflow.scheme)} · ${esc(issue.workflow.revision)}</p>` : ""}
@@ -3120,12 +3121,12 @@ function render() {
     ${pickup(issue)}
     ${liveTools(issue.live, true)}
     <div class="lower">
-      <div class="work"><section><h2>Tasks</h2><div id="tasks"></div></section>
+      <div class="work"><section><h2>Tasks</h2><div id="tasks" data-own></div></section>
         <section class="more-facts"><h2>More about this issue</h2>
           <div class="facts">${facts.map(([name, title, value, line]) => `
             <button data-tab="${name}" aria-controls="panel"><span>${title}</span><b>${esc(value)}</b><small>${esc(line)}</small></button>`).join("")}
             <button data-view="forecast"><span>Time so far</span><b>${duration(issue.times.elapsed)}</b><small>${esc(estimate)}</small></button></div>
-          <div id="panel" hidden></div></section>
+          <div id="panel" data-own hidden></div></section>
         ${issueMilestones(issue)}
         ${fileHistory(issue)}
         ${summary(issue)}</div>
@@ -3141,7 +3142,7 @@ function render() {
           </div>
           <div id="priority-message" role="status"></div></section>
         ${timeline(issue)}</div>
-    </div>`;
+    </div>`, scope + "\nfull");
   const end = $(".endpoint");
   if (end) {
     const max = issue.changes.reduce((n, p) => Math.max(n, p[1], p[2]), 1);
@@ -3284,7 +3285,7 @@ async function load(force = false) {
     startUpdateChecks();
     if (pageName() === "work") firstLook();
     $("#error").hidden = true;
-    $("#connection").textContent = window.dailiesSnapshot ? "Offline demo" : "Up to date";
+    setText($("#connection"), window.dailiesSnapshot ? "Offline demo" : "Up to date");
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -3302,6 +3303,7 @@ async function load(force = false) {
     $("#error").hidden = false;
   } finally {
     if (request === controller) request = null;
+    if (!request) window.showPage?.(); // The offline demo has no start script.
   }
 }
 document.addEventListener("change", async (event) => {

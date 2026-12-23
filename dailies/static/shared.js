@@ -1,4 +1,69 @@
 "use strict";
+// Update a page in place. Only what changed is replaced, so hover, focus and an open list stay as they are.
+{
+  const scopes = new WeakMap();
+  // What an element stands for. A row stands for the first thing in it that has a name.
+  const marks = (node) => [...node.attributes].filter(({name}) => name === "id" || name === "href" || name.startsWith("data-"))
+    .map(({name, value}) => `${name}=${value}`).sort().join("\n");
+  const key = (node) => {
+    if (node.nodeType !== Node.ELEMENT_NODE) return node.nodeName;
+    const own = marks(node);
+    const named = !own && node.matches("li, section, tr") && node.querySelector("[id], [data-key], [href]");
+    return node.localName + "\n" + (named ? marks(named) : own);
+  };
+  const chosen = (node) => node.type === "checkbox" || node.type === "radio" ? node.checked : node.value;
+  function update(old, next) {
+    if (old.nodeType !== Node.ELEMENT_NODE) {
+      if (old.data !== next.data) old.data = next.data;
+      return;
+    }
+    if (old.matches("select, input, textarea")) {
+      // A control that is in use keeps the choice in it. Any other one shows what is saved.
+      if (!old.isEqualNode(next) || (old !== document.activeElement && chosen(old) !== chosen(next))) old.replaceWith(next);
+      return;
+    }
+    for (const {name} of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+    for (const {name, value} of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+    // Another function draws what is inside this one.
+    if (!next.hasAttribute("data-own")) children(old, next);
+  }
+  function children(old, next) {
+    const coming = [...next.childNodes].map((node) => [node, key(node)]);
+    const left = new Map();
+    for (const [, name] of coming) left.set(name, (left.get(name) || 0) + 1);
+    let at = old.firstChild;
+    for (const [node, name] of coming) {
+      while (at && key(at) !== name && !left.get(key(at))) {
+        const gone = at;
+        at = at.nextSibling;
+        gone.remove();
+      }
+      left.set(name, left.get(name) - 1);
+      if (at && key(at) === name) {
+        const same = at;
+        at = at.nextSibling;
+        update(same, node);
+      } else old.insertBefore(node, at);
+    }
+    while (at) {
+      const gone = at;
+      at = at.nextSibling;
+      gone.remove();
+    }
+  }
+  // Another scope is another page or issue, so nothing of the last one carries over.
+  window.redraw = (box, html, scope = "") => {
+    const page = document.createElement("template");
+    page.innerHTML = html;
+    if (scopes.get(box) === scope) children(box, page.content);
+    else box.replaceChildren(page.content);
+    scopes.set(box, scope);
+  };
+  // Say nothing again, because a screen reader would read it out again.
+  window.setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+}
 // The parts that every page shares: links to the sister tools, the Ask bar and the Answer dialog.
 {
   // The same marks and order in all three tools.
