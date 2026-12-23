@@ -30,6 +30,12 @@ DAILIES_UID=$(id -u) DAILIES_GID=$(id -g) docker compose up
 
 This builds the image, because none is published yet.
 
+Run the commands on this page inside the container, from the same folder:
+
+```sh
+docker compose exec dailies dailies-server person list
+```
+
 ## Invite people
 
 Add someone to a project on the People page, then choose **Invite link** and send it to them yourself. On the server, use `dailies-server person invite EMAIL`.

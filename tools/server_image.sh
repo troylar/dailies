@@ -65,4 +65,5 @@ result=$(docker exec dailies-try dailies-server tls)
 echo "$result"
 test "$(grep -c ': accepted' <<<"$result")" = 2
 test "$(grep -c 'MLKEM.*: accepted.*TLS_AES_256_GCM_SHA384' <<<"$result")" = 2
+docker exec dailies-try dailies-server log show | grep -q "set up the server"
 echo "The image works."

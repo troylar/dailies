@@ -1,0 +1,8 @@
+title = "Manage a server in Docker"
+
+[[change]]
+label = "Server commands in Docker"
+issue = 673
+text = "Manage people, projects and keys and read the activity log inside the server's container. These commands stopped when the account had no name. The log now shows its number."
+command = "dailies-server log show"
+link = ["Use Docker", "server.md#use-docker"]

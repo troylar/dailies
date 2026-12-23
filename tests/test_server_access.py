@@ -412,6 +412,13 @@ class Commands(unittest.TestCase):
         with patch("dailies.server.access.Access.now", return_value=9 * 10**9):
             self.assertIn("expired", self.run_command("key", "list"))
 
+    def test_an_account_without_a_name_is_logged_by_its_number(self):
+        unnamed = dict.fromkeys(("LOGNAME", "USER", "LNAME", "USERNAME"), "")
+        with patch.dict(os.environ, unnamed), patch("pwd.getpwuid", side_effect=KeyError("no name")):
+            self.run_command("project", "add", "Portal")
+        entry = json.loads(self.run_command("log", "export").splitlines()[-2])  # The export is last.
+        self.assertEqual(entry["via"], f"command line (user {os.getuid()})")
+
     def test_mistakes(self):
         self.fails("--owner alone", "person", "add", "a@b.co", "--project", "Portal")
         self.fails("--owner alone", "person", "add", "a@b.co", "--role", "client")
