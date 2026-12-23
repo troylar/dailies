@@ -146,7 +146,7 @@ function goalRow(goal) {
   const review = goal.percent === null && goal.total;
   const facts = [
     goal.total ? `${goal.done} of ${plural(goal.total, "task")}` : "No tasks yet",
-    goal.blocked ? `${goal.blocked} blocked` : null,
+    goal.blocked ? `${goal.blocked} stuck` : null,
     goal.due ? "due " + day(goal.due) : "No date set",
     report.project ? null : goal.project,
   ].filter(Boolean).join(" · ");
@@ -213,7 +213,6 @@ function draw() {
   if (empty) {
     $("#share").hidden = true;
     $("#headline").textContent = "Nothing here yet";
-    $("#clock").textContent = "";
     put("now", '<p class="plain">Add your first piece of work and it shows up here.</p>');
     put("done", `<div class="start"><h2>Start with one piece of work</h2><p>Run this in a terminal, with your own words.</p>
       <code>dailies plan WEB-1 "Update the sign-up page" --project Website</code>
@@ -223,7 +222,6 @@ function draw() {
     return;
   }
   $("#headline").textContent = report.headline;
-  $("#clock").textContent = new Date(report.at * 1000).toLocaleString([], {weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit"});
   const choices = ["", ...report.projects];
   const picker = $("#project");
   if ([...picker.options].map((option) => option.value).join("\n") !== choices.join("\n")) {

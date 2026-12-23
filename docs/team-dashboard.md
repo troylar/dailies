@@ -1,6 +1,6 @@
 # See the whole team's progress
 
-[Install Dailies 0.4 or later](start.md#install-dailies), then run `dailies web --demo` and choose **Team**.
+[Install Dailies 0.4 or later](start.md#install-dailies), then run `dailies web --demo` and choose **More → Team report**.
 
 Riley and Sam each report five items. They share three, so **Everyone** shows seven. The team has eight tasks left. Expand **Verify session expiry** to see the two reports behind its four completed tasks. Select **Riley** to narrow the scope, then **Clear filters** to return to the team.
 

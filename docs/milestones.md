@@ -289,7 +289,7 @@ This is a static copy. It cannot be withdrawn by pausing publication later. Save
 
 ## Remaining task time
 
-Select a project in **Briefing** or **Projects**, or run `dailies milestones show PROJECT`.
+Select a project in **Projects** or the **Daily summary**, or run `dailies milestones show PROJECT`.
 In Briefing, tab to a milestone and press Enter. Projects opens with focus on the
 milestone heading. Press Tab to reach its first issue when one is available.
 

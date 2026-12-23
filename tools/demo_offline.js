@@ -80,6 +80,69 @@
     return {...original, items: items.filter(item => visible.has(item.id)), totals, count, unassigned};
   }
 
+  // The groups of one list page, cut like dailies/pages.py does.
+  function cutGroups(mode, rows, groupOf, labels, params, all) {
+    const {short, first, spare, more, closed} = demo.listLimits;
+    const chosen = params.get("state") || "";
+    const presses = new Map((params.get("open") || "").split(",").filter(Boolean).map(part => {
+      const [name, count] = part.split(":");
+      return [name, Number(count)];
+    }));
+    const names = Object.keys(labels).filter(name => rows.some(row => groupOf(row) === name));
+    const full = all || rows.filter(row => groupOf(row) !== "done").length <= short;
+    const single = chosen || (names.length === 1 ? names[0] : "");
+    if (single && !presses.has(single)) presses.set(single, 1);
+    const members = name => rows.filter(row => groupOf(row) === name);
+    return {
+      counts: Object.fromEntries(names.map(name => [name, members(name).length])), chosen: chosen || null, full,
+      groups: names.filter(name => !chosen || name === chosen).map(name => {
+        const found = members(name);
+        let limit = presses.get(name) * more || (full && name !== "done" ? short : closed[mode].includes(name) ? 0 : first);
+        if (found.length - limit <= spare) limit = found.length;
+        return {id: name, label: labels[name], count: found.length, rows: found.slice(0, limit)};
+      }),
+    };
+  }
+
+  const issueLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet",
+    next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
+  const projectLabels = {look: "Needs a look", moving: "Moving", calm: "Quiet", done: "Done"};
+  const kindLabels = {person: "People", assistant: "Assistants"};
+
+  function listPage(mode, params, included) {
+    const q = (params.get("q") || "").trim().toLowerCase();
+    const base = mode === "project" ? demo.projectPages[params.get("project")] : demo.lists[mode];
+    if (mode === "more") return base;
+    let rows = base.groups.flatMap(group => group.rows);
+    if (mode === "projects") {
+      rows = rows.filter(row => searchIndex([row.name, ...matchingRows(row.name, "").map(item => demo.issues[item.key].users)]).includes(q));
+      return {...base, ...cutGroups(mode, rows, row => row.group, projectLabels, params)};
+    }
+    if (mode === "people") {
+      rows = rows.filter(row => searchIndex([row.name, ...row.items.map(item => `${item.key} ${item.title}`)]).includes(q));
+      const kinds = Object.fromEntries(Object.keys(kindLabels).map(kind => [kind, rows.filter(row => row.kind === kind).length]).filter(([, count]) => count));
+      const kind = params.get("kind") || "";
+      const shown = rows.filter(row => !kind || row.kind === kind);
+      // The sample is short, so it always reads as people, then their assistants.
+      const {groups} = cutGroups(mode, shown, row => row.kind, kindLabels, new URLSearchParams(), true);
+      return {...base, groups, kinds, kind: kind || null, asking: rows.filter(row => row.state === "needs_you").length,
+        working: rows.filter(row => row.states.includes("working")).length};
+    }
+    const delivery = params.get("delivery");
+    const project = params.get("project") || "";
+    const keys = new Set(matchingRows(project, q)
+      .filter(row => included(row) && (!delivery || demo.delivery[row.key] === delivery)).map(row => row.key));
+    rows = rows.filter(row => keys.has(row.key));
+    if (params.get("sort") === "oldest") {
+      const order = demo.rows.map(row => row.key);
+      rows.sort((a, b) => order.indexOf(b.key) - order.indexOf(a.key));
+    }
+    if (params.get("sort") === "project") rows.sort((a, b) => a.project.localeCompare(b.project));
+    const scope = mode === "issues" && project ? demo.projectPages[project] : base;
+    const totals = Object.fromEntries(["done", "total", "open", "issues", "states", "waiting"].map(name => [name, scope[name]]));
+    return {...base, ...totals, ...cutGroups("issues", rows, row => row.state, issueLabels, params)};
+  }
+
   function view(params) {
     const mode = params.get("view") || "work";
     const project = params.get("project") || "";
@@ -88,13 +151,15 @@
     if (mode === "team") {
       return {demo: true, configured: true, team: teamBoard(project, params.get("person") || "", q)};
     }
+    const lists = ["issues", "projects", "project", "people", "more"].includes(mode);
     const mine = mode === "work" && params.get("mine") === "1";
-    const states=mode==="work"?(params.get("status")||"").split(",").filter(Boolean):[];
+    const states=mode==="work"||lists?(params.get("status")||"").split(",").filter(Boolean):[];
     function included(row) {
       const state=row.status.replaceAll(" ","-");
       return states.some(s=>s==="open"?state!=="delivered":s==="done"?state==="delivered":
         s==="in-progress"?["active","workflow-pending","delivery-pending"].includes(state):state===s);
     }
+    if (lists) return listPage(mode, params, row => !states.length || included(row));
     const delivery = mode === "work" && params.get("delivery");
     const matches = matchingRows(project, q).filter(row =>
       (!mine || row.mine) && (!states.length || included(row)) &&

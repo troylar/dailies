@@ -10,9 +10,9 @@ In Projects, select milestones and [check issue delivery](milestones.md#check-is
 
 ## Read task status
 
-In the issue list, **Working** stays visible on the selected issue even with reduced motion. In the demo, select **GH-52** and open **Repositories** to compare the source and target labels in either theme.
+Every list and every issue shows the same status, in words beside a shape. In the demo, open **GH-52**, choose **Full** and open **Repositories** to compare the source and target labels in either theme.
 
-Open an issue and select **Tasks**. The number beside the selected tab shows its count in both themes. Each row shows its status in words beside the task name. Under **Delivery**, read the result next to each step or check. Screen readers can skip the decorative icons in these rows. A completed task can still have a pending delivery check.
+Open an issue to read its **Tasks**. Each row shows its status in words beside the task name. Choose **Full** at the top, then **Delivery steps** under **More about this issue**, to read the result next to each step or check. Screen readers can skip the decorative icons in these rows. A completed task can still have a pending delivery check.
 
 ## Background dashboard
 
@@ -24,7 +24,7 @@ dailies web status
 dailies web stop
 ```
 
-**Start** opens a browser with a read-only issue view on a free loopback port. Repeat the command to reopen it. Use `--no-open` to print just the launch information, or `--json` on any of the three commands for scripts. For a fixed port, use `dailies web start --port 8765`. If that port is already in use, choose a different port or omit `--port`. For other startup errors, use `dailies web --no-open` in the foreground to see details.
+**Start** opens a browser with a read-only view on a free loopback port. Repeat the command to reopen it. Use `--no-open` to print just the launch information, or `--json` on any of the three commands for scripts. For a fixed port, use `dailies web start --port 8765`. If that port is already in use, choose a different port or omit `--port`. For other startup errors, use `dailies web --no-open` in the foreground to see details.
 
 **Status** reports the managed instance for your local user and current database path. Keep the same `DAILIES_DB` when managing it from another shell. A demo also occupies this slot. Separate workspace paths can run independently. Only start with `--edit` if you want supported local edits to remain available until shutdown. As in the foreground, personal read positions and priority choices can be recorded in read-only mode. A loopback address does not authenticate other local users. Use a trusted single-user machine.
 
@@ -36,7 +36,7 @@ dailies web stop
 
 In PowerShell, run `dailies web` and leave that terminal open. The dashboard opens in your browser. For a terminal without a default browser, use `dailies web --no-open` and open the printed address. Keep both terminals on the same machine, user account and database.
 
-1. Open an issue and choose **Pinned** from the priority menu. That preference survives a restart and leaves issue history unchanged.
+1. Open an issue, choose **Full**, then choose **Pinned** under **Do something**. That preference survives a restart and leaves issue history unchanged.
 2. Record task progress as usual in a second terminal. The open issue refreshes automatically. If the tab was in the background, return to it to see the latest counts.
 3. Select **Start** on a task. In the default view, the dialog offers **Copy command**. To start timers directly in the browser, stop the foreground server with Ctrl+C, run `dailies web --edit` and use the new address. Select **Start** and confirm **Start timer**. Check the active task with `dailies show KEY`, substituting your issue key.
 
@@ -44,13 +44,13 @@ Use Ctrl+C to stop the foreground server when finished. This is a local workflow
 
 ## Explore the demo
 
-Start on **Team** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to restore the full project browser. **Take tour** brings the guide back.
+Start on the **Team report** with two sample contributors. The demo keeps time fixed at launch so the same attempts remain visible. Run `dailies web` without `--demo` for live tracking. Use **Next** and **Back**, or open the chapter selector to jump straight to a feature. **Terminal examples** explains what a developer or agent would run. Copy a command into your terminal when you want to use it. Replace sample issue keys, repository names and paths with your own. The tour uses fictional data and leaves all commands as text. Select **End tour** to close the guide. **Take tour** brings it back.
 
 [![Guided demo with contributor filters and a shared issue](images/web-tour.png)](images/web-tour.png)
 
 | Stops | Try this |
 | --- | --- |
-| 1–4 · Plan | Compare Riley and Sam, scan the portfolio, inspect an [approved milestone](milestones.md) and open a [nested feature](hierarchy.md). |
+| 1–4 · Plan | Compare Riley and Sam, scan the projects, inspect an [approved milestone](milestones.md) and open a [nested feature](hierarchy.md). |
 | 5–8 · Build | Read the new scope on GH-52, inspect two [agent attempts](agents.md), compare active and paused time, and try a forecast scenario. |
 | 9–12 · Verify | Switch between failing, passing and missing [Preflight](preflight.md) reports. Compare a recorded PR with [repository evidence](repository-status.md). See why a 90% review is still pending. |
 | 13–15 · Deliver | Find a release waiting for QA, preview a standup and explore [reports](reports.md), [events and hooks](hooks.md). |
@@ -67,18 +67,18 @@ To make a copy for another machine, build the standalone demo from the repositor
 python -m tools.demo_html Dailies-Demo.html
 ```
 
-Open **Briefing** in the standalone demo and select **Portal**. The three-day window
+Open **More → Daily summary** in the standalone demo and select **Portal**. The three-day window
 includes an extra verification task for the profile recovery rollout. The seven-day
 window also includes the browser verification that finished earlier in the week.
 The billing guide received a check-in and stays out of the recap.
 
-Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, all six views and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
+Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds the demo stories, every page and the full tour. The sample clock stays fixed. No Python, local server, database or network connection is needed on the receiving machine.
 
 ### Explore freely
 
-Select **End tour** for the full sidebar. Select **Help and appearance** to try dark mode or follow your operating system.
+Select **End tour** for the full page. Open **More → Appearance** to try dark mode or follow your operating system.
 
-Open **Projects** to see task progress across your projects and issues that need attention. Select **Portal** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. From an issue, select the project name to see all its milestones. Under **Milestones · tasks in this issue**, each link counts only the current tasks from that issue. Select **Profile ready** on **API-24** to open the milestone with that issue expanded. A task outside an approved plan appears under **Unassigned**. If the project has no approved plan, use the project link to see unassigned work.
+Open **Projects** to see every project with its status and task progress. Select **Portal**, choose **Full** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. From an issue, select the project name above its title to go back to the project. Under **Milestones · tasks in this issue**, each link counts only the current tasks from that issue. Select **Profile ready** on **API-24** to open the milestone with that issue expanded. A task outside an approved plan appears under **Unassigned**. If the project has no approved plan, use the project link to see unassigned work.
 
 Choose **All milestones** to return to the release list and **All projects** to move up another level. **Next issues** and **Previous issues** move through large milestones in groups of 12. Opening an issue from a milestone shows its full scope.
 
@@ -86,9 +86,9 @@ Expand **API-24** to see its milestone tasks and their parent groups in place. O
 
 [![Portal milestones with Profile ready expanded](images/web-milestones.png)](images/web-milestones.png)
 
-Open **Briefing** for all projects or use the project selector to narrow it. The opening
+Open **More → Daily summary** for all projects or use the project selector to narrow it. The opening
 count uses local midnight for existing issues and the initial plan for issues created
-during the selected window. The briefing reports completed, added, reopened and removed
+during the selected window. The summary reports completed, added, reopened and removed
 open tasks. When you return after time away, choose **Last 3 calendar days** or
 **Last 7 calendar days**. Both include today, show work by its last substantive update and
 keep current blockers in **Needs a look**. Routine check-ins stay in the issue's
@@ -97,28 +97,30 @@ timeline. The overall progress and milestone cards continue to show current tota
 Use **Preview text** or **Copy standup** for a shareable update. If clipboard access is
 blocked, Dailies selects the text for you to copy. Use the same window in the CLI with
 `dailies briefing --days 7 --project Portal`. Current task completion and delivered issues appear separately from changes during the selected days.
-For a project with work, Briefing also shows remaining task time or the reason an estimate is unavailable.
+For a project with work, the summary also shows remaining task time or the reason an estimate is unavailable.
 An approved plan lists each milestone and any unassigned tasks. Omit `--project` for overall counts across projects.
 Add `--json` for `overall` and, when a project has work, `goals` and `forecast`.
 
-[![Daily briefing with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
+[![Daily summary with changes and issues needing attention](images/web-briefing.png)](images/web-briefing.png)
 
 ## View a team
 
-Open **Team** in the demo to see two contributors working on the same feature. Select a person in the sidebar to focus on their published work. Expand **Verify session expiry** to inspect two reports that count once in the feature total. [Connect your team through a synced folder](team-dashboard.md)
+**People** lists everyone with recent work and what they are on, people first and assistants after them. Select a name to see their issues.
+
+Open **More → Team report** in the demo to see two contributors working on the same feature. Select a person to focus on their published work. Expand **Verify session expiry** to inspect two reports that count once in the feature total. [Connect your team through a synced folder](team-dashboard.md)
 
 ## Follow an issue
 
-[![Dailies web view showing a project list, the progress of GH-52, remaining tasks and timestamped work](images/web.png)](images/web.png)
+[![Dailies web view showing GH-52 in full detail, with its tasks, its facts, its progress and timestamped work](images/web.png)](images/web.png)
 
-On the **Issues** view, select **Publish a client update**. Six of ten tasks are complete. The dashed line shows how one extra task changed the total. The green line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
+Open **Projects**, then **Dailies**, then **Publish a client update**. The bar under the title says what is happening now, or what the issue is stuck on or waiting for. Six of ten tasks are complete. **Simple** shows the tasks and the latest activity. Choose **Full** for everything else Dailies knows about the issue. Under **Task progress**, the dashed line shows how one extra task changed the total. The solid line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
 
-- Press **/** to find work by issue key, title, linked reference, project or contributor. Use **All projects** to narrow the list. The list shows up to 60 issues per page.
-- Expand a task group to see its children. **Delivery** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
-- Read the latest events alongside the tasks. **Show earlier activity** expands the timeline up to 1,000 events. For the entire history, use `dailies timeline FEATURE`.
-- On a narrow screen, open the menu for the issue list or tap **Timeline** next to the task tabs.
+- Press **/** or choose **Find** on any page to look for work by issue key, title, linked reference, project or contributor.
+- Expand a task group to see its children. **Delivery steps** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
+- Read the latest events under **What happened**. **Show earlier activity** expands the timeline up to 1,000 events. For the entire history, use `dailies timeline FEATURE`.
+- On a narrow screen, **What happened** follows the tasks. The menu stays at the top of the page.
 
-[![Dailies on a phone in dark mode shows the selected issue, task progress and the timeline control](images/web-mobile.png){ .phone-capture }](images/web-mobile.png)
+[![Dailies on a phone in dark mode shows an issue, its status and its tasks](images/web-mobile.png){ .phone-capture }](images/web-mobile.png)
 
 ## Open your projects
 
@@ -139,15 +141,17 @@ Replace `APP-42` with your own issue key. If the list is empty, check that both 
 
 ### Review a large backlog
 
-**Needs a look** in Projects and Briefing shows up to 12 issues with one reason each. Higher priority alerts appear first. Within a priority, older alerts come first, with ties broken by issue key. Paused work can fill remaining places.
+**Projects**, one project, **Issues** and **People** group their rows by status, with **Needs you** first. A list with up to 20 rows is shown with room for detail. A longer one gives each row a single line. A group shows its first 10 rows, and **Show all** opens the rest. In a longer list, **Waiting** and **Next up** start closed, so what needs you stays near the top. The buttons at the top carry the count for each status, and choosing one shows only that group. Your place, your open groups and your scroll position stay put when new work arrives.
+
+**Needs a look** in the daily summary and in a project’s **Full** detail shows up to 12 issues with one reason each. Higher priority alerts appear first. Within a priority, older alerts come first, with ties broken by issue key. Paused work can fill remaining places.
 
 A quiet planning or ready issue becomes idle after 24 hours without a substantive change. A routine check-in leaves that clock alone. To see all alerts, including multiple reasons for one issue, run `dailies attention --project Portal --json` with your own project name.
 
 ## Filter issues by status
 
-In **Issues**, choose **Working** to see active work and pending workflow or delivery steps. **Done** shows delivered issues only. If the checklist is complete and the release has yet to happen, look under **More → Tasks done** or **Delivery pending**.
+Open **More → Issues** to see every open issue. The buttons under the search box show one status each, with its count. These are the same statuses as on **Now**.
 
-Choose **More** to combine statuses, such as Blocked and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. **All** clears status and delivery together. Switching views clears the selection. The Issues link retains applied status choices on reload.
+Choose **Filter** for the recorded statuses behind them. **Delivered** shows finished releases. If the checklist is complete and the release has yet to happen, look under **Tasks done** or **Delivery pending**. Combine statuses, such as Stuck and Paused, or choose **All except delivered** to keep the open backlog visible. Apply the selection to the whole list, including later pages. Project, text search and sorting still apply. Select the filter’s own button to clear status and delivery together. Switching pages clears the selection. The address of the Issues page keeps applied choices on reload.
 
 ```sh
 dailies list --status in-progress
@@ -160,7 +164,7 @@ A status filter changes only what you see. It cannot finish a task or approve a 
 ### Filter issues by delivery
 
 A release can show all tasks done while shipment remains unknown. In
-**Issues → More**, choose **Tasks done** and set **Delivery** to **No stages**.
+**Issues → Filter**, choose **Tasks done** and set **Delivery** to **No stages**.
 Select **Apply filters**. Leave the status boxes empty to check every issue.
 Cancel or press Escape to discard edits. Reopening immediately shows the last applied selection.
 The result includes only issues matching both filters.
@@ -184,27 +188,27 @@ status is narrower. It describes work waiting on delivery after other
 work has finished. Selecting **Done** and **No stages** together returns
 no matches. Clear the filters to start over.
 
-Use the issue's Delivery tab to check its history. For issues without
+Use **Delivery steps** on the issue to check its history. For issues without
 stages, review [the team's delivery plan](teams.md) first. Filtering
 does not adopt defaults or confirm any stage.
 
 ## Find recent work
 
-Choose **All projects** below search to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.
+On **Issues**, choose **All projects** beside the search box to narrow the list. Use the arrow keys and Enter to choose, or Escape to dismiss the menu. Select **All projects** again to clear the filter. Browsers with customizable selects use a checkmark and match the dashboard theme. Other browsers use their native menu.
 
-[![Project filter open in the dark work browser](images/web-picker.png)](images/web-picker.png)
+[![Project filter open on the Issues page in dark mode](images/web-picker.png)](images/web-picker.png)
 
-The sidebar separates workspace actions from personal updates. **Search local work** opens a workspace search. **Filter issues** narrows the list in place. Inbox shows notifications. **Needs you** counts issues needing your response. Select **Normal order**, **Pinned** or **Deprioritized** on an issue to change its position in supported sorts.
+**Find** searches the whole workspace from any page. The search box on a list narrows that list in place. **More → Inbox** shows notifications. **Needs you** counts issues needing your response. Select **Normal order**, **Pinned** or **Later** on an issue to change its position in supported orders.
 
-The issue list starts with **Recent changes** across all projects. Each issue shows its project and the age of its latest change. A routine check-in or heartbeat leaves that age and position alone. Hover over the age for the local timestamp. Opening an issue never changes its position. A **Running** spinner means a task, workflow step or observed tool is still active. An open assistant session on its own stays still. One issue can show both **Running** and **Needs you** when independent tasks overlap.
+Within each status, issues start with **Recent changes** across all projects. Each issue shows its project. A routine check-in or heartbeat leaves its position alone. Opening an issue never changes its position. An issue has one status at a time. If a task runs while another waits for you, the issue shows **Needs you**.
 
-Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and **Needs you** filters still apply. Sorting keeps the issue you are reading open. The list starts at the first page of the new order.
+Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and status filters still apply.
 
 ## Decision log
 
-Open **Search local work** or press **Ctrl+K** (**⌘K** on Mac). Search issue keys, titles, projects, contributors, references, PR titles and decision text. Exact issue keys and decision IDs sort first. Set a project to limit results. From Team this opens a local search across your projects. Search does not inspect other people's shared files.
+Choose **Find** or press **Ctrl+K** (**⌘K** on Mac). Search issue keys, titles, projects, contributors, references, PR titles and decision text. Exact issue keys and decision IDs sort first. Set a project to limit results. From the team report this opens a local search across your projects. Search does not inspect other people's shared files.
 
-On an issue, choose **Decision log**. Open a result to get a local link in the address bar. **Earlier decision** and **Replacement decision** follow the chain. A superseded entry stays readable until explicitly withdrawn.
+On an issue in **Full** detail, choose **Decision log**. Open a result to get a local link in the address bar. **Earlier decision** and **Replacement decision** follow the chain. A superseded entry stays readable until explicitly withdrawn.
 
 ![An earlier decision with a link to the replacement](images/decision-log.png)
 
@@ -234,7 +238,7 @@ dailies attention --mine
 
 ![The oldest direct request beside the last recorded test result](images/resume-summary.png)
 
-In **Work**, choose **Needs you** to see the oldest direct request per issue. The viewer is `DAILIES_USER` or your OS username. Opening an issue never acknowledges a request. The summary prioritizes direct requests, a project pause, then unresolved attention items. It suggests the first unfinished task in recorded order when no active work or higher-priority action takes precedence.
+On **Now**, **Projects** or **Issues**, **Needs you** comes first and shows the oldest direct request per issue. The viewer is `DAILIES_USER` or your OS username. Opening an issue never acknowledges a request. The summary prioritizes direct requests, a project pause, then unresolved attention items. It suggests the first unfinished task in recorded order when no active work or higher-priority action takes precedence.
 
 **Last change** skips routine check-ins and pulses. **Last recorded result** means the latest reported test outcome, workflow exit or review decision. A workflow exit says only how that step ended. Verify the recorded PR revision against the current checkout and review outstanding checks before resuming. Task completion alone never confirms delivery.
 
@@ -270,9 +274,7 @@ Drafts are read-only. They never send a message, accept ownership, start a timer
 
 ## Browse with the keyboard
 
-Press `/` to focus the issue filter. On a narrow screen, this opens **Browse all work**. Tab and Shift+Tab cycle through the visible controls. Select an issue with Enter to read its heading. If you open another dialog, Escape closes that dialog first. Escape clears a typed filter before it closes the work browser and returns focus to the previous control.
-
-On wider screens the issue list stays beside the selected issue. You can tab directly between the two.
+Press `/` on any page to open **Find**. Tab and Shift+Tab move through the visible controls. Press Enter on a project, a person or an issue to open it. The new page starts at its heading. Escape closes a dialog and returns focus to the control that opened it. In a search box, Escape clears what you typed.
 
 ## Check parallel work
 
@@ -284,7 +286,7 @@ Run `dailies show KEY` to inspect each lane. In JSON, read `working`, `steps` an
 
 ## Roadmap order
 
-In **Work**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key. Switching back restores your personal groups.
+In **Issues**, choose **Roadmap order** to see the planned sequence. Choose **Priority** for urgency, **Start date** for planned starts or **Due date** for deadlines. Issues stay grouped by status, and the order applies within each group. These four orders ignore personal pins and recent activity. Missing values come last and ties use the issue key.
 
 ```sh
 dailies roadmap APP-7 --rank 100 --priority P1 --start 2027-02-01 --due 2027-02-12
@@ -298,11 +300,13 @@ Use existing issues. Leave gaps between ranks so 150 can follow 100 and precede 
 
 Custom fields are text in this preview. Use up to 16 names starting with a lowercase letter and containing lowercase letters, digits, underscores or hyphens (32 characters max). Values allow 1–128 printable characters. Changes remain in event history even after clearing. Custom values can appear in local views, JSON and event exports. Keep sensitive data out. [Team roadmap sharing](team-dashboard.md#share-roadmap-order) excludes custom fields.
 
-## Sidebar priority
+<a id="sidebar-priority"></a>
 
-Open an issue or feature and choose a priority next to its details. For recent, oldest and project orders, **Pinned** keeps it above normal work. **Normal order** follows the sidebar's selected sort. **Deprioritized** keeps it below normal work, even after an update. Search, project filters and **Needs you** still apply. A real update can show **New** in any group.
+## Pin an issue or leave it for later
 
-Your priority is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
+Open an issue or feature, choose **Full** and pick its place under **Do something**. For recent, oldest and project orders, **Pinned** keeps it above the other issues with the same status. **Normal order** follows the order you chose. **Later** keeps it below them, even after an update. The status still comes first, so a pinned issue never pushes down one that needs you. A real update can show **New** in any group. The command line and stored data keep the names `sidebar-priority` and `deprioritized`.
+
+Your choice is private to your local Dailies profile and database. It persists across ports and restarts, including in the read-only dashboard. It leaves the issue history and teammates' views alone. Demo priorities last for the current page.
 
 You can also [set it without the browser](#change-settings-without-the-browser), for example to have an assistant pin what you need to look at:
 
@@ -350,7 +354,7 @@ Every page ends with the same dark bar. Type a question and choose **Copy**, the
 
 Dailies, Sightline and Flightdeck are separate tools that share one look. If you use more than one, a small switcher in the top corner takes you between them. Each square has the color and mark of its tool, and the outlined one is where you are. Until you link a tool there is no switcher, so someone who uses only Dailies never sees it.
 
-Open **Help** and find **Your other tools**. Add a web address, or the full path of the HTML file. The terminal does the same:
+Open **More → Your other tools**. Add a web address, or the full path of the HTML file. The terminal does the same:
 
 ```sh
 dailies settings sightline-link ~/Documents/sightline.html
@@ -379,15 +383,15 @@ Open an issue and keep it in the foreground for a moment. That first visit sets 
 
 [![A summary of updates from Claude and Codex on the same issue](images/web-catchup.png)](images/web-catchup.png)
 
-Use **View timeline** to read the individual entries. Repeated updates in one category share a highlight. Counts include each recorded change, even when a task later reopens. Timer heartbeats are excluded. **Mark seen** clears the updates you have on screen. New work arriving after that snapshot stays unread. An open request still appears in **Needs you** until someone resolves it.
+Use **See what happened** to read the individual entries. Repeated updates in one category share a highlight. Counts include each recorded change, even when a task later reopens. Timer heartbeats are excluded. **Mark seen** clears the updates you have on screen. New work arriving after that snapshot stays unread. An open request still appears in **Needs you** until someone resolves it.
 
-Reading positions are local to the computer, OS account, Dailies viewer and database. Each position is a small file under `~/.local/state/dailies/seen/` containing an event number, timestamp and fingerprint. This works with the default read-only dashboard across tabs, port changes and restarts. It leaves the work database, sidebar order, hooks and team reports unchanged. Changing database paths starts a new history of visits. If a restore removes the saved event, review the issue and use **Start here** to reset the position.
+Reading positions are local to the computer, OS account, Dailies viewer and database. Each position is a small file under `~/.local/state/dailies/seen/` containing an event number, timestamp and fingerprint. This works with the default read-only dashboard across tabs, port changes and restarts. It leaves the work database, list order, hooks and team reports unchanged. Changing database paths starts a new history of visits. If a restore removes the saved event, review the issue and use **Start here** to reset the position.
 
 **Try it in the demo.** Open **GH-52**, expand **Since you last looked** and choose **Mark seen**. Reload to restore the example. The demo keeps this choice in memory.
 
 ## Task details
 
-Use **Link** beside the issue title or on a task. For a related ticket, select **Issue** and enter `org/repo#123` or a full tracker URL. Choose **Pull request** for a PR. Attachment shorthand still opens a pull request unless you choose **Issue**. Use a full HTTP(S) URL for a branch, commit, build, document or other site.
+In **Full** detail, use **Add a link** under **Do something**, or **Link** on a task. For a related ticket, select **Issue** and enter `org/repo#123` or a full tracker URL. Choose **Pull request** for a PR. Attachment shorthand still opens a pull request unless you choose **Issue**. Use a full HTTP(S) URL for a branch, commit, build, document or other site.
 
 A related issue link adds context. It does not identify this issue for team rollups or create a dependency. To identify the current issue, use a plain reference without a task, label or type. To record a blocker, use [dependencies](hierarchy.md). Older clients can attach a full issue URL with `--kind link`. Leave out private tokens. A link stays in the issue history and may appear in exports. Recording a PR with `dailies pr` and `--task` also makes it clickable on the task. A link alone supplies no review or delivery evidence.
 
@@ -407,7 +411,7 @@ A task shows its first recorded start, current pause or finish, and accumulated 
 
 ## Needs you
 
-Choose **Wait**, name the person who can unblock the task and describe the decision. Clear the name for an unassigned blocker. **Needs you** counts issues across all local projects with an open request for the viewer (`DAILIES_USER` or the OS username, ignoring case). It filters the issue list. **Needs a look** also covers blockers with no named recipient. An open PR alone never assigns you a decision.
+Choose **Wait**, name the person who can unblock the task and describe the decision. Clear the name for an unassigned blocker. **Needs you** counts issues across all local projects with an open request for the viewer (`DAILIES_USER` or the OS username, ignoring case). They come first on every page. **Needs a look** also covers blockers with no named recipient. An open PR alone never assigns you a decision.
 
 ```sh
 dailies wait APP-42 1 "Approve the invitation copy" --on me
@@ -416,17 +420,17 @@ dailies activity APP-42
 dailies pause APP-42 1
 ```
 
-Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. **Wait history** shows when each wait began and ended, who it was assigned to, and the reason. The current wait and total waiting time appear separately from active work time. **Agents → Task waits** counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
+Here `me` means the reporting human. To request a teammate’s input on this store, use their name instead. This local queue sends no notification. **End wait** returns a task to the queue. Starting, completing or reassigning the task also closes that interval. **Wait history** shows when each wait began and ended, who it was assigned to, and the reason. The current wait and total waiting time appear separately from active work time. **Task waits** in the assistant timeline counts overlapping waits once in the displayed window. A weekend counts as elapsed waiting time. Active effort, tool timings and waiting time may overlap across tasks and should never be added together.
 
 ## Update sources
 
-Open **Pick up here** to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. In the default view, **Copy handoff** includes the full text, including notes. The opt-in resume view replaces it with **Preview handoff**, which excludes notes. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
+Open **Pick up here** in an issue’s **Full** detail to see the latest note, task change, workflow result and PR update, plus open sessions and pending handoffs. A quiet session has no recent heartbeat. Verify its state before continuing. Updates show the reported outcome, timestamp and source next to each task or pull request. Pull request updates also show the recorded commit, linked tasks and evidence when available. Use **Read full update** for longer notes. In the default view, **Copy handoff** includes the full text, including notes. The opt-in resume view replaces it with **Preview handoff**, which excludes notes. It neither transfers a claim nor sends data to another tool. [Switch assistants](assistants.md#switch-assistants) for explicit ownership transfer.
 
-Timeline entries show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
+Entries under **What happened** show the reporting user, agent and source. Older records can show **Source unknown**. Use `dailies --origin "Release pipeline" note APP-42 "Build queued"` or set `DAILIES_ORIGIN` for a custom integration. The event field is `origin`. It describes the reporting path, separate from review authority and session ancestry. Labels are self-reported. Verify the linked revision and evidence independently.
 
 ## Follow agent activity
 
-Open **Agents** to see reported workflow attempts from the past hour. Choose a wider window, select a project, or search by issue, link, or contributor. Select a lane to see its attempts, their results, and who reported them. **Open issue** opens the associated task tree and timeline.
+Open **More → Assistant timeline** to see reported workflow attempts from the past hour. Choose a wider window, select a project, or search by issue, link, or contributor. Select a lane to see its attempts, their results, and who reported them. **Open issue** opens the associated task tree and timeline.
 
 [![Overlapping workflow lanes and a failed unit-test retry](images/web-activity.png)](images/web-activity.png)
 
@@ -436,7 +440,7 @@ Use `dailies begin`, `dailies pulse`, and `dailies end`, or wrap a command with 
 
 ## Estimate remaining effort
 
-Open **Forecast** and select an issue from the work list. In the demo, select **Launch checks**, open **REL-17**, then choose **Suppose the hold clears**. The scenario reads the same local records and makes no changes to the issue.
+Open an issue, choose **Full** and select **Time so far**. In the demo, open **Launch checks**, then **REL-17**, then choose **Suppose the hold clears**. The scenario reads the same local records and makes no changes to the issue.
 
 [![A forecast based on ten completed sample runs, conditional on the test environment recovering](images/web-forecast.png)](images/web-forecast.png)
 
@@ -446,25 +450,25 @@ The estimate uses ten qualifying samples. P50 is the fifth shortest remaining du
 
 ## Trace an issue to its parent feature
 
-Filter the demo to **Platform** and open **PORTAL-200**, then choose **Hierarchy**. Open **Authentication and recovery** to follow its child issues, including **SEC-18** from the Security project. The total includes tasks on the selected feature and every descendant. [Organize linked issues](hierarchy.md)
+In the demo, open **Platform**, then **PORTAL-200**. Choose **Full**, then **Related issues**. Open **Authentication and recovery** to follow its child issues, including **SEC-18** from the Security project. The total includes tasks on the selected feature and every descendant. [Organize linked issues](hierarchy.md)
 
 ## Check a branch before pushing
 
-In the demo, select **Platform**, open **API-142**, then select **Preflight**. The team requires 95% coverage on changed executable lines and a passing unit suite. Open **Inspect reported uncovered lines** to see where coverage is missing. Switch to **WEB-87** to see a passing report or **DATA-33** to see what the dashboard looks like before anyone submits evidence.
+In the demo, open **Platform**, then **API-142**. Choose **Full**, then **Release checks**. Dailies calls these checks Preflight. The team requires 95% coverage on changed executable lines and a passing unit suite. Open **Inspect reported uncovered lines** to see where coverage is missing. Switch to **WEB-87** to see a passing report or **DATA-33** to see what the dashboard looks like before anyone submits evidence.
 
 [Set team standards and import results](preflight.md)
 
 ## Inspect repository evidence
 
-Open **Repositories** on a selected issue to compare reported source and target revisions, review evidence, and checks. In the demo, **GH-52** has two reported changes. One source is offline, so its last available observation is labeled with its timestamp. [Import an observation](repository-status.md)
+Open **Repositories** in an issue’s **Full** detail to compare reported source and target revisions, review evidence, and checks. In the demo, **GH-52** has two reported changes. One source is offline, so its last available observation is labeled with its timestamp. [Import an observation](repository-status.md)
 
 ## Change appearance
 
-Open **Help and appearance** in the header and choose **System**, **Light** or **Dark**. System follows your device setting. Your choice applies to every browser you use with this workspace. In the demo and in protected workspaces, only the current browser remembers it.
+Open **More → Appearance** and choose **System**, **Light** or **Dark**. System follows your device setting. Your choice applies to every browser you use with this workspace. In the demo and in protected workspaces, only the current browser remembers it.
 
 ## Change settings without the browser
 
-The appearance, the order of the issue list and an issue's [sidebar priority](#sidebar-priority) can also be set from a terminal, a script or an assistant. An open page follows within a few seconds and keeps your place.
+The appearance, the order of the issue list and an issue's [place in your lists](#sidebar-priority) can also be set from a terminal, a script or an assistant. An open page follows within a few seconds and keeps your place.
 
 ```sh
 dailies settings
@@ -538,15 +542,15 @@ A backup or restore keeps the workspace, project, issue and task identities, inc
 
 ## Web performance
 
-The issue list loads up to 60 rows at a time. The browser keeps the existing list when a refresh produces the same rows. Unchanged requests return an empty 304 response. The milestone view reuses the latest project’s task projection and replays only changed issues during the same local day.
+Each status group sends its first 10 rows. **Show all** asks for the rest of that group, 50 at a time. Unchanged requests return an empty 304 response. The milestone view reuses the latest project’s task projection and replays only changed issues during the same local day.
 
 Run `python -B check_scale.py` from the checkout. The fixture exercises 1,000 issues, 100,000 tasks and more than 280,000 events. It verifies live changes, page and payload limits for the fixture, and reports cold response times and the 95th percentile of update times, including workflow lanes. These measurements cover the local API.
 
-The portfolio and briefing views read the current SQLite snapshot on each changed request. When the full list is already available, the default sidebar reuses the briefing order or sorts just the selected portfolio scope. Portfolio totals use the original scan order. When two issues changed at the same instant, the later substantive event wins the tie. Paused work in the focus list and the CLI briefing follows that same rule. Routine check-ins keep their timeline timestamps without moving an issue ahead. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
+The project detail and daily summary views read the current SQLite snapshot on each changed request. Portfolio totals use the original scan order. When two issues changed at the same instant, the later substantive event wins the tie. Paused work in the focus list and the CLI briefing follows that same rule. Routine check-ins keep their timeline timestamps without moving an issue ahead. Search, alternative ordering and project-specific briefings still use the database for paging. Timers, waits and reading positions refresh independently of the stored issue text.
 
 The server keeps a single index of unchanged summaries from the latest scan. It admits up to 12,288 summaries, each at most 4,096 characters, with a combined limit of 8 MiB of UTF-8 source text. Decoded Python objects and concurrent requests use additional memory. Larger rows and overflow are decoded on demand. An identical revision with different text is always decoded again.
 
-Projects tallies tasks and statuses together for each project. Projects and Briefing read titles directly from issues that need attention. Refreshes still check current summary content and recalculate time-sensitive states, even when only the clock changes.
+Projects tallies tasks and statuses together for each project. Projects and the daily summary read titles directly from issues that need attention. Refreshes still check current summary content and recalculate time-sensitive states, even when only the clock changes.
 
 The scale exercise also checks 10,000 synthetic summaries in a separate database with one real issue receiving updates. It compares the first and last warm responses with fresh reads, verifies unchanged requests and reports latency across 20 warm updates.
 
@@ -558,7 +562,7 @@ Aim for warm p95 below 100 ms per view. Record the median of the three p95 value
 
 Use the [local note withdrawal command](recovery.md#withdraw-a-note) to replace the body of a specific issue or task note. Refresh the timeline and **Pick up here** to confirm the marker. Review earlier handoffs separately.
 
-In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This read-only window refreshes every five seconds while open. It shows the first recorded attempt to send the original note to each named hook. A failed refresh clears the last result. Press **Escape** to return to the issue.
+Under **What happened**, find **Note withdrawn** and choose **Check delivery**. This read-only window refreshes every five seconds while open. It shows the first recorded attempt to send the original note to each named hook. A failed refresh clears the last result. Press **Escape** to return to the issue.
 
 ![Withdrawal delivery showing a pending hook, a filtered subscription and an accepted withdrawal](images/web-withdrawal.png)
 
@@ -566,13 +570,13 @@ In **Timeline**, find **Note withdrawn** and choose **Check delivery**. This rea
 
 ### Publication paused
 
-A notice above your local work shows how many publication pauses remain. Run `dailies sharing status` against the same database to inspect each ID. The dashboard remains available for local review. The Team view reads existing snapshots independently. [Review publication before resuming](recovery.md#pause-publication).
+A notice above your local work shows how many publication pauses remain. Run `dailies sharing status` against the same database to inspect each ID. The dashboard remains available for local review. The team report reads existing snapshots independently. [Review publication before resuming](recovery.md#pause-publication).
 
 ## Watch a group of issues
 
-Open **Briefing**. The top bar shows completed tasks divided by current leaf tasks. Delivery is counted separately. Choose a project to see its approved milestones, today's finishes, blocked task counts and unassigned work. Select a milestone to open its issues and tasks in Portfolio. Review indicates an approved task has left scope.
+Open **More → Daily summary**. The top bar shows completed tasks divided by current leaf tasks. Delivery is counted separately. Choose a project to see its approved milestones, today's finishes, blocked task counts and unassigned work. Select a milestone to open its issues and tasks in the project. Review indicates an approved task has left scope.
 
-Use **+ Watch** below an issue in the sidebar. On a phone, open the menu first. Combine up to 25 issues, even across projects. Search and project filters change the list and the daily briefing. They leave the watchlist intact. In an ordinary workspace, bookmark the page to keep a view. Give each bookmark a name. The URL contains the issue keys and belongs on this machine. Keep it private. Protected workspaces keep the selection in the current page only.
+Open **Choose issues to watch** and use **+ Watch** beside an issue. Combine up to 25 issues, even across projects. The project filter changes the list and the daily summary. They leave the watchlist intact. In an ordinary workspace, bookmark the page to keep a view. Give each bookmark a name. The URL contains the issue keys and belongs on this machine. Keep it private. Protected workspaces keep the selection in the current page only.
 
 ```sh
 dailies rollup API-24 WEB-14 QA-12
@@ -858,7 +862,7 @@ in the database. Anyone with local edit access can correct a message.
 
 ## Personal inbox
 
-Open **Inbox** in the issue sidebar. **Needs you** lists current waits
+Open **More → Inbox**. **Needs you** lists current waits
 addressed to your local user, even for deferred issues. **Following** shows
 one entry per discussion you started, replied to or explicitly followed.
 Open the subject to focus the exact task or latest reply from someone else.
@@ -871,7 +875,7 @@ Opening an item leaves its read status alone.
   A new reply gets its own unread status and replaces the earlier digest.
 - **Mute** in a discussion hides it from Following. **Reset** returns to
   automatic participation. Muting a discussion cannot hide a direct wait.
-- The sidebar checks periodically while visible. Choose **Refresh** inside
+- The page checks periodically while visible. Choose **Refresh** inside
   the inbox to update its contents. The server must be running with
   `dailies web --edit` to save changes.
 
@@ -911,7 +915,7 @@ database and its backups. Anyone with direct database access can read them.
 
 ## Saved dashboards
 
-Open **Dashboards** from the issue sidebar or the daily briefing. With
+Open **More → Dashboards**. With
 `dailies web --edit`, choose **New dashboard**. Give the layout a short
 ID such as `handoff` and a title. The editor starts with your current
 watchlist or selected project. Choose **Projects** or **Issues** and
@@ -934,7 +938,7 @@ A renamed or missing project can leave an unmatched selection.
 
 ### Remaining work on a saved dashboard
 
-Open **Dashboards**, choose a layout and select **Remaining work**. The snapshot shows task counts, delivery and the same [dependency timing as Briefing](#watch-a-group-of-issues). Expand **See task order** for prerequisites or **Time by issue** for individual estimates and gaps. Your Briefing watchlist stays unchanged.
+Open **More → Dashboards**, choose a layout and select **Remaining work**. The snapshot shows task counts, delivery and the same [dependency timing as the daily summary](#watch-a-group-of-issues). Expand **See task order** for prerequisites or **Time by issue** for individual estimates and gaps. Your watchlist stays unchanged.
 
 Use **Update estimate** to recalculate after work changes. Check the timestamp. The snapshot stays fixed while the dashboard sections below it refresh. The main **Refresh** button reloads the layout and closes the snapshot.
 

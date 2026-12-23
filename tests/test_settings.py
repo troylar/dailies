@@ -117,7 +117,7 @@ class Settings(UpdateCase):
         for value in settings.SETTINGS[ORDER].values:
             self.assertEqual(web.view(self.path, "sort=" + value, None, False)[0], 200)
         # A choice kept only by one browser would skip the shared layer.
-        self.assertEqual(script.count("localStorage.setItem"), 1)
+        self.assertEqual(script.count("localStorage.setItem"), 2)  # The theme and Simple or Full.
 
     def test_repeat_changes_nothing(self):
         self.cli(ORDER, "due")
