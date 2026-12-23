@@ -91,7 +91,12 @@ class CompareTests(unittest.TestCase):
             self.compare()
         self.plan = self.view.run("export")
         self.store.write("W", "drop", "planner", id=2, detail="Not needed")
+        with self.assertRaisesRegex(Error, "W #2 is not a current leaf"):
+            self.compare()
+        # The rest of the plan does not have to be exported again.
         self.plan["milestones"][0]["tasks"]["W"] = [1]
+        self.assertIn("1 retired", self.compare())
+        self.plan["base"] = "stale"
         with self.assertRaisesRegex(Error, "stale base"):
             self.compare()
         self.plan = self.view.run("export")
