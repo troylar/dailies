@@ -263,6 +263,13 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
         known = found.setdefault(row["issue"], {})
         if row["scope"] not in known or known[row["scope"]]["at"] < at:
             known[row["scope"]] = entry
+    # A session often links its branch after its first calls. Count it only where it went next.
+    linked = {}
+    for key, calls in found.items():
+        for scope, call in calls.items() if key else ():
+            linked[scope] = max(call["at"], linked.get(scope, 0))
+    if loose := found.get(None):
+        found[None] = {scope: call for scope, call in loose.items() if call["at"] > linked.get(scope, 0)}
     return {key: list(calls.values()) for key, calls in found.items()}
 
 
