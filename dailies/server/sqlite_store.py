@@ -9,12 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .roles import Role
-from .store import Entry, Key, Membership, Person, Project, StoreError
+from .store import Entry, Key, Membership, Passkey, Person, Project, Session, StoreError
 
-SCHEMA_VERSION = 1
 APPLICATION_ID = 0x444C5356  # "DLSV". Tells this file apart from a local Dailies database.
 WAIT = 10
-SCHEMA = """
+# Each step upgrades the version before it. Never change a step that was released.
+STEPS = (
+    """
 CREATE TABLE people(
     id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, owner INTEGER NOT NULL,
     created INTEGER NOT NULL, removed INTEGER);
@@ -42,7 +43,26 @@ CREATE TABLE activity(
     subject TEXT NOT NULL, detail TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX activity_by_outcome ON activity(outcome, number);
 CREATE TABLE settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
-"""
+""",
+    """
+CREATE TABLE invites(
+    digest TEXT PRIMARY KEY, person TEXT NOT NULL UNIQUE REFERENCES people(id), expires INTEGER NOT NULL);
+CREATE TABLE accounts(
+    provider TEXT NOT NULL, subject TEXT NOT NULL, person TEXT NOT NULL UNIQUE REFERENCES people(id),
+    PRIMARY KEY(provider, subject));
+CREATE TABLE sessions(
+    digest TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), created INTEGER NOT NULL,
+    seen INTEGER NOT NULL, expires INTEGER NOT NULL, confirmed INTEGER, enroll INTEGER NOT NULL);
+CREATE INDEX sessions_by_person ON sessions(person);
+CREATE TABLE passkeys(
+    id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), public_key BLOB NOT NULL,
+    count INTEGER NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX passkeys_by_person ON passkeys(person);
+CREATE TABLE flows(
+    digest TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL);
+""",
+)
+SCHEMA_VERSION = len(STEPS)
 PERSON = "people.id,people.email,people.name,people.owner,people.created,people.removed"
 PROJECT = "projects.id,projects.name,projects.created"
 KEY = "id,name,person,read_only,created,expires,removed,last_used"
@@ -104,18 +124,32 @@ class SqliteStore:
             self.db.execute("PRAGMA synchronous=FULL")
             if create:
                 self.db.execute("PRAGMA journal_mode=WAL")
-                self.db.executescript(
-                    f"BEGIN IMMEDIATE;{SCHEMA}PRAGMA application_id={APPLICATION_ID};"
-                    f"PRAGMA user_version={SCHEMA_VERSION};COMMIT;"
-                )
+                self.db.execute(f"PRAGMA application_id={APPLICATION_ID}")
             application = self.db.execute("PRAGMA application_id").fetchone()[0]
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if application == APPLICATION_ID and version < SCHEMA_VERSION:
+                version = self._upgrade()
         except sqlite3.Error as exc:
             raise StoreError("Cannot read the server data. Restore a backup or check the path.") from exc
         if application != APPLICATION_ID:
             raise StoreError("This file is not Dailies server data.")
         if version != SCHEMA_VERSION:
-            raise StoreError("A different version of Dailies made this server data. Use that version.")
+            raise StoreError("A newer version of Dailies made this server data. Update Dailies.")
+
+    def _upgrade(self) -> int:
+        """Run the missing steps together. Check again under the lock in case another process was first."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            for step in STEPS[version:]:
+                for statement in filter(str.strip, step.split(";")):
+                    self.db.execute(statement)
+            self.db.execute(f"PRAGMA user_version={max(version, SCHEMA_VERSION)}")
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        return max(version, SCHEMA_VERSION)
 
     def close(self) -> None:
         self.db.close()
@@ -206,11 +240,11 @@ class SqliteStore:
             (person, project, role.value),
         )
 
-    def drop_roles(self, person: str, project: str | None = None) -> None:
+    def drop_roles(self, person: str, project: str | None = None, *, keys: bool = True) -> None:
         limit, values = ("", (person,)) if project is None else (" AND project=?", (person, project))
-        self.db.execute(
-            f"DELETE FROM key_projects WHERE key_id IN (SELECT id FROM keys WHERE person=?){limit}", values
-        )
+        if keys:
+            mine = "key_id IN (SELECT id FROM keys WHERE person=?)"
+            self.db.execute(f"DELETE FROM key_projects WHERE {mine}{limit}", values)
         self.db.execute(f"DELETE FROM roles WHERE person=?{limit}", values)
 
     def memberships(self, manager: str | None = None) -> list[Membership]:
@@ -282,6 +316,94 @@ class SqliteStore:
     def remove_keys(self, person: str, at: int) -> None:
         self.db.execute("UPDATE keys SET removed=? WHERE person=? AND removed IS NULL", (at, person))
 
+    def add_invite(self, digest: str, person: str, expires: int) -> None:
+        self.db.execute("DELETE FROM invites WHERE person=?", (person,))
+        self.db.execute("INSERT INTO invites VALUES (?,?,?)", (digest, person, expires))
+
+    def take_invite(self, digest: str) -> tuple[str, int] | None:
+        return self._one("DELETE FROM invites WHERE digest=? RETURNING person,expires", digest)
+
+    def link_account(self, provider: str, subject: str, person: str) -> None:
+        self.db.execute("DELETE FROM accounts WHERE person=?", (person,))
+        self.db.execute("INSERT INTO accounts VALUES (?,?,?)", (provider, subject, person))
+
+    def account_person(self, provider: str, subject: str) -> str | None:
+        row = self._one("SELECT person FROM accounts WHERE provider=? AND subject=?", provider, subject)
+        return row[0] if row else None
+
+    def linked(self, person: str) -> bool:
+        return bool(self._one("SELECT 1 FROM accounts WHERE person=?", person))
+
+    def add_session(self, session: Session) -> None:
+        self.db.execute(
+            "INSERT INTO sessions(digest,person,created,seen,expires,confirmed,enroll) VALUES (?,?,?,?,?,?,?)",
+            (
+                session.digest,
+                session.person,
+                session.created,
+                session.seen,
+                session.expires,
+                session.confirmed,
+                int(session.enroll),
+            ),
+        )
+
+    def session(self, digest: str) -> Session | None:
+        row = self._one(
+            "SELECT digest,person,created,seen,expires,confirmed,enroll FROM sessions WHERE digest=?",
+            digest,
+        )
+        return Session(*row[:6], enroll=bool(row[6])) if row else None
+
+    def save_session(self, session: Session) -> None:
+        self.db.execute(
+            "UPDATE sessions SET seen=?,expires=?,confirmed=?,enroll=? WHERE digest=?",
+            (session.seen, session.expires, session.confirmed, int(session.enroll), session.digest),
+        )
+
+    def drop_session(self, digest: str) -> None:
+        self.db.execute("DELETE FROM sessions WHERE digest=?", (digest,))
+
+    def drop_sessions(self, person: str) -> None:
+        self.db.execute("DELETE FROM sessions WHERE person=?", (person,))
+
+    def add_passkey(self, passkey: Passkey) -> None:
+        self.db.execute(
+            "INSERT INTO passkeys(id,person,public_key,count,name,created) VALUES (?,?,?,?,?,?)",
+            (
+                passkey.id,
+                passkey.person,
+                passkey.public_key,
+                passkey.count,
+                passkey.name,
+                passkey.created,
+            ),
+        )
+
+    def passkeys(self, person: str) -> list[Passkey]:
+        rows = self.db.execute(
+            "SELECT id,person,public_key,count,name,created FROM passkeys WHERE person=? ORDER BY created,id",
+            (person,),
+        )
+        return [Passkey(*row) for row in rows]
+
+    def use_passkey(self, id: str, count: int) -> None:
+        self.db.execute("UPDATE passkeys SET count=? WHERE id=?", (count, id))
+
+    def forget_sign_in(self, person: str) -> None:
+        for table in ("accounts", "invites", "sessions", "passkeys"):
+            self.db.execute(f"DELETE FROM {table} WHERE person=?", (person,))
+
+    def add_flow(self, digest: str, kind: str, data: str, expires: int) -> None:
+        self.db.execute("INSERT INTO flows VALUES (?,?,?,?)", (digest, kind, data, expires))
+
+    def take_flow(self, digest: str, kind: str) -> tuple[str, int] | None:
+        return self._one("DELETE FROM flows WHERE digest=? AND kind=? RETURNING data,expires", digest, kind)
+
+    def drop_expired(self, at: int) -> None:
+        for table in ("sessions", "invites", "flows"):
+            self.db.execute(f"DELETE FROM {table} WHERE expires<=?", (at,))
+
     def add_entry(self, entry: Entry) -> None:
         self.db.execute(
             f"INSERT INTO activity({ENTRY}) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -309,9 +431,12 @@ class SqliteStore:
         )
         return [Entry(*row) for row in rows]
 
-    def recent(self, limit: int, outcome: str | None = None) -> list[Entry]:
-        where, values = ("", (limit,)) if outcome is None else (" WHERE outcome=?", (outcome, limit))
-        rows = self.db.execute(f"SELECT {ENTRY} FROM activity{where} ORDER BY number DESC LIMIT ?", values)
+    def recent(self, limit: int, outcome: str | None = None, before: int | None = None) -> list[Entry]:
+        where = " AND outcome=?" if outcome else ""
+        rows = self.db.execute(
+            f"SELECT {ENTRY} FROM activity WHERE number<?{where} ORDER BY number DESC LIMIT ?",
+            (before or 1 << 62, *([outcome] if outcome else []), limit),
+        )
         return [Entry(*row) for row in rows]
 
     def first_entry_since(self, at: int) -> int | None:

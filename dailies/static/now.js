@@ -7,6 +7,7 @@ const REFRESH = 5000;
 const AWAY = 30 * 60; // Seconds without this page open before the next look counts as a new visit.
 const FIRST_CARDS = 8;
 const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
+const sharedServer = document.documentElement.hasAttribute("data-server");
 const shapes = {
   needs_you: '<path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--ink)" stroke-width="2.2"/>',
   stuck: '<path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>',
@@ -68,7 +69,7 @@ function clock(at) {
 }
 // A due date is a calendar day. Read it as local, or it moves by a day west of Greenwich.
 const day = (value) => new Date(value + "T00:00").toLocaleDateString([], {month: "short", day: "numeric"});
-const issueUrl = (key) => "/#" + new URLSearchParams({view: "work", issue: key});
+const issueUrl = (key) => "/#" + new URLSearchParams({view: "work", issue: key, ...(sharedServer ? {project: report.project} : {})});
 const projectUrl = (name, milestone) => "/#" + new URLSearchParams({view: "portfolio", project: name, ...(milestone ? {milestone} : {})});
 const link = (url, text, id) => `<a href="${esc(url)}"${id ? ` id="${esc(id)}"` : ""}>${esc(text)}</a>`;
 const people = (who) => who.map((one) =>
@@ -90,7 +91,7 @@ function card(row) {
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
     <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
-    <p>${esc(line)}</p>${row.state === "needs_you" ? answerButton(id, {
+    <p>${esc(line)}</p>${row.state === "needs_you" && !sharedServer ? answerButton(id, {
       key: row.key, task: row.task, name: row.task_name, at: row.at, question: row.question,
       ...row.who[0], viewer: report.viewer, can: Boolean(report.canAnswer),
     }) : ""}</li>`;
@@ -208,12 +209,29 @@ function celebrate() {
   }
   finished = {view, times, at: report.at};
 }
+function drawPicker() {
+  const choices = sharedServer ? report.projects : ["", ...report.projects];
+  const picker = $("#project");
+  if ([...picker.options].map((option) => option.value).join("\n") !== choices.join("\n")) {
+    picker.replaceChildren(...choices.map((name) => new Option(name || "All projects", name)));
+  }
+  picker.value = report.project || "";
+}
 function draw() {
   const empty = report.empty !== false; // Without a database there is no report at all.
-  $("#controls").hidden = $("#ask").hidden = empty;
+  $("#controls").hidden = empty;
+  $("#ask").hidden = empty || sharedServer;
   if (empty) {
     $("#share").hidden = true;
     $("#headline").textContent = "Nothing here yet";
+    if (sharedServer) {
+      $("#controls").hidden = !report.projects.length;
+      drawPicker();
+      const none = report.projects.length ? "Work shows up here when somebody adds it." : "You are not on a project yet. Ask a manager to add you.";
+      put("now", `<p class="plain">${none}</p>`);
+      for (const id of ["done", "next", "gaps"]) put(id, "");
+      return;
+    }
     put("now", '<p class="plain">Add your first piece of work and it shows up here.</p>');
     put("done", `<div class="start"><h2>Start with one piece of work</h2><p>Run this in a terminal, with your own words.</p>
       <code>dailies plan WEB-1 "Update the sign-up page" --project Website</code>
@@ -223,12 +241,7 @@ function draw() {
     return;
   }
   setText($("#headline"), report.headline);
-  const choices = ["", ...report.projects];
-  const picker = $("#project");
-  if ([...picker.options].map((option) => option.value).join("\n") !== choices.join("\n")) {
-    picker.replaceChildren(...choices.map((name) => new Option(name || "All projects", name)));
-  }
-  picker.value = report.project || "";
+  drawPicker();
   $("#since").value = since;
   $(`[name="detail"][value="${detail}"]`).checked = true;
   put("now", nowSection(report.now));
@@ -263,6 +276,18 @@ async function load() {
     if (response.status !== 304) {
       const next = await response.json();
       if (mine !== request) return;
+      if (sharedServer && (next.signed_out || next.passkey)) {
+        // Never leave work on screen after the sign-in ended.
+        document.body.replaceChildren();
+        location.replace("/sign-in");
+        return;
+      }
+      if (sharedServer && response.status === 403) {
+        document.querySelector("main").replaceChildren();
+        put("now", "");
+        location.replace("/#view=portfolio");
+        return;
+      }
       if (response.status === 400 && project) {
         // A saved link can name a project that was renamed or removed.
         choose("project", "");
@@ -294,7 +319,7 @@ async function load() {
     // A server that answered is running, so never send the reader to start it.
     const cause = answered
       ? problem || "Dailies is running, but this page could not be drawn. Your work is safe."
-      : "Can’t reach Dailies." + (report ? "" : " Check that dailies web is running.");
+      : "Can’t reach Dailies." + (report ? "" : " " + (sharedServer ? "Check your connection." : "Check that dailies web is running."));
     setText($("#connection"), `${cause}${report ? ` This is from ${clock(report.at)}.` : ""} Trying again.`);
   }
   showPage();

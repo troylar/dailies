@@ -59,6 +59,29 @@ class Key:
 
 
 @dataclass(frozen=True)
+class Session:
+    """One signed-in browser. The cookie's secret is never stored."""
+
+    digest: str
+    person: str
+    created: int
+    seen: int
+    expires: int
+    confirmed: int | None = None  # When this session last used a passkey.
+    enroll: bool = False  # Came from an invite, so it may add a first passkey.
+
+
+@dataclass(frozen=True)
+class Passkey:
+    id: str
+    person: str
+    public_key: bytes
+    count: int
+    name: str
+    created: int
+
+
+@dataclass(frozen=True)
 class Entry:
     """One line of the activity log. People, keys and projects are recorded by their permanent ID."""
 
@@ -108,8 +131,8 @@ class AccessStore(Protocol):
     # Roles
     def role(self, person: str, project: str) -> Role | None: ...
     def set_role(self, person: str, project: str, role: Role) -> None: ...
-    def drop_roles(self, person: str, project: str | None = None) -> None:
-        """Take the person, and every key they made, off one project or all of them."""
+    def drop_roles(self, person: str, project: str | None = None, *, keys: bool = True) -> None:
+        """Take the person off one project or all of them, and the keys they made unless told otherwise."""
 
     def memberships(self, manager: str | None = None) -> list[Membership]:
         """List everyone, or only the people on projects that this person manages."""
@@ -125,14 +148,44 @@ class AccessStore(Protocol):
     def remove_key(self, id: str, at: int) -> None: ...
     def remove_keys(self, person: str, at: int) -> None: ...
 
+    # Sign-in. Every secret is stored as a digest only.
+    def add_invite(self, digest: str, person: str, expires: int) -> None:
+        """Store the person's only invite, replacing an earlier one."""
+
+    def take_invite(self, digest: str) -> tuple[str, int] | None:
+        """Remove an invite and return its person and expiry."""
+
+    def link_account(self, provider: str, subject: str, person: str) -> None:
+        """Tie one provider account to a person, replacing any account they had."""
+
+    def account_person(self, provider: str, subject: str) -> str | None: ...
+    def linked(self, person: str) -> bool: ...
+    def add_session(self, session: Session) -> None: ...
+    def session(self, digest: str) -> Session | None: ...
+    def save_session(self, session: Session) -> None: ...
+    def drop_session(self, digest: str) -> None: ...
+    def drop_sessions(self, person: str) -> None: ...
+    def add_passkey(self, passkey: Passkey) -> None: ...
+    def passkeys(self, person: str) -> list[Passkey]: ...
+    def use_passkey(self, id: str, count: int) -> None: ...
+    def forget_sign_in(self, person: str) -> None:
+        """Drop the person's account link, invite, sessions and passkeys."""
+
+    def add_flow(self, digest: str, kind: str, data: str, expires: int) -> None: ...
+    def take_flow(self, digest: str, kind: str) -> tuple[str, int] | None:
+        """Remove a started sign-in step and return its data and expiry."""
+
+    def drop_expired(self, at: int) -> None:
+        """Delete sessions, invites and started steps that expired."""
+
     # Activity log. Entries are added, or dropped from the old end. They are never changed.
     def add_entry(self, entry: Entry) -> None: ...
     def last_entry(self) -> Entry | None: ...
     def entries(self, after: int, limit: int) -> list[Entry]:
         """Return entries in order, starting after a number."""
 
-    def recent(self, limit: int, outcome: str | None = None) -> list[Entry]:
-        """Return the newest entries, newest first."""
+    def recent(self, limit: int, outcome: str | None = None, before: int | None = None) -> list[Entry]:
+        """Return the newest entries before a number, newest first."""
 
     def first_entry_since(self, at: int) -> int | None: ...
     def drop_entries_before(self, number: int) -> int: ...

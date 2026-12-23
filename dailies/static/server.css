@@ -1,0 +1,27 @@
+/* The shared server's own pages. They build on shared.css and now.css. */
+main.single { display: flex; flex-direction: column; align-items: stretch; gap: 20px; width: 100%; max-width: 980px; }
+main.single h2:not(:first-child) { margin-top: 16px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.button.main { border-color: var(--tool); background: var(--tool); color: var(--on-tool); }
+.button.small { min-height: 36px; padding: 0 14px; font-size: 15px; }
+.button:disabled { opacity: 0.6; cursor: default; }
+main form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+main form label { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; font-weight: 700; }
+main form label.check { display: flex; flex: 1 1 100%; align-items: center; gap: 10px; min-height: 44px; }
+main form label.check input { width: 22px; height: 22px; accent-color: var(--tool); }
+main :is(input:not([type="checkbox"]), textarea, select) { width: 100%; min-height: 44px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: var(--radius-control); background: var(--bg); color: var(--ink); font: 500 16px/1.4 var(--font); }
+main textarea { min-height: 88px; border-radius: var(--radius); resize: vertical; }
+main .list { border-top: 2px solid var(--ink); }
+main .row { align-items: center; }
+main .row .actions { justify-content: flex-end; }
+.secret { display: block; padding: 14px 16px; border-radius: var(--radius); background: var(--ink); color: var(--ink-inverse); user-select: all; }
+.problem { font-weight: 700; }
+.problem::before { content: "Problem: "; }
+#message:empty, .said:empty { display: none; }
+@media (max-width: 600px) {
+  main .row { grid-template-columns: minmax(0, 1fr); }
+  main .row .actions { justify-content: flex-start; }
+}
+/* Focus moves to the title after each page change, so screen readers announce it. It is not a control. */
+h1[tabindex="-1"]:focus { outline: none; }
+main ::placeholder { color: var(--muted); opacity: 1; }

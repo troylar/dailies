@@ -45,7 +45,8 @@ nav:
   - Work together:
       - Work with agents: agents.md
       - Share work through a folder: sync.md
-      - Prepare a shared server: server.md
+      - Run a shared server: server.md
+      - Server settings: server-settings.md
       - Team dashboard: team-dashboard.md
       - Team rules and review: teams.md
       - Preflight before pushing: preflight.md

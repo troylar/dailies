@@ -409,7 +409,7 @@ class Commands(unittest.TestCase):
     def test_an_expired_key_says_so(self):
         self.run_command("project", "add", "Portal")
         self.run_command("key", "add", "k", "--project", "Portal", "--days", "1")
-        with patch.object(Access.__init__, "__kwdefaults__", {"clock": lambda: 9e9}):
+        with patch("dailies.server.access.Access.now", return_value=9 * 10**9):
             self.assertIn("expired", self.run_command("key", "list"))
 
     def test_mistakes(self):
