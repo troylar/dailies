@@ -447,6 +447,26 @@ class Next(BoardCase):
         self.assertIn("Due 2026-01-20", text)
         self.assertIn("7 open issues in total", text)
 
+    def test_share_done_counts_milestones_past_the_shown_ones(self):
+        for number in range(live_board.MILESTONES + 5):
+            self.issue(f"M-{number}", "First", project=f"Project {number}")
+            self.do(DAY, "add", f"M-{number}", "Second")
+            self.approve(f"Project {number}", ("Pilot", {f"M-{number}": [1, 2]}))
+            self.do(HOUR, "done", f"M-{number}", "1")
+        report = self.report()["next"]
+        self.assertEqual(len(report["milestones"]), live_board.MILESTONES)
+        self.assertEqual((report["done"], report["total"], report["percent"]), (25, 50, 50))
+
+    def test_share_done_has_no_percentage_while_a_plan_needs_review(self):
+        self.issue("A-1", "Keep", "Leave out")
+        self.assertIsNone(self.report()["next"]["percent"])
+        self.approve("Portal", ("Pilot", {"A-1": [1, 2]}))
+        self.do(MINUTE, "done", "A-1", "1")
+        self.do(MINUTE, "drop", "A-1", "2", "Deferred")
+        report = self.report()["next"]
+        # One of one task left is done, but nobody approved the smaller plan.
+        self.assertEqual((report["done"], report["total"], report["percent"]), (1, 1, None))
+
     def test_unfinished_workflow_is_not_called_finished(self):
         self.issue("A-1", "Task")
         self.do(2 * DAY, "begin", "A-1", "Unit tests")
@@ -618,14 +638,21 @@ class Requests(BoardCase):
 
         output = self.path.parent / "demo.html"
         demo_html.build(output)
-        self.assertNotIn('href="/now"', output.read_text(encoding="utf-8"))
+        page = output.read_text(encoding="utf-8")
+        self.assertNotIn('href="/now"', page)
+        data = page.split('<script id="demo-data" type="application/json">')[1].split("</script>")[0]
+        self.assertTrue(json.loads(data)["rows"])
 
     def test_routes_over_http(self):
         with web.server(self.path, 0, False) as http:
             thread = threading.Thread(target=http.serve_forever, daemon=True)
             thread.start()
             try:
-                for route, kind in (("/now", "text/html"), ("/rethink-sans.woff2", "font/woff2")):
+                for route, kind in (
+                    ("/now", "text/html"),
+                    ("/rethink-sans.woff2", "font/woff2"),
+                    ("/fraunces-headline.woff2", "font/woff2"),
+                ):
                     with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
                         client.request("GET", route)
                         response = client.getresponse()

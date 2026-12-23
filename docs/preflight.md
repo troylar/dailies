@@ -11,7 +11,7 @@ Open **Preflight** on an issue to see the team standard, the last reported resul
 | An issue is planned or its scope changes | Developer or coding agent | Add or update the issue’s tasks. Mark independently verifiable requirements as test tasks. |
 | A criterion is verified | Developer, agent or test runner | Run `dailies result FEATURE TASK pass "evidence reference"` or record `fail`. This updates the task’s recorded test result. |
 | A test or coverage run finishes | Local task, agent workflow or CI script with access to the tracker | Run `dailies preflight FEATURE --from FILE` and supply the tool output in the receipt or via the report flags. |
-| A developer switches issues | Developer | Select the next issue in the sidebar. The Preflight tab stays selected and shows that issue’s reports. |
+| A developer switches issues | Developer | Open the next issue in its project. **Release checks** shows that issue’s reports. |
 | A branch or its target moves | Developer, agent, CI or an optional Git hook | Check the current worktree with `--worktree`. Capture and import fresh evidence for the new revisions. |
 | A team standard changes | Team lead or policy maintainer | Update the shared profile and, for managed teams, sign and apply the next rollout. |
 | A push starts hosted CI | GitHub or the CI service used by Bitbucket Data Center | Run checks against the pushed commit. Refresh a linked PR explicitly to bring back provider status. |

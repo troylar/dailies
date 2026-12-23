@@ -115,9 +115,11 @@ class Vault(unittest.TestCase):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                with urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=5) as response:
-                    self.assertIn(b"<html data-protected ", response.read())
-                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                # Both pages use the mark to clear themselves when the workspace locks.
+                for page in ("", "now"):
+                    with urlopen(f"http://127.0.0.1:{server.server_port}/{page}", timeout=5) as response:
+                        self.assertIn(b"<html data-protected ", response.read())
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
             finally:
                 server.shutdown()
                 thread.join()

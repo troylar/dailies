@@ -326,7 +326,7 @@ dailies writer list
 dailies writer revoke build
 ```
 
-**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the sidebar order alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused within the same group. Use `writer list --after NAME` after each page of 50 when `more` is true.
+**What to send.** Use a single printable line on standard input, up to 2,000 characters, followed by EOF. Keep private material out of the note and identifiers. Use `--check-in` for routine updates that should leave the order of your lists alone. Ordinary writer names, the part after `check-in:` and request IDs accept 1–64 ASCII letters, digits, underscores or hyphens. A writer allows up to 120 new notes, at least five seconds apart, for 1–1440 minutes. Names cannot be reused within the same group. Use `writer list --after NAME` after each page of 50 when `more` is true.
 
 ### Separate writers by audience
 
@@ -370,7 +370,7 @@ They provide no authentication, encryption or isolation between OS users.
 
 ### Keep scheduled check-ins out of recent work
 
-Choose **`check-in:daily`** as the writer name when a scheduled tool records a review. The full name includes the prefix. Its notes stay on the issue timeline without moving work up in the sidebar or Briefing. The issue revision still advances. Skip unchanged issues unless a check needs to be recorded.
+Choose **`check-in:daily`** as the writer name when a scheduled tool records a review. The full name includes the prefix. Its notes stay on the issue timeline without moving work up in your lists or the daily summary. The issue revision still advances. Skip unchanged issues unless a check needs to be recorded.
 
 <!-- walkthrough -->
 ```sh
