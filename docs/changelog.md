@@ -2,7 +2,91 @@
 
 Open **What’s new** in the dashboard or run `dailies changelog --latest` for this build. Search offline with `dailies changelog --search wait`. Add `--json` for the same notes in a script. Neither command opens a database.
 
-**Before trying the preview** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+**Before upgrading** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
+
+## 0.6.0 · Released
+
+**Work that reports itself** · 2026-12-23
+
+### Project repositories
+
+List your projects and link each one to its repositories. SSH and HTTPS clones of one repository count once. Projects and new issues also get permanent IDs in JSON output.
+
+`dailies project repo PROJECT --add`
+
+[Link repositories to a project](repository-status.md#link-repositories-to-a-project) · [#589](https://github.com/troylar/dailies/issues/589)
+
+### Current project
+
+Inside any clone or worktree of a linked repository, Dailies names its project and says how it knows. If DAILIES_PROJECT names another project, it points out the difference.
+
+`dailies project current`
+
+[Know the current project](repository-status.md#know-the-current-project) · [#590](https://github.com/troylar/dailies/issues/590)
+
+### New issues go to the right project
+
+An issue you or an assistant creates inside a linked repository goes to that project instead of Personal, without --project. Saved updates name the project they went to.
+
+`dailies plan KEY TITLE`
+
+[Know the current project](repository-status.md#know-the-current-project) · [#591](https://github.com/troylar/dailies/issues/591)
+
+### Shared updates
+
+Send updates from any person, assistant or tool in one JSON format. Sending the same update twice changes nothing.
+
+`dailies post --from update.json`
+
+[Send an update from any tool](updates.md#send-an-update-from-any-tool) · [#609](https://github.com/troylar/dailies/issues/609) · [#589](https://github.com/troylar/dailies/issues/589)
+
+### Automatic commits
+
+Install one Git hook and every commit reaches its issue, with or without an assistant running. Commits that match no single issue are listed instead of guessed.
+
+`dailies git-hook --install`
+
+[Record commits automatically](updates.md#record-commits-automatically) · [#610](https://github.com/troylar/dailies/issues/610)
+
+### Assistant commands
+
+Commits, pull requests, tests and builds that an assistant runs as part of a longer command now show under their own name instead of Shell. Anything unclear stays Shell.
+
+`dailies activity KEY`
+
+[Follow a run](assistants.md#follow-a-run) · [#611](https://github.com/troylar/dailies/issues/611)
+
+### Assistant checks of Jira and GitHub
+
+Ask an assistant to check the linked Jira and GitHub items, or add one sentence to your project instructions to have it check at the start of every session. It uses the access you already gave it, reports what moved, who moved it and when, and says when a service could not be checked.
+
+`dailies sources --json`
+
+[Let an assistant check Jira and GitHub](updates.md#let-an-assistant-check-jira-and-github) · [#612](https://github.com/troylar/dailies/issues/612)
+
+### Jira and GitHub status
+
+See what a linked Jira or GitHub item last said, who changed it and when it was last checked. An old status or a failed check is marked, so it never looks current. An assistant or script sends the updates with your own access, and Dailies stores no login.
+
+`dailies sources PROJECT`
+
+[Show Jira and GitHub status](updates.md#show-jira-and-github-status) · [#612](https://github.com/troylar/dailies/issues/612)
+
+### Sidebar priority from anywhere
+
+Pin or lower an issue in your sidebar from the command line or the local API, with undo and a history of who changed it. Priorities you already chose are kept.
+
+`dailies settings`
+
+[Sidebar priority](web.md#sidebar-priority) · [#622](https://github.com/troylar/dailies/issues/622)
+
+### Settings from anywhere
+
+Set the appearance and the order of the issue list from the screen, the command line or a local API, with the same checks and one shared history. Open pages follow the change, and every browser you use with the workspace shows the same choice. You can preview and undo a change.
+
+`dailies settings`
+
+[Change settings without the browser](web.md#change-settings-without-the-browser) · [#622](https://github.com/troylar/dailies/issues/622)
 
 ## 0.5.1.dev96 · Preview
 
