@@ -11,9 +11,9 @@ const chapters = [
     detail: "Each person keeps a separate local tracker. Only selected projects are published. Use a dedicated synced folder. A stale report is marked after 24 hours."
   },
   {
-    id: "portfolio", label: "Portfolio", view: "portfolio",
+    id: "portfolio", label: "Projects", view: "portfolio",
     title: "Where does work need help?",
-    story: "The portfolio groups issues by project. A nearly finished project can still have a blocked release.",
+    story: "This page groups issues by project. A nearly finished project can still have a blocked release.",
     try: "Compare the unfinished work across projects. Open Portal for a closer look.",
     cli: "dailies list --json\ndailies attention\ndailies watch",
     detail: "In the terminal use 0 for the issue list, 1 for tasks, 2 for activity, 3 for today and 4 for the log. Use 5 for PRs, 6 for attention, 7 for delivery and 8 for sessions."

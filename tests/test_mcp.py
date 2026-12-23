@@ -135,7 +135,8 @@ class MCP(UpdateCase):
         self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-5")
         self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-6")
         with patch.object(mcp, "MAX_LISTED", 1):
-            row = self.works("read_settings")["settings"][-1]
+            rows = {row["name"]: row for row in self.works("read_settings")["settings"]}
+            row = rows[settings.PRIORITY]
             self.assertEqual((len(row["issues"]), row["issues_not_listed"]), (1, 1))
             [row] = self.works("read_settings", name=settings.PRIORITY)["settings"]
             self.assertEqual(len(row["issues"]), 2)
@@ -292,6 +293,14 @@ class MCP(UpdateCase):
         self.assertEqual({(row["route"], row["actor"]) for row in past["history"]}, {("MCP", "Helper")})
         self.refused("Unknown value", "change_setting", name="appearance", value="pink")
         self.refused("value or undo", "change_setting", name="appearance")
+
+    def test_a_link_setting_takes_an_address(self):
+        address = "https://example.com/plan"
+        changed = self.works("change_setting", name="sightline-link", value=address)
+        self.assertEqual(changed["setting"]["value"], address)
+        self.assertEqual(
+            self.works("read_settings", name="sightline-link")["settings"][0]["value"], address
+        )
 
     def test_a_setting_for_one_issue(self):
         change = dict(name=settings.PRIORITY, issue="Save a draft", value="pinned")

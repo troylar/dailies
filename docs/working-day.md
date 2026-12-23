@@ -2,7 +2,7 @@
 
 Use one issue to see what changed between morning and handoff, how long the work took, and what evidence you have for the next decision.
 
-This walkthrough uses a disposable database. You can also follow the [guided demo](web.md#explore-the-demo) for populated examples of the **Timeline**, **Preflight**, **Scored review gates** and **Briefing**. The demo screenshots below show sample issues.
+This walkthrough uses a disposable database. You can also follow the [guided demo](web.md#explore-the-demo) for populated examples of the **What happened**, **Preflight**, **Scored review gates** and **Daily summary**. The demo screenshots below show sample issues.
 
 ## 1. Start with a known amount of work
 
@@ -60,7 +60,7 @@ After opening a PR, [refresh the linked GitHub or Bitbucket Data Center PR](repo
 | Was the intended behavior verified? | **Tasks** and its test result |
 | Do the local checks meet the team's standard on this revision? | **Preflight** and the evidence receipt |
 | What does the PR host report for this head? | **Repositories** and the observation timestamp |
-| What approval or delivery stage still needs confirmation? | **Delivery** and the required checks |
+| What approval or delivery stage still needs confirmation? | **Delivery steps** and the required checks |
 
 ## 4. Leave a handoff someone can act on
 
@@ -73,9 +73,9 @@ dailies today APP-42
 dailies publish APP-42 -o "$day/handoff.html"
 ```
 
-Your practice issue has **2 of 2 tasks complete**. Its next action is to request review on the real change. Open the printed path to see the report. **Briefing** summarizes daily changes and blockers across projects. [Publish selected projects](team-dashboard.md) through a synced folder when your team needs a combined view.
+Your practice issue has **2 of 2 tasks complete**. Its next action is to request review on the real change. Open the printed path to see the report. The **Daily summary** summarizes daily changes and blockers across projects. [Publish selected projects](team-dashboard.md) through a synced folder when your team needs a combined view.
 
-[![Daily briefing compares the opening scope with completions and outstanding work](images/web-briefing.png)](images/web-briefing.png)
+[![Daily summary compares the opening scope with completions and outstanding work](images/web-briefing.png)](images/web-briefing.png)
 
 > Both tasks are complete and the expiry test passed locally. Next, push the branch, confirm the hosted checks on that revision and request review.
 

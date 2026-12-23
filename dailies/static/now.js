@@ -6,6 +6,7 @@ const esc = (value) =>
 const REFRESH = 5000;
 const AWAY = 30 * 60; // Seconds without this page open before the next look counts as a new visit.
 const FIRST_CARDS = 8;
+const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const shapes = {
   needs_you: '<path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--ink)" stroke-width="2.2"/>',
   stuck: '<path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>',
@@ -41,6 +42,7 @@ let lastVisit = null;
 let detail = remembered("detail") === "full" ? "full" : "simple";
 let since = ranges.includes(remembered("since")) ? remembered("since") : "overnight";
 let allCards = false;
+let allNeeds = false;
 const toggled = new Set(); // Issues opened in Simple or closed in Full.
 
 function readVisit() {
@@ -91,21 +93,26 @@ function card(row) {
     <p class="state"><svg viewBox="0 0 20 20" aria-hidden="true">${
       shapes[row.state]
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
-    <h3>${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
+    <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
     <p>${esc(line)}</p></li>`;
 }
 function nowSection({needs_you: needs, items, counts}) {
   const cards = [...needs, ...items];
   if (!cards.length) return '<p class="plain">Nobody has reported work in progress.</p>';
-  // Never fold away something that needs this person.
-  const first = Math.max(FIRST_CARDS, needs.length);
-  const shown = allCards ? cards : cards.slice(0, first);
+  // What needs this person always comes first. A long list of requests keeps its count on its own button.
+  const asks = needs.length < 5 || allNeeds || allCards ? needs : needs.slice(0, 3);
+  const first = Math.max(FIRST_CARDS, asks.length);
+  const folded = [...asks, ...items].slice(0, first);
+  const shown = allCards ? cards : folded;
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const button = cards.length > first
-    ? `<button type="button" class="button" id="all-cards" aria-expanded="${allCards}">${allCards ? "Show fewer" : `Show all ${cards.length}`}</button>` : "";
+  const more = needs.length > 4 && !allCards
+    ? `<button type="button" class="button" id="all-needs" aria-expanded="${allNeeds}">${
+      allNeeds ? "Show fewer requests" : needs.length < counts.needs_you ? `Show ${needs.length} of ${counts.needs_you} that need you` : `Show all ${needs.length} that need you`}</button> ` : "";
+  const button = cards.length > (allCards ? FIRST_CARDS : folded.length)
+    ? `<button type="button" class="button" id="all-cards" aria-expanded="${allCards}">${allCards ? "Show fewer" : total > cards.length ? `Show ${cards.length} of ${total}` : `Show all ${total}`}</button>` : "";
   const rest = allCards && total > cards.length ? `<p class="where">${total - cards.length} more in Issues.</p>` : "";
-  return `<ul class="cards">${shown.map(card).join("")}</ul>${rest}${button}`;
+  return `<ul class="cards${shown.length > 20 ? " compact" : ""}">${shown.map(card).join("")}</ul>${rest}${more}${button}`;
 }
 function doneRow(row) {
   const open = toggled.has(row.key) !== (detail === "full");
@@ -139,7 +146,7 @@ function goalRow(goal) {
   const review = goal.percent === null && goal.total;
   const facts = [
     goal.total ? `${goal.done} of ${plural(goal.total, "task")}` : "No tasks yet",
-    goal.blocked ? `${goal.blocked} blocked` : null,
+    goal.blocked ? `${goal.blocked} stuck` : null,
     goal.due ? "due " + day(goal.due) : "No date set",
     report.project ? null : goal.project,
   ].filter(Boolean).join(" · ");
@@ -158,7 +165,7 @@ function nextSection(next) {
   const target = "/#" + new URLSearchParams({view: "work", status: "open", ...(report.project ? {project: report.project} : {})});
   return `<h2>Next</h2>${goals ? `<ul>${goals}</ul>` : '<p class="empty quiet">No milestones yet.</p>'}${
     loose ? `<p class="empty quiet">Not counted above: ${plural(loose, "open task")} outside any milestone.</p>` : ""}${
-    issues ? `<h2 class="open">Up next</h2><ul>${issues}</ul>` : ""}${
+    issues ? `<h2 class="open">Next up</h2><ul>${issues}</ul>` : ""}${
     next.open ? link(target, `See all ${plural(next.open, "open issue")}`, "all-open").replace("<a", '<a class="all"') : ""}`;
 }
 function gapSection(gaps) {
@@ -174,12 +181,38 @@ function put(id, html) {
   box.innerHTML = html;
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
+function drawShare({done, total, percent}) {
+  // Without an approved milestone there is no whole to show a share of.
+  $("#share").hidden = !total;
+  if (!total) return;
+  $("#share-words").textContent = `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done${
+    percent === null ? ". A plan needs review." : ""}`;
+  $("#share text").textContent = percent === null ? "" : percent + "%";
+  // The first frame draws them empty, so they rise when the page opens.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
+  }));
+}
+let finished = null; // What this page has already shown as done, and for which choices.
+function celebrate() {
+  const view = `${report.project || ""} ${since}`;
+  const times = new Map(report.done.issues.map((row) => [row.key, row.at]));
+  if (finished?.view === view) {
+    for (const [key, at] of times) {
+      if (!(at > (finished.times.get(key) || finished.at))) continue;
+      const row = document.getElementById("done-" + key)?.closest("li");
+      row?.classList.add("fresh");
+      row?.addEventListener("animationend", () => row.classList.remove("fresh"), {once: true});
+    }
+  }
+  finished = {view, times, at: report.at};
+}
 function draw() {
   const empty = report.empty !== false; // Without a database there is no report at all.
   $("#controls").hidden = $("#ask").hidden = empty;
   if (empty) {
+    $("#share").hidden = true;
     $("#headline").textContent = "Nothing here yet";
-    $("#clock").textContent = "";
     put("now", '<p class="plain">Add your first piece of work and it shows up here.</p>');
     put("done", `<div class="start"><h2>Start with one piece of work</h2><p>Run this in a terminal, with your own words.</p>
       <code>dailies plan WEB-1 "Update the sign-up page" --project Website</code>
@@ -189,7 +222,6 @@ function draw() {
     return;
   }
   $("#headline").textContent = report.headline;
-  $("#clock").textContent = new Date(report.at * 1000).toLocaleString([], {weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit"});
   const choices = ["", ...report.projects];
   const picker = $("#project");
   if ([...picker.options].map((option) => option.value).join("\n") !== choices.join("\n")) {
@@ -202,6 +234,8 @@ function draw() {
   put("done", doneSection(report.done, report.period, report.gaps));
   put("next", nextSection(report.next));
   put("gaps", gapSection(report.gaps));
+  drawShare(report.next);
+  celebrate();
 }
 function followAppearance(setting) {
   // Revision 0 means that nobody has shared a choice yet, so this browser keeps its own.
@@ -234,12 +268,20 @@ async function load() {
       tag = response.headers.get("ETag");
       report = next;
       followAppearance(next.settings?.appearance);
+      showTools(next.settings);
       draw();
     }
     $("#connection").textContent = "";
     if (!document.hidden) remember("seen", Date.now() / 1000);
   } catch (_) {
     if (mine !== request) return;
+    if (protectedWorkspace) {
+      // Never leave protected work on screen when it can no longer be read.
+      document.title = "Dailies · Workspace unavailable";
+      document.body.replaceChildren();
+      location.replace("/locked.html");
+      return;
+    }
     tag = null;
     if (!report) $("#headline").textContent = "Can’t read your work";
     $("#connection").textContent = report
@@ -249,7 +291,8 @@ async function load() {
 }
 function choose(name, value) {
   if (value) route.set(name, value); else route.delete(name);
-  history.replaceState(null, "", "#" + route);
+  // Browser history keeps addresses, so a protected project name stays out of them.
+  if (!protectedWorkspace) history.replaceState(null, "", "#" + route);
   tag = null;
   load();
 }
@@ -269,7 +312,7 @@ document.addEventListener("change", ({target}) => {
     draw();
   }
 });
-document.addEventListener("click", async ({target}) => {
+document.addEventListener("click", ({target}) => {
   const button = target.closest("button");
   if (!button) return;
   if (button.dataset.key) {
@@ -278,13 +321,9 @@ document.addEventListener("click", async ({target}) => {
   } else if (button.id === "all-cards") {
     allCards = !allCards;
     draw();
-  } else if (button.id === "copy") {
-    try {
-      await navigator.clipboard.writeText("What’s done, what’s happening now and what’s next in Dailies? Run: dailies now --json");
-      $("#copied").textContent = "Copied. Paste it into your assistant.";
-    } catch (_) {
-      $("#copied").textContent = "Couldn’t copy. Ask your assistant to run dailies now --json.";
-    }
+  } else if (button.id === "all-needs") {
+    allNeeds = !allNeeds;
+    draw();
   }
 });
 document.addEventListener("visibilitychange", () => {

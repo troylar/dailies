@@ -136,7 +136,7 @@ Resume regular work with `dailies list`. Use `dailies attention` to find unfinis
 
 ## Formatted notes
 
-In the preview, start with **Work** in an empty local workspace. Open a second terminal in the same environment and use your own key in place of APP-42. Run `dailies plan APP-42 "Invite a user" --project Portal`, then `dailies add APP-42 "Draft invitation"` and `dailies start APP-42 1` for the new task. Check the task number before starting an existing task. You can work without assistant setup or publishing.
+In the preview, start with **Now** in an empty local workspace. Open a second terminal in the same environment and use your own key in place of APP-42. Run `dailies plan APP-42 "Invite a user" --project Portal`, then `dailies add APP-42 "Draft invitation"` and `dailies start APP-42 1` for the new task. Check the task number before starting an existing task. You can work without assistant setup or publishing.
 
 Use `dailies note APP-42 '**Next** Review the invite' --markdown` to emphasize a next step. To enter several lines, run `dailies note APP-42 - --markdown --task 1`, type the following, then press Enter and Ctrl+D on macOS or Linux.
 
@@ -156,4 +156,4 @@ When you check an issue and nothing has changed, skip the update or record a rou
 
 The timestamps in `dailies list` and `dailies watch` follow the last meaningful change, just like **Recent changes** on the web. For example, checking yesterday’s issue after updating today’s work leaves today’s work first. Events at the same time are ordered by their recording sequence, newest first. Explicit roadmap, priority and date sorts still use their own fields.
 
-In `dailies list --json`, use `change_at` when present and fall back to `updated` for the last meaningful change. The raw `updated` value always records the latest event, including routine checks. Personal pins apply to the web sidebar.
+In `dailies list --json`, use `change_at` when present and fall back to `updated` for the last meaningful change. The raw `updated` value always records the latest event, including routine checks. Personal pins apply to the lists in the web view.

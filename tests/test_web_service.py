@@ -44,6 +44,7 @@ class Background(unittest.TestCase):
         self.addCleanup(self.call, "stop")
         state = self.call("start")
         self.assertFalse(state["edit"])
+        self.assertTrue(state["url"].endswith("/now"))
         self.assertEqual(self.call("start"), state)
         self.assertEqual(self.call("status"), state)
         with self.assertRaisesRegex(Error, "already running"):

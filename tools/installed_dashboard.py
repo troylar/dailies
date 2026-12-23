@@ -110,7 +110,7 @@ def check_team_notices(page, url):
     board.update(count=1, unassigned=1, items=[item], sources=[dict(record, count=1)])
     board["totals"].update(total=1, blocked=1)
     expect(page.locator(".team-total strong")).to_have_text("0 of 1 task complete", timeout=15000)
-    expect(page.locator(".team-board .overview-heading")).to_contain_text("1 item ·")
+    expect(page.locator("#subline")).to_contain_text("1 item ·")
     page.locator(".team-item summary").press("Enter")
     expect(page.locator(".team-report")).to_contain_text("0 of 1 own task")
     expect(page.locator(".team-report")).to_contain_text("1 blocker")
@@ -144,82 +144,103 @@ def check_filter_reopen(page):
     expect(page.locator("#current-status")).to_be_hidden()
 
 
-def check_work_browser(page):
-    """Keyboard-only navigation stays visible at both sides of the sidebar breakpoint."""
-    menu = page.locator("#menu")
+def check_navigation(page, url):
+    """Reach every page, filter the Issues page and find an issue with the keyboard only."""
+    headline = page.locator("#headline")
     search = page.locator("#search")
-    sidebar = page.get_by_role("dialog", name="Work browser")
-    last = page.locator("#list button").last
-    menu.press("Enter")
-    expect(sidebar).to_be_visible()
-    expect(menu).to_have_attribute("aria-expanded", "true")
-    expect(search).to_be_focused()
-    last.press("Tab")
-    expect(page.locator("#dismiss")).to_be_focused()
-    page.keyboard.press("Shift+Tab")
-    expect(last).to_be_focused()
+    rows = page.locator("#detail .row a")
+    for name, expected in (
+        ("Projects", "1 project"),
+        ("People", "1 needs you|working now|Nobody"),
+        ("More", "Everything else"),
+    ):
+        page.locator(".views").get_by_text(name, exact=True).press("Enter")
+        expect(headline).to_have_text(re.compile(expected))
+        expect(page.locator(".views [aria-current]")).to_have_text(name)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    page.locator("#more-work").press("Enter")
+    expect(headline).to_have_text("1 open issue")
+    expect(rows).to_have_count(1)
     check_filter_reopen(page)
-    page.locator("#pick-status").press("Enter")
-    expect(page.locator("#status-dialog")).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(page.locator("#pick-status")).to_be_focused()
     page.locator("#pick-status").press("Enter")
     delivery = page.locator("#delivery-filter")
     delivery.press("n")
     expect(delivery).to_have_value("unknown")
     page.locator("#status-dialog [value=apply]").press("Enter")
     expect(page.locator("#current-status")).to_contain_text("No stages")
-    expect(last).to_be_visible()
+    expect(rows).to_have_count(1)
     page.locator("#current-status").press("Enter")
     expect(page.locator("#current-status")).to_be_hidden()
     search.fill("no matches here")
-    expect(page.locator("#list button")).to_have_count(0)
-    page.keyboard.press("Escape")
+    expect(rows).to_have_count(0)
+    page.locator("#clear").press("Enter")
     expect(search).to_have_value("")
-    expect(sidebar).to_be_visible()
-    expect(last).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(menu).to_be_focused()
-    expect(menu).to_have_attribute("aria-expanded", "false")
-    page.locator("#help").press("/")
-    expect(search).to_be_focused()
-    page.keyboard.press("Escape")
-    expect(page.locator("#help")).to_be_focused()
-    menu.press("Enter")
-    page.set_viewport_size({"width": 1366, "height": 850})
-    expect(sidebar).to_have_count(0)
-    expect(page.locator("main")).not_to_have_attribute("inert", "")
-    page.locator("#help").press("/")
-    expect(search).to_be_focused()
-    assert not page.evaluate("document.body.classList.contains('browse')")
-    page.set_viewport_size({"width": 375, "height": 850})
-    menu.press("Enter")
-    last.press("Enter")
-    heading = page.locator("#detail h1")
-    expect(heading).to_be_focused()
+    expect(rows).to_have_count(1)
     page.evaluate("() => load(true)")
-    expect(heading).to_be_focused()
+    # Open a result before the search box has acted on the last keystroke.
+    page.evaluate("""() => {
+        const search = document.querySelector("#search");
+        search.value = "Manila";
+        search.dispatchEvent(new Event("input", {bubbles: true}));
+        const link = document.querySelector("#detail .row a");
+        link.focus();
+        link.click();
+    }""")
+    expect(headline).to_have_text("Manila handoff")
+    page.wait_for_timeout(400)
+    expect(headline).to_have_text("Manila handoff")
+    expect(headline).to_be_focused()
+    page.evaluate("() => load(true)")
+    expect(headline).to_be_focused()
     for opener in (
-        heading,
-        page.locator("#copy"),
-        page.locator('[data-tab="Tasks"]'),
+        page.locator("#global-find"),
+        page.locator('[data-tab="Pull requests"]'),
         page.locator('[data-action="start"][data-task="1"]'),
         page.locator('[data-action="start"][data-task="2"]'),
     ):
+        opener.focus()
+        page.evaluate("() => load(true)")
+        expect(opener).to_be_focused()
         opener.press("/")
-        expect(search).to_be_focused()
+        expect(page.locator("#finder input")).to_be_focused()
         page.evaluate("() => load(true)")
         page.keyboard.press("Escape")
         expect(opener).to_be_focused()
-    page.locator('[data-view="forecast"]').press("Enter")
-    expect(page.locator("#copy")).to_have_count(0)
-    menu.press("Enter")
-    last.press("Enter")
-    expect(heading).to_be_focused()
-    page.evaluate("() => load(true)")
-    expect(heading).to_be_focused()
-    page.locator('[data-view="work"]').press("Enter")
-    expect(page.locator("#copy")).to_be_visible()
+    simple = page.locator('[name="detail"][value="simple"]')
+    simple.press("Space")
+    page.locator('[name="detail"][value="full"]').press("ArrowLeft")
+    expect(page.locator(".facts")).to_have_count(0)
+    simple.press("ArrowRight")
+    expect(page.locator(".facts")).to_have_count(1)
+    page.locator('.facts [data-view="forecast"]').press("Enter")
+    expect(headline).to_have_text("Time left")
+    page.goto(url)
+    expect(page.locator(".facts")).to_be_visible()
+
+
+def check_protected_names(browser, url):
+    """Browser history keeps titles and link addresses. Neither may name protected work."""
+    page = browser.new_page()
+
+    def protect(route):
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text().replace("<html ", "<html data-protected ", 1))
+
+    root = url.split("#")[0]
+    page.route(root, protect)
+    try:
+        page.goto(url)
+        expect(page.locator("#headline")).to_have_text("Manila handoff")
+        assert page.title() == "Dailies", page.title()
+        page.locator(".views").get_by_text("More", exact=True).click()
+        page.locator("#more-work").click()
+        link = page.locator("#detail .row a")
+        expect(link).to_have_attribute("href", "#view=work")
+        link.click()
+        expect(page.locator("#headline")).to_have_text("Manila handoff")
+        assert page.title() == "Dailies", page.title()
+    finally:
+        page.close()
 
 
 def check_expiring_step(page):
@@ -294,10 +315,18 @@ class Startup:
         )
 
 
+def show_full_detail(page):
+    """Start with the choice that Full detail saves, in a browser that has not chosen yet."""
+    page.add_init_script(
+        "if (!localStorage.getItem('dailies.now.detail')) localStorage.setItem('dailies.now.detail', 'full')"
+    )
+
+
 def open_page(browser, url, width, checks, *, outage=False):
     page = browser.new_page(
         viewport={"width": width, "height": 850}, color_scheme="light" if width < 500 else "dark"
     )
+    show_full_detail(page)
     startup = Startup(page)
     checks.append(startup)
     stage = "navigation"
@@ -312,7 +341,7 @@ def open_page(browser, url, width, checks, *, outage=False):
             assert startup.first_status.get("work") == 503
             page.unroute("**/api/work?*")
         stage = "issue heading"
-        expect(page.locator("#detail h1")).to_contain_text("Manila handoff", timeout=15000)
+        expect(page.locator("#headline")).to_contain_text("Manila handoff", timeout=15000)
         if outage:
             stage = "recovery"
             expect(page.locator("#error")).to_be_hidden()
@@ -349,12 +378,13 @@ def contrast(label):
 def check_label_contrast(browser, url):
     """Read actual text and nearest opaque background colors in the installed demo.
 
-    Repository labels are measured at desktop, phone and narrow widths. The active Tasks and
-    Delivery tab badges are measured in both themes. Hover and keyboard activation are exercised.
+    The header, the facts of an issue and its repository labels are measured at desktop, phone and
+    narrow widths in both themes. Hover and keyboard activation are exercised.
     """
     base = url.split("#")[0] + "#view=work&issue=GH-52"
     for width in (1366, 375, 320):
         page = browser.new_page(viewport={"width": width, "height": 850}, reduced_motion="reduce")
+        show_full_detail(page)
         try:
             page.goto(base)
             tab = page.locator('[data-tab="Repositories"]')
@@ -362,11 +392,7 @@ def check_label_contrast(browser, url):
             tab.press("Enter")
             for scheme in ("light", "dark"):
                 page.emulate_media(color_scheme=scheme)
-                # The issue list collapses below the desktop layout, so its label is a desktop-only check.
-                for selector in (
-                    *(['.issue[aria-current="true"] .running-label'] if width == 1366 else []),
-                    ".repository-branches small",
-                ):
+                for selector in ("#subline", ".views button", ".facts small", ".repository-branches small"):
                     labels = page.locator(selector)
                     expect(labels.first).to_be_visible()
                     for label in labels.all():
@@ -378,21 +404,6 @@ def check_label_contrast(browser, url):
                             assert ratio >= 4.5, (width, scheme, selector, hover, ratio)
                         fits = label.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
                         assert fits, (width, scheme, selector, "clipped")
-            for name in ("Tasks", "Delivery"):
-                tab = page.locator(f'[data-tab="{name}"]')
-                tab.focus()
-                tab.press("Enter")
-                expect(tab).to_have_attribute("aria-pressed", "true")
-                badge = tab.locator("span")
-                if width != 1366:
-                    # Count badges collapse on narrow layouts, so there is no badge text to measure.
-                    expect(badge).to_be_hidden()
-                    continue
-                expect(badge).to_be_visible()
-                for scheme in ("light", "dark"):
-                    page.emulate_media(color_scheme=scheme)
-                    ratio = contrast(badge)
-                    assert ratio >= 4.5, (width, scheme, name, "badge", ratio)
         finally:
             page.close()
 
@@ -442,8 +453,8 @@ def exercise(root, browser):
         assert cli("show")["event_count"] == initial
         for view in (page, phone):
             expect(view.locator(".numbers p")).to_contain_text("0 of 2 done")
-        check_filter_reopen(page)
-        check_work_browser(phone)
+        check_navigation(phone, url)
+        check_protected_names(browser, url)
         cli("wait", "2", "Review the receipt", "--on", "Sam")
         cli("begin", "verify", "--lane", "checks", "--task", "1")
         issue = cli("show")
