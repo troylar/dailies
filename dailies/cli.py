@@ -49,6 +49,7 @@ from . import (
     status_updates,
     subscriptions,
     sync,
+    sync_background,
     vault,
     web_overview,
     workflow,
@@ -1290,6 +1291,7 @@ def main(args):
     path = os.environ.get("DAILIES_DB") or "~/.local/share/dailies/dailies.db"
     if action == "sync":
         return sync.command(path, opts, as_json)
+    sync_background.revive(path)
     if person:
         path = sync.reading(path, person, time.time())
     if action == "git-hook":
