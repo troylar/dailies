@@ -43,6 +43,7 @@ rows = tls.probe("127.0.0.1", 8443, chosen.host, chosen.folder / "self-signed.cr
 print(*rows, sep="\n")
 assert [row["accepted"] for row in rows] == [True, True, False, False, False]
 assert serve.healthy(chosen)
+tls.self_signed(chosen.folder, chosen.host, tls.QUANTUM)
 print("Works without AVX2.")
 server.should_exit = True
 ' || code=$?

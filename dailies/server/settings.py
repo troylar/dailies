@@ -123,6 +123,20 @@ SETTINGS = (
         "could be recorded now and read by a future quantum computer.",
         choices=("compatible", "standard", "strict"),
     ),
+    switch(
+        "security.quantum_certificate",
+        False,
+        "Also make a certificate with a post-quantum signature, in quantum.crt beside the data. Connected "
+        "computers that trust that file check it instead. Today's browsers keep using the ordinary one.",
+    ),
+    number(
+        "security.quantum_certificate_days",
+        397,
+        30,
+        3650,
+        "How long the next one lasts. The server makes it at its first start after the old one ends, and each "
+        "connected computer then needs the new file.",
+    ),
     number("security.confirm_minutes", 5, 1, 60, "How long one passkey check covers an owner's changes."),
     number("sessions.idle_hours", 12, 1, 168, "Sign out a browser that was not used for this long."),
     number(
@@ -131,6 +145,13 @@ SETTINGS = (
     number("sessions.owner_hours", 12, 1, 168, "Ask owners to sign in again after this."),
     number("invites.days", 3, 1, 30, "How long an invite link works."),
     number("passkeys.most", 10, 1, 50, "How many passkeys one person can have."),
+    Setting(
+        "passkeys.post_quantum",
+        "prefer",
+        "prefer makes a post-quantum passkey where the device can, and an ordinary one elsewhere. require "
+        "also refuses ordinary passkeys that people already have. Most devices cannot make the new kind yet.",
+        choices=("prefer", "require"),
+    ),
     number(
         "keys.days",
         KEY_DAYS,
@@ -203,7 +224,12 @@ SETTINGS = (
     ),
     number("backups.every_hours", 24, 1, 720, "How often to make a backup."),
     number("backups.keep", 30, 0, 10000, "How many backups to keep. 0 keeps all of them."),
-    switch("backups.check", True, "Fetch each new backup again and prove that it can be opened."),
+    switch(
+        "backups.check",
+        True,
+        "Fetch each new backup again and prove that it can be opened. Without this, old backups can be "
+        "dropped before anything shows that a new one works.",
+    ),
     Setting(
         "backups.s3_address",
         None,
@@ -248,6 +274,10 @@ class Settings:
 
     def __getitem__(self, name: str) -> Value | None:
         return self.values[name]
+
+    @property
+    def quantum_certificate(self) -> Path | None:
+        return self.folder / "quantum.crt" if self["security.quantum_certificate"] else None
 
     @property
     def backup_key(self) -> Path:

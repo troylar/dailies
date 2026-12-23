@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import cbor2
 import httpx2
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, mldsa
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
@@ -35,9 +35,12 @@ def b64(raw: bytes) -> str:
 class Authenticator:
     """Answers passkey prompts the way a phone or security key does."""
 
-    def __init__(self, url: str = URL, *, verified: bool = True):
+    def __init__(self, url: str = URL, *, verified: bool = True, quantum: bool = False):
         self.url, self.host, self.verified = url, url.removeprefix("https://"), verified
-        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.quantum = quantum
+        self.key = (
+            mldsa.MLDSA65PrivateKey.generate() if quantum else ec.generate_private_key(ec.SECP256R1())
+        )
         self.id, self.count = os.urandom(32), 0
 
     def _data(self, made: bool) -> bytes:
@@ -52,8 +55,11 @@ class Authenticator:
         return dict(id=b64(self.id), rawId=b64(self.id), type="public-key", response=response)
 
     def create(self, options: dict) -> dict:
-        point = self.key.public_key().public_numbers()
-        public = {1: 2, 3: -7, -1: 1, -2: point.x.to_bytes(32, "big"), -3: point.y.to_bytes(32, "big")}
+        if self.quantum:
+            public = {1: 7, 3: -49, -1: self.key.public_key().public_bytes_raw()}
+        else:
+            point = self.key.public_key().public_numbers()
+            public = {1: 2, 3: -7, -1: 1, -2: point.x.to_bytes(32, "big"), -3: point.y.to_bytes(32, "big")}
         data = (
             self._data(True) + bytes(16) + len(self.id).to_bytes(2, "big") + self.id + cbor2.dumps(public)
         )
@@ -63,7 +69,8 @@ class Authenticator:
 
     def get(self, options: dict) -> dict:
         data, client = self._data(False), self._client("webauthn.get", options["challenge"])
-        signature = self.key.sign(data + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
+        how = () if self.quantum else (ec.ECDSA(hashes.SHA256()),)
+        signature = self.key.sign(data + hashlib.sha256(client).digest(), *how)
         return self._answer(
             dict(clientDataJSON=b64(client), authenticatorData=b64(data), signature=b64(signature))
         )

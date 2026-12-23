@@ -12,6 +12,7 @@ import uvicorn
 from ..tracker import require
 from . import backups, tls, wire
 from .access import Access, Caller
+from .passkeys import post_quantum
 from .settings import Settings
 from .sign_in import SignIn
 from .sqlite_store import SqliteStore
@@ -56,7 +57,11 @@ def configure(settings: Settings, clock: Callable[[], float] = time.time) -> uvi
     certificate, private_key = settings.certificate, settings.private_key
     if certificate is None or private_key is None:
         certificate, private_key = tls.self_signed(settings.folder, settings.host)
-    context = tls.server_context(certificate, private_key, settings["security.level"])
+    second = None
+    if settings["security.quantum_certificate"]:
+        days = settings["security.quantum_certificate_days"]
+        second = tls.self_signed(settings.folder, settings.host, tls.QUANTUM, days)
+    context = tls.server_context(certificate, private_key, settings["security.level"], second)
 
     def ready(config: uvicorn.Config, default: Callable[[], ssl.SSLContext]) -> ssl.SSLContext:
         return context
@@ -82,11 +87,40 @@ def configure(settings: Settings, clock: Callable[[], float] = time.time) -> uvi
     )
 
 
+def insist(settings: Settings) -> None:
+    """Sign out owners who have an ordinary passkey, because it may have confirmed an open session."""
+    with closing(SqliteStore(settings.folder / DATA_FILE)) as store:
+        with store.transaction():
+            owners = {owner.id: store.passkeys(owner.id) for owner in store.owners()}
+            for owner, keys in owners.items():
+                if not all(map(post_quantum, keys)):
+                    store.drop_sessions(owner)
+    if not any(post_quantum(key) for keys in owners.values() for key in keys):
+        print(
+            'No owner has a post-quantum passkey yet. With passkeys.post_quantum = "require", an owner needs '
+            'a device that can make one. Use "prefer" if you have none.',
+            flush=True,
+        )
+
+
+def notice(settings: Settings) -> None:
+    """Say when connected computers will need a new certificate file."""
+    if path := settings.quantum_certificate:
+        print(
+            f"Connected computers can trust {path} for {tls.days_left(path)} more days. "
+            "After that, restart and copy the new file to them.",
+            flush=True,
+        )
+
+
 def run(settings: Settings) -> None:
     os.umask(0o077)
     require(tls.available(), "The server needs Python 3.15 or later with OpenSSL 3.5 or later.")
     link = prepare(settings)
     config = configure(settings)
+    if settings["passkeys.post_quantum"] == "require":
+        insist(settings)
+    notice(settings)
     if settings["backups.to"]:
         backups.Backups(settings)  # Stop now if the key or a needed part is missing.
     print(f"Dailies is at {settings.url}", flush=True)
@@ -103,9 +137,13 @@ def run(settings: Settings) -> None:
 
 
 def healthy(settings: Settings) -> bool:
-    """Ask the running server for its sign-in page, over a real connection."""
-    trusted = settings.certificate or settings.folder / "self-signed.crt"
-    context = tls.client_context(trusted, *tls.GROUPS["compatible"])
-    return tls.fetch(
-        settings["address.listen"], settings["address.port"], settings.host, settings.url, context
-    )
+    """Ask the running server for its sign-in page, over a real connection with each of its certificates."""
+    checks = [(settings.certificate or settings.folder / "self-signed.crt", tls.SIGNATURES)]
+    if settings.quantum_certificate:
+        checks.append((settings.quantum_certificate, tls.QUANTUM_SIGNATURE))
+    listen, port = settings["address.listen"], settings["address.port"]
+    contexts = [
+        tls.client_context(trusted, *tls.GROUPS["compatible"], signatures=signatures)
+        for trusted, signatures in checks
+    ]
+    return all(tls.fetch(listen, port, settings.host, settings.url, context) for context in contexts)

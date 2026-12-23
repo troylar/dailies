@@ -40,6 +40,8 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `security.level` | `"standard"` | standard refuses connections without a post-quantum key exchange. strict accepts only the stronger one, which few browsers support. compatible also accepts older browsers, whose traffic could be recorded now and read by a future quantum computer. |
+| `security.quantum_certificate` | `false` | Also make a certificate with a post-quantum signature, in quantum.crt beside the data. Connected computers that trust that file check it instead. Today's browsers keep using the ordinary one. |
+| `security.quantum_certificate_days` | `397` | How long the next one lasts. The server makes it at its first start after the old one ends, and each connected computer then needs the new file. 30 to 3650. |
 | `security.confirm_minutes` | `5` | How long one passkey check covers an owner's changes. 1 to 60. |
 
 ## sessions
@@ -61,6 +63,7 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `passkeys.most` | `10` | How many passkeys one person can have. 1 to 50. |
+| `passkeys.post_quantum` | `"prefer"` | prefer makes a post-quantum passkey where the device can, and an ordinary one elsewhere. require also refuses ordinary passkeys that people already have. Most devices cannot make the new kind yet. |
 
 ## keys
 
@@ -103,7 +106,7 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | `backups.key_file` | None | The private file with the backup key. Make it with dailies-server backup key FILE and keep a copy somewhere else. Nobody can open a backup without it. |
 | `backups.every_hours` | `24` | How often to make a backup. 1 to 720. |
 | `backups.keep` | `30` | How many backups to keep. 0 keeps all of them. 0 to 10000. |
-| `backups.check` | `true` | Fetch each new backup again and prove that it can be opened. |
+| `backups.check` | `true` | Fetch each new backup again and prove that it can be opened. Without this, old backups can be dropped before anything shows that a new one works. |
 | `backups.s3_address` | None | The address of your S3 storage. Leave it out for Amazon. |
 | `backups.s3_region` | None | The region of your S3 storage. |
 | `backups.s3_key_id` | None | The ID of the access key for your S3 storage. Without it, the server uses the usual AWS sources. |

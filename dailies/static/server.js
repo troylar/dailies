@@ -251,7 +251,7 @@
         const made = await ask("/api/keys", {name: name.value, projects: [project.value], read_only: readonly.checked, ...(days.value ? {days: Number(days.value)} : {})});
         shown.replaceChildren(h("p", {}, "Copy this key now. It is not shown again."), h("code", {class: "secret"}, made.secret));
       }) : []),
-      me.owner || me.can_add_passkey || me.passkeys.length ? h("h2", {}, "Passkeys") : null, (me.owner || me.passkeys.length > 0) && list(me.passkeys.map((key) => row(key.name, "Added " + when(key.created))), "No passkeys."),
+      me.owner || me.can_add_passkey || me.passkeys.length ? h("h2", {}, "Passkeys") : null, (me.owner || me.passkeys.length > 0) && list(me.passkeys.map((key) => row(key.name, (!key.accepted ? "No longer accepted here, added " : key.post_quantum ? "Post-quantum, added " : "Added ") + when(key.created))), "No passkeys."),
       ...(me.can_add_passkey ? form([field("Name", {name: "name", required: true, maxlength: 100})], "Add a passkey", async ({name}) => {
         const {step, options} = await ask("/api/passkey/offer", {});
         const credential = await navigator.credentials.create({publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options)});

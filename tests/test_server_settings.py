@@ -25,6 +25,9 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import mldsa
+
 from dailies import server_wire
 from dailies.server import cli, serve, settings, tls
 from dailies.server.access import Access
@@ -165,6 +168,30 @@ class Tls(unittest.TestCase):
         tls.self_signed(self.folder, "other.test")
         self.assertNotEqual(certificate.read_bytes(), first)
 
+    def test_a_post_quantum_certificate_of_our_own(self):
+        path, key = tls.self_signed(self.folder, "dailies.test", tls.QUANTUM, 40)
+        self.assertEqual((path.name, stat.S_IMODE(key.stat().st_mode)), ("quantum.crt", 0o600))
+        made = x509.load_pem_x509_certificate(path.read_bytes())
+        self.assertIsInstance(made.public_key(), mldsa.MLDSA65PublicKey)
+        self.assertEqual((made.not_valid_after_utc - made.not_valid_before_utc).days, 40)
+        made.verify_directly_issued_by(made)
+
+    def test_a_certificate_without_a_name_is_explained(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home)
+            tls.self_signed(folder, "a.test")
+            missing = x509.ExtensionNotFound("none", x509.SubjectAlternativeName.oid)
+            with patch.object(x509.Extensions, "get_extension_for_class", side_effect=missing):
+                with self.assertRaisesRegex(Error, "was not made by this server"):
+                    tls.self_signed(folder, "a.test")
+
+    def test_a_damaged_certificate_is_explained(self):
+        path, _ = tls.self_signed(self.folder, "dailies.test", tls.QUANTUM, 40)
+        self.assertEqual(tls.days_left(path), 39)
+        path.write_text("nonsense")
+        with self.assertRaisesRegex(Error, "quantum.crt is damaged"):
+            tls.self_signed(self.folder, "dailies.test", tls.QUANTUM, 40)
+
     def test_older_versions_of_python_are_refused(self):
         with patch.object(tls, "available", return_value=False):
             with self.assertRaisesRegex(Error, "Python 3.15"):
@@ -180,6 +207,10 @@ class Tls(unittest.TestCase):
             self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_3)
             context.set_groups.assert_called_once_with(":".join(groups))
             context.set_ciphersuites.assert_called_once_with("TLS_AES_256_GCM_SHA384")
+            context.load_cert_chain.assert_called_once()
+        with patch.object(tls, "available", return_value=True), patch("ssl.SSLContext"):
+            context = tls.server_context(Path("c"), Path("k"), "standard", (Path("c2"), Path("k2")))
+        self.assertEqual(context.load_cert_chain.call_args.args, (Path("c2"), Path("k2")))
         self.assertEqual(tls.GROUPS["standard"][0], "X25519MLKEM768")
         self.assertTrue(all("MLKEM" in g for level in ("standard", "strict") for g in tls.GROUPS[level]))
         with patch.object(tls, "available", return_value=True), patch("ssl.SSLContext") as made:
@@ -258,6 +289,27 @@ class RealConnections(unittest.TestCase):
                     (row["offered"].lower(), "TLS_AES_256_GCM_SHA384"),
                 )
         return {(row["version"], row["offered"]) for row in rows if row["accepted"]}
+
+    def test_a_computer_can_trust_only_the_post_quantum_certificate(self):
+        with self.running(security__quantum_certificate="true") as (chosen, port):
+            self.assertTrue(serve.healthy(chosen))
+            quantum, ours = chosen.quantum_certificate, chosen.folder / "self-signed.crt"
+            for trusted, signatures, used in (
+                (quantum, tls.QUANTUM_SIGNATURE, "mldsa65"),
+                (ours, tls.SIGNATURES, "ecdsa_secp384r1_sha384"),
+            ):
+                rows = tls.probe("127.0.0.1", port, chosen.host, trusted, signatures)
+                self.assertEqual({row["signature"] for row in rows if row["accepted"]}, {used})
+            browser = tls.client_context(ours, *tls.GROUPS["standard"])
+            ordinary = tls.client_context(quantum, *tls.GROUPS["standard"])
+            for context, works in ((browser, True), (ordinary, False)):
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                    if works:
+                        with context.wrap_socket(raw, server_hostname=chosen.host) as secure:
+                            self.assertEqual(secure.server_sigalg(), "ecdsa_secp384r1_sha384")
+                    else:
+                        with self.assertRaises(ssl.SSLCertVerificationError):
+                            context.wrap_socket(raw, server_hostname=chosen.host)
 
     def test_slow_connections_cannot_hold_the_server(self):
         limits = dict(limits__connections="10", limits__connections_each="9", limits__request_seconds="5")
@@ -382,7 +434,13 @@ class Serving(unittest.TestCase):
             given = self.server.home / "own.pem"
             chosen = Server(self, address__certificate=str(given), address__private_key=str(given)).settings
             serve.configure(chosen)
-            self.assertEqual(context.call_args.args, (given, given, "standard"))
+            self.assertEqual(context.call_args.args, (given, given, "standard", None))
+            both = dict(address__certificate=str(given), address__private_key=str(given))
+            chosen = Server(self, **both, security__quantum_certificate="true").settings
+            serve.configure(chosen)
+            second = (chosen.folder / "quantum.crt", chosen.folder / "quantum.key")
+            self.assertEqual(context.call_args.args, (given, given, "standard", second))
+            self.assertEqual(chosen.quantum_certificate, second[0])
         with (
             redirect_stdout(StringIO()) as output,
             patch("uvicorn.Server"),
@@ -395,6 +453,32 @@ class Serving(unittest.TestCase):
             ):
                 serve.run(self.settings)
         self.assertNotIn("invite", output.getvalue())
+
+    def test_both_certificates_must_work(self):
+        chosen = Server(self, security__quantum_certificate="true").settings
+        for ordinary, quantum in ((True, True), (False, True), (True, False)):
+            works = {"self-signed.crt": ordinary, "quantum.crt": quantum}
+            with (
+                patch.object(tls, "client_context", side_effect=lambda path, *_, signatures: path.name),
+                patch.object(tls, "fetch", side_effect=lambda *args, works=works: works[args[4]]),
+            ):
+                self.assertEqual(serve.healthy(chosen), ordinary and quantum)
+
+    def test_what_is_said_at_the_start(self):
+        chosen = Server(
+            self, security__quantum_certificate="true", passkeys__post_quantum="require"
+        ).settings
+        with (
+            patch("uvicorn.Server"),
+            patch.object(tls, "available", return_value=True),
+            patch.object(tls, "server_context"),
+            patch.object(serve, "threading"),
+            patch("os.umask"),
+            redirect_stdout(StringIO()) as output,
+        ):
+            serve.run(chosen)
+        self.assertIn("No owner has a post-quantum passkey", output.getvalue())
+        self.assertIn("quantum.crt for 396 more days", output.getvalue())
 
     def test_old_data_is_dropped_while_running(self):
         stop = MagicMock()
@@ -459,12 +543,21 @@ class Commands(unittest.TestCase):
             ):
                 self.run_command("health")
         rows = [
-            dict(offered="A", version="TLS 1.3", accepted=True, negotiated="A", cipher="C"),
+            dict(offered="A", version="TLS 1.3", accepted=True, negotiated="A", cipher="C", signature="S"),
             dict(offered="B", version="TLS 1.3", accepted=False, negotiated=None, cipher=None),
         ]
         with patch.object(tls, "probe", return_value=rows):
-            self.assertEqual(self.run_command("tls"), "TLS 1.3 A: accepted, A with C\nTLS 1.3 B: refused\n")
+            self.assertEqual(
+                self.run_command("tls"),
+                "TLS 1.3 A: accepted, A with C, signed with S\nTLS 1.3 B: refused\n",
+            )
             self.run_command("tls", "--certificate", "x.pem")
+        file = self.server.home / "settings.toml"
+        file.write_text("security.quantum_certificate = true\n" + file.read_text())
+        with patch.object(tls, "probe", side_effect=lambda *_: rows[:1]) as probe:
+            self.assertEqual(self.run_command("tls").count("accepted"), 2)
+        trusted = [(call.args[3].name, call.args[4:]) for call in probe.call_args_list]
+        self.assertEqual(trusted, [("self-signed.crt", ()), ("quantum.crt", ("mldsa65",))])
 
     def test_missing_parts_are_explained(self):
         for name, error in (("uvicorn", Error), ("dailies.server.gone", ModuleNotFoundError)):
