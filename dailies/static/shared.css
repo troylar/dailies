@@ -84,7 +84,7 @@ html { scroll-padding-bottom: 90px; }
 .needs .answer { background: var(--ink-inverse); color: var(--ink); }
 .answer:hover { text-decoration: underline; text-underline-offset: 4px; }
 #answer-box { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px 26px; overflow: auto; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: 500 16px/1.45 var(--font); overflow-wrap: anywhere; }
-#answer-box::backdrop { background: rgb(0 0 0 / 0.55); }
+#answer-box::backdrop { background: rgb(26 46 26 / 60%); }
 #answer-box h2 { margin: 0 0 14px; font: 800 28px/1.1 var(--headline); }
 #answer-box blockquote { margin: 0 0 12px; padding: 4px 0 4px 14px; border-left: 5px solid var(--stripe-3); font-size: 18px; font-weight: 700; }
 #answer-box p { margin: 0 0 14px; color: var(--ink); font-size: 16px; }
