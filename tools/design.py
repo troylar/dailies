@@ -45,6 +45,10 @@ FONT_TOKEN = re.compile(
 FONT_SIZE = re.compile(
     r"(?:[\d.]+(?:px|pt|rem|em|vw|%)|\))(?:\s*/\s*(?:[\d.]+\w*|var\([^)]*\)))?\s+(?=[\"'\w-])"
 )
+# The value of a font property inside a longer string. It ends where the string or tag around it does.
+FONT_VALUE = re.compile(r"(?:\\?([\"'])[\w -]+\\?\1|[^;{}<>`\"'\n\\])*")
+# Code that names an element of the page, or a link to one, rather than a color.
+ELEMENT = re.compile(r"(?:querySelector(?:All)?|closest|matches|\$+)\(\s*[\"'`]$|href\s*=\s*[\"']$")
 KEYWORDS = {"inherit", "initial", "unset", "revert", "revert-layer"}
 
 
@@ -99,8 +103,14 @@ def colors(css: bool, text: str):
             stop = re.search(r"[;{}]", text[m.end() :])
             if stop and stop[0] == "{":
                 continue  # an id in a selector
+        elif m[0][0] == "#":
+            # An id or an issue number can look the same. Outside a color property, checked below, a color is a whole
+            # string of six or eight digits.
+            quoted = before[-1:] in tuple("\"'`") and text[m.end() : m.end() + 1] == before[-1:]
+            if len(m[1]) < 6 or not quoted or ELEMENT.search(text[max(0, m.start() - 40) : m.start()]):
+                continue
         elif len(m[1]) < 6:
-            continue  # "#add" may be an id or an issue number: only a color inside a color property, below
+            continue
         yield m.start(), "#" + wide(m[1])
     for m in FUNCTION.finditer(text):
         name, inside = m[1].lower(), m[2]
@@ -127,7 +137,7 @@ def families(value: str):
     for name in re.findall(
         r"\"[^\"]*\"|'[^']*'|(?:var|env)\([^)]*\)|[^,\"']+", value.replace("!important", "")
     ):
-        name = name.strip().strip("\"'").strip()
+        name = name.strip().strip("\\\"'").strip()
         if name and "(" not in name and "$" not in name and name.lower() not in KEYWORDS:
             yield name.lower()
 
@@ -137,14 +147,12 @@ def fonts(css: bool, text: str):
         rest = text[m.end() :]
         if css:
             value = re.match(r"[^;{}]*", rest)[0]
-        elif rest[:1] in "\"'`":
+        elif rest[:1] in tuple("\"'`") and (m[1] != "font-family" or re.search(r"[=\"']", m[0])):
             value = rest[1:].split(rest[0], 1)[0].split("\n", 1)[0]
-            if "," not in value and m[0].rstrip().endswith(":") and m[1] == "font-family":
-                value = re.match(r"[^;{}<`\n]*", rest)[0]  # font-family:"One",two inside a longer string
         elif m[1] == "fontFamily":
             continue  # a name in the code, not a font
         else:
-            value = re.match(r"[^;{}<`\"\n]*", rest)[0]
+            value = FONT_VALUE.match(rest)[0]
         if m[1] == "font":
             size = FONT_SIZE.search(value)
             if not size:

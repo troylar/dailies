@@ -86,6 +86,20 @@ class DesignCheck(unittest.TestCase):
             {"font inter": [1], "font arial": [2]},
         )
 
+    def test_a_font_in_an_attribute_ends_with_the_attribute(self):
+        for text, fonts in {
+            "<p style=\"font-family: 'Rethink Sans'\">Hi</p>": {},
+            "<p style='font-family: \"Rethink Sans\", serif' class='a'>Hi</p>": {},
+            '<p style="font: 600 14px Georgia">Hi, all</p>': {},
+            'e.innerHTML = "<p style=\\"font-family:Georgia\\">Hi</p>";': {},
+            "<p style=\"font-family: 'Lobster', serif\">Hi</p>": {"font lobster": [1]},
+            '<text font-family="Inter, serif">Hi</text>': {"font inter": [1]},
+            'const s = {"font-family": "Inter, serif"};': {"font inter": [1]},
+            """x = 'font-family:"Inter",serif';""": {"font inter": [1]},
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(found("a.js", text), fonts)
+
     def test_the_design_itself_is_fine(self):
         for text in (
             "a { color: var(--ink); background: rgba(26, 46, 26, .5); border: 1px solid #F3EDE1; }",
@@ -101,7 +115,8 @@ class DesignCheck(unittest.TestCase):
             'document.querySelector("#add"); const note = "Closes #123 and owner/repo#456";',
             "const color = pick(red), tan = Math.tan(1); el.append('It\\'s red &#8217;');",
             "const fontFamily = chosen; const font = load(12);",
-            '<a href="#fade">Gold and olive</a>',
+            '<a href="#fade">Gold and olive</a> <a href="#facade">Up</a>',
+            'document.querySelector("#abcdef"); // Closes #123456',
         ):
             with self.subTest(text):
                 self.assertEqual(found("a.js", text), {})
