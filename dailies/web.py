@@ -64,12 +64,15 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
+    "/shared.css": ("shared.css", "text/css"),
+    "/shared.js": ("shared.js", "text/javascript"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/now": ("now.html", "text/html; charset=utf-8"),
     "/now.css": ("now.css", "text/css"),
     "/now.js": ("now.js", "text/javascript"),
     "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
+    "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
 }
 PAGE_SIZE = 60
@@ -832,7 +835,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         host = f"127.0.0.1:{self.server.server_port}"
         personal = (
-            self.path == "/api/seen" and not self.server.sample and not vault.selected(self.server.database)
+            self.path in ("/api/seen", "/api/open")
+            and not self.server.sample
+            and not vault.selected(self.server.database)
         )
         comparison = self.path == "/api/milestones/compare" and not self.server.sample
         if (
@@ -901,6 +906,8 @@ class Handler(BaseHTTPRequestHandler):
                     apply(store.db, local_user(), store.clock(), payload)
             elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
+            elif self.path == "/api/open":
+                settings.open_link(settings.location(self.server.database, local_user()), payload)
             else:
                 edit_task(self.server.database, payload)
         except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:
@@ -939,7 +946,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
-            if route.path == "/" and vault.selected(self.server.database):
+            if route.path in ("/", "/now") and vault.selected(self.server.database):
                 body = body.replace(b"<html ", b"<html data-protected ", 1)
         elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
             from . import updates
@@ -1067,6 +1074,8 @@ def serve(
                 url += "#view=team&tour=team"
             elif shared:
                 url += "#view=team"
+            else:
+                url += "now"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
             if not no_open:
                 webbrowser.open(url)

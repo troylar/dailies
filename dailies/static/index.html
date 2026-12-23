@@ -1,10 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-tool="dailies">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Dailies · All work</title>
+    <link rel="stylesheet" href="/shared.css" />
     <link rel="stylesheet" href="/app.css" />
+    <script defer src="/shared.js"></script>
     <script defer src="/tour.js"></script>
     <script defer src="/app.js"></script>
   </head>
@@ -12,23 +14,19 @@
     <header>
       <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-haspopup="dialog" aria-label="Browse all work" data-icon="menu"></button>
       <div class="brand">
-        <svg viewBox="0 0 36 36" aria-hidden="true">
-          <path
-            d="M3 26 13 6h6L9 26zM12 26 22 6h5L17 26zM20 26l8-16q9 16-8 16"
-            fill="currentColor"
-          /></svg
-        >Dailies
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
+        Dailies
       </div>
       <span class="workspace" id="workspace">Local workspace</span>
       <button id="tour-toggle" hidden aria-controls="tour">Take tour</button>
       <nav class="views" aria-label="Workspace views">
         <a href="/now">Now</a>
-        <button data-view="portfolio">Portfolio</button>
         <button data-view="work">Issues</button>
-        <button data-view="briefing">Briefing</button>
+        <button data-view="portfolio">Projects</button>
         <button data-view="activity">Agents</button>
-        <button data-view="forecast">Forecast</button>
         <button data-view="team">Team</button>
+        <button data-view="briefing">Briefing</button>
+        <button data-view="forecast">Forecast</button>
       </nav>
       <span class="connection" id="connection" role="status">Connecting</span>
       <button id="whats-new" aria-label="What’s new" title="What’s new" aria-haspopup="dialog">
@@ -41,6 +39,7 @@
         title="Help and appearance"
         data-icon="help"
       ></button>
+      <nav id="tools" aria-label="Your tools" hidden></nav>
     </header>
     <section id="tour" hidden aria-label="Demo tour"></section>
     <div id="sidebar" role="complementary" aria-label="Work browser">
@@ -75,7 +74,7 @@
         ></label>
         <div id="status-filter" role="group" aria-label="Issue status" hidden>
           <button data-state="">All</button>
-          <button data-state="in-progress">In progress</button>
+          <button data-state="in-progress">Working</button>
           <button data-state="done" title="Delivered issues">Done</button>
           <button id="pick-status" aria-haspopup="dialog" aria-label="More status filters">More</button>
           <button id="current-status" hidden></button>
@@ -107,6 +106,12 @@
         <span>Copyright © 2026 Calvinware, LLC</span>
       </footer>
     </main>
+    <form id="ask">
+      <label for="question">Ask your assistant</label>
+      <input id="question" name="question" maxlength="4000" autocomplete="off" placeholder="What’s done, what’s happening now and what’s next?" />
+      <button type="submit">Copy</button>
+      <span id="asked" role="status"></span>
+    </form>
     <dialog>
       <div class="rail-title">
         <h2>Using Dailies</h2>
@@ -126,6 +131,14 @@
         </select>
       </label>
       <p class="setting-message" data-setting-message="appearance" role="status"></p>
+      <form id="tool-links" hidden>
+        <h3>Your other tools</h3>
+        <p>Add an address to show a tool in the top corner. Use a web address, or the full path of its HTML file.</p>
+        <label>Sightline <input name="sightline" maxlength="2000" autocomplete="off" spellcheck="false" /></label>
+        <label>Flightdeck <input name="flightdeck" maxlength="2000" autocomplete="off" spellcheck="false" /></label>
+        <button class="solid-action" type="submit">Save links</button>
+        <p id="tool-links-message" role="status"></p>
+      </form>
       <details id="space-panel" hidden>
         <summary>Local storage</summary>
         <form id="space-form">

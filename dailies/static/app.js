@@ -80,7 +80,13 @@ const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(B
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
 const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
-const statusLabels={planning:"Planning",ready:"Ready",active:"Active",blocked:"Blocked",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
+const statusLabels={planning:"Planning",ready:"Ready",active:"Working",blocked:"Stuck",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
+// Stored names stay the same. The screen says them in the words that the sister tools use.
+const words={"in progress":"Working",active:"Working",running:"Working",blocked:"Stuck",todo:"Not started","delivery pending":"Delivery pending"};
+function word(status) {
+  const text=String(status ?? "");
+  return words[text.toLowerCase()] || text.charAt(0).toUpperCase()+text.slice(1);
+}
 const progressStates=["active","workflow-pending","delivery-pending"];
 const statusGroups={open:Object.keys(statusLabels).filter(s=>s!=="delivered"),"in-progress":progressStates,done:["delivered"]};
 const deliveryLabels = { unknown: "No stages", pending: "Pending", delivered: "Delivered" };
@@ -95,7 +101,7 @@ function showStatuses(){
   $("#pick-status").setAttribute("aria-pressed",String(custom));
   const current=$("#current-status");
   current.hidden=!custom;
-  const statuses=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"In progress",done:"Done"})[s]).join(", ");
+  const statuses=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"Working",done:"Done"})[s]).join(", ");
   const label=[statuses,deliveryFilter && "Delivery · "+deliveryLabels[deliveryFilter]].filter(Boolean).join(" · ");
   current.textContent=label+" ×";
   current.setAttribute("aria-label","Clear status filter: "+label);
@@ -432,7 +438,7 @@ function remainingSnapshot(group) {
     <details class="estimate-items" ${document.querySelector("#dashboards .estimate-items")?.open ? "open" : ""}>
       <summary>Time by issue (${group.issues})</summary>
       ${group.members.map(row=>`<p><b>${esc(row.key)}</b> ${esc(row.title)}
-        <small>${esc(row.status)} · ${row.eta ? watchRange(row.eta) : esc(row.reason)}</small></p>`).join("")}
+        <small>${esc(word(row.status))} · ${row.eta ? watchRange(row.eta) : esc(row.reason)}</small></p>`).join("")}
     </details>`;
 }
 
@@ -947,6 +953,7 @@ async function saveSetting(name) {
 function followSettings(incoming, first) {
   let reorder = false;
   for (const [name, {value, revision}] of Object.entries(incoming)) {
+    if (!sharedSettings[name]) continue;
     const known = settingRevisions[name];
     if ((known !== undefined && revision <= known) || savingSettings.has(name)) continue;
     settingRevisions[name] = revision;
@@ -987,11 +994,11 @@ function setSelection(key, push = false, nextTab = null) {
   saveRoute(push);
 }
 function issueState(row) {
-  const status = row.mine ? "Waiting on you"
+  const status = row.mine ? "Needs you"
     : row.running && ["ready", "active", "planning"].includes(row.status) ? "" : row.status;
   const running = row.running
-    ? '<span class="running-label"><i class="live-ring" aria-hidden="true"></i>Running</span>' : "";
-  return running + (status ? `<span class="rail-status ${row.mine ? "warning" : tone(row.status)}">${esc(status)}</span>` : "");
+    ? '<span class="running-label"><i class="live-ring" aria-hidden="true"></i>Working</span>' : "";
+  return running + (status ? `<span class="rail-status ${row.mine ? "warning" : tone(row.status)}">${esc(word(status))}</span>` : "");
 }
 const sidebarPriorities = {normal:"Normal order", pinned:"Pinned", deprioritized:"Deprioritized"};
 const demoPriorities = new Map();
@@ -1013,7 +1020,7 @@ function showList() {
   $("#count").textContent = count;
   $("#my-waits").hidden = view !== "work" || !data.viewer;
   $("#my-waits").setAttribute("aria-pressed", String(mine));
-  $("#my-waits").innerHTML = icon("clock")+" Waiting on you <b>"+(data.waitingCount||"")+"</b>";
+  $("#my-waits").innerHTML = icon("clock")+" Needs you <b>"+(data.waitingCount||"")+"</b>";
   const project = $("#project");
   const current = projectName;
   const options =
@@ -1212,7 +1219,7 @@ function catchup(issue) {
   const updates = change.total === 1 ? "1 update" : change.total + " updates";
   const categories = Object.entries(change.counts).map(([label,n])=>esc(label) + " (" + n + ")");
   const entries = change.highlights.map(event => {
-    const label = event.label.toLowerCase() === "waiting on " + data.viewer.toLowerCase() ? "Waiting on you" : event.label;
+    const label = event.label.toLowerCase() === "waiting on " + data.viewer.toLowerCase() ? "Needs you" : event.label;
     return `<li>${updateRow({...event, label}, "catchup-" + event.position)}</li>`;
   }).join("");
   return `<section class="catchup" aria-label="Since you last looked">
@@ -1268,7 +1275,7 @@ function remainingPlan(doc) {
   const rows = doc.tasks.map(task => {
     const labels = ["#" + task.id, task.parent && "Under #" + task.parent,
       task.test && "Test", task.milestone].filter(Boolean);
-    const status = {todo:"To do", active:"In progress", suspended:"Paused", failed:"Failed",
+    const status = {todo:"Not started", active:"Working", suspended:"Paused", failed:"Failed",
       waiting:"Waiting", group:"Group"}[task.status];
     return `<li><small>${esc(labels.join(" · "))}</small>
       <strong>${esc(task.name)}</strong><span>${esc(status)}</span></li>`;
@@ -1399,7 +1406,7 @@ function resumeBrief(r) {
   const request = r.inbox;
   const more = request.count > 1 ? " · " + (request.count - 1) + " more" : "";
   return `<section class="resume-brief" aria-label="Resume summary">
-    <div><b>${esc(r.label)}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
+    <div><b>${esc(word(r.label))}${more}</b>${updateEvidence(request.reason || r.action, "resume-action")}
     ${request.count ? `<small>${esc(request.task)} · ${esc(request.sender)} · since ${esc(when(request.oldest))}</small>` : ""}
     ${r.partial ? updateEvidence(r.partial, "resume-partial") : ""}
     <small>Last change · ${esc(when(r.changed))} · ${esc(r.by)}${r.scope_delta ? " · scope " + (r.scope_delta > 0 ? "+" : "") + r.scope_delta : ""}</small></div>
@@ -1431,7 +1438,7 @@ function pickup(issue) {
   for (const t of issue.tasks) {
     if (t.status === "waiting") {
       const w = t.waits.at(-1);
-      const label = w.on ? "Waiting on " + w.on : "Needs attention";
+      const label = w.on ? "Waiting on " + w.on : "Needs a look";
       rows.push(updateRow({label, title:"#"+t.id+" "+t.name, detail:w.reason, actor:w.actor, origin:w.origin, at:w.start},
         "pickup-wait-"+t.id+"-"+w.start));
       lines.push(["Waiting on " + (w.on || "unassigned"), "#" + t.id, w.reason, "since " + when(w.start)].join(" · "));
@@ -1475,12 +1482,12 @@ function currentWork(issue) {
   function group(items, running) {
     if (!items.length) return "";
     const key = running ? "work-live" : "work-quiet";
-    const label = running ? "In progress" : "Check status";
+    const label = running ? "Working" : "Check status";
     const list = entries => "<ul>" + entries.map(item=>row(item,running)).join("") + "</ul>";
     return `<div class="now work-timers ${running ? "" : "quiet"}">
       <strong>${running ? liveMark : icon("clock")}${label}</strong>
       <div>${list(items.slice(0,3))}
-      ${items.length > 3 ? `<details data-evidence="${key}"><summary data-evidence-toggle="${key}">${items.length-3} more ${running ? "running" : "to check"}</summary>${list(items.slice(3))}</details>` : ""}
+      ${items.length > 3 ? `<details data-evidence="${key}"><summary data-evidence-toggle="${key}">${items.length-3} more ${running ? "working" : "to check"}</summary>${list(items.slice(3))}</details>` : ""}
       </div></div>`;
   }
   return group(live,true) + group(quiet,false);
@@ -1645,7 +1652,7 @@ function waitHistory(task) {
   if (!latest) return "";
   const current = latest.end == null;
   const currentLabel = latest.on?.toLowerCase() === data.viewer?.toLowerCase() && latest.on
-    ? "Waiting on you" : latest.on ? "Waiting on " + latest.on : "Waiting";
+    ? "Needs you" : latest.on ? "Waiting on " + latest.on : "Waiting";
   const total = waits.reduce((seconds, wait) => seconds + wait.seconds, 0);
   const rows = waits.map(wait => {
     const open = wait.end == null;
@@ -1668,7 +1675,7 @@ function waitHistory(task) {
 function taskRow(t, scoped, indent) {
   const active = t.status === "active", waiting = t.status === "waiting";
   const paused = t.paused_at != null;
-  const state = paused ? "Paused" : {todo:"To do", active:"Running", stale:"Stale", suspended:"Suspended",
+  const state = paused ? "Paused" : {todo:"Not started", active:"Working", stale:"Stale", suspended:"Suspended",
       done:"Done", waiting:"Waiting", dropped:"Dropped", failed:"Failed"}[t.status];
   const clock = [];
   if (t.started != null) clock.push("Task started "+instant(t.started));
@@ -1683,7 +1690,7 @@ function taskRow(t, scoped, indent) {
     actions.push(actionButton("link",t.id,icon("plus")+" Link"));
     const otherOwner = t.actor !== data.viewer || (t.user && t.user !== data.viewer);
     if (active && otherOwner) {
-      actions.push("<small>Running under " + esc([t.user,t.actor].filter(Boolean).join(" / ")) + "</small>");
+      actions.push("<small>Working under " + esc([t.user,t.actor].filter(Boolean).join(" / ")) + "</small>");
     } else if (!["done","dropped","suspended","group"].includes(t.status) && issueOpen()) {
       if (waiting) actions.push(actionButton("pause",t.id,"End wait"));
       else if (active) actions.push(actionButton("pause",t.id,"Pause"));
@@ -1712,12 +1719,12 @@ function attentionBar(issue) {
   const other = [...new Set([...reasons,issue.delivery.waiting?.reason,issue.gate?.hold].filter(Boolean))];
   return waits.map(w=>{
     const mine = w.on && w.on.toLowerCase()===data.viewer.toLowerCase();
-    const title = mine ? "Waiting on you" : w.on ? "Waiting on "+esc(w.on) : "Needs attention";
+    const title = mine ? "Needs you" : w.on ? "Waiting on "+esc(w.on) : "Needs a look";
     return `<div class="now blocked wait-call">${icon("alert")}<strong>${title}</strong>
        <span>${esc(w.reason)}<small>#${w.task} · ${esc(w.actor)} · ${esc(w.origin || "Source unknown")} · since ${instant(w.start)}</small></span>
        ${stopwatch(w.seconds,true)}
        ${!data.demo && issueOpen() ? actionButton(mine?"pause":"wait",w.task,mine?"End wait":"Assign"):""}</div>`;
-  }).join("") + (other.length ? `<div class="now blocked">${icon("alert")}<strong>Needs attention</strong>
+  }).join("") + (other.length ? `<div class="now blocked">${icon("alert")}<strong>Needs a look</strong>
     <ul class="attention-evidence">${other.map(reason => `<li>${updateEvidence(reason, "attention-" + reason)}</li>`).join("")}</ul>
     </div>`:"");
 }
@@ -1756,7 +1763,7 @@ function reviewChecklist(gate) {
       ${pr.checks.map((row) => `<div class="task">
         ${statusMark(row.status === "pass" ? "done" : row.status === "fail" ? "failed" : "todo")}
         <span>${esc(row.check)}<small>${esc(row.source)} · ${row.weight} points${pr.advice[row.check] ? " · AI advice recorded" : ""}</small></span>
-        <small>${esc(row.status)}</small>
+        <small>${esc(word(row.status))}</small>
       </div>`).join("")}
     </div>`).join("");
   return `<p>${esc(gate.stage)} gate · ${gate.passed ? "Passed" : "Pending"}</p>${decisions}`;
@@ -1765,7 +1772,7 @@ function activity(issue) {
   const stages = issue.stages
     .map(
       (s) => `<div class="task">${statusMark(s.status)}
-    <span>${esc(s.name)}<small>${esc(s.detail)}</small></span><small>${esc(s.status)} · ${duration(s.seconds)}</small></div>`,
+    <span>${esc(s.name)}<small>${esc(s.detail)}</small></span><small>${esc(word(s.status))} · ${duration(s.seconds)}</small></div>`,
     )
     .join("");
   const steps = issue.flows
@@ -1775,7 +1782,7 @@ function activity(issue) {
         flow.steps
           .map(
             (s) => `
-    <div class="task">${statusMark(s.status)}<span>${esc(s.name)}</span><small>${esc(s.status)} · ${duration(s.seconds)}</small></div>`,
+    <div class="task">${statusMark(s.status)}<span>${esc(s.name)}</span><small>${esc(word(s.status))} · ${duration(s.seconds)}</small></div>`,
           )
           .join(""),
     )
@@ -1794,7 +1801,7 @@ function pulls(issue) {
         (p) => `<div class="task">${icon("pr")}<span>${esc(p.title || p.ref)}
     <small>${p.url ? attachment({url:p.url,category:"pr",label:p.ref}) : esc(p.ref)} · ${esc(p.author)} · ${esc(p.origin || "Source unknown")}</small><small>First seen ${instant(p.created)} · ${p.merged_at != null ? "Merged "+instant(p.merged_at) : "Updated "+instant(p.updated)}</small>
     ${p.tasks?.length ? `<small>Tasks ${p.tasks.map((id) => "#" + esc(id)).join(", ")}</small>` : ""}
-    </span><small>${esc(p.status)}</small></div>`,
+    </span><small>${esc(word(p.status))}</small></div>`,
       )
       .join("") || '<p class="quiet">No pull requests linked.</p>'
   );
@@ -2019,7 +2026,7 @@ function dependencyTasks(requirement) {
     const waiting = task.status === "waiting";
     const state = waiting
       ? `Waiting${task.on ? " on " + task.on : ""} since ${when(task.since)}`
-      : ({todo:"To do",active:"In progress",group:"Task group",dropped:"Removed from scope",stale:"Update overdue"})[task.status] || task.status;
+      : ({todo:"Not started",active:"Working",group:"Task group",dropped:"Removed from scope",stale:"Update overdue"})[task.status] || task.status;
     return `<li><span>#${esc(task.id)} · ${esc(task.name)}</span><small class="${waiting ? "attention" : ""}">${esc(state)}</small></li>`;
   }).join("")}</ul>`;
 }
@@ -2212,7 +2219,7 @@ function milestoneRow(group) {
     <strong>${esc(group.name)}<small class="goal-effort">${[taskEffort(group.forecast), addedTasks(group)].filter(Boolean).join(" · ")}</small>${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
     <span class="milestone-track" aria-hidden="true">${segments.filter(([, count]) => count > 0).map(([status, count]) => `
       <progress class="${status}" max="${group.total}" value="${count}"></progress>`).join("")}</span>
-    <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} blocked</small>` : ""}</span>
+    <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} stuck</small>` : ""}</span>
     ${icon("right")}
   </button>`;
 }
@@ -2222,7 +2229,7 @@ function comparisonResults(report) {
     return `<div><b>${label}</b><strong>${group.left} left</strong>
       <span>${group.done} of ${group.total} done${group.percent == null ? "" : " · "+group.percent+"%"}</span>
       ${group.percent == null ? "" : `<progress aria-label="${label} task progress" value="${group.done}" max="${group.total}"></progress>`}
-      <span>${group.blocked} blocked${group.retired ? " · "+group.retired+" retired" : ""}</span></div>`;
+      <span>${group.blocked} stuck${group.retired ? " · "+group.retired+" retired" : ""}</span></div>`;
   }
   function tally(name, group) {
     if (!name) return "—";
@@ -2373,9 +2380,9 @@ function releaseRoadmap({plan, roadmap}) {
       ${review ? '<p class="attention">Review scope · Missing or changed milestones. Counts cover current tasks only.</p>' : ""}
       <div class="journey-score">
         <div><strong>${roadmap.percent == null ? "—" : roadmap.percent+"%"}</strong><span>Tasks done</span></div>
-        <div><b>${roadmap.done} of ${roadmap.total} tasks · <button class="release-count" id="release-remaining" data-release-filter="remaining" aria-expanded="${!!roadmap.remaining_page}" aria-label="Show remaining tasks, ${roadmap.left} left">${roadmap.left} left</button> · <span class="release-count">${roadmap.blocked} blocked</span></b>
+        <div><b>${roadmap.done} of ${roadmap.total} tasks · <button class="release-count" id="release-remaining" data-release-filter="remaining" aria-expanded="${!!roadmap.remaining_page}" aria-label="Show remaining tasks, ${roadmap.left} left">${roadmap.left} left</button> · <span class="release-count">${roadmap.blocked} stuck</span></b>
           ${roadmap.percent == null ? "" : `<progress aria-label="Selected task progress" value="${roadmap.done}" max="${roadmap.total}"></progress>`}
-          <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} active · ${roadmap.stale} stale</span>
+          <span class="release-activity">${roadmap.finished_today} finished today · ${roadmap.active} working · ${roadmap.stale} stale</span>
           <span>${selected.size + missing.size} selected${missing.size ? ` · ${missing.size} missing` : ""}</span></div>
       </div>
       ${remainingTasks(roadmap.remaining_page)}
@@ -2387,7 +2394,7 @@ function releaseRoadmap({plan, roadmap}) {
           <small>Based on recorded stages. Verify release approval separately.</small>`}
       </div>${releaseIssues(roadmap)}` : ""}` : '<p class="quiet">Choose milestones to see their combined task progress.</p>'}</div>
     ${blocked.length ? `<div class="release-blockers">${blocked.map(g => `
-      <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} blocked</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
+      <button class="text-action" data-open-blocked="${esc(g.id)}" aria-controls="milestone-detail"><b>${g.blocked} stuck</b> Open ${esc(g.name)}</button>`).join("")}</div>` : ""}
     <div class="release-choices">${[...available, ...(roadmap?.missing || []).map(id => ({id, name:"Missing · "+id}))].map(g => {
       const on = selected.has(g.id) || missing.has(g.id);
       return `<button class="watch-toggle" data-release="${esc(g.id)}" aria-pressed="${on}"><span aria-hidden="true">${on ? "✓" : "+"}</span>
@@ -2399,14 +2406,14 @@ function releaseRoadmap({plan, roadmap}) {
 
 function portfolioView(overview) {
   if (!overview?.projects.length)
-    return '<h1>Portfolio</h1><p>Projects will appear here as you create issue plans.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre>';
+    return '<h1>Projects</h1><p>Projects will appear here as you create issue plans.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre>';
   const current = overview.projects.find((project) => project.name === projectName);
   const total = overview.projects.reduce((n, p) => n + p.total, 0);
   const done = overview.projects.reduce((n, p) => n + p.done, 0);
   const plan = overview.plan;
-  return `<div class="overview-heading">
+  return `<div class="page-head overview-heading">
     ${current ? '<button class="text-action" data-project="">All projects</button>' : ""}
-    <h1>${esc(current ? current.name : "Portfolio")}</h1>
+    <h1>${esc(current ? current.name : "Projects")}</h1>
     <p class="quiet">${current
       ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${esc(deliveryText(current))}`
       : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
@@ -2414,7 +2421,7 @@ function portfolioView(overview) {
     ${plan
       ? `${releaseRoadmap(overview)}<section class="milestone-ledger"><div class="ledger-title">
           <h2>Milestones</h2><div class="ledger-legend">
-            <span>Done</span><span>Blocked</span><span>Left</span>
+            <span>Done</span><span>Stuck</span><span>Left</span>
           </div></div>
           ${projectEffort(plan.forecast)}
           ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
@@ -2423,12 +2430,12 @@ function portfolioView(overview) {
       : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
         <button class="project-line" data-project="${esc(project.name)}">
           <span><strong>${esc(project.name || "Unassigned")}</strong>
-            <small>${esc(deliveryText(project))}${project.blocked ? ` · <b class="attention">${project.blocked} blocked</b>` : ""}</small></span>
+            <small>${esc(deliveryText(project))}${project.blocked ? ` · <b class="attention">${project.blocked} stuck</b>` : ""}</small></span>
           <progress aria-label="Task progress" max="${project.total || 1}" value="${project.done}"></progress>
           <span><strong>${project.done} / ${project.total}</strong><small>${project.total - project.done} left</small></span>
           ${icon("right")}
         </button>`).join("")}</section>`}
-    <section class="focus-list"><h2>Needs attention</h2>${workspaceItems(overview.focus)}</section>`;
+    <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>`;
 }
 
 function dayChange(counts) {
@@ -2523,7 +2530,7 @@ function progressView(brief) {
     ${watch?`<div class="journey-time">${watchOrder(watch.order)}${watchTiming(watch)}</div>
       ${watch.members.map(row=>`<div class="watch-entry">
         <button class="workspace-line" data-key="${esc(row.key)}" data-cross-project data-issue-project="${esc(row.project)}">
-        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(row.status)} · ${row.eta?watchRange(row.eta):esc(row.reason)}</small></span>
+        <span><b>${esc(row.key)}</b> ${esc(row.title)}<small>${esc(word(row.status))} · ${row.eta?watchRange(row.eta):esc(row.reason)}</small></span>
         <b>${row.done}/${row.total}</b></button>
         <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
       ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}
@@ -2531,7 +2538,7 @@ function progressView(brief) {
     ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
     ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
       ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
-        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}${g.added?" · "+addedTasks(g):""}</small><small>${taskEffort(g.forecast)}</small></span>
+        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" stuck":""}${g.added?" · "+addedTasks(g):""}</small><small>${taskEffort(g.forecast)}</small></span>
         <progress max="${g.total||1}" value="${g.done}" aria-hidden="true"></progress>
         <b>${g.percent==null?(g.total?"Review":"—"):g.percent+"%"}</b>${icon("right")}</button>`).join("")}</div>`:""}
   </section>`;
@@ -2552,7 +2559,7 @@ function briefingView(brief) {
   const text = [
     `Dailies · ${scope} · ${span}`,
     summary, dayChange(counts), baseline,
-    ...(brief.focus.length ? ["", "Needs attention"] : []),
+    ...(brief.focus.length ? ["", "Needs a look"] : []),
     ...brief.focus.map((item) => `${item.key} · ${item.title} — ${item.text}`),
     ...(brief.changes.length ? ["", "Recent work"] : []),
     ...brief.changes.map((item) => `${item.key} · ${item.title} — ${dayChange(item.counts)}`),
@@ -2569,7 +2576,7 @@ function briefingView(brief) {
       <textarea id="brief-text" aria-label="Standup text" readonly${briefPreview ? "" : " hidden"}>${esc(text)}</textarea>
     </section>
     <div class="brief-grid">
-      <section><h2>Needs attention</h2>${workspaceItems(brief.focus)}</section>
+      <section><h2>Needs a look</h2>${workspaceItems(brief.focus)}</section>
       <section><h2>${multiDay ? "Work in this window" : "Updated today"}</h2>
         ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
@@ -2580,7 +2587,7 @@ function briefingView(brief) {
       </section>
     </div>`;
   const progress = progressView(brief);
-  return `<div class="overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
+  return `<div class="page-head overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
       <p class="quiet">${esc(scope)} · ${esc(span)} · Updated ${esc(time(brief.at))}</p></div>
       <label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
     ${multiDay ? recap + progress : progress + recap}`;
@@ -2591,7 +2598,7 @@ function briefingView(brief) {
 const attemptLabels = {
   waiting: "Waiting", resolved: "Wait ended",
   ok: "Passed", finished: "Finished", failed: "Failed", stopped: "Stopped",
-  running: "Running", paused: "Paused", stale: "No recent heartbeat",
+  running: "Working", paused: "Paused", stale: "No recent heartbeat",
 };
 const laneId = (lane) => JSON.stringify([lane.issue, lane.lane, !!lane.attempts[0].observed, !!lane.attempts[0].wait]);
 function toolTime(seconds) {
@@ -2722,7 +2729,7 @@ function activityView(window) {
   const choices = [1, 4, 8, 24].map((hours) =>
     `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
   ).join("");
-  const header = `<div class="overview-heading agent-heading"><div><h1>Agent activity</h1>
+  const header = `<div class="page-head overview-heading agent-heading"><div><h1>Agent activity</h1>
     <p class="quiet">${esc(projectName || "All projects")}${window ? ` · ${esc(time(window.from))} to ${esc(time(window.to))}` : ""}</p></div>
     <label class="agent-range">Time window <select id="activity-hours">${choices}</select></label></div>`;
   if (!window) return header + '<p>No workflow activity yet. Start a step with <code>dailies begin</code> to see it here.</p>';
@@ -2799,7 +2806,7 @@ function forecastView(model, evidenceOpen) {
       ]
     : forecastReason[model.reason];
   const delivery = model.delivery;
-  return `<div class="overview-heading">
+  return `<div class="page-head overview-heading">
       <h1>Remaining effort</h1><p class="quiet">${esc(model.key)} · ${esc(model.title)}</p>
       <p class="quiet">${model.tasksLeft} tasks left${model.testsLeft ? ` · ${model.testsLeft} of them tests` : ""}${model.checkpoint ? ` · ${esc(model.lane)} / ${esc(model.checkpoint)}` : ""}</p>
     </div>
@@ -2903,7 +2910,7 @@ function teamItem(item) {
   const names = [...new Set(records.map((r) => r.owner))].join(", ");
   const current = [...new Set(records.flatMap((r) => r.working))].join(" · ");
   const status = item.problems.length ? "Review" : records.some((r) => r.stale) ? "Stale"
-    : item.blocked ? "Blocked" : item.childCount ? "Feature" : records[0].status;
+    : item.blocked ? "Stuck" : item.childCount ? "Feature" : records[0].status;
   const progress = item.total
     ? `<strong>${item.done} / ${item.total}</strong><progress aria-label="Completed tasks" max="${item.total}" value="${item.done}"></progress>`
     : item.disputed ? "Disputed" : "Unplanned";
@@ -2918,7 +2925,7 @@ function teamItem(item) {
         ${item.problems.length ? `<small class="attention">${item.problems.join(" · ")}</small>` : ""}
       </div>
       <span class="team-people">${esc(names)}</span>
-      <span class="status ${item.problems.length ? "warning" : tone(status.toLowerCase())}">${esc(status)}</span>
+      <span class="status ${item.problems.length ? "warning" : item.blocked ? "warning" : tone(status.toLowerCase())}"><i class="dot"></i>${esc(word(status))}</span>
       <span class="team-bar">${progress}${item.disputed && item.total ? "<small>Partial</small>" : ""}</span>
     </summary>
     ${records.map(teamReport).join("")}
@@ -2937,12 +2944,12 @@ function teamWorkspace(board) {
     : data.configured ? "No published work matches this view." :
     "Open a shared folder with dailies web --team-folder DIR.";
   $("#detail").innerHTML = `<section class="team-board">
-    <div class="overview-heading"><h1>Team progress</h1>
+    <div class="page-head overview-heading"><h1>Team progress</h1>
     <label>Order within features <select id="team-order"><option value="title">Title</option>
       ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
         `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
     </select></label>
-    <p>${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} blocked</p>
+    <p>${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck</p>
     ${data.encrypted ? '<p class="quiet">Encrypted snapshots required</p>' : data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
@@ -3142,7 +3149,7 @@ function render() {
     ["Hierarchy", issue.hierarchy?.child_count || null],
   ];
   $("#detail").innerHTML = `
-    <div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}">${issue.status==="active"?liveMark:'<i class="dot"></i>'}${esc(issue.status)}</span></div>
+    <div class="page-head"><div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}">${issue.status==="active"?liveMark:'<i class="dot"></i>'}${esc(word(issue.status))}</span></div>
     ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
     <div class="meta">
       <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
@@ -3152,7 +3159,7 @@ function render() {
       ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
       ${!data.demo && !window.dailiesSnapshot ? actionButton("correct",null,"Correct title")+actionButton("describe",null,issue.description?"Edit description":"+ Description") : ""}
       ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
-    </div>
+    </div></div>
     ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
     ${sourceStatuses(issue.sources)}
     ${issueMilestones(issue)}
@@ -3253,6 +3260,7 @@ async function load(force = false) {
       if (!response.ok) throw new Error(next.error);
       const oldScope = taskViewKey();
       const reorder = followSettings(next.settings || {}, !data);
+      showTools(next.settings);
       data = next;
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);

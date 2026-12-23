@@ -1,0 +1,86 @@
+/* Shared look for Sightline, Flightdeck and Dailies, a nod to the 1970s. Every page loads this file first.
+   Color only says which tool this is. Status is always a shape and a word. */
+@font-face {
+  font-family: "Rethink Sans";
+  src: url("/rethink-sans.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+/* Fraunces at weight 800, softest and wonky, cut to Latin letters. */
+@font-face {
+  font-family: "Fraunces Headline";
+  src: url("/fraunces-headline.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --sightline: #3f6212;
+  --on-sightline: #f3ede1;
+  --flightdeck: #e6b566;
+  --on-flightdeck: #1a2e1a;
+  --dailies: #9a3412;
+  --on-dailies: #f3ede1;
+  --tool: var(--dailies);
+  --on-tool: var(--on-dailies);
+  --bg: light-dark(#f3ede1, #1a2e1a);
+  --ink: light-dark(#1a2e1a, #f3ede1);
+  --ink-inverse: light-dark(#f3ede1, #1a2e1a);
+  --muted: light-dark(#5b5e4a, #c9c6b2);
+  --line: light-dark(#d8cfbb, #43573f);
+  --side: light-dark(#e8dfcb, #243a24);
+  --bar: #1a2e1a;
+  --on-bar: #f3ede1;
+  --bar-field: #3f4f3f;
+  --bar-hint: #d8d3c1;
+  /* The stripes and arcs: cream, then the palette without this tool's own color. */
+  --stripe-1: #f3ede1;
+  --stripe-2: #e6b566;
+  --stripe-3: #c2734a;
+  --stripe-4: #3f6212;
+  --stripes: linear-gradient(var(--stripe-1) 25%, var(--stripe-2) 0 50%, var(--stripe-3) 0 75%, var(--stripe-4) 0);
+  --radius: 16px;
+  --radius-control: 22px;
+  --gutter: clamp(18px, 4vw, 48px);
+  --font: "Rethink Sans", "Segoe UI", system-ui, sans-serif;
+  --headline: "Fraunces Headline", "Cooper Black", Georgia, serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+h1, h2, .brand { font-family: var(--headline); font-weight: 800; letter-spacing: -0.02em; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 24px; }
+.brand svg { width: 30px; height: 30px; fill: currentColor; }
+.views { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.views :is(a, button) { padding: 11px 0; color: inherit; font: 500 16px/1.4 var(--font); text-decoration: none; white-space: nowrap; }
+.views :is(a, button):hover { text-decoration: underline; text-underline-offset: 8px; }
+.views [aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 8px; }
+
+/* The switcher. Each tile uses its own tool's color and mark, and the outlined one is this tool. */
+#tools { display: flex; align-items: center; gap: 6px; }
+#tools :is(a, button, span) { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 2px solid var(--on-tool); border-radius: 10px; cursor: pointer; }
+#tools span { cursor: default; background: transparent; color: var(--on-tool); }
+#tools svg { width: 22px; height: 22px; fill: currentColor; }
+#tools :is(a, button):hover { outline: 2px solid var(--on-tool); outline-offset: 2px; }
+#tools [data-tool="sightline"] { background: var(--sightline); color: var(--on-sightline); }
+#tools [data-tool="flightdeck"] { background: var(--flightdeck); color: var(--on-flightdeck); }
+
+/* The Ask bar. Dailies has no assistant of its own, so its button copies. */
+#ask { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px var(--gutter); background: var(--bar); color: var(--on-bar); border-top: 1px solid light-dark(var(--bar), var(--line)); }
+#ask label { font-size: 17px; font-weight: 700; }
+#ask input { flex: 1 1 150px; min-width: 0; height: 44px; padding: 0 18px; border: 0; border-radius: var(--radius-control); background: var(--bar-field); color: var(--on-bar); font: 500 16px var(--font); }
+#ask input::placeholder { color: var(--bar-hint); opacity: 1; }
+#ask button { min-height: 44px; padding: 0 24px; border: 0; border-radius: var(--radius-control); background: var(--tool); color: var(--on-tool); font: 700 16px var(--font); cursor: pointer; }
+#ask :focus-visible { outline: 3px solid var(--on-bar); outline-offset: 2px; }
+#asked { flex-basis: 100%; }
+#asked:empty { display: none; }
+@media (max-width: 700px) {
+  /* On a phone the bar ends the page, so it never covers the work. */
+  #ask { position: static; gap: 10px; }
+  #ask label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (forced-colors: active) {
+  #ask, #tools :is(a, button, span) { border: 1px solid; }
+}
