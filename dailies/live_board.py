@@ -251,6 +251,7 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
     if live_tools.revision(db) is None:
         return {}
     found = {}
+    latest = {}  # When each session started its newest call, and whether that call has no issue.
     # The usual feed keeps the newest 100 calls of all projects, so a busy one would hide the others.
     calls = live_tools.recent(db, now, now - IDLE, project, "", finished_since=now - TOOL_QUIET, size=-1)
     for row in calls:
@@ -260,9 +261,14 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
         if at < now - TOOL_QUIET or row["outcome"] in ("stale", "uncertain"):
             continue
         entry = dict(provider=row["provider"], at=at, text=TOOLS.get(row["name"], f"Using {row['name']}"))
+        # Compare starts, because a call that is still running would always look newest.
+        latest[row["scope"]] = max(latest.get(row["scope"], (0, False)), (row["started"], not row["issue"]))
         known = found.setdefault(row["issue"], {})
         if row["scope"] not in known or known[row["scope"]]["at"] < at:
             known[row["scope"]] = entry
+    # A session often links its branch after its first calls. Count it only where it went next.
+    if loose := found.get(None):
+        found[None] = {scope: call for scope, call in loose.items() if latest[scope][1]}
     return {key: list(calls.values()) for key, calls in found.items()}
 
 
