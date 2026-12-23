@@ -323,7 +323,7 @@ def chosen_project(db: sqlite3.Connection, caller: Caller, wanted: str | None, n
     )
     name = caller.project or line(projects.current(db, flag=wanted)["project"] or "Personal", "project")
     if wanted and not new and not caller.project:
-        names = {row[0] for row in db.execute("SELECT DISTINCT project FROM summaries")}
+        names = [row["project"] for row in projects.listing(db)]
         if name not in names:
             shown = ", ".join(sorted(names)[:MAX_LISTED])
             raise Error(
@@ -347,7 +347,7 @@ def create_issue(
     require(len(set(names)) == len(names), "Each task needs its own name. Nothing changed.")
     require(len(names) <= MAX_NEW_TASKS, f"Send up to {MAX_NEW_TASKS} tasks at once. Nothing changed.")
     store = open_store(caller, read_only=False)
-    with closing(store.db) as db:
+    with closing(store.db) as db, store.transaction():
         name = chosen_project(db, caller, project, new_project)
         same = db.execute(
             "SELECT feature,json_extract(body,'$.title'),project FROM summaries WHERE feature=?", (key,)
@@ -397,20 +397,25 @@ def add_tasks(
     require(names and len(set(names)) == len(names), "Send at least one task, each with its own name.")
     require(len(names) <= MAX_NEW_TASKS, f"Send up to {MAX_NEW_TASKS} tasks at once. Nothing changed.")
     store = open_store(caller, read_only=False)
-    with closing(store.db) as db:
+    with closing(store.db) as db, store.transaction():
         key = one_issue(db, issue, caller.project)
         options = dict(parent=one_task(store.read(key), group).id) if group else {}
         return dict(result="added", **added(store, caller, key, names, test=test, **options))
 
 
-def one_task(feature: Feature, wanted: str) -> Task:
-    """Return the task with exactly this number or name. A partial match only lists what was found."""
+def one_task(feature: Feature, wanted: str, *, dropped: bool = False) -> Task:
+    """Return the task with exactly this number or name. A partial match only lists what was found.
+
+    An open or done task wins over a dropped one with the same name, unless dropped is set.
+    """
     number = wanted.strip().removeprefix("#")
     if number.isascii() and number.isdigit() and int(number) in feature.tasks:
         return feature.tasks[int(number)]
     needle = wanted.strip().casefold()
     tasks = list(feature.tasks.values())
-    same = [task for task in tasks if task.name.casefold() == needle and task.status != "dropped"]
+    same = [task for task in tasks if task.name.casefold() == needle]
+    if not dropped:
+        same = [task for task in same if task.status != "dropped"] or same
     if len(same) == 1:
         return same[0]
     close = same or [task for task in tasks if needle in task.name.casefold()] or tasks
@@ -432,10 +437,10 @@ def change_task(
     require(detail or action not in ("wait", "drop", "fail"), "Say why in text. Nothing changed.")
     require(waiting_on is None or action == "wait", "Use waiting_on only with wait. Nothing changed.")
     store = open_store(caller, read_only=False)
-    with closing(store.db) as db:
+    with closing(store.db) as db, store.transaction():
         key = one_issue(db, issue, caller.project)
         feature = store.read(key)
-        item = one_task(feature, task)
+        item = one_task(feature, task, dropped=action == "reopen")
         before = dict(status=item.status, actor=item.actor, detail=item.detail)
         person = caller.user if waiting_on == "me" else waiting_on and line(waiting_on, "waiting_on")
         already = item.status == state and not item.children
@@ -458,7 +463,7 @@ def change_task(
             own = item.status == "active" and item.actor == item.user == caller.user
             if own:
                 store.origin += " · " + caller.actor
-            store.write(key, verb, caller.user if own else caller.actor, **data)
+            store.write(key, verb, caller.user if own else caller.actor, session_actor=caller.actor, **data)
             feature = store.read(key)
             item = feature.tasks[item.id]
         row = overview(feature, store.clock())

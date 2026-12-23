@@ -400,6 +400,54 @@ class MCP(UpdateCase):
         self.refused("#1 · .*#3 · ", "change_task", **dict(change, issue="WEB-6", task="Write the email"))
         self.refused("group", "change_task", **dict(change, issue="WEB-6", task="1"))
 
+    def test_a_refused_task_leaves_nothing_behind(self):
+        tasks = ["Build", "Check api_key=abcdefghijklmnopqrstuvwxyz123456"]
+        self.refused(
+            "credential|secret|api",
+            "create_issue",
+            key="WEB-8",
+            title="Export",
+            project="Portal",
+            tasks=tasks,
+        )
+        self.assertNotIn("WEB-8", self.keys())
+        self.refused("credential|secret|api", "add_tasks", issue="WEB-5", tasks=tasks)
+        self.assertEqual(self.data("show", "WEB-5")["tasks"], [])
+
+    def test_a_configured_project_without_issues_is_known(self):
+        store = Store(str(self.path))
+        store.db.execute("INSERT INTO stage_defaults VALUES ('Empty','[\"Review\"]')")
+        store.db.commit()
+        store.db.close()
+        self.refused(
+            "Use one of: Billing, Empty, Portal", "create_issue", key="E-1", title="First", project="Emty"
+        )
+        made = self.works("create_issue", key="E-1", title="First", project="Empty")
+        self.assertEqual(made["project"], "Empty")
+
+    def test_a_dropped_task_is_found_by_name(self):
+        self.works("add_tasks", issue="WEB-5", tasks=["Build"])
+        self.change("Build", "drop", text="Not needed")
+        self.assertEqual(self.change("Build", "drop", text="Not needed")["result"], "already so")
+        self.assertEqual(self.change("Build", "reopen")["task"]["status"], "todo")
+        self.change("Build", "drop", text="Replaced")
+        self.works("add_tasks", issue="WEB-5", tasks=["Build"])
+        self.assertEqual(self.change("Build", "start")["task"]["id"], 2)
+        self.refused("#1 · Build; #2 · Build", "change_task", issue="WEB-5", task="Build", action="reopen")
+
+    def test_a_launched_assistant_can_finish_what_the_person_started(self):
+        self.command("add", "WEB-5", "Mine")
+        self.command("start", "WEB-5", "1")
+        self.command("session", "WEB-5", "start", "one", "--agent", "Launched")
+        launched = dict(DAILIES_FEATURE="WEB-5", DAILIES_SESSION="one")
+        with patch.dict(os.environ, launched):
+            self.refused("active assistant session", "change_task", issue="WEB-5", task="1", action="done")
+            server = mcp.Server(str(self.path), "Sam", actor="Launched")
+            arguments = dict(issue="WEB-5", task="1", action="done")
+            reply = server.call(dict(name="change_task", arguments=arguments), None)
+        self.assertFalse(reply["isError"], reply)
+        self.assertEqual(self.events()[-1]["actor"], "Sam")
+
     def test_work_that_somebody_has_active_stays_theirs(self):
         for name in ("Mine", "Theirs"):
             self.command("add", "WEB-5", name)
