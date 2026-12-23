@@ -7,6 +7,8 @@ A missed filter therefore cannot show another project's work: it is not in the f
 
 import sqlite3
 import tempfile
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import replace
@@ -14,10 +16,11 @@ from pathlib import Path
 
 from .. import live_board, mcp, milestones, server_link, status_updates, sync_publish, sync_receive
 from .. import projects as registry
+from ..reports import choose
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
-from . import commits, sqlite_receipts
+from . import client_view, commits, sqlite_clients, sqlite_receipts
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -46,9 +49,26 @@ def plain_errors() -> Iterator[None]:
         raise StoreError("This project's data is busy or damaged. Nothing was changed.") from exc
 
 
+class Caches:
+    """Keeps what was read of the projects used last, so that a request reads only what changed."""
+
+    def __init__(self, most: int = 20):
+        self.most, self.lock = most, threading.Lock()
+        self.kept: OrderedDict[str, live_board.BoardCache] = OrderedDict()
+
+    def of(self, path: str) -> live_board.BoardCache:
+        """Each project's file has its own cache, so nothing can cross from one to another."""
+        with self.lock:
+            cache = self.kept[path] = self.kept.pop(path, None) or live_board.BoardCache()
+            while len(self.kept) > self.most:
+                self.kept.popitem(last=False)
+            return cache
+
+
 class Projects:
-    def __init__(self, access: Access, folder: Path):
+    def __init__(self, access: Access, folder: Path, caches: Caches | None = None):
         self.access, self.folder = access, folder / "projects"
+        self.caches = caches or Caches()
 
     def _path(self, project: Project) -> Path:
         return self.folder / f"{project.id}.db"
@@ -212,14 +232,25 @@ class Projects:
             store.db.execute("BEGIN")
             if not store.db.execute("SELECT 1 FROM summaries LIMIT 1").fetchone():
                 return 200, "", dict(empty=True, at=store.clock())
-            return live_board.page(store, params, entry.user, store.clock(), etag, None, None)
+            cache = self.caches.of(entry.path)
+            return live_board.page(store, params, entry.user, store.clock(), etag, None, cache)
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:
         """Read the approved milestones, their history, or the newest draft compared with them."""
         require(operation in ("show", "history", "diff", "export"), "Unknown milestone view.")
         entry = self._enter(caller, Action.READ, name)
         with self._open(entry) as store:
+            if operation == "show":
+                return self._show_plan(store, entry)
             return milestones.Project(store, entry.project).run(operation)
+
+    def _show_plan(self, store: Store, entry: mcp.Caller) -> dict:
+        cache = self.caches.of(entry.path)
+        with store.db as db, cache.lock:
+            db.execute("BEGIN")
+            source = db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+            cache.reset(source, store.latest_sequence())
+            return cache.milestones(store, entry.project, store.clock())
 
     def draft_plan(self, caller: Caller, name: str, document: dict) -> dict:
         entry = self._enter(caller, Action.CHANGE, name)
@@ -232,6 +263,86 @@ class Projects:
         entry = self._enter(caller, Action.APPROVE, name)
         with self._open(entry, write=True) as store:
             return milestones.Project(store, entry.project).run("apply", draft=draft, user=entry.user)
+
+    # The client view
+
+    def _goals(self, store: Store, entry: mcp.Caller) -> list[dict]:
+        history = milestones.Project(store, entry.project).run("history")["history"]
+        return (
+            self._show_plan(store, entry)["milestones"] if any(row["approved"] for row in history) else []
+        )
+
+    def _client_page(self, store: Store, entry: mcp.Caller, view: dict) -> tuple[dict, dict]:
+        """Read the progress of only what the view names."""
+        issues = {item["id"] for item in view["items"] if item["kind"] == client_view.ISSUE}
+        goals = self._goals(store, entry) if len(issues) < len(view["items"]) else []
+        live = {(client_view.MILESTONE, goal["id"]): client_view.milestone_progress(goal) for goal in goals}
+        cache: dict[str, dict] = {}
+        if issues:
+            store.refresh(cache, keys=sorted(issues))
+        rows = choose(cache, False, store.clock())
+        live |= {(client_view.ISSUE, row["key"]): client_view.issue_progress(row) for row in rows}
+        return client_view.page(view, live, store.clock()), live
+
+    def client_page(self, caller: Caller, name: str) -> dict | None:
+        """Return what a client sees, or None if a manager has not shared anything."""
+        entry = self._enter(caller, Action.CLIENT_VIEW, name)
+        with self._open(entry) as store:
+            _, view = sqlite_clients.latest(store.db)
+            return self._client_page(store, entry, view)[0] if view else None
+
+    def _client_editor(self, caller: Caller, name: str) -> mcp.Caller:
+        entry = self._enter(caller, Action.APPROVE, name)
+        require(self.access.rules.clients, "The client view is off on this server.")
+        return entry
+
+    def client_choices(self, caller: Caller, name: str) -> dict:
+        """Return the shared wording and the milestones to choose from. For people who may approve it."""
+        entry = self._client_editor(caller, name)
+        with self._open(entry) as store:
+            version, view = sqlite_clients.latest(store.db)
+            goals = self._goals(store, entry)
+        shown = {(item["kind"], item["id"]) for item in view["items"]} if view else set()
+        rows = [
+            dict(
+                id=goal["id"],
+                name=goal["name"],
+                issues=sorted({task["feature"] for task in goal["tasks"]} - {id for _, id in shown}),
+            )
+            for goal in goals
+        ]
+        return dict(version=version, view=view, milestones=rows)
+
+    def client_preview(self, caller: Caller, name: str, document: dict) -> dict:
+        """Check new wording and return the exact page that sharing it would give."""
+        entry = self._client_editor(caller, name)
+        with self._open(entry) as store:
+            return self._checked_page(store, entry, document)[1]
+
+    def _checked_page(self, store: Store, entry: mcp.Caller, document: dict) -> tuple[dict, dict]:
+        view = client_view.checked(document, lambda words: sqlite_clients.named(store.db, words))
+        found, live = self._client_page(store, entry, view)
+        gone = [item["id"] for item in view["items"] if (item["kind"], item["id"]) not in live]
+        require(not gone, f"{', '.join(gone[:5])} is not in this project's issues or approved milestones.")
+        return view, found
+
+    def client_share(self, caller: Caller, name: str, document: dict | None, version: int) -> dict:
+        """Share this wording with the project's clients, or stop sharing if there is no document."""
+        entry = self._client_editor(caller, name)
+        with self._open(entry, write=True) as store:
+            view, found = None, None
+            if document is not None:
+                view, found = self._checked_page(store, entry, document)
+            detail = f"{len(view['items'])} items" if view else "stopped"
+            saved = sqlite_clients.save(
+                store.db,
+                version,
+                view,
+                store.clock(),
+                caller.person,
+                lambda: self.access.note_client_view(caller, name, detail),
+            )
+        return dict(version=saved, page=found)
 
 
 def received(db: sqlite3.Connection, name: str) -> list[tuple]:

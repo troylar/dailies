@@ -282,6 +282,10 @@ async function load() {
         location.replace("/sign-in");
         return;
       }
+      if (sharedServer && next.client) {
+        location.replace("/#view=client");
+        return;
+      }
       if (sharedServer && response.status === 403) {
         document.querySelector("main").replaceChildren();
         put("now", "");

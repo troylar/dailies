@@ -104,11 +104,13 @@
   const list = (rows, none) => rows.length ? h("ul", {class: "list"}, rows) : h("p", {class: "quiet"}, none);
 
   async function projects() {
-    const [{projects: rows}, me] = await Promise.all([get("/api/projects"), get("/api/session")]);
+    const [{projects: rows, client}, me] = await Promise.all([get("/api/projects"), get("/api/session")]);
+    if (client && !rows.length) return showClient(new URLSearchParams());
     return ["Projects",
       list(rows.map(({name, can}) => row(h("a", {href: can.includes("read") ? "/now#" + new URLSearchParams({project: name}) : to({view: "portfolio"})}, name), null,
-        can.includes("read") ? [h("a", {href: to({view: "work", project: name})}, "Issues"), h("a", {href: to({view: "portfolio", project: name})}, "Milestones")] : [])),
+        can.includes("read") ? [h("a", {href: to({view: "work", project: name})}, "Issues"), h("a", {href: to({view: "portfolio", project: name})}, "Milestones"), can.includes("client-view") ? h("a", {href: to({view: "client", project: name})}, "Client view") : null] : [])),
       me.owner ? "No projects yet." : "You are not on a project yet. Ask a manager to add you."),
+      client ? h("p", {}, h("a", {href: to({view: "client"})}, "What is shared with you as a client")) : null,
       ...(me.owner ? [h("h2", {}, "Add a project"), ...form([field("Name", {name: "name", required: true, maxlength: 100})], "Add project", async ({name}) => {
         await ask("/api/projects", {name: name.value});
         draw();
@@ -218,6 +220,7 @@
   }
   async function more() {
     const [me, {keys, now}, rows] = await Promise.all([get("/api/session"), get("/api/keys"), readable()]);
+    onlyClient(!rows.length && !me.owner);
     const box = said();
     const shown = h("div");
     return ["More", h("p", {}, `You are signed in as ${me.email}.`),
@@ -233,13 +236,13 @@
         else document.documentElement.dataset.theme = target.value;
       }}, [["system", "Same as this device"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) =>
         h("option", {value, selected: value === (document.documentElement.dataset.theme || "system")}, label)))),
-      h("h2", {}, "Keys for assistants"),
+      ...(rows.length || keys.length ? [h("h2", {}, "Keys for assistants"),
       list(keys.map((key) => row(key.name, [key.projects.join(", ") || "No projects now", key.read_only ? "read only" : "can change work",
         (key.expires <= now ? "expired " : "until ") + when(key.expires), key.mine ? null : "someone else’s"].filter(Boolean).join(" · "),
         careful("Remove", "Remove this key?", async () => {
           await ask("/api/keys/remove", {id: key.id});
           draw();
-        }, box))), "No keys yet."), shown,
+        }, box))), "No keys yet."), shown] : []),
       ...(rows.length ? form([field("What is it for?", {name: "name", required: true, maxlength: 100, placeholder: "laptop-claude"}),
         pick("Project", "project", rows.map(({name}) => [name, name])),
         field("Days (empty for the usual length)", {name: "days", type: "number", min: 1, max: 365}),
@@ -248,7 +251,7 @@
         const made = await ask("/api/keys", {name: name.value, projects: [project.value], read_only: readonly.checked, ...(days.value ? {days: Number(days.value)} : {})});
         shown.replaceChildren(h("p", {}, "Copy this key now. It is not shown again."), h("code", {class: "secret"}, made.secret));
       }) : []),
-      h("h2", {}, "Passkeys"), list(me.passkeys.map((key) => row(key.name, "Added " + when(key.created))), me.owner ? "No passkeys." : "Only owners need a passkey."),
+      me.owner || me.can_add_passkey || me.passkeys.length ? h("h2", {}, "Passkeys") : null, (me.owner || me.passkeys.length > 0) && list(me.passkeys.map((key) => row(key.name, "Added " + when(key.created))), "No passkeys."),
       ...(me.can_add_passkey ? form([field("Name", {name: "name", required: true, maxlength: 100})], "Add a passkey", async ({name}) => {
         const {step, options} = await ask("/api/passkey/offer", {});
         const credential = await navigator.credentials.create({publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options)});
@@ -273,23 +276,128 @@
 
   const go = (options) => { location.hash = new URLSearchParams(Object.entries(options).filter(([, value]) => value)); };
   let turn = 0;
+  // Clients. The page and its preview are drawn by the same code from the same fields.
+  const progress = {waiting: "Not started", started: "In progress", checking: "Final checks", finished: "Work finished"};
+  const day = (value) => new Date(value + "T12:00:00").toLocaleDateString([], {dateStyle: "long"});
+  const clientItems = (page) => [page.summary ? h("p", {}, page.summary) : null,
+    h("ul", {class: "list client"}, page.items.map((item) => h("li", {},
+      h("div", {}, h("h3", {}, item.title), item.summary ? h("p", {}, item.summary) : null),
+      h("p", {class: "quiet"}, `${progress[item.state]} · ${item.date ? day(item.date) : "Date not set yet"}`),
+      item.percent === null ? item.state !== "waiting" && h("p", {class: "quiet"}, "Progress is being updated")
+        : h("p", {class: "progress"}, h("progress", {max: 100, value: item.percent, "aria-label": item.title}), h("span", {}, `${item.percent}%`))))),
+    h("p", {class: "quiet"}, "Up to date at " + when(page.at))];
+  /** People who are only clients have no use for the other pages. The server refuses those anyway. */
+  function onlyClient(yes) {
+    document.documentElement.toggleAttribute("data-client", yes);
+  }
+  async function showClient(route) {
+    const project = route.get("project");
+    const [{pages}, rows] = await Promise.all([get("/api/client", project ? {project} : {}), readable()]);
+    onlyClient(!rows.length);
+    const edit = project && rows.find(({name}) => name === project)?.can.includes("approve")
+      ? h("div", {class: "actions"}, h("a", {class: "button", href: to({view: "share", project})}, "Change what clients see")) : null;
+    const shown = pages.filter(Boolean);
+    if (!shown.length) return [project ? "Client view" : "Your work", h("p", {}, "Nothing is shared yet."), edit];
+    const [first, ...others] = shown;
+    return [first.title, edit, clientItems(first), others.map((page) => [h("h2", {}, page.title), clientItems(page)])].flat(3);
+  }
+  async function share(route) {
+    const project = route.get("project");
+    const {version, view, milestones} = await get("/api/client/edit", {project});
+    const box = said();
+    const preview = h("section", {class: "preview", "aria-label": "Preview"});
+    const saved = new Map((view?.items || []).map((item) => [item.kind + " " + item.id, item]));
+    const rows = h("div", {class: "choices"});
+    const offer = (kind, id, name) => {
+      const item = saved.get(kind + " " + id);
+      const about = kind === "issue" ? `Issue ${id}` : `Milestone: ${name}`;
+      const input = (label, options) => h("label", {}, label, h("input", {autocomplete: "off", ...options}));
+      const element = h("div", {class: "choice", role: "group", "aria-label": about, "data-issue": kind === "issue" && id}, h("h3", {}, about),
+        h("label", {class: "check"}, h("input", {type: "checkbox", name: "show", checked: Boolean(item) || kind === "issue"}), "Show to clients"),
+        input("Plain title", {name: "title", maxlength: 120, value: item?.title || (kind === "issue" ? "" : name)}),
+        input("Plain summary (optional)", {name: "summary", maxlength: 800, value: item?.summary || ""}),
+        input("Date (optional)", {name: "date", type: "date", value: item?.date || ""}));
+      element.read = () => {
+        const [show, title, summary, date] = element.querySelectorAll("input");
+        return show.checked ? {kind, id, title: title.value, summary: summary.value, date: date.value || null} : null;
+      };
+      rows.append(element);
+    };
+    for (const goal of milestones) offer("milestone", goal.id, goal.name);
+    for (const item of view?.items || []) if (item.kind === "issue") offer("issue", item.id);
+    const known = new Set(milestones.map(({id}) => id));
+    const gone = (view?.items || []).filter((item) => item.kind === "milestone" && !known.has(item.id));
+    const waiting = [...new Set(milestones.filter(({id}) => saved.has("milestone " + id)).flatMap(({issues}) => issues))];
+    const [main, problem] = form([field("Title of the client view", {name: "page_title", required: true, maxlength: 120, value: view?.title || ""}),
+      field("Summary (optional)", {name: "page_summary", maxlength: 800, value: view?.summary || ""}), rows], "Preview", async ({page_title: title, page_summary: summary}) => {
+      const chosen = {title: title.value, summary: summary.value, items: [...rows.children].map((row) => row.read()).filter(Boolean)};
+      preview.replaceChildren();
+      const {page} = await ask("/api/client/preview", {project, view: chosen});
+      preview.replaceChildren(...[h("h2", {}, "Preview: " + page.title), clientItems(page), h("div", {class: "actions"}, button("Share this with clients", async () => {
+        await ask("/api/client/share", {project, view: chosen, version});
+        location.hash = to({view: "client", project}).slice(2);
+      }, box, "main"))].flat(3).filter(Boolean));
+      preview.scrollIntoView({block: "nearest"});
+    });
+    // A preview must always match what is about to be shared.
+    main.addEventListener("input", () => preview.replaceChildren());
+    const [adder, adding] = form([field("Issue key", {name: "key", required: true, maxlength: 100})], "Add an issue", async ({key}) => {
+      const found = await get("/api/issue", {project, issue: key.value.trim()});
+      const listed = () => [...rows.children].find((row) => row.dataset.issue === found.key);
+      if (!listed()) offer("issue", found.key);
+      key.value = "";
+      preview.replaceChildren();
+      listed().querySelector("[name=show]").checked = true;
+      listed().querySelector("[name=title]").focus();
+    });
+    return ["What clients see: " + project,
+      h("p", {}, "Choose what to show and describe it in plain words. Clients see only this wording, the dates, and live progress."),
+      milestones.length ? null : h("p", {}, "Approve a milestone plan first, or add issues below."),
+      gone.length ? h("p", {}, "No longer in the plan, so clients do not see it: " + gone.map(({title}) => title).join(", ") + ".") : null,
+      waiting.length ? h("p", {}, `Counted in the progress but not named to clients: ${waiting.slice(0, 20).join(", ")}${waiting.length > 20 ? " and more" : ""}.`) : null,
+      main, problem, adder, adding, preview, box,
+      view ? h("div", {class: "actions"}, careful("Stop sharing", "Stop sharing with clients?", async () => {
+        await ask("/api/client/share", {project, stop: true, version});
+        draw();
+      }, box)) : null];
+  }
+  function fill(title, content) {
+    $("title").textContent = title;
+    document.title = "Dailies · " + title;
+    $("view").replaceChildren(...content.filter(Boolean));
+    $("connection").textContent = "";
+  }
+  /** Keep a client's open page up to date. A failed try leaves the last good page in place. */
+  async function refresh() {
+    const route = new URLSearchParams(location.hash.slice(1));
+    if (document.hidden || route.get("view") !== "client") return;
+    const mine = turn;
+    try {
+      const [title, ...content] = await showClient(route);
+      if (mine !== turn) return;
+      const link = $("view").contains(document.activeElement) && document.activeElement.getAttribute("href");
+      fill(title, content);
+      if (link) [...$("view").querySelectorAll("a")].find((each) => each.getAttribute("href") === link)?.focus({preventScroll: true});
+    } catch (error) {
+      if (mine !== turn) return;
+      if (error instanceof TypeError) $("connection").textContent = "Can’t reach the server. This page may be out of date. Trying again.";
+      else draw();
+    }
+  }
   async function draw(focus = false) {
     const mine = ++turn;
     const route = new URLSearchParams(location.hash.slice(1));
     const view = route.get("view");
     if (!view) return location.replace("/now");
-    const pages = {portfolio: route.get("project") ? plan : projects, work: route.get("issue") ? issue : issues, people, more, activity};
+    const pages = {client: showClient, share, portfolio: route.get("project") ? plan : projects, work: route.get("issue") ? issue : issues, people, more, activity};
     for (const link of document.querySelectorAll(".views a")) {
-      if (link.hash.slice(1) === "view=" + (view === "activity" ? "more" : view)) link.setAttribute("aria-current", "page");
+      if (link.hash.slice(1) === "view=" + ({activity: "more", client: "portfolio", share: "portfolio"}[view] || view)) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
     try {
       const [title, ...content] = await (pages[view] || projects)(route);
       if (mine !== turn) return;
-      $("title").textContent = title;
-      document.title = "Dailies · " + title;
-      $("view").replaceChildren(...content.filter(Boolean));
-      $("connection").textContent = "";
+      fill(title, content);
     } catch (error) {
       if (mine !== turn) return;
       $("title").textContent = "Can’t show this";
@@ -299,6 +407,8 @@
     if (focus) $("title").focus({preventScroll: true});
   }
   $("skip").onclick = (event) => { event.preventDefault(); $("title").focus(); };
+  document.addEventListener("visibilitychange", refresh);
+  setInterval(refresh, 30000);
   window.addEventListener("hashchange", () => { scrollTo(0, 0); draw(true); });
   draw();
 }

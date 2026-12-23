@@ -461,7 +461,7 @@ class Requests(Web):
             for path in [*CHANGES, "/api/sign-in", "/api/sign-out"]:
                 with self.subTest(path=path, headers=headers):
                     self.assertEqual(browser.post(path, dict(name="Alpha"), **headers).status_code, 400)
-        self.assertEqual(browser.get("/api/projects").json(), {"projects": []})
+        self.assertEqual(browser.get("/api/projects").json(), {"projects": [], "client": False})
         for method, path in (("GET", "/api/people/remove"), ("PUT", "/api/projects"), ("GET", "/nothing")):
             self.assertEqual(browser.request(method, path).status_code, 404)
 
@@ -666,10 +666,8 @@ class Work(Web):
         self.assertEqual(report["projects"], ["Aardvark", "Alpha", "Beta"])
 
     def test_a_client_sees_no_work_yet(self):
-        self.assertEqual(
-            self.client.get("/api/projects").json()["projects"], [dict(name="Alpha", can=["client-view"])]
-        )
-        self.assertEqual(self.client.get("/api/work").json(), {"projects": []})
+        for path in ("/api/projects", "/api/work"):
+            self.assertEqual(self.client.get(path).json(), {"projects": [], "client": True})
         for path in ("/api/issues", "/api/plan"):
             self.assertEqual(self.client.get(path, project="Alpha").status_code, 403)
 
@@ -708,7 +706,7 @@ class Work(Web):
         self.assertEqual(
             lead.post("/api/people/remove", dict(email="new@example.com", project="Alpha")).status_code, 200
         )
-        self.assertEqual(new.get("/api/projects").json(), {"projects": []})
+        self.assertEqual(new.get("/api/projects").json(), {"projects": [], "client": False})
         self.assertEqual(lead.post("/api/people/sign-out", dict(email="mia@example.com")).status_code, 403)
         self.assertEqual(olive.post("/api/people/sign-out", dict(email="mia@example.com")).status_code, 200)
         self.assertEqual(self.mia.get("/api/projects").status_code, 401)

@@ -38,6 +38,7 @@ WORDS = {
     "key.remove": "remove a key",
     "key.use": "use a key",
     "key.list": "list keys",
+    "client.share": "change what clients see",
     "log.read": "read the log",
     "log.export": "export the log",
     "log.verify": "check the log",

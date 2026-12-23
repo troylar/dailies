@@ -409,9 +409,9 @@ class Commands(Computer):
         self.access.set_role(self.olive, DANA, "Portal", Role.CLIENT)
         with closing(sqlite3.connect(self.path)) as db:
             before = db.execute("SELECT count(*) FROM events").fetchone()
-            self.refuses("client", "done", "P-1", 1)
+            self.refuses("that you can open", "done", "P-1", 1)
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone(), before)
-        self.refuses("client", "note", "P-77", "Never seen here")
+        self.refuses("that you can open", "note", "P-77", "Never seen here")
 
     def test_a_computer_without_local_work(self):
         self.assertIsNone(connected.projects_here(self.path, "."))
@@ -514,7 +514,7 @@ class Assistants(Computer):
         self.access.set_role(self.olive, DANA, "Portal", Role.CLIENT)
         found, failed = self.tool("change_task", issue="P-1", task="1", action="done")
         self.assertTrue(failed)
-        self.assertIn("client", found["error"])
+        self.assertIn("No project", found["error"])
         self.assertTrue(self.tool("show_issue", issue="P-1")[1])
         self.fault = "down"
         self.assertTrue(self.tool("show_issue", issue="P-1")[1], "Saved copies are gone too.")

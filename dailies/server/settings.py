@@ -180,6 +180,13 @@ SETTINGS = (
         3650,
         "Days to recognize a change that a computer sends again. Longer than anyone stays offline.",
     ),
+    number(
+        "limits.projects_in_memory",
+        20,
+        1,
+        10000,
+        "Projects to keep in memory, so that their pages open faster. Fewer use less memory.",
+    ),
     Setting(
         "backups.to",
         None,
@@ -253,6 +260,7 @@ class Settings:
             key_days=self["keys.days"],
             key_days_most=self["keys.most_days"],
             log_days=self["log.days"],
+            clients=self["features.clients"],
         )
 
     @property

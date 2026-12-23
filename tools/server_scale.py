@@ -132,6 +132,33 @@ def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
     result["now"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:10])
     result["send"] = measure(send, keys)
     result["send_again"] = measure(send, keys)
+    item = dict(kind="issue", title="Ready soon", summary="Plain words", date=None)
+    goals = [
+        dict(
+            id=f"goal-{n}", name=f"Goal {n}", goal="Ship it",
+            tasks={f"WEB-{i}": [1, 2, 3] for i in range(n, issues, 20)},
+        )
+        for n in range(20)
+    ]  # fmt: skip
+    draft = work.draft_plan(owner, "Project 0", dict(version=1, project="Project 0", milestones=goals))
+    work.approve_plan(owner, "Project 0", draft["draft"])
+    items = [item | dict(id=key) for key in keys[:10]]
+    items += [item | dict(kind="milestone", id=goal["id"]) for goal in goals]
+    view = dict(title="Your project", summary="", items=items)
+    started = time.perf_counter()
+    work.client_share(owner, "Project 0", view, 0)
+    result["client_share_s"] = round(time.perf_counter() - started, 2)
+    server.set_role(owner, "client@example.com", "Project 0", Role.CLIENT)
+    client = server.act_as("client@example.com")
+    result["client_page"] = measure(lambda _: work.client_page(client, "Project 0"), keys[:20])
+
+    def changed_page(key: str) -> dict:
+        run("add_tasks", issue="", tasks=["Another"])(key)
+        return work.client_page(client, "Project 0")
+
+    result["client_page_after_a_change"] = measure(changed_page, keys[:20])
+    result["plan"] = measure(lambda _: work.plan(caller, "Project 0"), keys[:20])
+    result["now_again"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:20])
     leaked = 0
     for number in range(1, files):
         for name, key in ((f"Other {number}", "O-1"), ("Project 0", "O-1")):

@@ -27,6 +27,11 @@ PLAN = dict(
 )
 
 
+def view(issue: str) -> dict:
+    item = dict(kind="issue", id=issue, title="Sign up", summary="", date=None)
+    return dict(title="Your portal", summary="", items=[item])
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -95,6 +100,16 @@ class Work(Base):
             "plan": (Action.READ, lambda who: self.work.plan(who, project)),
             "draft_plan": (Action.CHANGE, lambda who: self.work.draft_plan(who, project, PLAN)),
             "approve_plan": (Action.APPROVE, lambda who: self.work.approve_plan(who, project, "v1")),
+            "client_page": (Action.CLIENT_VIEW, lambda who: self.work.client_page(who, project)),
+            "client_choices": (Action.APPROVE, lambda who: self.work.client_choices(who, project)),
+            "client_preview": (
+                Action.APPROVE,
+                lambda who: self.work.client_preview(who, project, view(key)),
+            ),
+            "client_share": (
+                Action.APPROVE,
+                lambda who: self.work.client_share(who, project, view(key), 0),
+            ),
         }
 
     def test_the_list_of_requests_is_complete(self):
@@ -135,9 +150,9 @@ class Work(Base):
 
     def test_each_role_can_do_exactly_what_it_should(self):
         rights = {
-            self.mona: {Action.READ, Action.CHANGE, Action.APPROVE},
-            self.dana: {Action.READ, Action.CHANGE},
-            self.carl: set(),
+            self.mona: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.APPROVE},
+            self.dana: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE},
+            self.carl: {Action.CLIENT_VIEW},
         }
         for who, may in rights.items():
             for name, (need, run) in self.requests("Portal", "P-1").items():

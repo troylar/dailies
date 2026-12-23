@@ -47,6 +47,7 @@ class Rules:
     key_days: int = KEY_DAYS
     key_days_most: int = KEY_DAYS_MOST
     log_days: int | None = None  # None leaves it to the log keep command.
+    clients: bool = True
 
 
 DEFAULT_RULES = Rules()
@@ -195,9 +196,16 @@ class Access:
             raise hidden(name, "key does not cover the project", project.id)
         if key and action not in (KEY_READ_ONLY if key.read_only else KEY_ALLOWED):
             raise Refused(f"This key cannot {MEANING[action]}.", f"key cannot {action}", project=project.id)
+        if role == Role.CLIENT and not person.owner and action != Action.CLIENT_VIEW:
+            # A client must not learn that they guessed the project's internal name.
+            raise hidden(name, f"{role} cannot {action}", project.id)
         if action not in allowed(person.owner, role):
             message = f"Your role on {project.name} is {role}. It cannot {MEANING[action]}."
             raise Refused(message, f"{role} cannot {action}", project=project.id)
+        if action == Action.CLIENT_VIEW and not self.rules.clients:
+            raise Refused(
+                "The client view is off on this server.", "client view is off", project=project.id
+            )
         return project
 
     def _human(self, caller: Caller, fresh: bool = True) -> Person:
@@ -307,6 +315,7 @@ class Access:
             person = self._person(caller)
             key = self._working_key(self.store.key(caller.key)) if caller.key else None
             limit = frozenset(Action) if key is None else KEY_READ_ONLY if key.read_only else KEY_ALLOWED
+            limit -= frozenset() if self.rules.clients else {Action.CLIENT_VIEW}
             return [
                 (project, limit & allowed(person.owner, self.store.role(person.id, project.id)))
                 for project in self.store.projects(None if person.owner else person.id)
@@ -489,6 +498,12 @@ class Access:
         """Record something that was refused before anyone was recognized."""
         with self.store.transaction():
             self._record(None, action, outcome=activity.REFUSED, detail=detail)
+
+    def note_client_view(self, caller: Caller, project: str, detail: str) -> None:
+        """Record that a manager changed what clients see."""
+        with self._request(caller, "client.share"):
+            place = self._permit(caller, Action.APPROVE, project)
+            self._record(caller, "client.share", project=place.id, detail=detail)
 
     def note_backup(self, detail: str, *, done: bool) -> None:
         with self.store.transaction():
