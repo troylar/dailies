@@ -472,6 +472,65 @@ class Arrival(SyncCase):
         self.assertEqual(set(self.titles()), {"WEB-5", "SEC-1"})
         self.assertEqual(len(list(sync_receive.root(str(self.path("sam"))).glob("*.db"))), 1)
 
+    def test_later_history_waits_for_an_earlier_file_that_changed(self):
+        with patch.object(sync_publish, "PART_ROWS", 3):
+            self.join()
+            self.dana("add", "WEB-5", "Second task")
+            self.dana("start", "WEB-5", "2")
+            self.dana("sync", "run")
+            first, *later = self.parts()
+        self.assertTrue(later)
+        raw = first.read_bytes()
+        first.unlink()
+        self.assertIn("waiting", self.sam("sync", "run"))
+        self.assertEqual(self.titles(), {"WEB-5": "Invite a user"})
+        first.write_bytes(raw)
+        self.sam("sync", "run")
+        theirs = self.data("sam", "--person", "dana", "show", "WEB-5")["tasks"]
+        self.assertEqual(len(theirs), 2)
+        mine = self.data("dana", "show", "WEB-5")["tasks"]
+        self.assertEqual([task["task_id"] for task in theirs], [task["task_id"] for task in mine])
+
+    def test_decisions_and_replies_wait_for_what_they_belong_to(self):
+        self.dana("decision", "WEB-5", "--add", "Send it at once")
+        thread = self.data("dana", "thread", "WEB-5", "--new", "Tone", "--text", "How formal?")["message"]
+        self.dana(
+            "thread",
+            "WEB-5",
+            "--correct",
+            thread,
+            "--revision",
+            "1",
+            "--reason",
+            "Typo",
+            "--text",
+            "Casual?",
+        )
+        for kind in ("events", "messages"):
+            with self.subTest(kind=kind):
+                self.dana("sync", "folder", str(self.folder), "--as", "Dana")
+                self.dana("sync", "on", "Portal")
+                self.dana("sync", "run")
+                [file] = self.parts(kind)
+                raw = file.read_bytes()
+                file.unlink()
+                who = f"reader-{kind}"
+                self.run_as(who, "plan", "OWN-1", "Mine")
+                self.run_as(who, "sync", "folder", str(self.folder), "--as", who)
+                self.assertIn("waiting", self.run_as(who, "sync", "run"))
+                file.write_bytes(raw)
+                self.run_as(who, "sync", "run")
+                self.assertIn("Send it at once", self.run_as(who, "--person", "dana", "decision", "WEB-5"))
+                self.assertIn("Casual?", self.run_as(who, "--person", "dana", "thread", "WEB-5"))
+
+    def test_a_restart_repairs_a_damaged_file(self):
+        self.join()
+        [file] = self.parts()
+        raw = file.read_bytes()
+        file.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        self.dana("sync", "restart")
+        self.assertEqual(file.read_bytes(), raw)
+
     def test_replaced_files_stay_for_an_hour(self):
         self.join()
         [old] = self.parts()
@@ -591,6 +650,8 @@ class Untrusted(SyncCase):
         for body in (
             dict(schema="dailies.sync.v9"),
             dict(name="\x1b[2J"),
+            dict(at=10**400),
+            dict(at=float("inf")),
             dict(projects=[dict(project, id="../../etc")]),
             dict(projects=[project, project]),
             dict(projects=[dict(project, parts=[["events", 0, "../../etc/passwd", 5]])]),
@@ -723,6 +784,29 @@ class Settings(SyncCase):
         self.dana("sync", "run")
         self.sam("sync", "run")
         self.assertIn("Important", self.sam("--person", "dana", "timeline", "WEB-5"))
+
+    def test_an_interrupted_removal_is_finished_by_the_next_sync(self):
+        note = self.dana("note", "WEB-5", "Regrettable words").split(" · ")[1].split()[0]
+        self.join("Portal", "Skunkworks")
+        original = sync_publish.write_file
+
+        def stop(path, raw):
+            if path.name == sync_format.MANIFEST:
+                raise OSError("interrupted")
+            original(path, raw)
+
+        for change, private in (
+            (("sync", "off", "Skunkworks"), "Hidden plan"),
+            (("withdraw", "WEB-5", "--note", note), "Regrettable words"),
+        ):
+            with self.subTest(private=private):
+                self.assertIn(private, self.content())
+                with patch.object(sync_publish, "write_file", stop):
+                    self.dana(*change)
+                    self.dana("sync", "run")
+                self.assertIn(private, self.content())
+                self.dana("sync", "run")
+                self.assertNotIn(private, self.content())
 
     def test_an_idle_computer_still_says_it_is_there(self):
         self.join()

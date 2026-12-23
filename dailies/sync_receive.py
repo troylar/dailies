@@ -125,12 +125,13 @@ class Copy:
         for part in project["parts"]:
             if self.received.get((uid, part[0], part[1])) != part[2]:
                 parts[part[0]].append(part)
+        # Everything after a missing file waits. Later history needs what came before it, and decisions and
+        # discussions need their issue. A part that is skipped here would otherwise never be looked at again.
+        blocked = False
         for kind in KINDS:
-            blocked = False
             touched = set()
             for part in sorted(parts[kind], key=lambda part: part[1]):
                 if blocked:
-                    # Later history would be missing its beginning.
                     self.waiting += 1
                     continue
                 if kind == "project":
@@ -142,8 +143,7 @@ class Copy:
                         uid, part, lambda rows, kind=kind: [check_record(kind, r) for r in rows]
                     )
                 if rows is None:
-                    # An older version of the same part keeps the history complete.
-                    blocked = kind == "events" and (uid, kind, part[1]) not in self.received
+                    blocked = kind != "project"
                     continue
                 if kind == "project":
                     self.record(uid, title, rows)

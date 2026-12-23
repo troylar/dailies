@@ -353,14 +353,19 @@ def publish(store, database: str) -> dict:
     def write(raw: bytes) -> str:
         digest = sha256(raw)
         file = f"{digest}.json.gz"
-        if files.get(file) != len(raw):
+        intact = files.get(file) == len(raw)
+        if intact and settings.get("fresh"):
+            # A restart also repairs files that were damaged without changing their size.
+            intact = (directory / file).read_bytes() == raw
+        if not intact:
             write_file(directory / file, raw)
             files[file] = len(raw)
             written.append(file)
         return digest
 
     now = store.clock()
-    epoch, purge = settings["epoch"], False
+    # A removal that was interrupted is still owed, so that withdrawn text cannot stay in the folder.
+    epoch, purge = settings["epoch"], settings.get("purge", False)
     with db:
         db.execute("BEGIN")
         scope = read_scope(db)
@@ -415,7 +420,7 @@ def publish(store, database: str) -> dict:
         db.execute("DELETE FROM sync_parts WHERE project NOT IN (SELECT project FROM sync_projects)")
         db.execute("DELETE FROM sync_held")
         db.executemany("INSERT INTO sync_held VALUES (?,?)", scope.held.items())
-        save(db, epoch=epoch, revision=revision, manifest=manifest, fresh=False, checked=now)
+        save(db, epoch=epoch, revision=revision, manifest=manifest, fresh=False, purge=purge, checked=now)
         if revision != settings["revision"]:
             save(db, written=now, sent_name=settings["name"])
     if not same or revision != settings["revision"]:
@@ -425,7 +430,12 @@ def publish(store, database: str) -> dict:
         path = directory / file
         if purge or now - path.stat().st_mtime > KEEP:
             path.unlink(missing_ok=True)
-    return dict(result="sent" if changed else "nothing new", files=len(written), held=sorted(scope.held))
+    if purge:
+        with db:
+            save(db, purge=False)
+    return dict(
+        result="sent" if changed or not same else "nothing new", files=len(written), held=sorted(scope.held)
+    )
 
 
 def restart(store, database: str) -> None:
