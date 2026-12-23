@@ -16,6 +16,7 @@ Use the [feature brief](.github/ISSUE_TEMPLATE/feature.md) in the existing issue
 
 ### Product and interface
 
+- Read [DESIGN.md](DESIGN.md) before you add or change a screen, a message or a page that Dailies writes. It has the exact colors and fonts for light and dark, what goes where, the words to use, do and don't examples, and what changes with ten times more on the page. `python3 tools/design.py` fails on a color or font outside it, and the test suite runs the same check.
 - Start with the decision the person needs to make. Lead with status, remaining work and the next action or owner. Keep detailed evidence expandable. Use plain language, sentence case and explicit units. Distinguish elapsed time, measured effort and predictions. Missing time is unknown. Task completion alone never proves delivery.
 - Match the nearest shipped view in `dailies/static/index.html`, `app.js` and `app.css`. Reuse its controls, spacing, responsive breakpoints and the theme variables in `shared.css`, which every page loads. Rust, cream and dark green, Fraunces headlines, Rethink Sans text, stripes and rounded corners are the Dailies look, shared with Sightline (olive) and Flightdeck (gold). Color only says which tool this is. Show status as a shape in the text color plus a word. In dark mode, give filled bars an edge in the text color. Avoid new palettes, fonts, card layouts or interaction patterns unless the brief calls for them.
 - Use the same words on every page: Needs you, Working, Waiting, Stuck, Done, Not started, Next up, Needs a look and Projects. CLI verbs, JSON fields and stored status names keep their own words. The table is in [the web guide](docs/web.md#words-on-each-page).
@@ -47,6 +48,7 @@ Use a disposable environment with the checkout installed and the dependencies de
 ```sh
 ruff check .
 ruff format --check .
+python tools/design.py
 python -m coverage erase
 python -B -m coverage run -m unittest discover -s tests -t . -v
 python -m coverage report --fail-under=100

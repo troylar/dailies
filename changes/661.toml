@@ -1,0 +1,3 @@
+internal = true
+issues = [661]
+reason = "No screen changes. Contributors and coding assistants get design rules and a check for colors and fonts."
