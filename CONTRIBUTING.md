@@ -68,6 +68,7 @@ Use a disposable Store for each test. Supply a clock to `Store` or pass `now` fo
 - `dailies/rollouts.py` handles signed project updates and impact previews. `dailies/policy_cli.py` exposes administration commands. `dailies/recovery.py` snapshots local data and restores to an unused destination.
 - `tests/test_rollouts.py` exercises disconnected clients, rollback, holds, key and baseline checks, recovery and concurrent writes. Run `python -B -m unittest -v tests.test_rollouts` for a focused check. Use temporary keys, synthetic evidence and disposable files.
 - `dailies/reports.py` supplies shared data for the terminal, JSON and published reports.
+- `dailies/mcp.py` lets an assistant use the same functions as the command line. `dailies/issue_report.py` describes one issue for both. Keep rules and calculations out of the MCP tools. Every setting in `dailies/settings.py` must work through them.
 - `dailies/hooks.py` streams committed events. Use the [hook example](examples/summary.py) to try an external integration. Consumers should handle repeated deliveries.
 
 ## Add a change fragment

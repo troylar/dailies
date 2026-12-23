@@ -1,4 +1,4 @@
-"""Personal view settings. The screen, command line and local API all change them here.
+"""Personal view settings. The screen, command line, local API and MCP all change them here.
 
 Settings belong to one person in one workspace. They are kept in a private folder, outside the
 database, so changing one never adds to an issue's history and never syncs to a team.
@@ -24,7 +24,7 @@ FILE = "settings.json"
 TOKEN = "api-token"
 MAX_HISTORY = 500  # Changes kept for each setting. The oldest are dropped first.
 PRIORITY = "sidebar-priority"
-ROUTES = ("Screen", "CLI", "API")
+ROUTES = ("Screen", "CLI", "API", "MCP")
 
 
 @dataclass(frozen=True)

@@ -441,7 +441,7 @@ dailies settings sidebar-priority pinned --issue APP-7
 dailies settings sidebar-priority
 ```
 
-`dailies settings` lists each setting with its current and allowed values. `--undo` returns to the value before the last change, so running it twice brings the change back. The history shows who changed a setting, when, and whether it came from the screen, the command line or the API. The last 500 changes to each setting are kept. Add `--json` for output a script can read.
+`dailies settings` lists each setting with its current and allowed values. `--undo` returns to the value before the last change, so running it twice brings the change back. The history shows who changed a setting, when, and whether it came from the screen, the command line, the API or [an assistant through MCP](mcp.md#what-an-assistant-can-do). The last 500 changes to each setting are kept. Add `--json` for output a script can read.
 
 `sidebar-priority` has a value for each issue, so name one with `--issue` to change it. Without `--issue`, Dailies lists every issue that is pinned or deprioritized.
 
