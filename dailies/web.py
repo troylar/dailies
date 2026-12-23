@@ -66,6 +66,7 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
+    "/start.js": ("start.js", "text/javascript"),
     "/shared.css": ("shared.css", "text/css"),
     "/shared.js": ("shared.js", "text/javascript"),
     "/tour.js": ("tour.js", "text/javascript"),
@@ -1031,7 +1032,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Cache-Control", "no-store")
+        # A kept font is ready for the first paint. Everything else can hold private or changing work.
+        self.send_header("Cache-Control", "max-age=86400" if mime == "font/woff2" else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
