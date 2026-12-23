@@ -133,12 +133,23 @@ class Worker(BackgroundCase):
 
     def test_an_older_process_leaves_the_work_to_the_newer_one(self):
         with patch.object(sync, "run", side_effect=AssertionError):
-            self.work(token="older").join(20)
-            with (
-                sync_background.lease(self.database, 0),
-                patch.object(sync_background, "STOP_WAIT", 0),
-            ):
-                self.work().join(20)
+            thread = self.work(token="older")
+            thread.join(20)
+        self.assertFalse(thread.is_alive())
+
+    def test_the_newer_process_waits_for_a_long_sync_to_end(self):
+        done = Event()
+        with (
+            patch.object(sync, "run", side_effect=lambda path: done.set()),
+            patch.object(sync_background, "STEP", 0.01),
+        ):
+            with sync_background.lease(self.database, 0):
+                thread = self.work()
+                self.assertFalse(done.wait(0.3))
+                self.assertTrue(thread.is_alive())
+            self.assertTrue(done.wait(20))
+            sync_background.stop(self.database)
+            thread.join(20)
 
     def test_a_deleted_database_ends_the_process(self):
         with patch.object(sync, "run", side_effect=lambda path: Path(path).unlink()):
@@ -177,6 +188,39 @@ class Problems(BackgroundCase):
             self.assertRaisesRegex(Error, "stops when its current sync ends"),
         ):
             self.dana("sync", "stop")
+
+    def test_a_command_that_was_about_to_start_it_does_not_undo_a_stop(self):
+        sync_background.marker(self.database).write_text(
+            json.dumps(dict(interval=60, version="1", token=sync_format.new_id()))
+        )
+        self.make_old()
+        real = sync_background.due_again
+
+        def pause(database):
+            state = real(database)
+            sync_background.marker(database).unlink(missing_ok=True)  # Somebody runs dailies sync stop.
+            return state
+
+        with (
+            patch.object(sync_background, "due_again", side_effect=pause),
+            patch.object(sync_background.subprocess, "Popen") as popen,
+        ):
+            self.dana("list")
+        popen.assert_not_called()
+        self.assertFalse(self.background()["wanted"])
+
+    def test_two_commands_do_not_change_it_at_once(self):
+        with (
+            sync_background.lease(self.database, 0, "background-control"),
+            patch.object(sync_background, "START_WAIT", 0),
+            self.assertRaisesRegex(Error, "Another command"),
+        ):
+            self.dana("sync", "stop")
+
+    def test_stopping_before_any_sync_is_harmless(self):
+        self.assertIn("already stopped", self.run_as("sam", "sync", "stop"))
+        self.run_as("lee", "plan", "WEB-5", "Mine")
+        self.assertIn("already stopped", self.run_as("lee", "sync", "stop"))
 
     def test_a_damaged_choice_counts_as_off(self):
         path = sync_background.marker(self.database)

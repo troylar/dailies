@@ -55,9 +55,9 @@ def wanted(database: str) -> dict | None:
 
 
 @contextmanager
-def lease(database: str, wait: float) -> Iterator[bool]:
+def lease(database: str, wait: float, name: str = "background") -> Iterator[bool]:
     """Hold the lock if it is free. SQLite gives the same lock on every system and frees it after a crash."""
-    path = root(database) / "background.lock"
+    path = root(database) / f"{name}.lock"
     with closing(sqlite3.connect(path, timeout=wait, isolation_level=None)) as db:
         try:
             db.execute("BEGIN EXCLUSIVE")
@@ -65,6 +65,14 @@ def lease(database: str, wait: float) -> Iterator[bool]:
             yield False
         else:
             yield True
+
+
+@contextmanager
+def changing(database: str) -> Iterator[None]:
+    """Let one command at a time change the choice, so a process that starts again cannot undo a stop."""
+    with lease(database, START_WAIT, "background-control") as held:
+        require(held, "Another command is changing background sync. Try again.")
+        yield
 
 
 def running(database: str) -> bool:
@@ -82,16 +90,18 @@ def worker(database: str, token: str) -> None:
         state = wanted(database)
         return state if state and state["token"] == token and Path(database).exists() else None
 
-    with lease(database, STOP_WAIT) as held:
-        while held and (state := chosen()):
-            try:
-                sync.run(database)
-            except (Error, OSError, sqlite3.Error):
-                # A sync that fails is tried again. dailies sync status shows the last one that worked.
-                pass
-            due = time.monotonic() + state["interval"]
-            while time.monotonic() < due and chosen():
-                time.sleep(STEP)
+    # An older process can still be busy with a long sync. Keep waiting for it as long as this one is wanted.
+    while chosen():
+        with lease(database, STEP) as held:
+            while held and (state := chosen()):
+                try:
+                    sync.run(database)
+                except (Error, OSError, sqlite3.Error):
+                    # A sync that fails is tried again. dailies sync status shows the last one that worked.
+                    pass
+                due = time.monotonic() + state["interval"]
+                while time.monotonic() < due and chosen():
+                    time.sleep(STEP)
 
 
 def spawn(database: str, interval: int) -> None:
@@ -133,26 +143,33 @@ def wait_until(database: str, expected: bool, seconds: float) -> bool:
 
 def start(database: str, interval: int) -> str:
     """Start syncing, or change how often it happens. Starting twice changes nothing."""
-    state = wanted(database)
-    current = state and state["interval"] == interval and state["version"] == __version__
-    if current and running(database):
-        return "already running"
-    if running(database):
-        stop(database)
-    spawn(database, interval)
-    if not wait_until(database, True, START_WAIT):
-        marker(database).unlink(missing_ok=True)
-        raise Error("Background sync did not start. Run dailies sync run to see why.")
+    with changing(database):
+        state = wanted(database)
+        current = state and state["interval"] == interval and state["version"] == __version__
+        if current and running(database):
+            return "already running"
+        end(database)
+        spawn(database, interval)
+        if not wait_until(database, True, START_WAIT):
+            marker(database).unlink(missing_ok=True)
+            raise Error("Background sync did not start. Run dailies sync run to see why.")
     return "started"
 
 
-def stop(database: str) -> str:
-    was = wanted(database) is not None or running(database)
+def end(database: str) -> None:
     marker(database).unlink(missing_ok=True)
     require(
         wait_until(database, False, STOP_WAIT),
         "Background sync stops when its current sync ends. Check dailies sync status.",
     )
+
+
+def stop(database: str) -> str:
+    if not root(database).exists():
+        return "already stopped"
+    with changing(database):
+        was = wanted(database) is not None or running(database)
+        end(database)
     return "stopped" if was else "already stopped"
 
 
@@ -165,16 +182,25 @@ def describe(database: str) -> dict:
     )
 
 
+def due_again(database: str) -> dict | None:
+    """Return the choice if its process is missing or outdated, and nobody has just started one."""
+    state = wanted(database)
+    if not state or time.time() - marker(database).stat().st_mtime < SETTLE:
+        return None
+    return state if state["version"] != __version__ or not running(database) else None
+
+
 def revive(path: str) -> None:
     """Start again after a restarted computer, a crash or an update. Never disturb the command itself."""
     if os.environ.get("DAILIES_SESSION"):
         return  # What an assistant starts can be confined to its own sandbox.
     try:
         database = str(Path(path).expanduser().absolute())
-        state = wanted(database)
-        if not state or time.time() - marker(database).stat().st_mtime < SETTLE:
+        if not due_again(database):
             return
-        if state["version"] != __version__ or not running(database):
-            spawn(database, state["interval"])
+        with lease(database, 0, "background-control") as held:
+            # Look again: another command may have stopped or started it in the meantime.
+            if held and (state := due_again(database)):
+                spawn(database, state["interval"])
     except (OSError, RuntimeError, sqlite3.Error):
         pass  # A path with an unknown home folder is a RuntimeError. The command itself reports it.
