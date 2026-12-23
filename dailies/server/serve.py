@@ -10,7 +10,7 @@ from contextlib import closing
 import uvicorn
 
 from ..tracker import require
-from . import tls, wire
+from . import backups, tls, wire
 from .access import Access, Caller
 from .settings import Settings
 from .sign_in import SignIn
@@ -87,11 +87,15 @@ def run(settings: Settings) -> None:
     require(tls.available(), "The server needs Python 3.15 or later with OpenSSL 3.5 or later.")
     link = prepare(settings)
     config = configure(settings)
+    if settings["backups.to"]:
+        backups.Backups(settings)  # Stop now if the key or a needed part is missing.
     print(f"Dailies is at {settings.url}", flush=True)
     if link:
         print(f"Open this link once to sign in as {settings.owner}:\n{link}", flush=True)
     stop = threading.Event()
     threading.Thread(target=tidy_forever, args=(settings, stop), daemon=True).start()
+    if settings["backups.to"]:
+        threading.Thread(target=backups.make_forever, args=(settings, stop), daemon=True).start()
     try:
         uvicorn.Server(config).run()
     finally:

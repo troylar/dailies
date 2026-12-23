@@ -123,6 +123,18 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="the tool's arguments")
     c.add_argument("--key-file", metavar="FILE", help="use this key. Use - to read it from input")
 
+    saved = area("backup", "Make, check and restore encrypted backups")
+    c = command(saved, "key", backup_key, "Make the key that encrypts and opens your backups")
+    c.add_argument("file")
+    command(saved, "make", backup_make, "Make a backup now")
+    command(saved, "list", backup_list, "List the backups, oldest first")
+    c = command(saved, "check", backup_check, "Fetch a backup and prove that it can be restored")
+    c.add_argument("name", nargs="?", help="the newest one if you leave it out")
+    c = command(saved, "status", backup_status, "Fail if the newest backup is too old, for monitoring")
+    c = command(saved, "restore", backup_restore, "Restore a backup where the server has no data yet")
+    c.add_argument("name", nargs="?", help="the newest one if you leave it out")
+    c.add_argument("--keep-keys", action="store_true", help="let assistant keys from then work again")
+
     log = area("log", "Read, export and check the activity log")
     c = command(log, "show", log_show, "Show the newest entries")
     c.add_argument("--limit", type=count, default=50)
@@ -449,15 +461,113 @@ def tls_check(args: argparse.Namespace) -> None:
     shown(args, rows, "\n".join(map(line, rows)))
 
 
+def with_backups(args: argparse.Namespace, run: Callable) -> None:
+    def start() -> None:
+        from .backups import Backups
+
+        run(Backups(settings(args)))
+
+    with_server(start)
+
+
+def backup_key(args: argparse.Namespace) -> None:
+    def make() -> None:
+        from .backups import new_key
+
+        path = Path(args.file).expanduser()
+        new_key(path)
+        text = f"Saved a new backup key in {path}.\nCopy it somewhere else now, such as a password manager."
+        shown(args, dict(file=str(path)), text + " Without it, nobody can open your backups.")
+
+    with_server(make)
+
+
+def backup_make(args: argparse.Namespace) -> None:
+    def make(backups) -> None:
+        made = backups.make()
+        tried = " It was fetched again and can be opened." if backups.settings["backups.check"] else ""
+        shown(args, asdict(made), f"Made {made.name}.{tried}")
+
+    with_backups(args, make)
+
+
+def backup_list(args: argparse.Namespace) -> None:
+    def show(backups) -> None:
+        found = backups.list()
+        lines = "\n".join(f"{moment(each.made)}  {each.name}" for each in found)
+        shown(args, [asdict(each) for each in found], lines or "No backups yet.")
+
+    with_backups(args, show)
+
+
+def described(name: str, contents) -> str:
+    return f"{name}, from {moment(contents.made)}, with {len(contents.names) - 1} projects"
+
+
+def backup_check(args: argparse.Namespace) -> None:
+    def check(backups) -> None:
+        name, contents = backups.check(args.name)
+        shown(
+            args,
+            dict(name=name) | asdict(contents),
+            f"This backup can be restored: {described(name, contents)}.",
+        )
+
+    with_backups(args, check)
+
+
+def backup_status(args: argparse.Namespace) -> None:
+    def check(backups) -> None:
+        found = backups.list()
+        require(found, "There are no backups yet.")
+        late = backups.clock() - found[-1].made > 2 * 3600 * backups.settings["backups.every_hours"]
+        require(
+            not late,
+            f"The newest backup is from {moment(found[-1].made)}. See dailies-server log show --refused.",
+        )
+        shown(args, asdict(found[-1]), f"The newest backup is from {moment(found[-1].made)}.")
+
+    with_backups(args, check)
+
+
+def backup_restore(args: argparse.Namespace) -> None:
+    def restore(backups) -> None:
+        name, contents = backups.restore(args.name, keep_keys=args.keep_keys)
+        keys = "still work" if args.keep_keys else "were canceled"
+        text = (
+            f"Restored {described(name, contents)}.\nEveryone must sign in again. Assistant keys {keys}."
+            "\nRoles, removals and passkeys are as they were then. Check dailies-server person list before you start the server."
+        )
+        shown(args, dict(name=name) | asdict(contents), text)
+
+    with_backups(args, restore)
+
+
 def data_folder(args: argparse.Namespace) -> Path:
     if settings_file(args) and not args.data:
         return settings(args).folder
     return Path(args.data or os.environ.get(DATA) or "~/.dailies-server").expanduser()
 
 
+ALONE = (  # These do not open the server's data first.
+    settings_new,
+    settings_check,
+    settings_list,
+    serve,
+    health,
+    tls_check,
+    backup_key,
+    backup_make,
+    backup_list,
+    backup_check,
+    backup_status,
+    backup_restore,
+)
+
+
 def main(argv: list[str]) -> None:
     args = parser().parse_args(argv)
-    if args.run in (settings_new, settings_check, settings_list, serve, health, tls_check):
+    if args.run in ALONE:
         args.run(args)
         return
     folder = data_folder(args)

@@ -2,7 +2,7 @@
 
 Share projects with a team on a server you host. People sign in with Google or GitHub, see only their own projects, and work through the same rules as local Dailies. Your own Dailies works as before and does not need a server.
 
-**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. Backups and the client view come later.
+**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. The client view comes later.
 
 ## Set it up
 
@@ -130,6 +130,39 @@ Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) no
 Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also refuses a server without a post-quantum key exchange. Before that, only the server decides, so keep `security.level` at `standard`. The live activity that [assistant hooks](assistants.md#native-hooks) record stays on your computer. Changes made with a key show the key's name and your address.
 
 `--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
+
+## Back up the server
+
+```sh
+dailies-server --settings settings.toml backup key secrets/backup-key
+```
+
+**Copy that key somewhere else now,** such as a password manager. Nobody can open a backup without it, and that includes you. Then set `backups.to` and `backups.key_file` in the settings file and restart the server.
+
+- **Where:** a folder on another disk, or any storage that speaks S3. For S3, run `pip install 'dailies-tracker[s3]'` first. The Docker image already has it.
+- **When:** every day, keeping the newest 30. Change both with `backups.every_hours` and `backups.keep`.
+- **What:** all projects, people, roles and the activity log. The settings file, its secrets and your certificate are not included, so keep your own copy of those.
+- **How:** each backup is encrypted with AES-256 before it leaves the server. AES-256 is expected to stay safe from quantum computers. The storage sees only the size, time and number of backups.
+- **Checked:** the server fetches each new backup again and opens it. `backups.check` turns that off.
+
+A failed backup is recorded in the activity log and tried again an hour later. `dailies-server backup status` fails when the newest one is too old, so your monitoring can watch it.
+
+Someone who takes over the server can also delete the backups it can reach. Turn on versions or object lock in your storage, or use an access key that cannot delete and set `backups.keep` to 0.
+
+### Restore
+
+On the new server, use the same settings file and backup key, with an empty `storage.folder`:
+
+```sh
+dailies-server --settings settings.toml backup list
+dailies-server --settings settings.toml backup restore
+```
+
+Only backups made with this key are listed, kept to the chosen number or deleted. Files that somebody else puts there are ignored.
+
+A restore never replaces existing data, and refuses a backup that is damaged, changed or made with another key. Everyone signs in again, and assistant keys are canceled so that none you removed since comes back. `--keep-keys` keeps them.
+
+**Check the people before you start the server.** Roles, removed people and passkeys are as they were when the backup was made, so anyone you removed or gave a smaller role since then has the old access back. Try a restore now and then with another `storage.folder`.
 
 ## Remove access
 

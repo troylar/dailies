@@ -94,6 +94,20 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | `limits.assistant_calls` | `240` | Requests allowed for each assistant key every minute. 10 to 10000. |
 | `limits.receipt_days` | `90` | Days to recognize a change that a computer sends again. Longer than anyone stays offline. 7 to 3650. |
 
+## backups
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `backups.to` | None | Where to save encrypted backups: a folder on another disk, or s3://BUCKET/FOLDER for storage that speaks S3. Without it, there are no backups. |
+| `backups.key_file` | None | The private file with the backup key. Make it with dailies-server backup key FILE and keep a copy somewhere else. Nobody can open a backup without it. |
+| `backups.every_hours` | `24` | How often to make a backup. 1 to 720. |
+| `backups.keep` | `30` | How many backups to keep. 0 keeps all of them. 0 to 10000. |
+| `backups.check` | `true` | Fetch each new backup again and prove that it can be opened. |
+| `backups.s3_address` | None | The address of your S3 storage. Leave it out for Amazon. |
+| `backups.s3_region` | None | The region of your S3 storage. |
+| `backups.s3_key_id` | None | The ID of the access key for your S3 storage. Without it, the server uses the usual AWS sources. |
+| `backups.s3_secret_file` | None | A private file that holds the access key's secret. |
+
 ## features
 
 | Setting | Default | What it does |

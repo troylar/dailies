@@ -25,6 +25,7 @@ PROVIDERS = ("google", "github")
 HOST = re.compile(
     r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
 )
+BUCKET = re.compile(r"s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](?:/[A-Za-z0-9._/-]*)?")
 SECRET_LIMIT = 4096
 Value = str | int | bool
 
@@ -179,6 +180,41 @@ SETTINGS = (
         3650,
         "Days to recognize a change that a computer sends again. Longer than anyone stays offline.",
     ),
+    Setting(
+        "backups.to",
+        None,
+        "Where to save encrypted backups: a folder on another disk, or s3://BUCKET/FOLDER for storage that "
+        "speaks S3. Without it, there are no backups.",
+        example="s3://my-backups/dailies",
+    ),
+    Setting(
+        "backups.key_file",
+        None,
+        "The private file with the backup key. Make it with dailies-server backup key FILE and keep a copy "
+        "somewhere else. Nobody can open a backup without it.",
+        example="secrets/backup-key",
+    ),
+    number("backups.every_hours", 24, 1, 720, "How often to make a backup."),
+    number("backups.keep", 30, 0, 10000, "How many backups to keep. 0 keeps all of them."),
+    switch("backups.check", True, "Fetch each new backup again and prove that it can be opened."),
+    Setting(
+        "backups.s3_address",
+        None,
+        "The address of your S3 storage. Leave it out for Amazon.",
+        example="https://s3.example.com",
+    ),
+    Setting("backups.s3_region", None, "The region of your S3 storage.", example="us-east-1"),
+    Setting(
+        "backups.s3_key_id",
+        None,
+        "The ID of the access key for your S3 storage. Without it, the server uses the usual AWS sources.",
+    ),
+    Setting(
+        "backups.s3_secret_file",
+        None,
+        "A private file that holds the access key's secret.",
+        example="secrets/s3",
+    ),
     switch("features.assistants", True, "Let people make keys for assistants, and let those keys work."),
     switch("features.clients", True, "Let clients open their view."),
 )
@@ -197,6 +233,7 @@ class Settings:
     owner: str
     url: str  # The address people type, without a path.
     host: str
+    here: Path  # The settings file's folder. Relative paths start there.
     folder: Path
     certificate: Path | None
     private_key: Path | None
@@ -204,6 +241,10 @@ class Settings:
 
     def __getitem__(self, name: str) -> Value | None:
         return self.values[name]
+
+    @property
+    def backup_key(self) -> Path:
+        return self.here / Path(self["backups.key_file"]).expanduser()
 
     @property
     def rules(self) -> Rules:
@@ -289,6 +330,29 @@ def chosen_providers(values: Mapping[str, Value | None], folder: Path) -> dict[s
     return chosen
 
 
+def check_backups(values: Mapping[str, Value | None], here: Path, folder: Path) -> None:
+    """Refuse a backup that would be lost together with what it protects."""
+    to, key = values["backups.to"], values["backups.key_file"]
+    require(bool(to) == bool(key), "Set both backups.to and backups.key_file.")
+    s3 = values["backups.s3_key_id"], values["backups.s3_secret_file"]
+    require(bool(s3[0]) == bool(s3[1]), "Set both backups.s3_key_id and backups.s3_secret_file.")
+    address = values["backups.s3_address"]
+    require(not address or address.startswith("https://"), "backups.s3_address must start with https://.")
+    if not to:
+        return
+    data, key_file = folder.resolve(), (here / Path(key).expanduser()).resolve()
+    inside = "Losing the server would then lose both."
+    require(not key_file.is_relative_to(data), f"Keep backups.key_file outside storage.folder. {inside}")
+    if to.startswith("s3://"):
+        require(BUCKET.fullmatch(to), "Use s3://BUCKET or s3://BUCKET/FOLDER in backups.to.")
+        return
+    place = (here / Path(to).expanduser()).resolve()
+    apart = not place.is_relative_to(data) and not data.is_relative_to(place)
+    require(apart, f"Keep backups.to and storage.folder apart. {inside}")
+    message = "Keep backups.key_file outside backups.to. Anyone who can read the backups could open them."
+    require(not key_file.is_relative_to(place), message)
+
+
 def load(path: Path, environment: Mapping[str, str] = os.environ) -> Settings:
     """Read and check the settings file. Environment variables replace what it says."""
     try:
@@ -322,12 +386,15 @@ def load(path: Path, environment: Mapping[str, str] = os.environ) -> Settings:
     certificate, private_key = values["address.certificate"], values["address.private_key"]
     require(bool(certificate) == bool(private_key), "Set both address.certificate and address.private_key.")
     url, host = checked_url(values["address.url"])
+    folder = here / Path(values["storage.folder"]).expanduser()
+    check_backups(values, here, folder)
     return Settings(
         values=values,
         owner=checked_email(values["address.owner"]),
         url=url,
         host=host,
-        folder=here / Path(values["storage.folder"]).expanduser(),
+        here=here,
+        folder=folder,
         certificate=here / certificate if certificate else None,
         private_key=here / private_key if private_key else None,
         providers=chosen_providers(values, here),

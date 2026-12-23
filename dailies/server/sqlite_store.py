@@ -316,6 +316,12 @@ class SqliteStore:
     def remove_keys(self, person: str, at: int) -> None:
         self.db.execute("UPDATE keys SET removed=? WHERE person=? AND removed IS NULL", (at, person))
 
+    def end_everything(self, at: int, *, keys: bool) -> None:
+        for table in ("sessions", "invites", "flows"):
+            self.db.execute(f"DELETE FROM {table}")
+        if keys:
+            self.db.execute("UPDATE keys SET removed=? WHERE removed IS NULL", (at,))
+
     def add_invite(self, digest: str, person: str, expires: int) -> None:
         self.db.execute("DELETE FROM invites WHERE person=?", (person,))
         self.db.execute("INSERT INTO invites VALUES (?,?,?)", (digest, person, expires))
