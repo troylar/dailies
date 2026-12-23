@@ -1,8 +1,0 @@
-title = "Recognize commits and pull requests in longer commands"
-
-[[change]]
-label = "Assistant commands"
-issue = 611
-text = "Commits, pull requests, tests and builds that an assistant runs as part of a longer command now show under their own name instead of Shell. Anything unclear stays Shell."
-command = "dailies activity KEY"
-link = ["Follow a run", "assistants.md#follow-a-run"]

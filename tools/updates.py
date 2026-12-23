@@ -15,6 +15,28 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Project repositories": (
+            "Link repositories to a project",
+            "repository-status.md#link-repositories-to-a-project",
+        ),
+        "Current project": ("Know the current project", "repository-status.md#know-the-current-project"),
+        "New issues go to the right project": (
+            "Know the current project",
+            "repository-status.md#know-the-current-project",
+        ),
+        "Automatic commits": ("Record commits automatically", "updates.md#record-commits-automatically"),
+        "Shared updates": ("Send an update from any tool", "updates.md#send-an-update-from-any-tool"),
+        "Assistant commands": ("Follow a run", "assistants.md#follow-a-run"),
+        "Assistant checks of Jira and GitHub": (
+            "Let an assistant check Jira and GitHub",
+            "updates.md#let-an-assistant-check-jira-and-github",
+        ),
+        "Jira and GitHub status": ("Show Jira and GitHub status", "updates.md#show-jira-and-github-status"),
+        "Sidebar priority from anywhere": ("Sidebar priority", "web.md#sidebar-priority"),
+        "Settings from anywhere": (
+            "Change settings without the browser",
+            "web.md#change-settings-without-the-browser",
+        ),
         "Kit roster": ("Verify the publisher list", "web.md#review-against-a-signed-publisher-roster"),
         "Milestone checks": ("Inspect a milestone plan", "milestones.md#inspect-a-milestone-plan"),
         "Protected setup": ("Check platform support", "team-dashboard.md#before-protected-setup"),
