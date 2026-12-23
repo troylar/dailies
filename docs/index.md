@@ -4,15 +4,15 @@ See how much work is left, what your agents are doing now, and which checks stil
 
 [Install Dailies](start.md#install-from-a-checkout-or-wheel){ .md-button .md-button--primary } [Follow a working day](working-day.md){ .md-button }
 
-[![Dailies shows a searchable issue list beside GH-52, where six of ten tasks are complete and unit tests are running](images/web.png)](images/web.png)
+[![Dailies shows GH-52, where six of ten tasks are complete and unit tests are running](images/web.png)](images/web.png)
 
-**Read the work.** GH-52 has four tasks left and a draft pull request. The timeline shows when the plan changed and when tests started. Open **Delivery** to see the stages still waiting.
+**Read the work.** GH-52 has four tasks left and a draft pull request. The timeline shows when the plan changed and when tests started. Open **Delivery steps** to see the stages still waiting.
 
 ```sh
 dailies web --demo
 ```
 
-The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the Team view. You can try it without a project, account or assistant.
+The [15-stop demo](web.md#explore-the-demo) starts with two contributors in the team report. You can try it without a project, account or assistant.
 
 ## Choose what you need to do
 

@@ -1,6 +1,6 @@
 # Feature hierarchy
 
-In **Hierarchy**, see how a feature breaks down into issues and subfeatures. Each issue has its own plan, evidence and activity. The parent shows all completed and remaining tasks beneath it, including its own tasks. A child can belong to a different project or repository.
+In **Related issues**, see how a feature breaks down into issues and subfeatures. Each issue has its own plan, evidence and activity. The parent shows all completed and remaining tasks beneath it, including its own tasks. A child can belong to a different project or repository.
 
 [![Dailies shows a Jira-linked feature with issues and subfeatures](images/web-hierarchy.png)](images/web-hierarchy.png)
 
@@ -23,7 +23,7 @@ External references provide traceability. Use the same local record when several
 
 An issue has one immediate parent, and subfeatures can have their own subfeatures. A child moves when you assign it to a different parent. Use `dailies hierarchy SEC-18 --detach` to make an item top-level again. Dailies keeps the issue’s tasks and history through both operations and rejects a parent link that would create a cycle.
 
-Open an item’s **Hierarchy** tab to see its parent, linked tracker references and direct children. Select any child to continue down the tree. The CLI lists direct children a page at a time with `--limit` and `--offset`. The total always includes all descendants. For approved groupings of specific tasks across issues, use [project milestones](milestones.md).
+Open an item, choose **Full** and select **Related issues** to see its parent, linked tracker references and direct children. Select any child to continue down the tree. The CLI lists direct children a page at a time with `--limit` and `--offset`. The total always includes all descendants. For approved groupings of specific tasks across issues, use [project milestones](milestones.md).
 
 The preview uses SQLite schema 6 for indexing parent relationships. The first writer upgrades an existing database. [Back up your database](recovery.md#before-an-upgrade) and update the clients using it together.
 
@@ -41,7 +41,7 @@ dailies depends SUPPORT
 dailies depends PILOT --json
 ```
 
-Open **Hierarchy** on PILOT to see **Depends on**. Open SUPPORT to see **Blocks**. Follow a local key to inspect its issue. A dependency never adds tasks to the parent totals, starts timers, clears a wait or closes an issue. Recording the condition is separate from verifying it.
+Open **Related issues** on PILOT to see **Depends on**. Open SUPPORT to see **Blocks**. Follow a local key to inspect its issue. A dependency never adds tasks to the parent totals, starts timers, clears a wait or closes an issue. Recording the condition is separate from verifying it.
 
 Use `local:KEY` for an existing local issue. A GitHub issue URL or shorthand, a full Jira browse URL or an agreed `dailies:slug` can precede the other team's report. A bare tracker number or title cannot establish identity. Use `dailies link SUPPORT https://jira.example.org/browse/OPS-41` only if SUPPORT actually represents that issue.
 
@@ -57,7 +57,7 @@ To consult existing team reports, choose an authorized folder explicitly with `d
 
 ## Trace a dependency
 
-Which teams need an API change before they can launch? Open **Hierarchy** on the API issue and look under **Blocks**. The count covers every local project, even if the sidebar is filtered. It includes completed issues. A link records a requirement. Check its condition before assuming someone is still waiting.
+Which teams need an API change before they can launch? Open **Related issues** on the API issue and look under **Blocks**. The count covers every local project, even if a list is filtered. It includes completed issues. A link records a requirement. Check its condition before assuming someone is still waiting.
 
 For example, the mobile and web apps both use the API. The release needs both apps.
 
@@ -110,7 +110,7 @@ dailies depends MOBILE
 dailies depends API
 ```
 
-In **Hierarchy**, open MOBILE → **Depends on** or API → **Blocks**. Look for **#2 · Verify the error screen** under **Confirm the response format**. If someone records a wait on that task, both views show when it began and who was asked, if known. Linking a task leaves its timer and status alone. Completing it does not confirm the API contract.
+In **Related issues**, open MOBILE → **Depends on** or API → **Blocks**. Look for **#2 · Verify the error screen** under **Confirm the response format**. If someone records a wait on that task, both views show when it began and who was asked, if known. Linking a task leaves its timer and status alone. Completing it does not confirm the API contract.
 
 - On a new requirement, append `--task 1 --task 2` to the `--add` command. Choose up to 24 distinct leaf tasks on the issue that needs the change. Omit the flags for the whole issue.
 - Replace the full selection with `--set-tasks local:API --task 1 --task 2`. A later scope change can turn a selected task into a group or remove it from scope. Its original ID stays visible until you change the selection.
