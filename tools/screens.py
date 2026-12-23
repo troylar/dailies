@@ -245,6 +245,7 @@ def browser_sample():
         with patch("dailies.storage.time.time", return_value=NOW):
             queries = {
                 "web": "view=work&key=GH-52&history=8",
+                "web-issues": "view=issues",
                 "web-review": "view=work&key=UI-92&project=Portal&history=8",
                 "web-preflight": "view=work&key=API-142&project=Platform",
                 "web-hierarchy": "view=work&key=PORTAL-200&project=Platform&dependencies=0",
@@ -317,9 +318,12 @@ def capture_readme(page):
             page.locator("[data-activity-lane]").filter(has_text="API-24 · email-checks").click()
         panel = page.locator(selector).first
         panel.wait_for()
-        top = round(panel.bounding_box()["y"] - margin)
+        # Measure from the top of the page, because opening a lane can scroll it.
+        top = round(panel.evaluate("node => node.getBoundingClientRect().top + scrollY") - margin)
         page.screenshot(
-            path=IMAGES / f"readme-{name}.png", clip={"x": 0, "y": top, "width": 520, "height": height}
+            path=IMAGES / f"readme-{name}.png",
+            full_page=True,
+            clip={"x": 0, "y": top, "width": 520, "height": height},
         )
 
 
@@ -518,6 +522,10 @@ def check_agent_groups(page):
     page.locator("#hook-status").evaluate("el => el.remove()")
 
 
+# These screens show the evidence that an issue keeps under Full detail.
+FULL_DETAIL = "localStorage.setItem('dailies.now.detail', 'full')"
+
+
 def settle(page):
     """Put the Ask bar at the end of the page, so that it does not cross the middle of a full-page capture."""
     page.add_style_tag(content="#ask{position:static}")
@@ -640,6 +648,7 @@ def capture(pages, sample):
                 route.fulfill(json={"recipients": WITHDRAWAL})
                 return
             key = {
+                "issues": "web-issues",
                 "work": {
                     "UI-92": "web-review",
                     "API-142": "web-preflight",
@@ -684,10 +693,11 @@ def capture(pages, sample):
             route.fulfill(content_type="application/json", body=body)
 
         browser_page.route("**/*", respond)
+        browser_page.add_init_script(FULL_DETAIL)
         for name, fragment, ready, scheme in (
             ("web", "issue=GH-52", ".now", "light"),
             ("web-changelog", "issue=GH-52", ".now", "dark"),
-            ("web-picker", "issue=GH-52", ".now", "dark"),
+            ("web-picker", "view=work", ".row", "dark"),
             ("web-catchup", "issue=GH-52", "#catchup", "dark"),
             ("web-team", "view=team", ".team-total", "light"),
             ("web-tour", "view=team&tour=team", ".tour-options", "light"),
@@ -725,8 +735,8 @@ def capture(pages, sample):
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
             settle(browser_page)
-            if name in {"web", "web-review", "web-picker"}:
-                badge = browser_page.locator('.tabs button[aria-pressed="true"] span')
+            if name in {"web", "web-review"}:
+                badge = browser_page.locator(".facts [data-tab] small").first
                 contrast = badge.evaluate("""element => {
                     const luminance = rgb => {
                         const [r, g, b] = rgb.match(/\\d+/g).map(value => {
@@ -735,8 +745,12 @@ def capture(pages, sample):
                         });
                         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
                     };
-                    const style = getComputedStyle(element);
-                    const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+                    let painted = element;
+                    while (getComputedStyle(painted).backgroundColor === "rgba(0, 0, 0, 0)") {
+                        painted = painted.parentElement;
+                    }
+                    const fg = luminance(getComputedStyle(element).color);
+                    const bg = luminance(getComputedStyle(painted).backgroundColor);
                     return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
                 }""")
                 assert contrast >= 4.5, (name, scheme, contrast)
@@ -749,7 +763,7 @@ def capture(pages, sample):
                      icon.parentElement.querySelector(":scope > small"))?.innerText.trim()
                 )""")
             if name == "web-changelog":
-                browser_page.locator("#whats-new").click()
+                browser_page.locator("#build-version").click()
                 browser_page.locator(".edition").first.wait_for()
                 build = changelog.RELEASES[0]
                 footer = browser_page.locator("#build-version").inner_text()
@@ -875,7 +889,7 @@ def capture(pages, sample):
                 dialog.locator("#cancel-edit").press("Enter")
             if name == "web-briefing":
                 browser_page.locator("#briefing-days").select_option("7")
-                browser_page.get_by_role("heading", name="Catch up").wait_for()
+                browser_page.get_by_role("heading", name="Work in this window").wait_for()
                 change = browser_page.locator(".brief-grid .workspace-line:has(time)").first
                 assert change.locator("span").first.bounding_box()["width"] > 100
                 browser_page.locator('[data-journey="profile"]').press("Enter")
@@ -894,7 +908,7 @@ def capture(pages, sample):
                 assert not browser_page.locator("#release-search").input_value()
                 browser_page.keyboard.press("Escape")
                 browser_page.locator("#releases").wait_for(state="hidden")
-                assert browser_page.locator("#whats-new:focus").count()
+                assert browser_page.locator("#build-version:focus").count()
             if name == "web-picker":
                 browser_page.keyboard.press("Escape")
                 browser_page.locator("#search").fill("publish")
@@ -907,7 +921,7 @@ def capture(pages, sample):
                 assert browser_page.locator("#project").input_value()
             if name == "web-catchup":
                 browser_page.locator("#mark-seen").click()
-                assert not browser_page.locator("#catchup, .unread").count()
+                assert not browser_page.locator("#catchup").count()
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto(f"http://127.0.0.1/?capture=web-order#{WATCH_QUERY}")
         settle(browser_page)
@@ -1069,14 +1083,11 @@ def capture(pages, sample):
         browser_page.goto("http://127.0.0.1/#view=work&issue=GH-52")
         priority = browser_page.locator("#issue-priority")
         priority.select_option("pinned")
-        sidebar = browser_page.locator("#list")
-        assert sidebar.locator("section").first.locator("h3").text_content() == "Pinned"
-        assert sidebar.locator("[data-key=GH-52]").count() == 1
+        browser_page.evaluate("load(true)")
+        assert priority.input_value() == "pinned"
         priority.select_option("deprioritized")
-        assert sidebar.locator("section").last.locator("h3").text_content() == "Deprioritized"
-        assert sidebar.locator("section").last.locator("[data-key=GH-52] .unread").is_visible()
+        assert priority.locator("option:checked").inner_text() == "Later"
         priority.select_option("normal")
-        assert not sidebar.locator("h3").count()
 
         browser_page.emulate_media(color_scheme="dark")
         browser_page.evaluate("withdrawalStatus('DOC-14','fixture','help')")
@@ -1090,6 +1101,7 @@ def capture(pages, sample):
             device_scale_factor=2, locale="en-US", timezone_id="UTC", reduced_motion="reduce"
         )
         readme.route("**/*", respond)
+        readme.add_init_script(FULL_DETAIL)
         check_receipt_and_note(browser_page, sample)
         capture_readme(readme)
         capture_comparison(browser, sample)
@@ -1156,10 +1168,12 @@ def derive(pages, sample):
         pages[name] = json.dumps({**assets, "response": sample[name]}, sort_keys=True)
     pages["web-withdrawal"] = json.dumps([pages["web"], WITHDRAWAL, "dark"])
     pages["web-changelog"] = json.dumps({"scheme": "dark", "changelog": pages["web"]}, sort_keys=True)
-    pages["web-delivery-filter"] = json.dumps(
-        {"scheme": "dark", "delivery_filter": pages["web"]}, sort_keys=True
+    pages["web-picker"] = json.dumps(
+        {**assets, "scheme": "dark", "issues": sample["web-issues"]}, sort_keys=True
     )
-    pages["web-picker"] = json.dumps({"scheme": "dark", "picker": pages["web"]}, sort_keys=True)
+    pages["web-delivery-filter"] = json.dumps(
+        {"scheme": "dark", "delivery_filter": pages["web-picker"]}, sort_keys=True
+    )
     pages["web-catchup"] = json.dumps({"scheme": "dark", "catchup": pages["web"]}, sort_keys=True)
     pages["web-tour"] = json.dumps({"tour": "team", "board": pages["web-team"]}, sort_keys=True)
     pages["web-repositories"] = json.dumps({"scheme": "dark", "issue": pages["web"]}, sort_keys=True)

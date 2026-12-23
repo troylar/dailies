@@ -3,84 +3,47 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Dailies · All work</title>
+    <title>Dailies</title>
     <link rel="stylesheet" href="/shared.css" />
     <link rel="stylesheet" href="/app.css" />
     <script defer src="/shared.js"></script>
     <script defer src="/tour.js"></script>
+    <script defer src="/pages.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
-    <header>
-      <button id="menu" aria-controls="sidebar" aria-expanded="false" aria-haspopup="dialog" aria-label="Browse all work" data-icon="menu"></button>
-      <div class="brand">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
-        Dailies
+    <a class="skip" href="#detail">Skip to the page</a>
+    <header class="slab" id="slab">
+      <div class="bar">
+        <a class="brand" href="/now">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
+          Dailies
+        </a>
+        <nav class="views" aria-label="Dailies">
+          <a href="/now">Now</a>
+          <button data-view="portfolio">Projects</button>
+          <button data-view="people">People</button>
+          <button data-view="more">More</button>
+        </nav>
+        <span class="workspace" id="workspace" hidden></span>
+        <span class="connection" id="connection" role="status">Connecting</span>
+        <button id="tour-toggle" class="pill" hidden aria-controls="tour">Take tour</button>
+        <button id="global-find" aria-haspopup="dialog" title="Find an issue, a person or a decision (/)">
+          <i data-icon="search"></i>Find
+        </button>
+        <nav id="tools" aria-label="Your tools" hidden></nav>
       </div>
-      <span class="workspace" id="workspace">Local workspace</span>
-      <button id="tour-toggle" hidden aria-controls="tour">Take tour</button>
-      <nav class="views" aria-label="Workspace views">
-        <a href="/now">Now</a>
-        <button data-view="work">Issues</button>
-        <button data-view="portfolio">Projects</button>
-        <button data-view="activity">Agents</button>
-        <button data-view="team">Team</button>
-        <button data-view="briefing">Briefing</button>
-        <button data-view="forecast">Forecast</button>
-      </nav>
-      <span class="connection" id="connection" role="status">Connecting</span>
-      <button id="whats-new" aria-label="What’s new" title="What’s new" aria-haspopup="dialog">
-        <i data-icon="news"></i><span>What’s new</span>
-      </button>
-      <button id="refresh" aria-label="Refresh now" title="Refresh now" data-icon="refresh"></button>
-      <button
-        id="help"
-        aria-label="Help and appearance"
-        title="Help and appearance"
-        data-icon="help"
-      ></button>
-      <nav id="tools" aria-label="Your tools" hidden></nav>
-    </header>
-    <section id="tour" hidden aria-label="Demo tour"></section>
-    <div id="sidebar" role="complementary" aria-label="Work browser">
-      <div class="filters">
-        <div class="rail-title">
-          <h2>All work <span id="count"></span></h2>
-          <button id="dismiss" aria-label="Close work browser" data-icon="close"></button>
-        </div>
-        <div class="rail-actions" role="group" aria-label="Workspace">
-          <button id="global-find" hidden aria-haspopup="dialog">
-            <i data-icon="search"></i>Search local work <kbd>⌘ / Ctrl K</kbd>
-          </button>
-          <button id="saved-views" aria-haspopup="dialog" hidden>
-            <i data-icon="grid"></i>Dashboards
-          </button>
-        </div>
-        <div class="rail-actions" role="group" aria-label="Personal updates">
-          <button id="inbox-button" aria-haspopup="dialog" hidden>Inbox</button>
-          <button id="my-waits" hidden></button>
-        </div>
-        <label class="search"
-          ><i data-icon="search"></i
-          ><input type="search" id="search" placeholder="Filter issues…" aria-label="Search work" /><kbd
-            >/</kbd
-          ></label
-        >
-        <label class="project"
-          ><i data-icon="folder"></i
-          ><select id="project" aria-label="Filter by project">
-            <option value="">All projects</option></select
-          ><i data-icon="down"></i
-        ></label>
-        <div id="status-filter" role="group" aria-label="Issue status" hidden>
-          <button data-state="">All</button>
-          <button data-state="in-progress">Working</button>
-          <button data-state="done" title="Delivered issues">Done</button>
-          <button id="pick-status" aria-haspopup="dialog" aria-label="More status filters">More</button>
-          <button id="current-status" hidden></button>
-        </div>
-        <label class="project" id="issue-order">
-          <i data-icon="sort"></i>
+      <div class="title">
+        <div id="crumb"></div>
+        <h1 id="headline" tabindex="-1">Loading your work</h1>
+        <div id="subline"></div>
+      </div>
+      <div class="controls" id="controls" hidden>
+        <input type="search" id="search" class="field" placeholder="Search" aria-label="Search" autocomplete="off" />
+        <label id="project-filter">Project
+          <select id="project" aria-label="Filter by project"><option value="">All projects</option></select>
+        </label>
+        <label id="issue-order">Order
           <select id="sort" aria-label="Sort issues">
             <option value="recent">Recent changes</option>
             <option value="roadmap">Roadmap order</option>
@@ -90,19 +53,31 @@
             <option value="oldest">Oldest first</option>
             <option value="project">By project</option>
           </select>
-          <i data-icon="down"></i>
         </label>
-        <p class="setting-message" data-setting-message="issue-order" role="status"></p>
+        <button id="pick-status" class="pill" aria-haspopup="dialog">Filter</button>
+        <div class="chips" id="chips" role="group" aria-label="Show"></div>
+        <button id="current-status" class="pill" aria-pressed="true" hidden></button>
+        <fieldset id="detail-switch">
+          <legend>Detail</legend>
+          <label><input type="radio" name="detail" value="simple" checked />Simple</label>
+          <label><input type="radio" name="detail" value="full" />Full</label>
+        </fieldset>
       </div>
-      <nav id="list" aria-label="Issues"></nav>
-    </div>
-    <div id="shade" aria-hidden="true"></div>
+      <p class="setting-message" data-setting-message="issue-order" role="status"></p>
+      <svg class="arcs" id="arcs" viewBox="0 0 200 100" aria-hidden="true">
+        <g class="faint"><path d="M9 100a91 91 0 0 1 182 0"/><path d="M27 100a73 73 0 0 1 146 0"/><path d="M45 100a55 55 0 0 1 110 0"/><path d="M63 100a37 37 0 0 1 74 0"/></g>
+        <g class="filled"><path pathLength="100" d="M9 100a91 91 0 0 1 182 0"/><path pathLength="100" d="M27 100a73 73 0 0 1 146 0"/><path pathLength="100" d="M45 100a55 55 0 0 1 110 0"/><path pathLength="100" d="M63 100a37 37 0 0 1 74 0"/></g>
+      </svg>
+      <div id="callout"></div>
+    </header>
+    <section id="tour" hidden aria-label="Demo tour"></section>
     <main>
       <div id="error" role="alert" hidden></div>
       <div id="sharing-pause" role="status" hidden></div>
-      <div id="detail"><p>Loading work…</p></div>
+      <div id="detail" tabindex="-1"><p>Loading work…</p></div>
       <footer id="build-info">
         <button id="build-version" aria-haspopup="dialog">Dailies</button>
+        <button id="refresh">Refresh now</button>
         <span>Copyright © 2026 Calvinware, LLC</span>
       </footer>
     </main>
@@ -112,9 +87,9 @@
       <button type="submit">Copy</button>
       <span id="asked" role="status"></span>
     </form>
-    <dialog>
+    <dialog id="using" aria-labelledby="using-title">
       <div class="rail-title">
-        <h2>Using Dailies</h2>
+        <h2 id="using-title">Using Dailies</h2>
         <button id="close" aria-label="Close help" data-icon="close"></button>
       </div>
       <p>
@@ -147,8 +122,8 @@
         </form>
         <div role="status" id="space-report"></div>
       </details>
-      <p><kbd>/</kbd> Search by issue, project, title or contributor.</p>
-      <p><kbd>Esc</kbd> Clear a search or close the work browser.</p>
+      <p><kbd>/</kbd> Find an issue, a person or a decision from any page.</p>
+      <p><kbd>Esc</kbd> Clear a search or close a window.</p>
       <p>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.</p>
     </dialog>
     <dialog id="releases" aria-labelledby="release-title">

@@ -3,6 +3,22 @@ const $ = (selector) => document.querySelector(selector);
 const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const appearance = $("#appearance");
 const themes = ["system", "light", "dark"];
+// Simple or Full, shared with the Now page.
+let detail = "simple";
+try {
+  if (localStorage.getItem("dailies.now.detail") === "full") detail = "full";
+} catch (_) {
+  // The switch still works when preferences can't be stored.
+}
+// Name the page on screen. One view can hold a list, or one thing in Simple or Full.
+function pageName() {
+  if (view === "portfolio") return !projectName ? "projects" : full() ? "portfolio" : "project";
+  return view === "work" && !selected ? "issues" : view;
+}
+// A link to a milestone, a release or a tab asks for something that only Full shows.
+function full() {
+  return detail === "full" || (view === "work" ? tab !== "Tasks" : Boolean(expanded || roadmapScope().size));
+}
 function setTheme(value) {
   const theme = themes.includes(value) ? value : "system";
   appearance.value = theme;
@@ -78,7 +94,7 @@ function tone(status) {
 const route = new URLSearchParams(location.hash.slice(1));
 const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(Boolean).slice(0,25));
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
-const validViews = ["portfolio", "work", "briefing", "activity", "forecast", "team"];
+const validViews = ["portfolio", "people", "more", "work", "briefing", "activity", "forecast", "team"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 const statusLabels={planning:"Planning",ready:"Ready",active:"Working",blocked:"Stuck",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
 // Stored names stay the same. The screen says them in the words that the sister tools use.
@@ -93,14 +109,8 @@ const deliveryLabels = { unknown: "No stages", pending: "Pending", delivered: "D
 let deliveryFilter = Object.hasOwn(deliveryLabels, route.get("delivery")) ? route.get("delivery") : "";
 let issueStatuses=[...new Set((route.get("status")||"").split(",").filter(s=>Object.hasOwn(statusLabels,s)||Object.hasOwn(statusGroups,s)))];
 function showStatuses(){
-  $("#status-filter").hidden=view!=="work";
-  const value=issueStatuses.join(",");
-  const custom=!!deliveryFilter || !["","in-progress","done"].includes(value);
-  for(const button of document.querySelectorAll("#status-filter [data-state]"))
-    button.setAttribute("aria-pressed",String(!deliveryFilter && button.dataset.state===value));
-  $("#pick-status").setAttribute("aria-pressed",String(custom));
   const current=$("#current-status");
-  current.hidden=!custom;
+  current.hidden=pageName()!=="issues" || !(deliveryFilter || issueStatuses.length);
   const statuses=issueStatuses.map(s=>statusLabels[s]||({open:"Open","in-progress":"Working",done:"Done"})[s]).join(", ");
   const label=[statuses,deliveryFilter && "Delivery · "+deliveryLabels[deliveryFilter]].filter(Boolean).join(" · ");
   current.textContent=label+" ×";
@@ -109,11 +119,12 @@ function showStatuses(){
 function resetIssueFilters(){
   issueStatuses=[];
   deliveryFilter="";
+  shown="";
+  pageOpens.clear();
 }
 function applyStatuses(states, delivery=""){
   deliveryFilter=delivery;
   issueStatuses=states;
-  $("#list").scrollTop=0;
   setSelection("");
   showStatuses();
   filter();
@@ -169,7 +180,8 @@ function pickStatuses(){
   document.body.append(dialog);
   dialog.showModal();
 }
-let mine = route.get("mine")==="1";
+// Which group of a list page to show, or which kind on People. An older link can ask for "mine".
+let shown = route.get("show") || (route.get("mine")==="1" ? "needs_you" : "");
 let projectName = route.get("project") || "";
 const releaseScopes = new Map();
 if (projectName && !protectedWorkspace) releaseScopes.set(projectName, new Set(route.getAll("release").filter(Boolean)));
@@ -323,6 +335,7 @@ function openFinder(key="", decision="") {
   const input = finder.querySelector("input"), results = finder.querySelector("section");
   const status = finder.querySelector("[role=status]");
   const earlier = $("#earlier-results"), later = $("#later-results");
+  const opener = document.activeElement;
   let job, delay, index=0;
   function clear() {
     job?.abort();
@@ -387,12 +400,21 @@ function openFinder(key="", decision="") {
     finder.replaceChildren();
     localDecision="";
     saveRoute();
+    if (!opener || opener.isConnected) return;
+    // The page can redraw behind the dialog, so go back to the control that took the opener's place.
+    redrawn(opener)?.focus({preventScroll:true});
   };
   finder.showModal();
   input?.focus();
   lookup();
 }
-$("#global-find").onclick=()=>openFinder();
+function find() {
+  if ($("dialog[open]")) return;
+  if (!window.dailiesSnapshot && data && !data.demo) return openFinder();
+  // The demo has no search of its own, so Find opens the list of every issue.
+  goTo("work").then(() => $("#search").focus());
+}
+$("#global-find").onclick=find;
 document.addEventListener("keydown",e=>{
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k" && !window.dailiesSnapshot && data && !data.demo) {
     e.preventDefault();
@@ -599,9 +621,8 @@ function openDashboards(initial="") {
   };
   run(()=>show(initial));
 }
-$("#saved-views").onclick=()=>openDashboards();
 
-const inboxButton=$("#inbox-button");
+let inboxReady=false, inboxLine="Updates and requests for you";
 let inboxChecked=0, inboxVersion=0;
 let activePhoto;
 function monogram(p) {
@@ -723,9 +744,9 @@ function editPhoto(root,p,done) {
 }
 function inboxBadge(report) {
   const p=report.profile;
-  inboxButton.innerHTML=`${monogram(p)}Inbox <b>${p.quiet_now?"Quiet hours":report.alerts||""}</b>`;
-  showPhoto(inboxButton.querySelector(".monogram"),p);
-  inboxButton.title=p.quiet_now?"Alerts paused · "+p.zone:"Open your inbox and profile";
+  inboxLine=p.quiet_now ? "Quiet hours. Alerts are paused" : report.alerts ? `${report.alerts} waiting for you` : "Updates and requests for you";
+  const line=$("#more-inbox span");
+  if(line) line.textContent=inboxLine;
 }
 async function getInbox(filter,page) {
   const params=new URLSearchParams({view:"inbox",filter,page});
@@ -734,18 +755,18 @@ async function getInbox(filter,page) {
   return reply.json();
 }
 async function checkInbox() {
-  if(inboxButton.hidden || document.hidden || Date.now()-inboxChecked<30000) return;
+  if(!inboxReady || document.hidden || Date.now()-inboxChecked<30000) return;
   inboxChecked=Date.now();
   const version=++inboxVersion;
   try {
     const report=await getInbox("unread",1);
     if(version===inboxVersion) inboxBadge(report);
   } catch {
-    if(version===inboxVersion) inboxButton.textContent="Inbox · Retry";
+    if(version===inboxVersion) inboxLine="Couldn’t check for updates. Open it to try again";
   }
 }
 function openInbox() {
-  if (inboxButton.hidden || $("dialog[open]")) return;
+  if (!inboxReady || $("dialog[open]")) return;
   const modal=document.createElement("dialog");
   modal.id="personal-inbox";
   modal.setAttribute("aria-labelledby","inbox-heading");
@@ -822,7 +843,6 @@ function openInbox() {
   };
   refresh();
 }
-inboxButton.onclick=openInbox;
 
 function resetMilestoneTasks() {
   issueAnchor = "";
@@ -842,7 +862,7 @@ function saveRoute(push = false) {
   if (planOrders.includes(order)) state.set("sort",order);
   if(view==="work" && issueStatuses.length) state.set("status",issueStatuses.join(","));
   if(view==="work" && deliveryFilter) state.set("delivery",deliveryFilter);
-  if (mine && view==="work") state.set("mine","1");
+  if (shown && ["issues","projects","project","people"].includes(pageName())) state.set("show",shown);
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
     if (teamProject) state.set("project",teamProject);
@@ -874,7 +894,6 @@ let briefPreview = false;
 const briefingWindows = [[1, "Today"], [3, "Last 3 calendar days"], [7, "Last 7 calendar days"]];
 let briefingDays = briefingWindows.find(([days]) => String(days) === route.get("days"))?.[0] ?? 1;
 let renderedProjects;
-let renderedList;
 const planOrders = ["roadmap", "priority", "start", "due"];
 function planLine(plan) {
   if (!plan) return "";
@@ -898,7 +917,6 @@ if (view !== "team" && planOrders.includes(route.get("sort"))) sortControl.value
 sortControl.onchange = () => {
   saveSetting("issue-order");
   page = 0;
-  $("#list").scrollTop = 0;
   load();
 };
 // The server keeps these for every browser. This browser's copy avoids a flash on load,
@@ -993,14 +1011,7 @@ function setSelection(key, push = false, nextTab = null) {
   if (nextTab) tab = nextTab;
   saveRoute(push);
 }
-function issueState(row) {
-  const status = row.mine ? "Needs you"
-    : row.running && ["ready", "active", "planning"].includes(row.status) ? "" : row.status;
-  const running = row.running
-    ? '<span class="running-label"><i class="live-ring" aria-hidden="true"></i>Working</span>' : "";
-  return running + (status ? `<span class="rail-status ${row.mine ? "warning" : tone(row.status)}">${esc(word(status))}</span>` : "");
-}
-const sidebarPriorities = {normal:"Normal order", pinned:"Pinned", deprioritized:"Deprioritized"};
+const sidebarPriorities = {normal:"Normal order", pinned:"Pinned", deprioritized:"Later"};
 const demoPriorities = new Map();
 let savingPriority = false;
 function issuePriority(issue) {
@@ -1008,80 +1019,31 @@ function issuePriority(issue) {
 }
 function priorityPicker(issue) {
   const current = issuePriority(issue);
-  return `<label class="project priority-picker" title="Set this issue’s position in your sidebar">
+  return `<label class="project priority-picker" title="Set this issue’s place in your lists">
     <i>${icon("pin")}</i>
-    <select id="issue-priority" aria-label="Sidebar priority" aria-busy="${savingPriority}">
+    <select id="issue-priority" aria-label="Place in your lists" aria-busy="${savingPriority}">
       ${Object.entries(sidebarPriorities).map(([value, label]) =>
         `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`).join("")}
     </select><i>${icon("down")}</i></label>`;
 }
-function showList() {
-  const { rows, projects, count, pageSize } = data;
-  $("#count").textContent = count;
-  $("#my-waits").hidden = view !== "work" || !data.viewer;
-  $("#my-waits").setAttribute("aria-pressed", String(mine));
-  $("#my-waits").innerHTML = icon("clock")+" Needs you <b>"+(data.waitingCount||"")+"</b>";
-  const project = $("#project");
-  const current = projectName;
-  const options =
-    '<option value="">All projects</option>' +
-    projects.map((p) => '<option value="' + esc(p) + '">' + esc(p) + "</option>").join("");
+function showProjects(projects, current) {
+  const options = '<option value="">All projects</option>' + projects.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("");
   if (renderedProjects !== options) {
-    project.innerHTML = options;
+    $("#project").innerHTML = options;
     renderedProjects = options;
   }
-  project.value = current;
-
-  const grouped = new Map();
-  const pinned = [], deprioritized = [];
-  const byProject = sortControl.value === "project";
-  for (const row of rows) {
-    const priority = view === "work" && !planOrders.includes(sortControl.value) ? issuePriority(row) : "normal";
-    if (priority === "pinned") pinned.push(row);
-    else if (priority === "deprioritized") deprioritized.push(row);
-    else {
-      const group = byProject ? row.project || "Unassigned" : "";
-      if (!grouped.has(group)) grouped.set(group, []);
-      grouped.get(group).push(row);
-    }
-  }
-  const sections = [["Pinned", pinned], ...grouped, ["Deprioritized", deprioritized]];
-  const groups = sections.filter(([, members]) => members.length)
-    .map(
-      ([name, members]) => `
-    <section>${name ? "<h3>" + esc(name) + "</h3>" : ""}
-    ${members
-      .map(
-        (
-          row,
-        ) => `<button class="issue" data-key="${esc(row.key)}" aria-current="${row.key === selected}">
-      <span class="issue-info">
-        <span class="code">${esc(row.key)}</span>
-        ${row.unread && !demoSeen.has(row.key) ? '<span class="unread">New</span>' : ""}
-        <span class="mini">${row.total ? '<progress max="100" value="' + pct(row) + '"></progress>' + pct(row) + "%" : ""}</span>
-      </span><strong>${esc(row.title)}</strong>
-      ${row.inbox?.count ? `<span class="request-preview">${esc(row.inbox.text)} · since ${esc(when(row.inbox.oldest))}</span>` : ""}
-      ${planLine(row.roadmap)}
-      <span class="issue-state">${issueState(row)}</span>
-      <span class="issue-updated"><span>${byProject ? "Updated" : esc(row.project || "Unassigned")}</span>${lastUpdate(row.updated)}</span>
-    </button>${view==="briefing" && !window.dailiesSnapshot ? `<button class="watch-toggle" data-watch="${esc(row.key)}"
-      aria-label="Watch ${esc(row.key)}" aria-pressed="${watched.has(row.key)}" ${watched.size>=25&&!watched.has(row.key)?"disabled":""}>
-      ${watched.has(row.key)?"✓ Watching":watched.size>=25?"25 issue limit":"+ Watch"}</button>`:""}`,
-      )
-      .join("")}</section>`,
-    )
-    .join("");
-  const markup =
-    groups +
-    (count > pageSize
-      ? `<div class="pager"><button data-page="-1" ${page ? "" : "disabled"}>Previous</button>
-    <span>${page + 1} / ${Math.ceil(count / pageSize)}</span>
-    <button data-page="1" ${(page + 1) * pageSize >= count ? "disabled" : ""}>Next</button></div>`
-      : "");
-  if (renderedList !== markup) {
-    $("#list").innerHTML = markup;
-    renderedList = markup;
-  }
+  $("#project").value = current;
+}
+function watchPicker() {
+  if (window.dailiesSnapshot) return "";
+  const { rows, count, pageSize } = data;
+  return `<details id="watch-picker" class="group-block" ${$("#watch-picker")?.open ? "open" : ""}><summary id="watch-picker-toggle">Choose issues to watch</summary>
+    <ul class="rows dense">${rows.map((row) => `<li class="row"><div class="what"><h3>${issueLink(row, "watched-" + row.key)}</h3><p>${esc(row.project || "No project")} · ${esc(row.key)}</p></div>
+      <button class="pill" data-watch="${esc(row.key)}" aria-label="Watch ${esc(row.key)}" aria-pressed="${watched.has(row.key)}" ${watched.size>=25&&!watched.has(row.key)?"disabled":""}>
+      ${watched.has(row.key)?"✓ Watching":watched.size>=25?"25 issue limit":"+ Watch"}</button></li>`).join("")}</ul>
+    ${count > pageSize ? `<div class="pager"><button data-page="-1" ${page ? "" : "disabled"}>Previous</button>
+      <span>${page + 1} / ${Math.ceil(count / pageSize)}</span>
+      <button data-page="1" ${(page + 1) * pageSize >= count ? "disabled" : ""}>Next</button></div>` : ""}</details>`;
 }
 
 // Each step is a real task transition. Time gaps and changes to scope retain their width.
@@ -1227,7 +1189,7 @@ function catchup(issue) {
       <summary>Since you last looked <b>${updates}</b></summary>
       <div class="catchup-meta">Last seen ${instant(change.since)}${change.total > change.highlights.length ? " · " + categories.join(" · ") : ""}</div>
       <ol>${entries}</ol>
-      <button id="catchup-timeline" class="text-action">View timeline</button>
+      <button id="catchup-timeline" class="text-action">See what happened</button>
     </details>
     <button id="mark-seen" class="text-action">Mark seen</button>
   </section>`;
@@ -1254,7 +1216,7 @@ async function acknowledge(issue) {
 function firstLook() {
   const issue = data?.issue;
   if ($("#releases").open || !issue?.catchup?.first || seenFailure === issue.key || view !== "work" ||
-      document.hidden || !document.hasFocus() || document.body.classList.contains("browse")) return;
+      document.hidden || !document.hasFocus()) return;
   if (firstVisit?.key === issue.key) return;
   const visit = {key:issue.key};
   firstVisit = visit;
@@ -1262,7 +1224,7 @@ function firstLook() {
     if (firstVisit !== visit) return;
     firstVisit = null;
     if (view === "work" && data?.issue?.key === issue.key && data.issue.catchup?.first &&
-        !document.hidden && document.hasFocus() && !document.body.classList.contains("browse")) {
+        !document.hidden && document.hasFocus()) {
       acknowledge(issue);
     }
   }, 1200);
@@ -1874,7 +1836,7 @@ function timeline(issue) {
         {
           begin: "play",
           stage: "stage",
-          end: "check",
+          end: updateOutcomes[e.outcome]?.[1] === "warning" ? "pulse" : "check",
           pr: "pr",
           start: "play",
           done: "check",
@@ -1887,7 +1849,7 @@ function timeline(issue) {
       ${e.withdrawal && !data.demo && !window.dailiesSnapshot ? `<button id="delivery-${e.position}" class="text-action" aria-haspopup="dialog" data-withdrawal="${esc(e.withdrawal)}">Check delivery</button>` : ""}</div></li>`;
     })
     .join("");
-  return `<div class="timeline"><h2>${icon("pulse")} Timeline</h2><ol>${events}</ol>
+  return `<div class="timeline"><h2>What happened</h2><ol>${events}</ol>
     ${issue.events.length === historyLimit && historyLimit < 1000 ? '<button id="more">Show earlier activity</button>' : ""}</div>`;
 }
 
@@ -2099,14 +2061,15 @@ function hierarchyView(tree) {
 function showPanel() {
   const issue = data.issue;
   $("#detail").dataset.selectedTab = tab;
-  $("#panel").innerHTML =
-    tab === "Tasks" ? tasksView(issue) : tab === "Delivery" ? activity(issue)
+  $("#tasks").innerHTML = tasksView(issue);
+  $("#panel").innerHTML = tab === "Tasks" ? "" : tab === "Delivery" ? activity(issue)
     : tab === "Repositories" ? repositoryView(issue.repositories)
     : tab === "Preflight" ? preflightView(issue.preflight)
     : tab === "Hierarchy" ? hierarchyView(issue.hierarchy) : pulls(issue);
+  $("#panel").hidden = tab === "Tasks";
   document
     .querySelectorAll("[data-tab]")
-    .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
+    .forEach((b) => b.setAttribute("aria-expanded", b.dataset.tab === tab));
 }
 
 function workspaceItems(items) {
@@ -2405,36 +2368,22 @@ function releaseRoadmap({plan, roadmap}) {
 }
 
 function portfolioView(overview) {
-  if (!overview?.projects.length)
-    return '<h1>Projects</h1><p>Projects will appear here as you create issue plans.</p><pre>dailies plan APP-42 "Invite a user" --project Portal</pre>';
-  const current = overview.projects.find((project) => project.name === projectName);
-  const total = overview.projects.reduce((n, p) => n + p.total, 0);
-  const done = overview.projects.reduce((n, p) => n + p.done, 0);
+  const current = overview?.projects.find((project) => project.name === projectName);
+  if (!current) {
+    setHeader({title: projectName, crumb: back("All projects", `href="${hash({view: "portfolio"})}" data-project=""`), line: "No issues in this project"});
+    return "";
+  }
+  projectHeader(current.done, current.total);
   const plan = overview.plan;
-  return `<div class="page-head overview-heading">
-    ${current ? '<button class="text-action" data-project="">All projects</button>' : ""}
-    <h1>${esc(current ? current.name : "Projects")}</h1>
-    <p class="quiet">${current
-      ? `${current.done} of ${current.total} tasks done · ${current.total - current.done} left · ${esc(deliveryText(current))}`
-      : `${overview.projects.length} projects · ${done} of ${total} tasks done · ${total - done} left`}</p>
-    </div>
-    ${plan
-      ? `${releaseRoadmap(overview)}<section class="milestone-ledger"><div class="ledger-title">
-          <h2>Milestones</h2><div class="ledger-legend">
-            <span>Done</span><span>Stuck</span><span>Left</span>
-          </div></div>
-          ${projectEffort(plan.forecast)}
-          ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
-          ${plan.groups.map(milestoneRow).join("")}${unclearTasks(plan.unclear)}</section>
-          <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>`
-      : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
-        <button class="project-line" data-project="${esc(project.name)}">
-          <span><strong>${esc(project.name || "Unassigned")}</strong>
-            <small>${esc(deliveryText(project))}${project.blocked ? ` · <b class="attention">${project.blocked} stuck</b>` : ""}</small></span>
-          <progress aria-label="Task progress" max="${project.total || 1}" value="${project.done}"></progress>
-          <span><strong>${project.done} / ${project.total}</strong><small>${project.total - project.done} left</small></span>
-          ${icon("right")}
-        </button>`).join("")}</section>`}
+  return `<p class="note overview-heading">${current.total - current.done} left · ${esc(deliveryText(current))}</p>
+    ${releaseRoadmap(overview)}<section class="milestone-ledger"><div class="ledger-title">
+      <h2>Milestones</h2><div class="ledger-legend">
+        <span>Done</span><span>Stuck</span><span>Left</span>
+      </div></div>
+      ${projectEffort(plan.forecast)}
+      ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
+      ${plan.groups.map(milestoneRow).join("")}${unclearTasks(plan.unclear)}</section>
+    <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>
     <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>`;
 }
 
@@ -2535,7 +2484,7 @@ function progressView(brief) {
         <button class="text-action" data-watch="${esc(row.key)}" aria-label="Remove ${esc(row.key)}">×</button></div>`).join("")}
       ${watch.missing.map(key=>`<button class="text-action" data-watch="${esc(key)}">Missing · ${esc(key)} · Remove</button>`).join("")}
       <p class="quiet">${esc(projectName||"All projects")} overall · ${rateText(all)} · ${all.done}/${all.total} tasks</p>`:""}
-    ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
+    ${!window.dailiesSnapshot?`<p class="quiet">Choose issues to watch below to combine their progress.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
     ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
       ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
         <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" stuck":""}${g.added?" · "+addedTasks(g):""}</small><small>${taskEffort(g.forecast)}</small></span>
@@ -2545,7 +2494,11 @@ function progressView(brief) {
 }
 
 function briefingView(brief) {
-  if (!brief) return '<h1>Daily briefing</h1><p>Start tracking work to see a daily update.</p>';
+  const header = (title, line) => setHeader({title, line: esc(line), crumb: backToMore(), ask: "Write my standup from today’s work"});
+  if (!brief) {
+    header("Daily summary", "Start tracking work to see a daily update");
+    return startHere;
+  }
   const counts = brief.counts;
   const scope = projectName || "All projects";
   const multiDay = (brief.days ?? 1) > 1;
@@ -2587,10 +2540,9 @@ function briefingView(brief) {
       </section>
     </div>`;
   const progress = progressView(brief);
-  return `<div class="page-head overview-heading agent-heading"><div><h1>${multiDay ? "Catch up" : "Daily briefing"}</h1>
-      <p class="quiet">${esc(scope)} · ${esc(span)} · Updated ${esc(time(brief.at))}</p></div>
-      <label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
-    ${multiDay ? recap + progress : progress + recap}`;
+  header(`${teamCount(counts.finished, "task")} finished${multiDay ? "" : " today"}`, `${scope} · ${span} · Updated ${time(brief.at)}`);
+  return `<div class="overview-heading"><label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
+    ${multiDay ? recap + progress : progress + recap}${watchPicker()}`;
 }
 
 
@@ -2729,9 +2681,11 @@ function activityView(window) {
   const choices = [1, 4, 8, 24].map((hours) =>
     `<option value="${hours}"${hours === activityHours ? " selected" : ""}>Last ${hours} hour${hours === 1 ? "" : "s"}</option>`
   ).join("");
-  const header = `<div class="page-head overview-heading agent-heading"><div><h1>Agent activity</h1>
-    <p class="quiet">${esc(projectName || "All projects")}${window ? ` · ${esc(time(window.from))} to ${esc(time(window.to))}` : ""}</p></div>
-    <label class="agent-range">Time window <select id="activity-hours">${choices}</select></label></div>`;
+  setHeader({
+    title: "Assistant timeline", crumb: backToMore(), ask: "What did the assistants run in the last hour?",
+    line: esc(`${projectName || "All projects"}${window ? ` · ${time(window.from)} to ${time(window.to)}` : ""}`),
+  });
+  const header = `<div class="overview-heading"><label class="agent-range">Time window <select id="activity-hours">${choices}</select></label></div>`;
   if (!window) return header + '<p>No workflow activity yet. Start a step with <code>dailies begin</code> to see it here.</p>';
   const selectedLane = window.lanes.find((lane) => laneId(lane) === activityLane) || window.lanes[0];
   const ticks = [0, 1, 2, 3, 4].map((i) => time(window.from + (window.to - window.from) * i / 4));
@@ -2797,7 +2751,10 @@ function forecastChart(samples) {
 }
 
 function forecastView(model, evidenceOpen) {
-  if (!model) return '<h1>Remaining effort</h1><p>Select an issue with a workflow to inspect its estimate.</p>';
+  if (!model) {
+    setHeader({title: "Time left", crumb: backToMore(), line: "Open an issue in Full detail to see its estimate"});
+    return "";
+  }
   const ready = model.reason === "estimated";
   const [title, description] = ready
     ? [
@@ -2806,11 +2763,11 @@ function forecastView(model, evidenceOpen) {
       ]
     : forecastReason[model.reason];
   const delivery = model.delivery;
-  return `<div class="page-head overview-heading">
-      <h1>Remaining effort</h1><p class="quiet">${esc(model.key)} · ${esc(model.title)}</p>
-      <p class="quiet">${model.tasksLeft} tasks left${model.testsLeft ? ` · ${model.testsLeft} of them tests` : ""}${model.checkpoint ? ` · ${esc(model.lane)} / ${esc(model.checkpoint)}` : ""}</p>
-    </div>
-    <section class="forecast-summary">
+  setHeader({
+    title: "Time left", crumb: back(model.title, `href="${esc(hash({view: "work", issue: model.key}))}" data-key="${esc(model.key)}"`),
+    line: esc(`${teamCount(model.tasksLeft, "task")} left${model.testsLeft ? ` · ${model.testsLeft} of them tests` : ""}${model.checkpoint ? ` · ${model.lane} / ${model.checkpoint}` : ""}`),
+  });
+  return `<section class="forecast-summary">
       <div class="forecast-title"><h2>${esc(title)}</h2>
         ${model.hypothetical ? '<span class="status warning">If the hold clears</span>' : ""}
       </div>
@@ -2873,23 +2830,6 @@ function teamNotices(messages, encrypted) {
   return { html: alerts.join(""), excluded: excluded.length };
 }
 
-function teamSidebar(board) {
-  $("#count").textContent = board.count;
-  $("#project").innerHTML = '<option value="">All projects</option>' +
-    board.projects.map((name) => `<option>${esc(name)}</option>`).join("");
-  $("#project").value = teamProject;
-  const sources = board.sources.map((source) => `<button class="issue" data-person="${esc(source.owner)}"
-    aria-current="${teamPerson === source.owner}">
-    <span class="issue-info"><strong>${esc(source.owner)}</strong>
-      <span class="mini">${teamCount(source.count, "item")}</span></span>
-    <small class="${source.stale ? "attention" : ""}">${source.stale ? "Stale · " : ""}Published ${esc(date(source.published))} · ${esc(time(source.published))}</small>
-  </button>`).join("");
-  $("#list").innerHTML = `<section><h3>Contributors</h3>
-    <button class="issue" data-person="" aria-current="${!teamPerson}"><strong>Everyone</strong></button>
-    ${sources}</section>`;
-  renderedList = renderedProjects = null;
-}
-
 function teamReport(record) {
   return `<div class="team-report"><div><strong>${esc(record.owner)}</strong>
     <span>${esc(record.project)} / ${esc(record.key)} · ${record.done} of ${teamCount(record.total, "own task")}</span>
@@ -2933,7 +2873,7 @@ function teamItem(item) {
 }
 
 function teamWorkspace(board) {
-  teamSidebar(board);
+  showProjects(board.projects, teamProject);
   const totals = board.totals;
   const filters = [teamProject, teamPerson, teamSearch].filter(Boolean);
   const notices = teamNotices(board.warnings, data.encrypted);
@@ -2943,13 +2883,18 @@ function teamWorkspace(board) {
     ? "No reports available with this key. Check the recipient list with your team."
     : data.configured ? "No published work matches this view." :
     "Open a shared folder with dailies web --team-folder DIR.";
+  setHeader({
+    title: "Team report", crumb: backToMore(), ask: "What is the team stuck on?",
+    line: `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck`,
+  });
   $("#detail").innerHTML = `<section class="team-board">
-    <div class="page-head overview-heading"><h1>Team progress</h1>
+    <div class="overview-heading">
+    ${board.sources.length ? `<label>Person <select id="team-person"><option value="">Everyone</option>${board.sources.map((source) =>
+      `<option value="${esc(source.owner)}" ${teamPerson === source.owner ? "selected" : ""}>${esc(source.owner)} · ${teamCount(source.count, "item")}${source.stale ? " · Stale" : ""}</option>`).join("")}</select></label>` : ""}
     <label>Order within features <select id="team-order"><option value="title">Title</option>
       ${Array.from(sortControl.options).filter(o => planOrders.includes(o.value)).map(o =>
         `<option value="${o.value}" ${o.value === teamOrder ? "selected" : ""}>${esc(o.text)}</option>`).join("")}
     </select></label>
-    <p>${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck</p>
     ${data.encrypted ? '<p class="quiet">Encrypted snapshots required</p>' : data.signed ? '<p class="quiet">Signed snapshots required</p>' : ""}
     ${filters.length ? `<button class="text-action" id="clear-team">Clear filters · ${filters.map(esc).join(" / ")}</button>` : ""}
     </div>
@@ -2964,6 +2909,12 @@ function teamWorkspace(board) {
     ${board.more || board.page ? `<div class="pager"><button data-page="-1" ${board.page ? "" : "disabled"}>Previous</button>
        <span>Page ${board.page + 1}</span><button data-page="1" ${board.more ? "" : "disabled"}>Next</button></div>` : ""}
   </section>`;
+  if ($("#team-person")) $("#team-person").onchange = (event) => {
+    teamPerson = event.target.value;
+    page = 0;
+    saveRoute();
+    load();
+  };
   $("#team-order").onchange = (event) => {
     teamOrder = event.target.value;
     page = 0;
@@ -3031,7 +2982,6 @@ function visitChapter(index, focus) {
   clearTimeout(timer);
   const step = chapters[index];
   tourIndex = step ? index : -1;
-  drawer(false);
   renderTour();
   if (!step) {
     saveRoute();
@@ -3039,7 +2989,6 @@ function visitChapter(index, focus) {
     return;
   }
   resetIssueFilters();
-  mine = false;
   view = step.view || "work";
   selected = step.issue || "";
   projectName = step.project || "";
@@ -3070,10 +3019,8 @@ function render() {
   notice.hidden = !data.publicationPauses;
   notice.textContent = notice.hidden ? "" :
     `Publication paused · ${data.publicationPauses} active. Local work continues. Run dailies sharing status to review.`;
-  inboxButton.hidden=Boolean(window.dailiesSnapshot || data.demo || !data.viewer);
-  $("#saved-views").hidden=inboxButton.hidden;
+  inboxReady=!window.dailiesSnapshot && !data.demo && Boolean(data.viewer);
   checkInbox();
-  $("#global-find").hidden=Boolean(window.dailiesSnapshot || data.demo);
   if (!data.demo) tourIndex = -1;
   renderTour();
   document.querySelectorAll(".tour-options button").forEach((button) => {
@@ -3082,26 +3029,31 @@ function render() {
     button.setAttribute("aria-pressed", String(active));
   });
   $("#workspace").classList.toggle("demo", data.demo);
-  $("#workspace").textContent = data.demo ? "Demo workspace" : protectedWorkspace ? "Protected workspace" : "Local workspace";
+  $("#workspace").textContent = data.demo ? "Demo" : "Protected workspace";
+  $("#workspace").hidden = !data.demo && !protectedWorkspace;
   $("#mode").textContent = data.editable ? "Local editing enabled for discussions, issue details, links, timers and waits." : data.demo
     ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
-  document.querySelectorAll("[data-view]").forEach((button) => {
-    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+  const name = pageName();
+  const place = ["portfolio", "people"].includes(view) ? view : view === "forecast" || (view === "work" && selected) ? "portfolio" : "more";
+  document.querySelectorAll(".views [data-view]").forEach((button) => {
+    if (button.dataset.view === place) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   showStatuses();
-  $("#search").placeholder = view === "team" ? "Filter contributors…" : view === "activity" ? "Filter activity…" : "Filter issues…";
-  $("#issue-order").hidden = view === "team";
-  $("#list").setAttribute("aria-label",view === "team" ? "Contributors" : "Issues");
-  if (view === "team") {
+  // Nothing of the page before may linger, such as an open list or the place of a scroll.
+  if (document.body.dataset.page !== name) $("#detail").replaceChildren();
+  document.body.dataset.page = name;
+  const switcher = $(`[name="detail"][value="${full() ? "full" : "simple"}"]`);
+  if (!switcher.checked) switcher.checked = true;
+  if (name === "team") {
     page = data.team.page;
     teamWorkspace(data.team);
+    showControls(name);
     return;
   }
-  if (issue) {
+  if (issue && issue.key === selected) {
     const isNew = $("#detail").dataset.issue !== issue.key;
-    setSelection(issue.key);
     if (isNew) {
       folded.clear();
       for (const task of issue.tasks) {
@@ -3109,14 +3061,15 @@ function render() {
       }
       $("#detail").dataset.issue = issue.key;
     }
-  }
+  } else delete $("#detail").dataset.issue;
   if (data.forecast) setSelection(data.forecast.key);
-  if (view === "work" || view === "forecast") page = data.page ?? page;
-  showList();
-  if (view !== "work") {
-    delete $("#detail").dataset.issue;
-    $("#detail").innerHTML = view === "portfolio"
-      ? portfolioView(data.overview)
+  if (view === "briefing" || view === "forecast") page = data.page ?? page;
+  showProjects(data.projects || [], projectName);
+  showControls(name);
+  const lists = {projects: projectsPage, project: projectPage, people: peoplePage, more: morePage, issues: issuesPage};
+  if (name !== "work") {
+    $("#detail").innerHTML = lists[name] ? lists[name]()
+      : view === "portfolio" ? portfolioView(data.overview)
       : view === "activity" ? activityView(data.activity)
       : view === "forecast" ? forecastView(data.forecast, $("#forecast-evidence")?.open)
       : briefingView(data.briefing);
@@ -3132,55 +3085,61 @@ function render() {
     });
     return;
   }
-  if (!issue) {
-    if((deliveryFilter || issueStatuses.length) && selected) setSelection("");
-    $("#detail").innerHTML = mine && !deliveryFilter && !issueStatuses.length ? '<h1>No requests here</h1><p>Use Wait on a task to name who needs to respond.</p><button class="text-action" id="all-work">Show all work</button>' :
-      deliveryFilter || issueStatuses.length || $("#search").value || $("#project").value
-        ? '<h1>No matching work</h1><button id="clear">Clear filters</button>'
-        : '<h1>Start your first issue</h1><p>Work stays on this machine by default. Use your own issue key and title in a second terminal.</p><ol class="first-session"><li>Plan one issue<pre>dailies plan APP-42 "Invite a user" --project Portal</pre></li><li>Add the first task<pre>dailies add APP-42 "Draft invitation"</pre></li><li>Start its timer<pre>dailies start APP-42 1</pre></li></ol><p>Watch the task appear here. Record progress with <code>dailies note APP-42 "Draft ready"</code>.</p><p>Explore sample work with <code>dailies web --demo</code>.</p>';
+  if (issue?.key !== selected) {
+    setHeader({title: "This issue isn’t here", crumb: back("Issues", `href="${hash({view: "work"})}" data-view="work"`), line: `No issue is called ${esc(selected)}`});
+    $("#detail").innerHTML = '<p class="note">It may have a new key, or it may be in another workspace. Use Find to look for it.</p>';
     return;
   }
-  const tabs = [
-    ["Tasks", issue.total],
-    ["Delivery", issue.stages.length],
-    ["Pull requests", issue.prs.length],
-    ["Repositories", issue.repositories?.count || 0],
-    ["Preflight", null],
-    ["Hierarchy", issue.hierarchy?.child_count || null],
+  issueHeader(issue, full());
+  if (!full()) {
+    $("#detail").innerHTML = issueSimple(issue);
+    celebrate(issue);
+    return;
+  }
+  const {gate, stages, prs, repositories, hierarchy, preflight} = issue;
+  const confirmed = stages.filter((stage) => stage.status === "done").length;
+  const waitingStage = stages.find((stage) => stage.status !== "done")?.name;
+  const parent = hierarchy?.parent;
+  const facts = [
+    ["Delivery", "Delivery steps", stages.length ? `${confirmed} of ${stages.length}` : "0", gate ? `${gate.stage} gate ${gate.passed ? "passed" : "pending"}` : waitingStage ? `Next is ${waitingStage}` : stages.length ? "All confirmed" : "None set up yet"],
+    ["Pull requests", "Pull requests", prs.length, prs.length ? listed(prs.map((pr) => pr.ref)) : "None linked yet"],
+    ["Repositories", "Repositories", repositories?.count || 0, repositories?.count ? "Branches and checks" : "None linked yet"],
+    ["Preflight", "Release checks", preflight?.count || 0, preflight?.count ? "Tests and coverage before a push" : "No results yet"],
+    ["Hierarchy", "Related issues", hierarchy?.child_count || 0, parent ? `Part of ${parent.title || parent.key}` : hierarchy?.child_count ? "Issues inside this one" : "Not linked to another issue"],
   ];
+  const estimate = issue.eta ? [...new Set([issue.eta[0], issue.eta[2]].map((n) => duration(Math.round(n / 60) * 60)))].join(" to ") + " left" : "See what the estimate needs";
+  const editable = !data.demo && !window.dailiesSnapshot;
   $("#detail").innerHTML = `
-    <div class="page-head"><div class="heading"><h1>${esc(issue.title)}</h1><span class="status ${tone(issue.status)}">${issue.status==="active"?liveMark:'<i class="dot"></i>'}${esc(word(issue.status))}</span></div>
     ${issue.description ? `<div class="issue-context">${esc(issue.description)}</div>` : ""}
-    <div class="meta">
-      <button id="copy" title="Copy issue key">${icon("link")}${esc(issue.key)}</button>
-      ${issue.project ? `<button class="text-action" data-project="${esc(issue.project)}" aria-label="View milestones for ${esc(issue.project)}">${icon("folder")}${esc(issue.project)}</button>` : `<span>${icon("folder")}Unassigned</span>`}
-      ${issue.users.length ? `<span>${icon("people")}${esc(issue.users.join(", "))}</span>` : ""}
-      <span>${icon("clock")}${duration(issue.times.elapsed)} elapsed</span>
-      ${(issue.links||[]).map(attachment).join("")}${!data.demo?actionButton("link",null,icon("plus")+" Link"):""}
-      ${!data.demo && !window.dailiesSnapshot ? actionButton("correct",null,"Correct title")+actionButton("describe",null,issue.description?"Edit description":"+ Description") : ""}
-      ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
-    </div></div>
-    ${!data.demo && !window.dailiesSnapshot ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
     ${sourceStatuses(issue.sources)}
-    ${issueMilestones(issue)}
-    ${fileHistory(issue)}
     ${issue.workflow ? `<p class="meta">Workflow · <strong>${esc(issue.workflow.label)}</strong> · ${esc(issue.workflow.scheme)} · ${esc(issue.workflow.revision)}</p>` : ""}
     ${planLine(issue.roadmap)}
-    <div id="priority-message" role="status"></div>
-    ${resumeBrief(issue.resume)}
-    ${issue.handoffPreview && !data.demo ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
     ${catchup(issue)}
+    ${resumeBrief(issue.resume)}
     ${pickup(issue)}
     ${liveTools(issue.live, true)}
-    ${summary(issue)}
     <div class="lower">
-      <section class="work"><div class="tabs">${tabs
-        .map(
-          ([name, count]) => `
-        <button data-tab="${name}">${name}${count === null ? "" : ` <span>${count}</span>`}</button>`,
-        )
-        .join("")}<button id="jump">Timeline</button></div><div id="panel"></div></section>
-      ${timeline(issue)}
+      <div class="work"><section><h2>Tasks</h2><div id="tasks"></div></section>
+        <section class="more-facts"><h2>More about this issue</h2>
+          <div class="facts">${facts.map(([name, title, value, line]) => `
+            <button data-tab="${name}" aria-controls="panel"><span>${title}</span><b>${esc(value)}</b><small>${esc(line)}</small></button>`).join("")}
+            <button data-view="forecast"><span>Time so far</span><b>${duration(issue.times.elapsed)}</b><small>${esc(estimate)}</small></button></div>
+          <div id="panel" hidden></div></section>
+        ${issueMilestones(issue)}
+        ${fileHistory(issue)}
+        ${summary(issue)}</div>
+      <div>
+        <section class="actions-list"><h2>Do something</h2>
+          <div class="meta">
+          ${editable ? '<button id="issue-discussions" class="text-action">Discussions</button><button id="issue-decisions" class="text-action">Decision log</button>' : ""}
+          ${editable && issue.handoffPreview ? '<button id="preview-plan" class="text-action">Preview handoff</button>' : ""}
+          ${!data.demo ? actionButton("link",null,"Add a link") : ""}
+          ${editable ? actionButton("correct",null,"Correct title")+actionButton("describe",null,issue.description?"Edit description":"Add a description") : ""}
+          ${(issue.links||[]).map(attachment).join("")}
+          ${data.priorityEnabled || data.demo ? priorityPicker(issue) : ""}
+          </div>
+          <div id="priority-message" role="status"></div></section>
+        ${timeline(issue)}</div>
     </div>`;
   const end = $(".endpoint");
   if (end) {
@@ -3195,6 +3154,7 @@ function render() {
     }
   }
   showPanel();
+  celebrate(issue);
 }
 function taskViewKey() {
   if (data?.forecast) return "forecast:" + data.forecast.key;
@@ -3206,23 +3166,36 @@ function taskViewKey() {
 function visibleMilestoneTop(focus) {
   if (focus.id !== "milestone-title") return null;
   const box = focus.getBoundingClientRect();
-  const headerBottom = $("header").getBoundingClientRect().bottom;
-  return box.top >= headerBottom && box.bottom <= innerHeight ? box.top : null;
+  return box.top >= 0 && box.bottom <= innerHeight ? box.top : null;
 }
 
+// Find the control that took this one's place when the page was redrawn.
+function redrawn(control) {
+  const names = [...control.attributes].filter(({name}) => name === "id" || name.startsWith("data-"))
+    .map(({name, value}) => `[${name}="${CSS.escape(value)}"]`).join("");
+  return names ? $(control.localName + names) : null;
+}
 async function load(force = false) {
   request?.abort();
 
   const controller = new AbortController();
   request = controller;
-  const params = new URLSearchParams({
-    q: $("#search").value,
-    project: projectName,
-    view,
-    key: selected,
-    page,
-    history: historyLimit,
-  });
+  const name = pageName();
+  const params = new URLSearchParams({view: {issues: "issues", projects: "projects", project: "project"}[name] || view});
+  if (["issues", "projects", "project", "people"].includes(name)) {
+    if (["issues", "project"].includes(name) && projectName) params.set("project", projectName);
+    if (name !== "project" && $("#search").value) params.set("q", $("#search").value);
+    if (shown) params.set(name === "people" ? "kind" : "state", shown);
+    if (pageOpens.size) params.set("open", [...pageOpens].map((entry) => entry.join(":")).join(","));
+  } else if (name === "work") {
+    params.set("key", selected);
+    params.set("history", historyLimit);
+  } else if (name !== "more") {
+    if (name === "activity") params.set("q", $("#search").value);
+    params.set("project", projectName);
+    params.set("key", selected);
+    params.set("page", page);
+  }
   if (view === "team") {
     params.set("project",teamProject);
     params.set("person",teamPerson);
@@ -3234,20 +3207,18 @@ async function load(force = false) {
     if (briefingDays !== 1) params.set("days", briefingDays);
   }
   if (view === "activity") params.set("hours", activityHours);
-  if (view==="work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
-  if (view === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
+  if (name === "work" && tab==="Hierarchy") params.set("dependencies",dependencyOffset);
+  if (name === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
-  if (view === "portfolio" && projectName)
-    appendReleaseScope(params);
-  if (view === "portfolio" && expanded && (taskIssue || issueAnchor)) {
+  if (name === "portfolio") appendReleaseScope(params);
+  if (name === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue || issueAnchor);
     params.set("taskPage", taskPage);
   }
-  if(view==="work" && issueStatuses.length) params.set("status",issueStatuses.join(","));
-  if(view==="work" && deliveryFilter) params.set("delivery",deliveryFilter);
-  if (view==="work" && mine) params.set("mine","1");
-  if (view !== "team" && sortControl.value !== "recent") params.set("sort",sortControl.value);
+  if (name === "issues" && issueStatuses.length) params.set("status",issueStatuses.join(","));
+  if (name === "issues" && deliveryFilter) params.set("delivery",deliveryFilter);
+  if (["issues", "project"].includes(name) && sortControl.value !== "recent") params.set("sort",sortControl.value);
   const query = params.toString();
   const headers = { "X-Dailies": "1" };
   if (!force && query === lastQuery && cachedTag && performance.now() <= timerRefresh)
@@ -3264,17 +3235,14 @@ async function load(force = false) {
       data = next;
       snapshotTick = performance.now();
       timerRefresh = nextTimerRefresh(next);
-      $("#my-waits").hidden=true;
       const drill = next.overview?.roadmap?.remaining_page || next.overview?.roadmap?.delivery_page;
       if (drill) releaseDrills.set(projectName, {filter:drill.filter, page:drill.page});
       if (next.overview?.taskScope) taskPage = next.overview.taskScope.page;
       cachedTag = response.headers.get("ETag");
       lastQuery = query;
       const focus = document.activeElement;
-      const inBrowser = workBrowser.contains(focus);
-      const onHeading = focus.matches("#detail h1");
       const disclosureFocus = ["data-evidence-toggle", "data-wait-toggle"];
-      const focusAttribute = [...disclosureFocus, "data-remaining-task", "data-open-blocked", "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-key", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
+      const focusAttribute = [...disclosureFocus, "data-remaining-task", "data-open-blocked", "data-release", "data-watch", "data-journey", "data-group", "data-tab", "data-milestone", "data-project", "data-scope-issue", "data-milestone-group", "data-activity-lane"]
         .find((attribute) => focus.hasAttribute(attribute));
       const restore = focusAttribute && focus.getAttribute(focusAttribute);
       const focusId = focus.id;
@@ -3298,8 +3266,6 @@ async function load(force = false) {
           .find((b) => b.getAttribute(focusAttribute) === restore);
         if (!target && focusAttribute === "data-remaining-task") $("#release-remaining")?.focus();
         else target?.focus({ preventScroll: true });
-      } else if (onHeading && sameScope) {
-        focusWorkHeading();
       } else if (focusId) {
         const replacement = document.getElementById(focusId);
         replacement?.focus({ preventScroll: true });
@@ -3308,17 +3274,16 @@ async function load(force = false) {
           const shift = replacement.getBoundingClientRect().top - milestoneTop;
           if (Math.abs(shift) > 1) window.scrollBy(0, shift);
         }
-      }
-      if (inBrowser && document.activeElement === document.body) $("#search").focus();
+      } else if (!focus.isConnected) redrawn(focus)?.focus({ preventScroll: true });
       if (reorder && view !== "team") {
         page = 0;
         load();
       }
     }
     startUpdateChecks();
-    firstLook();
+    if (pageName() === "work") firstLook();
     $("#error").hidden = true;
-    $("#connection").textContent = window.dailiesSnapshot ? "Offline demo" : data?.demo ? "Demo" : "Live";
+    $("#connection").textContent = window.dailiesSnapshot ? "Offline demo" : "Up to date";
     $("#connection").className = "connection live";
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -3328,7 +3293,7 @@ async function load(force = false) {
       location.replace("/locked.html");
       return;
     }
-    $("#connection").textContent = "Offline";
+    $("#connection").textContent = "Not connected";
     $("#connection").className = "connection";
 
     $("#error").textContent =
@@ -3349,7 +3314,6 @@ document.addEventListener("change", async (event) => {
   const priority = picker.value;
   if (data.demo) {
     demoPriorities.set(issue.key, priority);
-    showList();
     return;
   }
   savingPriority = true;
@@ -3374,97 +3338,50 @@ document.addEventListener("change", async (event) => {
       const current = $("#issue-priority");
       if (current) current.value = issuePriority(issue);
       const message = $("#priority-message");
-      if (message) message.textContent = "Could not save sidebar priority. Try again.";
+      if (message) message.textContent = "Could not save its place. Try again.";
     }
   } finally {
     savingPriority = false;
     $("#issue-priority")?.setAttribute("aria-busy", "false");
   }
 });
-const compactBrowser = matchMedia("(max-width: 970px)");
-const workBrowser = $("#sidebar");
-let browserOpener = null;
-// The detail pane is replaced during polling. Only restore a unique match
-// in the original scope, never a different task at the same list position.
-function refreshedOpener(element) {
-  if (element.id) return document.getElementById(element.id);
-  const identity = Object.entries(element.dataset);
-  const href = element.getAttribute("href");
-  if (!identity.length && !href) return null;
-  const matches = [...$("#detail").querySelectorAll("button,a[href],summary,input,select")]
-    .filter(candidate => candidate.tagName === element.tagName &&
-      candidate.getAttribute("href") === href &&
-      identity.every(([key, value]) => candidate.dataset[key] === value));
-  return matches.length === 1 ? matches[0] : null;
-}
-function drawer(open) {
-  const menu = $("#menu");
-  const wasOpen = document.body.classList.contains("browse");
-  if (open && !compactBrowser.matches) {
-    $("#search").focus();
-    return;
-  }
-  if (open && !wasOpen) {
-    const element = document.activeElement;
-    browserOpener = {element, scope: taskViewKey(), heading: element.matches("#detail h1")};
-    firstVisit = null;
-  }
-  document.body.classList.toggle("browse", open);
-  menu.setAttribute("aria-expanded", String(open));
-  workBrowser.setAttribute("role", open ? "dialog" : "complementary");
-  if (open) workBrowser.setAttribute("aria-modal","true");
-  else workBrowser.removeAttribute("aria-modal");
-  $("header").inert = $("main").inert = open;
-  if (open) {
-    $("#search").focus();
-  } else if (wasOpen) {
-    if (compactBrowser.matches) {
-      const {element, scope, heading} = browserOpener;
-      let opener = element;
-      if (!element.isConnected && scope && scope === taskViewKey()) {
-        opener = heading ? $("#detail h1") : refreshedOpener(element);
-        if (heading && opener) opener.tabIndex = -1;
-      }
-      opener?.focus({preventScroll:true});
-      if (document.activeElement !== opener || opener === document.body) menu.focus({preventScroll:true});
-    } else if (document.activeElement === document.body || document.activeElement === $("#dismiss")) {
-      $("#search").focus();
-    }
-    browserOpener = null;
-  }
-}
-compactBrowser.addEventListener("change", () => {
-  if (!compactBrowser.matches) drawer(false);
-  else if (workBrowser.contains(document.activeElement)) $("#menu").focus();
-});
-workBrowser.addEventListener("keydown", event => {
-  if (event.key !== "Tab" || !document.body.classList.contains("browse")) return;
-  const controls = [...workBrowser.querySelectorAll("button,input,select,a[href]")]
-    .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
-  const first = controls[0], last = controls.at(-1);
-  if (event.shiftKey ? event.target === first : event.target === last) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  }
-});
 function focusWorkHeading() {
-  const heading = $("#detail h1");
-  if (heading) {
-    heading.tabIndex = -1;
-    heading.focus({preventScroll:true});
+  $("#headline").focus({preventScroll:true});
+}
+// Open another page from the menu, from More or from a link.
+async function goTo(target, project = "") {
+  if (tourIndex >= 0) visitChapter(-1);
+  if (target !== view || view === "portfolio" || view === "work") $("#search").value = target === "team" ? teamSearch : "";
+  resetIssueFilters();
+  page = 0;
+  forecastHypothetical = false;
+  if (target !== "forecast") {
+    selected = "";
+    tab = "Tasks";
   }
+  if (["portfolio", "people", "work"].includes(target)) projectName = project;
+  expanded = "";
+  resetMilestoneTasks();
+  view = target;
+  saveRoute(true);
+  await load();
+  window.scrollTo(0, 0);
 }
 function filter() {
+  clearTimeout(timer);
   if (view === "team") teamSearch = $("#search").value;
   forecastHypothetical = false;
   selected = "";
   page = 0;
+  pageOpens.clear();
   load();
 }
 let timer;
 $("#search").oninput = () => {
   clearTimeout(timer);
-  timer = setTimeout(filter, 150);
+  const from = pageName();
+  // Somebody may open a result before this runs, and must not be sent back to the list.
+  timer = setTimeout(() => { if (pageName() === from) filter(); }, 150);
 };
 $("#project").onchange = (e) => {
   if (view === "team") teamProject = e.target.value;
@@ -3474,7 +3391,28 @@ $("#project").onchange = (e) => {
   saveRoute();
   filter();
 };
+// Switch between Simple and Full. Leaving Full closes what only Full can show.
+async function showDetail(value) {
+  detail = value;
+  if (value === "simple") {
+    tab = "Tasks";
+    expanded = "";
+    resetMilestoneTasks();
+    if (!protectedWorkspace) roadmapScope().clear();
+    releaseDrills.delete(projectName);
+  }
+  try { localStorage.setItem("dailies.now.detail", value); } catch (_) {
+    // The choice still applies to this page.
+  }
+  saveRoute();
+  await load(true);
+  if (document.activeElement === document.body) focusWorkHeading();
+}
 document.addEventListener("change", (e) => {
+  if (e.target.name === "detail") {
+    showDetail(e.target.value);
+    return;
+  }
   if (e.target.id === "briefing-days") {
     briefingDays = Number(e.target.value);
     saveRoute();
@@ -3566,17 +3504,19 @@ async function measureStorage(details=false){
 spacePanel.ontoggle=()=>measureStorage();
 $("#space-form").onsubmit=e=>{e.preventDefault();measureStorage();};
 $("#space-form").oninput=()=>{spaceRequest?.abort();$("#space-report").textContent="Measure again to compare this reserve.";};
-$("dialog").addEventListener("close",()=>{spaceRequest?.abort();spacePanel.open=false;$("#space-report").replaceChildren();});
-$("#help").onclick = () => {
+$("#using").addEventListener("close",()=>{spaceRequest?.abort();spacePanel.open=false;$("#space-report").replaceChildren();});
+function openHelp(part) {
   spacePanel.hidden=Boolean(window.dailiesSnapshot || data?.demo);
-  $("dialog").showModal();
-};
-$("#close").onclick = () => $("dialog").close();
-$("#menu").onclick = () => {
-  if (tourIndex >= 0) visitChapter(-1);
-  drawer(true);
-};
-$("#dismiss").onclick = $("#shade").onclick = () => drawer(false);
+  if (part === "storage") {
+    spacePanel.open = true;
+    measureStorage();
+  }
+  $("#using").showModal();
+  const target = {appearance, links: $("#tool-links input"), storage: spacePanel.querySelector("summary")}[part];
+  target?.focus();
+  target?.scrollIntoView({block: "center"});
+}
+$("#close").onclick = () => $("#using").close();
 document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   // Customizable selects deliver keyboard events to the focused option.
@@ -3584,14 +3524,13 @@ document.addEventListener("keydown", (e) => {
       (e.target.matches("select") && CSS.supports("selector(:open)") && e.target.matches(":open"))) return;
   if (e.key === "/" && !e.target.matches("input,textarea,[contenteditable]")) {
     e.preventDefault();
-    if (tourIndex >= 0) visitChapter(-1);
-    drawer(true);
+    find();
   }
   if (e.key === "Escape") {
-    if ($("#search").value) {
+    if ($("#search").value && !$("#search").hidden) {
       $("#search").value = "";
       filter();
-    } else drawer(false);
+    }
   }
 });
 const editor = document.createElement("dialog");
@@ -3655,11 +3594,58 @@ function openEditor(action,id) {
   form.querySelector("input")?.focus();
 }
 document.addEventListener("click", async (e) => {
-  const button = e.target.closest("button");
+  const button = e.target.closest("button, a[data-key], a[data-project], a[data-view], a[data-open-goal]");
   if (!button) return;
   const d = button.dataset;
+  if (button.tagName === "A") {
+    // A new tab or window follows the address. Here it changes the page in place.
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+  }
   if(button.id==="pick-status") return pickStatuses();
-  if(button.id==="current-status" || button.hasAttribute("data-state")) return applyStatuses(d.state?[d.state]:[]);
+  if(button.id==="current-status") return applyStatuses([]);
+  if (button.hasAttribute("data-show")) {
+    shown = d.show;
+    pageOpens.clear();
+    saveRoute();
+    return load();
+  }
+  if (d.open || d.closeGroup) {
+    const name = d.open || d.closeGroup;
+    const before = button.closest("section").querySelectorAll(".rows > li").length;
+    if (d.open) pageOpens.set(name, (pageOpens.get(name) || 0) + 1);
+    else pageOpens.delete(name);
+    await load();
+    // Continue at the first new row, because the button moved down or went away.
+    const group = document.getElementById("group-" + name)?.closest("section");
+    if (d.open) group?.querySelectorAll(".rows > li")[before]?.querySelector("a")?.focus({preventScroll: true});
+    else {
+      document.getElementById("open-" + name)?.focus();
+      group?.scrollIntoView({block: "nearest"});
+    }
+    return;
+  }
+  if (button.id === "all-tasks") {
+    showAllTasks = showAllTasks === data.issue.key ? "" : data.issue.key;
+    render();
+    $("#all-tasks")?.focus();
+    return;
+  }
+  if (button.id === "see-full") return showDetail("full");
+  if (d.openGoal) {
+    expanded = d.openGoal;
+    resetMilestoneTasks();
+    saveRoute(true);
+    await load();
+    $("#milestone-title")?.focus();
+    return;
+  }
+  const elsewhere = {
+    "more-inbox": openInbox, "more-dashboards": () => openDashboards(), "more-appearance": () => openHelp("appearance"),
+    "more-links": () => openHelp("links"), "more-storage": () => openHelp("storage"), "more-help": () => openHelp(),
+    "more-news": openReleases, "more-tour": () => visitChapter(0, "tour-next"),
+  }[button.id];
+  if (elsewhere) return elsewhere();
   if(d.budget) return inspectBudget(button,d.budget);
   if (button.id === "compare-plan") return comparePlan();
   if (d.releaseFilter || d.releasePage) {
@@ -3727,17 +3713,12 @@ document.addEventListener("click", async (e) => {
   }
   if (d.withdrawal) return withdrawalStatus(data.issue.key, d.withdrawal, button.id);
   if(d.action) {openEditor(d.action,Number(d.task)||null);return;}
-  if(button.id==="my-waits"||button.id==="all-work") {
-    if(button.id==="all-work") resetIssueFilters();
-    mine=button.id==="my-waits" && !mine; projectName=""; $("#search").value=""; page=0;setSelection("");drawer(false);load();return;
-  }
   if (button.hasAttribute("data-person") || button.id === "clear-team") {
     teamPerson = d.person || "";
     if (button.id === "clear-team") {
       $("#search").value = "";
       teamProject = "";
     }
-    drawer(false);
     saveRoute();
     filter();
   }
@@ -3747,38 +3728,13 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (d.view) {
-    if (tourIndex >= 0) visitChapter(-1);
-    if (d.view !== view && (view === "team" || d.view === "team")) {
-      $("#search").value = d.view === "team" ? teamSearch : "";
-      drawer(false);
-    }
-    if (d.view !== view) {
-      resetIssueFilters();
-      mine=false;
-      page = 0;
-      forecastHypothetical = false;
-    }
-    view = d.view;
-    saveRoute();
-    window.scrollTo(0, 0);
-    load();
+    await goTo(d.view);
+    if (!button.isConnected || !button.closest(".views")) focusWorkHeading();
+    return;
   }
   if (button.hasAttribute("data-project")) {
-    view = "portfolio";
-    projectName = d.project;
-    expanded = "";
-    resetMilestoneTasks();
-    $("#project").value = projectName;
-    $("#search").value = "";
-    selected = "";
-    page = 0;
-    saveRoute(true);
-    await load();
-    if (view === "portfolio" && projectName === d.project) {
-      const title = $("#detail h1");
-      if (title) { title.tabIndex = -1; title.focus(); }
-      window.scrollTo(0, 0);
-    }
+    await goTo("portfolio", d.project);
+    if (pageName() !== "projects" || !d.project) focusWorkHeading();
     return;
   }
   if (d.openBlocked || button.hasAttribute("data-milestone")) {
@@ -3839,37 +3795,26 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (d.key) {
+    if (!$("#search").hidden) $("#search").value = "";
     const fromMilestone = button.classList.contains("open-milestone-issue");
     if (fromMilestone) tab = "Tasks";
     if (button.hasAttribute("data-cross-project")) {
       resetIssueFilters();
-      mine=false;
-      $("#search").value = "";
       projectName = d.issueProject || "";
-      $("#project").value = projectName;
       page = 0;
     }
-    if (view === "forecast" && button.closest("#list")) {
-      forecastHypothetical = false;
-    } else {
-      view = "work";
-    }
-    const fromBrowser = workBrowser.contains(button) && document.body.classList.contains("browse");
+    view = "work";
     const openDelivery = button.hasAttribute("data-open-delivery");
-    setSelection(d.key, fromMilestone || openDelivery, openDelivery ? "Delivery" : null);
-    drawer(false);
-    window.scrollTo(0, 0);
+    setSelection(d.key, true, openDelivery ? "Delivery" : null);
+    saveRoute();
     await load();
-    const openedIssue = view === "work" && data?.issue?.key === d.key;
-    const openedForecast = view === "forecast" && data?.forecast?.key === d.key;
-    if (selected === d.key && ((fromBrowser && (openedIssue || openedForecast)) ||
-        (openedIssue && (fromMilestone || openDelivery || button.closest(".dependency-list"))))) focusWorkHeading();
+    window.scrollTo(0, 0);
+    if (selected === d.key) focusWorkHeading();
   }
   if (d.page) {
     page += Number(d.page);
     forecastHypothetical = false;
     selected = "";
-    $("#list").scrollTop = 0;
     load();
   }
   if (button.id === "mark-seen") {
@@ -3882,7 +3827,7 @@ document.addEventListener("click", async (e) => {
     await load(true);
     return;
   }
-  if (button.id === "jump" || button.id === "catchup-timeline") $(".timeline").scrollIntoView({ block: "start" });
+  if (button.id === "catchup-timeline") $(".timeline, .happened")?.scrollIntoView({ block: "start" });
   if (d.treePage) {
     hierarchyOffset += Number(d.treePage) * data.issue.hierarchy.limit;
     load();
@@ -3894,7 +3839,7 @@ document.addEventListener("click", async (e) => {
     if (selected === issueKey && tab === "Hierarchy") $("#dependent-heading")?.focus();
   }
   if (d.tab) {
-    tab = d.tab;
+    tab = tab === d.tab ? "Tasks" : d.tab;
     if (tab==="Hierarchy") load();
     saveRoute();
     showPanel();
@@ -3911,7 +3856,6 @@ document.addEventListener("click", async (e) => {
     load();
   }
   if (button.id === "clear") {
-    mine=false;
     resetIssueFilters();
     $("#search").value = "";
     $("#project").value = projectName = "";
@@ -3941,7 +3885,7 @@ document.addEventListener("click", async (e) => {
     const text = $("#brief-text");
     try {
       await navigator.clipboard.writeText(text.value);
-      if ($("#brief-message")) $("#brief-message").textContent = "Briefing copied.";
+      if ($("#brief-message")) $("#brief-message").textContent = "Summary copied.";
     } catch {
       if (view !== "briefing" || !$("#brief-text")) return;
       $("#brief-text").hidden = false;
@@ -3964,7 +3908,7 @@ document.addEventListener("click", async (e) => {
     } catch {
       button.textContent = selected;
     }
-    setTimeout(() => (button.innerHTML = icon("link") + esc(selected)), 1200);
+    setTimeout(() => (button.textContent = selected), 1200);
   }
 });
 window.addEventListener("hashchange", () => location.reload());
@@ -3976,6 +3920,7 @@ load().then(()=>{
     row?.scrollIntoView({block:"center"});
   }
   if(route.get("shift")==="1" && data?.issue?.handoffPreview && route.get("issue")===data.issue.key) previewPlan(data.issue.key,true);
+  else if(route.get("find")==="1") find();
   else if(route.get("dashboard")) openDashboards(route.get("dashboard")); else if(route.get("message")) openThread("",route.get("message")); else if(localDecision && route.get("issue")) openFinder(route.get("issue"),localDecision);});
 if (!window.dailiesSnapshot) {
   setInterval(tickClocks, 1000);
@@ -3994,6 +3939,7 @@ const releaseHistory = $("#release-history");
 const checkButton = $("#check-update");
 let releases;
 let nextCheck = 0;
+let newsLine = "Changes in each version";
 
 function releaseDate(day) {
   return new Date(day + "T12:00:00").toLocaleDateString(undefined, {
@@ -4049,7 +3995,7 @@ function openReleases() {
   if (releases) showReleases();
   else readReleases();
 }
-$("#whats-new").onclick = $("#build-version").onclick = openReleases;
+$("#build-version").onclick = openReleases;
 $("#close-releases").onclick = () => releaseDialog.close();
 releaseDialog.onclose = firstLook;
 releaseSearch.oninput = showReleases;
@@ -4083,9 +4029,8 @@ async function checkUpdates(automatic) {
     };
     if (!messages[status]) throw new Error();
     const available = status === "available";
-    $("#whats-new").classList.toggle("update-found", available);
-    $("#whats-new").title = available ? messages[status] : "What’s new";
-    $("#whats-new").setAttribute("aria-label", available ? "What’s new · " + messages[status] : "What’s new");
+    newsLine = available ? messages[status] : "Changes in each version";
+    if ($("#more-news span")) $("#more-news span").textContent = newsLine;
     output.textContent = "Installed " + installed + " · " + messages[status] + " Checked " + stamp(checked).toLocaleString() + ".";
     if (available) {
       const instruction = document.createElement("p");

@@ -72,7 +72,7 @@ Copy the printed database path into the command below. Leave the terminal open w
 DAILIES_DB="/replace/with/printed/launch.db" DAILIES_USER=Riley dailies web
 ```
 
-Open **Briefing** with **All projects** selected. Choose **+ Watch** for each of the five issues, then expand **See task order**. Compare the counts above. **Clear watchlist** returns to the overall view. [Save a layout](web.md#saved-dashboards) if you want to return to the same selection.
+Open **More → Daily summary** with **All projects** selected. Under **Choose issues to watch**, choose **+ Watch** for each of the five issues, then expand **See task order**. Compare the counts above. **Clear watchlist** returns to the overall view. [Save a layout](web.md#saved-dashboards) if you want to return to the same selection.
 
 ### When there is enough history
 
@@ -111,7 +111,7 @@ Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installat
 
 | Capability | What you can do |
 | --- | --- |
-| [Guided web dashboard](web.md) | Follow work and its timeline side by side. Browse projects, milestones and daily briefings. Use light or dark mode. |
+| [Guided web dashboard](web.md) | Follow work and its timeline side by side. Browse projects, milestones and daily summaries. Use light or dark mode. |
 | [Feature hierarchy](hierarchy.md) | Roll up issues and nested features. Use a local feature or link it to an external tracker issue. |
 | [Activity and forecasts](web.md#estimate-remaining-effort) | Compare agent attempts and timings. See an active-work estimate when ten comparable completed runs support it. |
 | [Preflight](preflight.md) | Import local evidence and check changed-line coverage, whole-repository coverage and team standards for the reported revision. |
@@ -126,7 +126,7 @@ Dailies 0.4 requires Python 3.11 or later and uses database schema 6. [Installat
 | Test duration | `dailies time` runs the test command and records elapsed time and exit status. |
 | Preflight and coverage | Import evidence from your test tools. A changed revision or policy can require a fresh receipt. |
 | PR checks | Run a read-only refresh for the linked PR or import an observation from a file. Human review evidence is recorded separately. |
-| Team updates | Each contributor publishes selected projects. The sync service delivers the snapshots and the Team view reads them. |
+| Team updates | Each contributor publishes selected projects. The sync service delivers the snapshots and the team report reads them. |
 
 The launcher tests use local stand-ins. Verify skill discovery and permissions with the actual assistants your team uses. Estimates cover active work. Add review, integration and deployment evidence when discussing a ship date.
 
