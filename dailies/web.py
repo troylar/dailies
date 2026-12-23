@@ -72,6 +72,7 @@ ASSETS = {
     "/now.css": ("now.css", "text/css"),
     "/now.js": ("now.js", "text/javascript"),
     "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
+    "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
 }
 PAGE_SIZE = 60

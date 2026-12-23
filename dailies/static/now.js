@@ -41,6 +41,7 @@ let lastVisit = null;
 let detail = remembered("detail") === "full" ? "full" : "simple";
 let since = ranges.includes(remembered("since")) ? remembered("since") : "overnight";
 let allCards = false;
+let allNeeds = false;
 const toggled = new Set(); // Issues opened in Simple or closed in Full.
 
 function readVisit() {
@@ -91,21 +92,26 @@ function card(row) {
     <p class="state"><svg viewBox="0 0 20 20" aria-hidden="true">${
       shapes[row.state]
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
-    <h3>${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
+    <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
     <p>${esc(line)}</p></li>`;
 }
 function nowSection({needs_you: needs, items, counts}) {
   const cards = [...needs, ...items];
   if (!cards.length) return '<p class="plain">Nobody has reported work in progress.</p>';
-  // Never fold away something that needs this person.
-  const first = Math.max(FIRST_CARDS, needs.length);
-  const shown = allCards ? cards : cards.slice(0, first);
+  // What needs this person always comes first. A long list of requests keeps its count on its own button.
+  const asks = needs.length < 5 || allNeeds || allCards ? needs : needs.slice(0, 3);
+  const first = Math.max(FIRST_CARDS, asks.length);
+  const folded = [...asks, ...items].slice(0, first);
+  const shown = allCards ? cards : folded;
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const button = cards.length > first
-    ? `<button type="button" class="button" id="all-cards" aria-expanded="${allCards}">${allCards ? "Show fewer" : `Show all ${cards.length}`}</button>` : "";
+  const more = needs.length > 4 && !allCards
+    ? `<button type="button" class="button" id="all-needs" aria-expanded="${allNeeds}">${
+      allNeeds ? "Show fewer requests" : needs.length < counts.needs_you ? `Show ${needs.length} of ${counts.needs_you} that need you` : `Show all ${needs.length} that need you`}</button> ` : "";
+  const button = cards.length > (allCards ? FIRST_CARDS : folded.length)
+    ? `<button type="button" class="button" id="all-cards" aria-expanded="${allCards}">${allCards ? "Show fewer" : total > cards.length ? `Show ${cards.length} of ${total}` : `Show all ${total}`}</button>` : "";
   const rest = allCards && total > cards.length ? `<p class="where">${total - cards.length} more in Issues.</p>` : "";
-  return `<ul class="cards">${shown.map(card).join("")}</ul>${rest}${button}`;
+  return `<ul class="cards${shown.length > 20 ? " compact" : ""}">${shown.map(card).join("")}</ul>${rest}${more}${button}`;
 }
 function doneRow(row) {
   const open = toggled.has(row.key) !== (detail === "full");
@@ -174,10 +180,38 @@ function put(id, html) {
   box.innerHTML = html;
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
+function drawShare({done, total}) {
+  // Without an approved milestone there is no whole to show a share of.
+  $("#share").hidden = !total;
+  if (!total) return;
+  // Round down, so the arcs close only when everything is done.
+  const percent = Math.floor((100 * done) / total);
+  $("#share-words").textContent = `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done`;
+  $("#share text").textContent = percent + "%";
+  // The first frame draws them empty, so they rise when the page opens.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent} 100`);
+  }));
+}
+let finished = null; // What this page has already shown as done, and for which choices.
+function celebrate() {
+  const view = `${report.project || ""} ${since}`;
+  const times = new Map(report.done.issues.map((row) => [row.key, row.at]));
+  if (finished?.view === view) {
+    for (const [key, at] of times) {
+      if (!(at > (finished.times.get(key) || finished.at))) continue;
+      const row = document.getElementById("done-" + key)?.closest("li");
+      row?.classList.add("fresh");
+      row?.addEventListener("animationend", () => row.classList.remove("fresh"), {once: true});
+    }
+  }
+  finished = {view, times, at: report.at};
+}
 function draw() {
   const empty = report.empty !== false; // Without a database there is no report at all.
   $("#controls").hidden = $("#ask").hidden = empty;
   if (empty) {
+    $("#share").hidden = true;
     $("#headline").textContent = "Nothing here yet";
     $("#clock").textContent = "";
     put("now", '<p class="plain">Add your first piece of work and it shows up here.</p>');
@@ -202,6 +236,8 @@ function draw() {
   put("done", doneSection(report.done, report.period, report.gaps));
   put("next", nextSection(report.next));
   put("gaps", gapSection(report.gaps));
+  drawShare(report.next);
+  celebrate();
 }
 function followAppearance(setting) {
   // Revision 0 means that nobody has shared a choice yet, so this browser keeps its own.
@@ -278,6 +314,9 @@ document.addEventListener("click", ({target}) => {
     draw();
   } else if (button.id === "all-cards") {
     allCards = !allCards;
+    draw();
+  } else if (button.id === "all-needs") {
+    allNeeds = !allNeeds;
     draw();
   }
 });

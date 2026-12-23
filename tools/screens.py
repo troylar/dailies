@@ -50,9 +50,9 @@ HEIGHTS = {
     "delivery": 26,
     "sessions": 17,
 }
-FONT = "/rethink-sans.woff2"
+FONTS = ("/rethink-sans.woff2", "/fraunces-headline.woff2")
 # The Now page has its own files. No published screenshot shows it, so a change there leaves them current.
-NOW_PAGE = ("/now", "/now.css", "/now.js", FONT)
+NOW_PAGE = ("/now", "/now.css", "/now.js", *FONTS)
 ASSETS = {route: asset for route, asset in web.ASSETS.items() if route not in NOW_PAGE}
 
 
@@ -540,8 +540,8 @@ def capture_comparison(browser, sample):
         path = urlsplit(route.request.url).path
         if path in ASSETS:
             route.fulfill(content_type=ASSETS[path][1], body=sample[path])
-        elif path == FONT:
-            route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / FONT[1:])
+        elif path in FONTS:
+            route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / path[1:])
         elif path == "/api/milestones/compare":
             assert route.request.post_data_json["releases"] == ["access", "profile"]
             route.fulfill(content_type="application/json", body=sample["comparison"])
@@ -631,8 +631,8 @@ def capture(pages, sample):
             if url.path in ASSETS:
                 route.fulfill(content_type=ASSETS[url.path][1], body=sample[url.path])
                 return
-            if url.path == FONT:
-                route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / FONT[1:])
+            if url.path in FONTS:
+                route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / url.path[1:])
                 return
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]

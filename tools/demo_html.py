@@ -135,10 +135,12 @@ def build(output):
 
     assets = ROOT / "dailies" / "static"
     page = (assets / "index.html").read_text(encoding="utf-8")
-    font = base64.b64encode((assets / "rethink-sans.woff2").read_bytes()).decode()
+    fonts = ("rethink-sans.woff2", "fraunces-headline.woff2")
+    fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
     for name in ("shared.css", "app.css"):
         style = (assets / name).read_text(encoding="utf-8")
-        style = style.replace("/rethink-sans.woff2", "data:font/woff2;base64," + font)
+        for font, data in fonts.items():
+            style = style.replace("/" + font, "data:font/woff2;base64," + data)
         page = page.replace(f'<link rel="stylesheet" href="/{name}" />', f"<style>{style}</style>")
     for name in SCRIPTS:
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")

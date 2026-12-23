@@ -1,18 +1,18 @@
 :root {
   --page: var(--bg);
-  --rail-bg: light-dark(#f4f4f6, #18181c);
-  --field: light-dark(#ffffff, #18181c);
-  --field-subtle: light-dark(#ffffff, #222228);
-  --surface: light-dark(#f4f4f6, #1c1c21);
-  --ledger: light-dark(#f4f4f6, #1c1c21);
-  --muted-surface: light-dark(#f4f4f6, #1c1c21);
-  --hover: light-dark(#e9e9ed, #2b2b31);
-  --hover-ledger: light-dark(#e9e9ed, #2b2b31);
-  --selected: light-dark(#e0e0e6, #35353d);
-  --selected-row: light-dark(#e0e0e6, #35353d);
+  --rail-bg: light-dark(#ebe3d2, #203520);
+  --field: light-dark(#fbf7ee, #223822);
+  --field-subtle: light-dark(#fbf7ee, #223822);
+  --surface: light-dark(#ebe3d2, #223822);
+  --ledger: light-dark(#ebe3d2, #223822);
+  --muted-surface: light-dark(#ebe3d2, #223822);
+  --hover: light-dark(#e2d8c2, #2e462e);
+  --hover-ledger: light-dark(#e2d8c2, #2e462e);
+  --selected: light-dark(#d9cdb3, #385238);
+  --selected-row: light-dark(#d9cdb3, #385238);
   --selected-ink: var(--ink);
   --success-ink: var(--ink);
-  --badge-bg: light-dark(#e0e0e6, #35353d);
+  --badge-bg: light-dark(#d9cdb3, #385238);
   --field-border: var(--ink);
   --key-border: var(--line);
   --surface-border: var(--line);
@@ -26,7 +26,7 @@
   --tone-done: var(--ink);
   --tint-live: transparent;
   --tone-warn: var(--ink);
-  --tint-warn: light-dark(#e9e9ed, #2b2b31);
+  --tint-warn: light-dark(#e2d8c2, #2e462e);
   --tone-neutral: var(--ink);
   --tint-neutral: transparent;
   --chart-scope: var(--ink);
@@ -38,11 +38,11 @@
   --blocked-fill: var(--ink);
   --annotation-bg: var(--ink);
   --annotation-ink: var(--ink-inverse);
-  --event-bg: light-dark(#e9e9ed, #2b2b31);
+  --event-bg: light-dark(#e2d8c2, #2e462e);
   --event-ink: var(--ink);
-  --event-done-bg: light-dark(#e9e9ed, #2b2b31);
+  --event-done-bg: light-dark(#e2d8c2, #2e462e);
   --event-done-ink: var(--ink);
-  --event-pr-bg: light-dark(#e9e9ed, #2b2b31);
+  --event-pr-bg: light-dark(#e2d8c2, #2e462e);
   --event-pr-ink: var(--ink);
   --event-warn-bg: var(--ink);
   --event-warn-ink: var(--ink-inverse);
@@ -51,10 +51,10 @@
   --attention-strong: var(--ink);
   --reading-ink: var(--ink);
   --issue-ink: var(--ink);
-  --code-bg: light-dark(#f4f4f6, #1c1c21);
+  --code-bg: light-dark(#ebe3d2, #223822);
   --chart-divider: var(--line);
   --timeline-rule: var(--line);
-  --selection-bg: light-dark(#ffd3c7, #7a3524);
+  --selection-bg: light-dark(#eec3a4, #7a3524);
   --green: var(--ink);
   --mint: var(--on-tool);
   --rail: clamp(290px, 24vw, 355px);
@@ -1134,26 +1134,36 @@ pre {
 header .views { flex-wrap: nowrap; gap: 0 clamp(8px, 1.5vw, 24px); margin-left: clamp(0px, 1vw, 16px); }
 header .views button { display: block; width: auto; height: auto; }
 
-/* The rest of the coral block: the page's title and what it covers. */
+/* The rest of the color block: the page's title and what it covers. */
 .page-head, #detail > h1:first-child {
   color-scheme: light;
-  --bg: #ffffff;
-  --ink: #111114;
-  --ink-inverse: #ffffff;
-  --muted: #111114;
-  --line: #111114;
+  --bg: var(--tool);
+  --ink: var(--on-tool);
+  --ink-inverse: var(--tool);
+  --muted: var(--on-tool);
+  --line: var(--on-tool);
+  --green: var(--on-tool);
+  --reading-ink: var(--on-tool);
+  --issue-ink: var(--on-tool);
   color: var(--on-tool);
   /* Paint the block out to both edges without changing the layout. */
-  border-image: conic-gradient(var(--tool) 0 0) fill 0 / 0 / 0 100vw;
-  padding: 20px 0 28px;
+  border-image: linear-gradient(
+    var(--tool) calc(100% - 20px),
+    var(--stripe-1) 0 calc(100% - 15px),
+    var(--stripe-2) 0 calc(100% - 10px),
+    var(--stripe-3) 0 calc(100% - 5px),
+    var(--stripe-4) 0
+  ) fill 0 / 0 / 0 100vw;
+  padding: 20px 0 44px;
   margin-bottom: 28px;
 }
 .page-head h1, #detail > h1:first-child { font-size: clamp(34px, 4.4vw, 60px); line-height: 1; letter-spacing: -0.035em; }
 .page-head p { margin-top: 12px; color: inherit; font-size: 16px; }
-.page-head .status { background: #ffffff; padding: 6px 12px; }
+.page-head .status { background: var(--on-tool); color: var(--tool); padding: 6px 12px; border-radius: var(--radius-control); }
 .page-head .meta { margin-top: 18px; font-size: 15px; }
 .page-head .agent-range { font-size: 15px; font-weight: 600; }
-.page-head select { border: 2px solid var(--ink); background: transparent; }
+.page-head label select, .page-head select, .page-head select:hover { border: 2px solid var(--on-tool); background-color: transparent; color: var(--on-tool); }
+.page-head option { background: var(--tool); }
 .overview-heading h1 { overflow-wrap: anywhere; }
 .overview-heading .text-action { margin: 0 0 8px; }
 .project-ledger, .workspace-lines { border-top: 1px solid var(--line); }
@@ -1311,8 +1321,7 @@ header .views button { display: block; width: auto; height: auto; }
 }
 .agent-range { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .agent-range select {
-  background: var(--field);
-  color: var(--ink);
+  color: inherit;
   border: 1px solid var(--field-border);
   min-height: 38px;
   padding: 5px 8px;
@@ -1422,6 +1431,8 @@ header .views button { display: block; width: auto; height: auto; }
   text-align: center;
 }
 .forecast-percentile .forecast-bar { background: var(--progress-fill); }
+/* Rust is close to the dark page color, so filled bars keep an edge in the text color. */
+.team-total progress, .tree-summary progress, .team-bar progress, .forecast-percentile .forecast-bar, .ledger-legend span::before { outline: 1px solid var(--ink); }
 .forecast-bar span { position: absolute; inset: auto 0 calc(100% + 4px); font-size: 11px; line-height: 1.15; }
 .forecast-bar strong { position: absolute; inset: auto 0 4px; font-size: 10px; color: var(--on-tool); }
 #forecast-evidence summary { padding: 5px 0; cursor: pointer; color: var(--green); }
@@ -1500,7 +1511,7 @@ header .views button { display: block; width: auto; height: auto; }
 .preflight-row small { display:block; }
 .preflight-detail, .preflight-stripe { grid-column:1 / -1; }
 .preflight-stripe { display:grid; grid-template-columns:repeat(50, minmax(0, 1fr)); gap:2px; }
-.preflight-stripe i { width:100%; height:13px; background:var(--progress-fill); }
+.preflight-stripe i { width:100%; height:13px; border-top:2px solid var(--ink); background:var(--progress-fill); }
 .preflight-stripe .uncovered { background:repeating-linear-gradient(125deg, var(--tone-warn) 0 1px, var(--tint-warn) 1px 3px); }
 .preflight-detail ul { padding-inline-start:24px; }
 
@@ -1613,7 +1624,7 @@ header .views button { display: block; width: auto; height: auto; }
 .tour-try svg { margin-top: 3px; }
 .tour-cli { border-top: 1px solid var(--surface-border); padding: 14px 0; font-size: 14px; }
 .tour-cli summary { cursor: pointer; font-weight: 600; }
-.tour-cli pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #111114; color: #ffffff; padding: 14px; font: 12px/1.65 monospace; }
+.tour-cli pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bar); color: var(--on-bar); padding: 14px; font: 12px/1.65 monospace; }
 .tour-cli small { display: block; color: var(--muted); }
 .tour-actions {
   margin-top: auto; padding: 16px 0 22px; background: var(--surface);
@@ -2445,7 +2456,7 @@ main .note-body { white-space: normal; overflow-wrap: anywhere; }
 main { min-height: calc(100vh - var(--head) - 66px); display: flex; flex-direction: column; }
 main > footer { margin-top: auto; }
 #detail { min-width: 0; width: 100%; }
-select { border-radius: 0; }
+select, input[type="text"], input[type="search"], input[type="url"], dialog { border-radius: var(--radius-control); }
 .page-head > label { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 600; }
 .page-head > label select { min-height: 40px; padding: 0 8px; font: inherit; }
 .team-board .status.warning { background: none; padding-inline: 0; }

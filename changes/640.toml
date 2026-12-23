@@ -3,7 +3,7 @@ title = "One look for every page, and links to your other tools"
 [[change]]
 label = "One look"
 issue = 640
-text = "Every page of the web view now has the look, navigation and words of the Now page, and the web view opens on Now. Portfolio is called Projects. Type a question in the black bar and copy it for your assistant. Existing links and commands keep working."
+text = "Every page of the web view now shares one warm, 1970s-inspired look in light and dark, with the navigation and words of the Now page, and the web view opens on Now. Portfolio is called Projects. Type a question in the dark bar and copy it for your assistant. On Now, a set of arcs fills as milestone tasks get done. Existing links and commands keep working."
 command = "dailies web"
 link = ["Words on each page", "web.md#words-on-each-page"]
 

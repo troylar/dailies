@@ -29,25 +29,43 @@
         <span id="clock"></span>
         <nav id="tools" aria-label="Your tools" hidden></nav>
       </div>
-      <h1 id="headline">Loading your work</h1>
-      <div class="controls" id="controls" hidden>
-        <label>Finished
-          <select id="since">
-            <option value="visit" hidden>Since your last visit</option>
-            <option value="5h">In the last 5 hours</option>
-            <option value="overnight">Since 6 PM yesterday</option>
-            <option value="today">Today</option>
-            <option value="7d">In the last 7 days</option>
-          </select>
-        </label>
-        <label>Project
-          <select id="project"><option value="">All projects</option></select>
-        </label>
-        <fieldset>
-          <legend>Detail</legend>
-          <label><input type="radio" name="detail" value="simple" checked />Simple</label>
-          <label><input type="radio" name="detail" value="full" />Full</label>
-        </fieldset>
+      <div class="intro">
+        <div>
+          <h1 id="headline">Loading your work</h1>
+          <div class="controls" id="controls" hidden>
+            <label>Finished
+              <select id="since">
+                <option value="visit" hidden>Since your last visit</option>
+                <option value="5h">In the last 5 hours</option>
+                <option value="overnight">Since 6 PM yesterday</option>
+                <option value="today">Today</option>
+                <option value="7d">In the last 7 days</option>
+              </select>
+            </label>
+            <label>Project
+              <select id="project"><option value="">All projects</option></select>
+            </label>
+            <fieldset>
+              <legend>Detail</legend>
+              <label><input type="radio" name="detail" value="simple" checked />Simple</label>
+              <label><input type="radio" name="detail" value="full" />Full</label>
+            </fieldset>
+          </div>
+        </div>
+        <div id="share" hidden>
+          <span id="share-words"></span>
+          <svg viewBox="0 0 200 100" aria-hidden="true">
+            <path class="track" pathLength="100" d="M9 100a91 91 0 0 1 182 0" />
+            <path class="track" pathLength="100" d="M27 100a73 73 0 0 1 146 0" />
+            <path class="track" pathLength="100" d="M45 100a55 55 0 0 1 110 0" />
+            <path class="track" pathLength="100" d="M63 100a37 37 0 0 1 74 0" />
+            <path class="fill" stroke-dasharray="0 100" pathLength="100" d="M9 100a91 91 0 0 1 182 0" />
+            <path class="fill" stroke-dasharray="0 100" pathLength="100" d="M27 100a73 73 0 0 1 146 0" />
+            <path class="fill" stroke-dasharray="0 100" pathLength="100" d="M45 100a55 55 0 0 1 110 0" />
+            <path class="fill" stroke-dasharray="0 100" pathLength="100" d="M63 100a37 37 0 0 1 74 0" />
+            <text x="100" y="97"></text>
+          </svg>
+        </div>
       </div>
       <div id="now" role="region" aria-label="Now"></div>
     </header>

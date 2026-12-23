@@ -324,9 +324,11 @@ Run `dailies web`. It opens on **Now**, the first page in the header. One page a
 
 - **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Working** has a running task, workflow step, session or assistant tool. **Waiting** depends on someone else, a delivery step or a pull request. **Quiet** was started, but nothing has been reported for a while.
 - **Done** lists finished tasks, commits, merged pull requests, confirmed delivery steps and Jira or GitHub status changes, grouped by issue. A task that was reopened is left out. A commit counts when it was made, even if it was reported later.
-- **Next** shows each approved milestone with its progress, then open issues nobody is on. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
+- **Next** shows each approved milestone with its progress, then open issues nobody is on. The arcs at the top fill with the share of milestone tasks that are done, across all approved milestones. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
 
 Choose **Since 6 PM yesterday**, **Last 5 hours**, **Today** or **Last 7 days**. **Since your last visit** appears after the page has been closed for 30 minutes. **Simple** shows one line for each issue. **Full** adds issue keys, who reported each update and every listed change. Open one issue with its update count without changing the rest. This browser remembers both choices.
+
+With a lot going on, the page shows eight cards, with everything that needs you first. The buttons below them show the rest, one line each. Finished work hops once as it arrives. If your system asks for less motion, nothing on the page moves.
 
 **Could be missing** says what the page could not know, such as an old Jira check or commits that match no issue. An empty list means nothing was reported. It does not prove that nothing happened. Finished tasks never count as delivered.
 
@@ -342,7 +344,7 @@ Long lists are shortened, but their totals cover everything. To choose which pro
 
 ## Ask your assistant
 
-Every page ends with the same black bar. Type a question and choose **Copy**, then paste it into your assistant. The copied text tells the assistant to use the Dailies skill and to run `dailies now --json` for the current facts. Dailies never sends your question anywhere.
+Every page ends with the same dark bar. Type a question and choose **Copy**, then paste it into your assistant. The copied text tells the assistant to use the Dailies skill and to run `dailies now --json` for the current facts. Dailies never sends your question anywhere.
 
 ## Link your other tools
 

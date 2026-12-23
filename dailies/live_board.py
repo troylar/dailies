@@ -458,6 +458,8 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
     return dict(
         milestones=milestones[:MILESTONES],
         milestones_total=len(milestones),
+        done=sum(goal["done"] for goal in milestones),
+        total=sum(goal["total"] for goal in milestones),
         unplanned=unplanned,
         issues=issues[:NEXT_ISSUES],
         issues_total=len(issues),
