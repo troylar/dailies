@@ -1191,7 +1191,7 @@ pre {
   gap: clamp(10px, 1.7vw, 24px);
   margin-left: clamp(0px, 1.5vw, 20px);
 }
-header .views button {
+header .views :is(button, a) {
   color: #bed0dc;
   font-size: 14px;
   width: auto;
@@ -1204,6 +1204,7 @@ header .views button[aria-current="page"] {
   color: var(--mint);
   border-color: var(--mint);
 }
+header .views a { display: flex; align-items: center; text-decoration: none; }
 .overview-heading { margin-bottom: 24px; }
 .overview-heading p { margin-top: 9px; }
 .overview-heading h1 { overflow-wrap: anywhere; }
@@ -1629,7 +1630,7 @@ header .views button[aria-current="page"] {
 }
 @media (max-width: 700px) {
   header .views { gap: 6px; overflow-x:auto; justify-content:space-between; }
-  header .views button { font-size: clamp(11px, 3.15vw, 14px); padding-inline: 0; }
+  header .views :is(button, a) { font-size: clamp(11px, 3.15vw, 14px); padding-inline: 0; }
   .team-item .team-name { margin-left: 0; }
   .team-total { padding: 16px; }
   .team-total strong { font-size: 22px; }
@@ -1687,7 +1688,7 @@ header .views button[aria-current="page"] {
 @media (min-width: 701px) and (max-width: 960px) {
   header:has(#tour-toggle:not([hidden])) { gap: 7px; padding: 0 10px; }
   header .views { gap: 6px; margin: 0; }
-  header .views button { font-size: 12px; }
+  header .views :is(button, a) { font-size: 12px; }
   #tour-toggle { padding: 3px 5px; font-size: 12px; }
 }
 @media (max-width: 970px) {
@@ -2022,7 +2023,7 @@ body:has(#releases[open]) { overflow: hidden; }
 @media (min-width: 701px) and (max-width: 900px) {
   header { gap: 6px; padding-inline: 8px; }
   header .views { margin: 0; gap: 6px; }
-  header .views button { font-size: 12px; }
+  header .views :is(button, a) { font-size: 12px; }
   .connection { font-size: 0; gap: 0; }
 }
 @media (max-width: 700px) {

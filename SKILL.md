@@ -20,6 +20,8 @@ For several issues, use `dailies rollup KEY1 KEY2 --json` when supported. For a 
 
 In the web Portfolio and Briefing, Needs attention shows up to 12 distinct issues. Use `dailies attention --project PROJECT --json` for all recorded alerts in that project.
 
+When someone asks what was done, what is happening now or what is next, run `dailies now --json` when supported. Use `--since 5h`, `overnight`, `today` or `7d`, and `--project PROJECT` for one project. Start with `needs_you`, and repeat anything in `gaps`, because an empty list only means that nothing was reported.
+
 For a catch-up after time away, use `dailies briefing --days 7 --project PROJECT --json` when supported. The range includes today and counts substantive work separately from routine check-ins. Report the window and current blockers alongside the totals.
 
 Before authorized protected setup, confirm macOS or Linux for a vault and POSIX ownership checks for private keys. On Windows, stop before key or vault creation. Keep ordinary local work available. Never fall back to plain storage for protected data or copy another device’s private key.

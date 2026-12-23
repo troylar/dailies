@@ -413,7 +413,9 @@ def interrupted(db, issue, started, end):
     )
 
 
-def recent(db, now, since, project, search, key=None, *, unlinked=None):
+def recent(db, now, since, project, search, key=None, *, unlinked=None, finished_since=None, size=MAX_ROWS):
+    # Finished calls can use a shorter window than open ones. A negative size reads the whole
+    # window, for callers that need every call in it instead of a feed.
     # Limit the feed before resolving previously unlinked activity. Linked rows
     # retain the issue known at start, including when the assistant changes checkout.
     results = []
@@ -426,7 +428,7 @@ def recent(db, now, since, project, search, key=None, *, unlinked=None):
                WHERE finished IS NULL AND started BETWEEN :cutoff AND :now
                ORDER BY started DESC, revision DESC LIMIT :size
            ), history AS (
-               SELECT revision FROM live_tools WHERE COALESCE(finished, started) >= :since
+               SELECT revision FROM live_tools WHERE COALESCE(finished, started) >= :finished_since
                ORDER BY revision DESC LIMIT :size
            ), recent_history AS (
                SELECT revision FROM history WHERE revision NOT IN (SELECT revision FROM active)
@@ -438,7 +440,12 @@ def recent(db, now, since, project, search, key=None, *, unlinked=None):
            FROM candidates JOIN live_tools USING (revision)
            LEFT JOIN live_tool_pulls ON attempt = key
            ORDER BY revision DESC""",
-        dict(cutoff=max(since, now - IDLE), now=now, since=since, size=MAX_ROWS),
+        dict(
+            cutoff=max(since, now - IDLE),
+            now=now,
+            finished_since=since if finished_since is None else finished_since,
+            size=size,
+        ),
     ):
         scope, provider, name, started, finished, outcome, refs, issue, pr_url, pr_state = row
         if not issue:
