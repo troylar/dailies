@@ -251,11 +251,14 @@ async function load() {
   const params = new URLSearchParams({
     view: "now", project, since: since === "visit" ? new Date(lastVisit * 1000).toISOString() : since,
   });
+  let answered = false;
+  let problem = "";
   try {
     const response = await fetch("/api/work?" + params, {
       headers: {"X-Dailies": "1", ...(tag ? {"If-None-Match": tag} : {})}, cache: "no-store",
     });
     if (mine !== request) return;
+    answered = true;
     if (response.status !== 304) {
       const next = await response.json();
       if (mine !== request) return;
@@ -264,7 +267,10 @@ async function load() {
         choose("project", "");
         return;
       }
-      if (!response.ok) throw new Error(next.error);
+      if (!response.ok) {
+        problem = next.error || "";
+        throw new Error(problem);
+      }
       tag = response.headers.get("ETag");
       report = next;
       followAppearance(next.settings?.appearance);
@@ -284,9 +290,11 @@ async function load() {
     }
     tag = null;
     if (!report) $("#headline").textContent = "Can’t read your work";
-    $("#connection").textContent = report
-      ? `Can’t reach Dailies. This is from ${clock(report.at)}. Trying again.`
-      : "Can’t reach Dailies. Check that dailies web is running. Trying again.";
+    // A server that answered is running, so never send the reader to start it.
+    const cause = answered
+      ? problem || "Dailies is running, but this page could not be drawn. Your work is safe."
+      : "Can’t reach Dailies." + (report ? "" : " Check that dailies web is running.");
+    $("#connection").textContent = `${cause}${report ? ` This is from ${clock(report.at)}.` : ""} Trying again.`;
   }
 }
 function choose(name, value) {
