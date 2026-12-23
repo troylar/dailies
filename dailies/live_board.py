@@ -251,6 +251,7 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
     if live_tools.revision(db) is None:
         return {}
     found = {}
+    latest = {}  # When each session started its newest call, and whether that call has no issue.
     # The usual feed keeps the newest 100 calls of all projects, so a busy one would hide the others.
     calls = live_tools.recent(db, now, now - IDLE, project, "", finished_since=now - TOOL_QUIET, size=-1)
     for row in calls:
@@ -260,9 +261,14 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
         if at < now - TOOL_QUIET or row["outcome"] in ("stale", "uncertain"):
             continue
         entry = dict(provider=row["provider"], at=at, text=TOOLS.get(row["name"], f"Using {row['name']}"))
+        # Compare starts, because a call that is still running would always look newest.
+        latest[row["scope"]] = max(latest.get(row["scope"], (0, False)), (row["started"], not row["issue"]))
         known = found.setdefault(row["issue"], {})
         if row["scope"] not in known or known[row["scope"]]["at"] < at:
             known[row["scope"]] = entry
+    # A session often links its branch after its first calls. Count it only where it went next.
+    if loose := found.get(None):
+        found[None] = {scope: call for scope, call in loose.items() if latest[scope][1]}
     return {key: list(calls.values()) for key, calls in found.items()}
 
 
@@ -374,7 +380,14 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
             continue
         for ask in row["requests"]:
             if ask["on"].casefold() == viewer.casefold():
-                needs.append(entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]))
+                needs.append(
+                    dict(
+                        entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]),
+                        task=ask["task"],
+                        task_name=ask["name"],
+                        question=ask["reason"],
+                    )
+                )
         if found := standing(row, originals[row["key"]]["running"], tools.get(row["key"], ()), viewer):
             items.append(entry(row, *found))
     for tool in tools.get(None, ()):
@@ -405,6 +418,8 @@ def next_step(row) -> str:
     status = row["status"]
     if status == "paused":
         return "Paused"
+    if row.get("answers"):
+        return "Answered, ready to resume"
     if status == "delivery pending":
         return f"Confirm {row['delivery']['next']}"
     if status == "tasks done":

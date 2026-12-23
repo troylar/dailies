@@ -26,12 +26,7 @@ function setTheme(value) {
   if (value === "light" || value === "dark") document.documentElement.dataset.theme = value;
   else delete document.documentElement.dataset.theme;
 }
-// This browser's copy avoids a flash on load. The shared setting arrives with the first report.
-try {
-  setTheme(localStorage.getItem("dailies.appearance"));
-} catch (_) {
-  // Without storage the page follows the system.
-}
+// start.js has already set this browser's copy. The shared setting arrives with the first report.
 
 const route = new URLSearchParams(location.hash.slice(1));
 const ranges = [...$("#since").options].map((option) => option.value);
@@ -84,7 +79,7 @@ function card(row) {
   const who = people(row.who);
   // A quiet issue names its last sign of life. The others say when their state began or was confirmed.
   const when = row.state === "quiet" ? "Last update " + age(row.at) : age(row.at);
-  const line = row.state === "needs_you" && who ? `${who} asks: ${row.text}`
+  const line = row.state === "needs_you" && who ? asks(who, row.text, row.question)
     : ["working", "quiet"].includes(row.state) && who ? `${who}: ${row.text}` : row.text;
   // Only a request keeps its time, because one issue can have several. Other times move with each
   // report, and an ID that moves would lose keyboard focus.
@@ -95,7 +90,10 @@ function card(row) {
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
     <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
-    <p>${esc(line)}</p></li>`;
+    <p>${esc(line)}</p>${row.state === "needs_you" ? answerButton(id, {
+      key: row.key, task: row.task, name: row.task_name, at: row.at, question: row.question,
+      ...row.who[0], viewer: report.viewer, can: Boolean(report.canAnswer),
+    }) : ""}</li>`;
 }
 function nowSection({needs_you: needs, items, counts}) {
   const cards = [...needs, ...items];
@@ -178,20 +176,23 @@ function put(id, html) {
   drawn[id] = html;
   const box = $("#" + id);
   const focused = box.contains(document.activeElement) ? document.activeElement.id : "";
-  box.innerHTML = html;
+  redraw(box, html);
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
 function drawShare({done, total, percent}) {
   // Without an approved milestone there is no whole to show a share of.
   $("#share").hidden = !total;
   if (!total) return;
-  $("#share-words").textContent = `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done${
-    percent === null ? ". A plan needs review." : ""}`;
-  $("#share text").textContent = percent === null ? "" : percent + "%";
-  // The first frame draws them empty, so they rise when the page opens.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  setText($("#share-words"), `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done${
+    percent === null ? ". A plan needs review." : ""}`);
+  setText($("#share text"), percent === null ? "" : percent + "%");
+  const fill = () => {
     for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
-  }));
+  };
+  if (document.documentElement.matches(".starting.opened")) {
+    // This tab has seen them rise, so they are full from the first frame.
+    fill();
+  } else requestAnimationFrame(() => requestAnimationFrame(fill)); // The first frame draws them empty, so they rise when the page opens.
 }
 let finished = null; // What this page has already shown as done, and for which choices.
 function celebrate() {
@@ -221,7 +222,7 @@ function draw() {
     put("gaps", "");
     return;
   }
-  $("#headline").textContent = report.headline;
+  setText($("#headline"), report.headline);
   const choices = ["", ...report.projects];
   const picker = $("#project");
   if ([...picker.options].map((option) => option.value).join("\n") !== choices.join("\n")) {
@@ -277,7 +278,7 @@ async function load() {
       showTools(next.settings);
       draw();
     }
-    $("#connection").textContent = "";
+    setText($("#connection"), "");
     if (!document.hidden) remember("seen", Date.now() / 1000);
   } catch (_) {
     if (mine !== request) return;
@@ -294,8 +295,9 @@ async function load() {
     const cause = answered
       ? problem || "Dailies is running, but this page could not be drawn. Your work is safe."
       : "Can’t reach Dailies." + (report ? "" : " Check that dailies web is running.");
-    $("#connection").textContent = `${cause}${report ? ` This is from ${clock(report.at)}.` : ""} Trying again.`;
+    setText($("#connection"), `${cause}${report ? ` This is from ${clock(report.at)}.` : ""} Trying again.`);
   }
+  showPage();
 }
 function choose(name, value) {
   if (value) route.set(name, value); else route.delete(name);
