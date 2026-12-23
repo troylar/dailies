@@ -43,7 +43,7 @@ function fill(id, html) {
   headerDrawn[id] = html;
   const box = document.getElementById(id);
   const focused = box.contains(document.activeElement) ? document.activeElement.id : "";
-  box.innerHTML = html;
+  redraw(box, html);
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
 function setHeader({title, line = "", crumb = "", callout = "", share = null, compact = false, ask = ""}) {
