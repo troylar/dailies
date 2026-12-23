@@ -1,5 +1,6 @@
 """Project records, linked repositories and permanent IDs across copies and older databases."""
 
+import contextlib
 import io
 import json
 import os
@@ -10,7 +11,7 @@ import tempfile
 import threading
 import unittest
 import uuid
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,6 +43,7 @@ class Projects(unittest.TestCase):
                 DAILIES_DB=str(self.path),
                 DAILIES_USER="Sam",
                 DAILIES_FEATURE="",
+                DAILIES_PROJECT="",
                 DAILIES_SESSION="",
             )
         )
@@ -163,6 +165,120 @@ class Projects(unittest.TestCase):
         for value in ("private-place", project["id"], hidden[-1]):
             self.assertNotIn(value, text)
         self.assertNotIn("private-place", json.dumps(project))
+
+    def portal(self):
+        """Make two worktrees of a linked repository."""
+        self.seed()
+        main = self.checkout("main", "git@github.com:example/portal.git")
+        self.git(
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "x",
+            cwd=main,
+        )
+        self.git("worktree", "add", str(self.root / "tree"), "-b", "next", cwd=main)
+        self.command("project", "repo", "Portal", "--add", "--path", str(main))
+        return main, self.root / "tree"
+
+    def test_current_project_in_every_checkout(self):
+        checkouts = [*self.portal(), self.checkout("clone", f"https://someone:secret@{PORTAL}")]
+        uid = self.data("project", "show", "Portal")["id"]
+        expected = dict(
+            project="Portal", id=uid, remote=PORTAL, reason=None, source="repository", conflicts=[]
+        )
+        before = self.path.read_bytes()
+        for directory in checkouts:
+            self.assertEqual(self.data("project", "current", "--path", str(directory)), expected)
+            with contextlib.chdir(directory):
+                self.assertEqual(self.command("project", "current"), "Project Portal · from repository\n")
+                self.assertEqual(self.data("info")["project"], expected)
+                self.assertIn("Project Portal · from repository", self.command("info"))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_no_current_project(self):
+        other = self.checkout("other", "https://github.com/example/other")
+        odd = self.checkout("odd", "/srv/secret")
+        for seeded in (False, True):
+            if seeded:
+                self.seed()
+            for directory, reason in (
+                (other, "example/other is not linked"),
+                (odd, "Unsupported origin"),
+                (self.root, "No origin remote"),
+            ):
+                with contextlib.chdir(directory):
+                    row = self.data("project", "current")
+                    self.assertEqual((row["project"], row["source"], row["conflicts"]), (None, "none", []))
+                    self.assertIn(reason, row["reason"])
+                    self.assertIn("No project · ", self.command("project", "current"))
+                    self.assertNotIn("Project", self.command("info"))
+            self.assertEqual(self.path.exists(), seeded)
+
+    def test_environment_wins_over_the_repository(self):
+        _, tree = self.portal()
+        with contextlib.chdir(tree), patch.dict(os.environ, DAILIES_PROJECT="Billing"):
+            with redirect_stderr(io.StringIO()) as errors:
+                row = self.data("project", "current")
+            self.assertEqual((row["project"], row["id"], row["source"]), ("Billing", None, "env"))
+            self.assertEqual(row["conflicts"], [dict(project="Portal", source="repository")])
+            self.assertEqual(errors.getvalue(), "This repository is linked to Portal.\n")
+            self.assertIn(
+                "Project Billing · from DAILIES_PROJECT · this repository is linked to Portal",
+                self.command("plan", "B-1", "Send"),
+            )
+            self.assertEqual(self.data("show", "B-1")["project"], "Billing")
+            with redirect_stderr(io.StringIO()):
+                self.assertTrue(self.data("project", "current")["id"])
+        with contextlib.chdir(self.root), patch.dict(os.environ, DAILIES_PROJECT="Billing"):
+            self.assertIn("Project Billing · from DAILIES_PROJECT\n", self.command("plan", "B-2", "Send"))
+        with patch.dict(os.environ, DAILIES_PROJECT="a\nb"), self.assertRaisesRegex(Error, "printable"):
+            self.command("project", "current")
+
+    def test_new_issues_go_to_the_current_project(self):
+        _, tree = self.portal()
+        with contextlib.chdir(tree):
+            self.assertIn(
+                "Project Portal · from repository", self.command("plan", "WEB-20", "Avatar upload")
+            )
+            event = self.data("plan", "WEB-21", "Avatar crop")
+            self.assertEqual((event["project"], event["project_source"]), ("Portal", "repository"))
+            self.assertIn(
+                "Project Billing · this repository is linked to Portal",
+                self.command("plan", "B-1", "Send", "--project", "Billing"),
+            )
+            with self.assertRaisesRegex(Error, "already exists"):
+                self.command("plan", "WEB-20", "Avatar upload")
+        with contextlib.chdir(self.root):
+            self.assertNotIn("Project", self.command("plan", "ME-2", "Read"))
+        for key, project in (("WEB-20", "Portal"), ("B-1", "Billing"), ("ME-2", "Personal")):
+            self.assertEqual(self.data("show", key)["project"], project)
+
+    def test_updates_name_their_project(self):
+        _, tree = self.portal()
+        file = self.root / "proof.txt"
+        file.write_text("ok")
+        updates = (("add", "Check"), ("note", "Seen"), ("attach", "--add", str(file)))
+        with contextlib.chdir(tree):
+            for action, *rest in updates:
+                self.assertIn("\nProject Portal\n", self.command(action, "WEB-1", *rest))
+                self.assertIn(
+                    "\nProject Personal · this repository is linked to Portal\n",
+                    self.command(action, "ME-1", *rest),
+                )
+            for action in ("add", "note"):
+                self.assertEqual(self.data(action, "WEB-1", "More")["project"], "Portal")
+                self.assertEqual(
+                    self.data(action, "ME-1", "More")["conflicts"],
+                    [dict(project="Portal", source="repository")],
+                )
+        with contextlib.chdir(self.root):
+            self.assertNotIn("Project", self.command("add", "WEB-1", "Outside"))
+            self.assertNotIn("project", self.data("note", "WEB-1", "Outside"))
 
     def test_several_repositories(self):
         self.seed()

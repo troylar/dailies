@@ -17,6 +17,8 @@ from dailies.tracker import Error
 from tests.test_status_updates import UpdateCase
 
 ORDER = "issue-order"
+PRIORITY = settings.PRIORITY
+KEY = "WEB-5"
 
 
 class Settings(UpdateCase):
@@ -52,14 +54,22 @@ class Settings(UpdateCase):
     def cli(self, *args):
         return self.data("settings", *args)
 
-    def one(self, name=ORDER):
-        return self.cli(name)["settings"][0]
+    def one(self, name=ORDER, *args):
+        return self.cli(name, *args)["settings"][0]
+
+    def older_priorities(self, text):
+        file = self.path_root.parents[1] / "priorities" / self.path_root.name / "issues.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        return file
 
     def test_every_setting_works_through_every_route(self):
         routes = dict(
-            Screen=lambda name, value: self.screen(dict(name=name, value=value)),
-            CLI=lambda name, value: self.cli(name, value),
-            API=lambda name, value: self.api(body=dict(name=name, value=value)),
+            Screen=lambda name, value, issue: self.screen(dict(name=name, value=value) | issue),
+            CLI=lambda name, value, issue: self.cli(
+                name, value, *(["--issue", *issue.values()] if issue else [])
+            ),
+            API=lambda name, value, issue: self.api(body=dict(name=name, value=value) | issue),
         )
         self.assertEqual(tuple(routes), settings.ROUTES)
         listed = self.cli()["settings"]
@@ -67,13 +77,15 @@ class Settings(UpdateCase):
         self.assertEqual(self.api("GET")["settings"], listed)
         for name, setting in settings.SETTINGS.items():
             saved = []
+            issue = dict(issue=KEY) if setting.per_issue else {}
             for route, send in routes.items():
                 (self.path_root / settings.FILE).unlink(missing_ok=True)
                 for value in setting.values:
-                    result = send(name, value)["setting"]
+                    result = send(name, value, issue)["setting"]
                     self.assertEqual((result["value"], result["result"]), (value, "changed"))
-                    page = web.view(self.path, "", None, False)[2]["settings"][name]
-                    self.assertEqual(page["value"], value)
+                    page = web.view(self.path, "key=" + KEY, None, False)[2]
+                    shown = page["issue"]["priority"] if issue else page["settings"][name]["value"]
+                    self.assertEqual(shown, value)
                 entries = settings.read(self.path_root)
                 self.assertEqual({entry.pop("route") for entry in entries}, {route})
                 self.assertEqual([entry.pop("at") > 0 for entry in entries], [True] * len(entries))
@@ -85,6 +97,8 @@ class Settings(UpdateCase):
         static = Path(web.__file__).with_name("static")
         page = (static / "index.html").read_text(encoding="utf-8")
         script = (static / "app.js").read_text(encoding="utf-8")
+        choices = re.search("const sidebarPriorities = {(.*?)};", script)[1]
+        self.assertEqual(tuple(re.findall(r"(\w+):", choices)), settings.SETTINGS[PRIORITY].values)
         for name, control in (("appearance", "appearance"), (ORDER, "sort")):
             options = re.search(f'<select id="{control}".*?</select>', page, re.S)[0]
             self.assertEqual(tuple(re.findall('value="(.*?)"', options)), settings.SETTINGS[name].values)
@@ -229,6 +243,78 @@ class Settings(UpdateCase):
         self.assertIsNone(self.cli("--api-off")["token"])
         self.assertFalse(file.exists())
         self.assertFalse((self.path_root / settings.FILE).exists())
+
+    def test_each_issue_has_its_own_priority(self):
+        self.assertIn("No issues changed", self.command("settings", PRIORITY))
+        self.assertIn(
+            f"{KEY} · normal → pinned", self.command("settings", PRIORITY, "pinned", "--issue", KEY)
+        )
+        self.assertIn("already pinned", self.command("settings", PRIORITY, "pinned", "--issue", KEY))
+        self.assertIn("normal · Default", self.command("settings", PRIORITY, "--issue", "WEB-6"))
+        self.cli(PRIORITY, "deprioritized", "--issue", "WEB-6")
+        self.assertIn("2 issues changed", self.command("settings"))
+        self.assertIn("WEB-6 · deprioritized", self.command("settings", PRIORITY))
+        self.cli(PRIORITY, "--undo", "--issue", KEY)
+        self.assertEqual([row["issue"] for row in self.one(PRIORITY)["issues"]], ["WEB-6"])
+        self.assertEqual(len(self.cli(PRIORITY, "--history", "--issue", KEY)["history"]), 2)
+        rows = self.api("GET", path=f"/api/settings?history={PRIORITY}")["history"]
+        self.assertEqual([row["issue"] for row in rows], [KEY, "WEB-6", KEY])
+        rows = self.api("GET", path=f"/api/settings?history={PRIORITY}&issue=WEB-6")["history"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn(f"{KEY} · pinned → normal", self.command("settings", PRIORITY, "--history"))
+        reply = self.api(body=dict(name=PRIORITY, issue=KEY, value="pinned", revision=0))
+        self.assertEqual((self.status, reply["setting"]["value"]), (409, "normal"))
+        self.assertIn(f"for {KEY} was changed", reply["error"])
+
+    def test_issue_is_named_when_needed(self):
+        for args, message in (
+            ((PRIORITY, "pinned"), "Name the issue"),
+            ((PRIORITY, "--undo"), "Name the issue"),
+            ((PRIORITY, "pinned", "--issue", "NOPE-1"), "Unknown issue"),
+            ((PRIORITY, "--issue", "NOPE-1"), "Unknown issue"),
+            ((ORDER, "due", "--issue", KEY), "not set for each issue"),
+            ((ORDER, "--issue", KEY), "not set for each issue"),
+            ((ORDER, "--history", "--issue", KEY), "not set for each issue"),
+            (("--issue", KEY), "Name a setting"),
+        ):
+            with self.subTest(args=args), self.assertRaisesRegex(Error, message):
+                self.command("settings", *args)
+        for issue in ("NOPE-1", "", 1):
+            self.assertTrue(self.screen(dict(name=PRIORITY, issue=issue, value="pinned"))["error"])
+            self.assertEqual(self.status, 400)
+        self.assertFalse((self.path_root / settings.FILE).exists())
+
+    def test_priorities_saved_earlier_are_kept(self):
+        text = json.dumps({KEY: "pinned"})
+        file = self.older_priorities(text)
+        page = web.view(self.path, "key=" + KEY, None, False)[2]
+        self.assertEqual((page["issue"]["priority"], page["issue"]["priorityRevision"]), ("pinned", 0))
+        self.assertIn(f"{KEY} · pinned", self.command("settings", PRIORITY))
+        self.assertEqual(self.cli(PRIORITY, "pinned", "--issue", KEY)["setting"]["result"], "unchanged")
+        with self.assertRaisesRegex(Error, "nothing to undo"):
+            self.command("settings", PRIORITY, "--undo", "--issue", KEY)
+        self.assertEqual(self.cli(PRIORITY, "normal", "--issue", KEY)["setting"]["previous"], "pinned")
+        self.assertEqual(web.view(self.path, "key=" + KEY, None, False)[2]["issue"]["priority"], "normal")
+        self.assertEqual(self.cli(PRIORITY, "--undo", "--issue", KEY)["setting"]["value"], "pinned")
+        self.assertEqual(file.read_text(), text)
+
+    def test_damaged_earlier_priorities_are_reported(self):
+        for text in ("{", "[]", '{"A": []}', '{"A": "x"}'):
+            self.older_priorities(text)
+            with self.assertRaisesRegex(Error, "sidebar priorities. Check .*issues.json"):
+                self.command("settings", PRIORITY)
+            page = web.view(self.path, "", None, False)[2]
+            self.assertEqual((page["priorityEnabled"], "settings" in page), (False, True))
+
+    def test_long_history_keeps_every_issue(self):
+        with patch.object(settings, "MAX_HISTORY", 2):
+            for value in ("pinned", "deprioritized", "pinned"):
+                self.cli(PRIORITY, value, "--issue", KEY)
+            self.assertEqual(len(settings.read(self.path_root)), 2)
+            self.cli(PRIORITY, "pinned", "--issue", "WEB-6")
+            self.assertEqual(len(settings.read(self.path_root)), 2)
+            self.cli(PRIORITY, "pinned", "--issue", "BILL-1")
+        self.assertEqual(len(self.one(PRIORITY)["issues"]), 3)
 
     def test_two_writers(self):
         start = threading.Barrier(2)

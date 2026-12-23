@@ -873,7 +873,10 @@ def capture(pages, sample):
                 assert browser_page.locator("#milestone-detail [data-scope-issue]:focus").count()
             if name == "web-changelog":
                 browser_page.locator("#release-search").fill("#60")
-                assert browser_page.locator(".edition li").count() == 1
+                # Search matches partial text, so #60 also finds #600 to #609.
+                refs = browser_page.locator(".edition li .change-heading").all_inner_texts()
+                assert sum("#60" in ref.split() for ref in refs) == 1
+                assert all("#60" in ref for ref in refs)
                 browser_page.keyboard.press("Escape")
                 assert not browser_page.locator("#release-search").input_value()
                 browser_page.keyboard.press("Escape")

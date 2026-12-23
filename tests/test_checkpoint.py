@@ -3266,10 +3266,14 @@ class RealRepositoryTests(unittest.TestCase):
                     9001, title="Sample", link='["Read task status", "web.md#read-task-status"]'
                 ).replace("Alpha9001", "Status icons")
             )
+            # A stable release has no next preview number, so name one.
+            current = tomllib.loads((folder / "pyproject.toml").read_text())["project"]["version"]
+            major, minor, micro = current.split(".")[:3]
+            version = None if ".dev" in current else f"{major}.{minor}.{int(micro) + 1}.dev0"
             # The generators run against a copy that is deleted afterwards. Do not measure it.
             unmeasured = {k: v for k, v in os.environ.items() if not k.startswith("COVERAGE_")}
             with patch.dict(os.environ, unmeasured, clear=True):
-                info, written = checkpoint.apply(folder, date="2026-12-19", refs=False)
+                info, written = checkpoint.apply(folder, date="2026-12-19", version=version, refs=False)
             self.assertEqual(info["status"], "Preview")
             code = (
                 "import json; from dailies.changelog import RELEASES; from dailies import __version__;"

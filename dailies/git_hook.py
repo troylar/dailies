@@ -195,7 +195,7 @@ class Recorder:
 
     def __init__(self, store, root: str, remote: str, branch: str | None):
         self.store, self.root, self.remote = store, root, remote
-        linked = status_updates.linked_project(store.db, remote)
+        linked = projects.linked_project(store.db, remote)
         require(linked, f"{remote} is not linked to a project. Use dailies project repo PROJECT --add.")
         self.project = linked[1]
         ref = branch_distance.read(root, "symbolic-ref", "--quiet", "HEAD") if branch is None else branch
@@ -289,7 +289,7 @@ def status(path, folder: Path, remote: str) -> dict:
     if exists(path):
         with closing(Store(path, read_only=True).db) as db:
             db.execute("BEGIN")
-            if linked := status_updates.linked_project(db, remote):
+            if linked := projects.linked_project(db, remote):
                 result["project"] = linked[1]
                 result.update(status_updates.unmatched(db, linked[0], MAX_UNMATCHED))
     return result
