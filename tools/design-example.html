@@ -1,0 +1,256 @@
+<!doctype html>
+<!-- One finished screen to copy, for Sightline, Flightdeck and Dailies. DESIGN.md has the rules.
+     Open it in a browser. Add to the address to see the rest, in any mix:
+       #sightline  #flightdeck  #dailies   which tool
+       ,full                               ten times more on the page
+       ,light  ,dark                       instead of the system setting
+     For a phone, make the window 375px wide. Every name and number here is made up.
+     In a real screen, use the repository's own class and color names: DESIGN.md, "Where each part is".
+     The same file is in all three repositories. Change it in all three together. -->
+<html lang="en" data-tool="dailies">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Design example</title>
+<style>
+/* Each repository keeps the two font files in its own folder. The browser uses the first one it finds. */
+@font-face { font-family: "Rethink Sans"; font-weight: 400 800; src: url("../dailies/static/rethink-sans.woff2") format("woff2"), url("../src/fonts/rethink-sans.woff2") format("woff2"), url("../src/fonts/rethink-sans-latin.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces Headline"; font-weight: 800; src: url("../dailies/static/fraunces-headline.woff2") format("woff2"), url("../src/fonts/fraunces-headline.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --sightline: #3f6212;  --on-sightline: #f3ede1;
+  --flightdeck: #e6b566; --on-flightdeck: #1a2e1a;
+  --dailies: #9a3412;    --on-dailies: #f3ede1;
+  --cream: #f3ede1;      --terracotta: #c2734a;
+  --bg: light-dark(#f3ede1, #1a2e1a);
+  --ink: light-dark(#1a2e1a, #f3ede1);
+  --ink-inverse: light-dark(#f3ede1, #1a2e1a);
+  --muted: light-dark(#5b5e4a, #c9c6b2);
+  --line: light-dark(#d8cfbb, #43573f);
+  --bar: #1a2e1a; --on-bar: #f3ede1; --bar-field: #3f4f3f; --bar-hint: #d8d3c1;
+  --font: "Rethink Sans", "Segoe UI", system-ui, sans-serif;
+  --headline: "Fraunces Headline", "Cooper Black", Georgia, serif;
+  --gutter: clamp(18px, 4vw, 48px);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* The stripes and arcs: cream, then the palette without the tool's own color. */
+[data-tool="sightline"]  { --tool: var(--sightline);  --on-tool: var(--on-sightline);  --s2: var(--flightdeck); --s3: var(--terracotta); --s4: var(--dailies); }
+[data-tool="flightdeck"] { --tool: var(--flightdeck); --on-tool: var(--on-flightdeck); --s2: var(--terracotta); --s3: var(--dailies);    --s4: var(--sightline); }
+[data-tool="dailies"]    { --tool: var(--dailies);    --on-tool: var(--on-dailies);    --s2: var(--flightdeck); --s3: var(--terracotta); --s4: var(--sightline); }
+
+* { box-sizing: border-box; }
+html { scroll-padding-bottom: 90px; }
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; background: var(--bg); color: var(--ink); font: 500 16px/1.4 var(--font); }
+h1, h2, .brand { font-family: var(--headline); font-weight: 800; letter-spacing: -0.02em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* 1. Top bar, and 2. the headline, in one block of the tool's color. */
+.slab { position: relative; padding: 16px var(--gutter) 54px; background: var(--tool); color: var(--on-tool); }
+.slab::after { content: ""; position: absolute; inset: auto 0 0; height: 20px; background: linear-gradient(var(--cream) 25%, var(--s2) 0 50%, var(--s3) 0 75%, var(--s4) 0); }
+.slab :focus-visible { outline-color: var(--on-tool); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 24px; }
+.brand svg { width: 30px; height: 30px; fill: currentColor; }
+.menu { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.menu a { padding: 11px 0; color: inherit; text-decoration: none; white-space: nowrap; text-underline-offset: 8px; }
+.menu a:hover { text-decoration: underline; }
+.menu [aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; }
+.tools { display: flex; gap: 6px; margin-left: auto; }
+.tools > * { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid var(--on-tool); border-radius: 10px; }
+.tools svg { width: 22px; height: 22px; fill: currentColor; }
+.tools a.sightline { background: var(--sightline); color: var(--on-sightline); }
+.tools a.flightdeck { background: var(--flightdeck); color: var(--on-flightdeck); }
+.tools a.dailies { background: var(--dailies); color: var(--on-dailies); }
+.slab h1 { max-width: 36ch; margin: 26px 240px 0 0; font-size: clamp(34px, 4.4vw, 56px); line-height: 1.05; text-wrap: balance; }
+.slab .sub { max-width: 70ch; margin: 10px 240px 0 0; }
+.arcs { position: absolute; right: var(--gutter); bottom: 20px; width: 210px; height: 105px; fill: none; stroke-width: 18; }
+.arcs path:nth-of-type(1) { stroke: var(--s4); }
+.arcs path:nth-of-type(2) { stroke: var(--s3); }
+.arcs path:nth-of-type(3) { stroke: var(--s2); }
+.arcs path:nth-of-type(4) { stroke: var(--cream); }
+@media (prefers-reduced-motion: no-preference) {
+  .arcs path { animation: rise 0.9s cubic-bezier(0.3, 1.3, 0.5, 1) backwards; }
+  @keyframes rise { from { transform: translateY(100px); } }
+}
+
+main { flex: 1; padding: 24px var(--gutter) 32px; }
+main h2 { margin: 26px 0 10px; font-size: 20px; line-height: 1.2; }
+
+/* A status is a shape and a word, in the text color. */
+.status { --mark: var(--bg); display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
+.status svg { flex: none; width: 20px; height: 20px; }
+
+/* 3. Needs you: the one solid bar. */
+.needs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0 0 8px; padding: 12px 18px; border-radius: 16px; background: var(--ink); color: var(--ink-inverse); font-weight: 700; }
+.needs .status { --mark: var(--ink); }
+.needs p { flex: 1 1 200px; margin: 0; }
+.needs :focus-visible { outline-color: var(--ink-inverse); }
+
+.button { min-height: 44px; padding: 0 18px; border: 2px solid var(--ink); border-radius: 22px; background: var(--ink); color: var(--ink-inverse); font: 700 16px var(--font); cursor: pointer; }
+.button.second { background: transparent; color: var(--ink); }
+.needs .button { border-color: var(--ink-inverse); background: var(--ink-inverse); color: var(--ink); }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 700 16px var(--font); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+
+/* 4. The work: status, name, owner, then one date or number. */
+.rows { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.rows li { display: grid; grid-template-columns: 128px minmax(0, 1fr) minmax(0, 200px) 104px; gap: 4px 18px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.rows b { display: block; font-size: 18px; font-weight: 700; }
+.rows a { color: inherit; text-decoration: none; }
+.rows a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.rows small { display: block; color: var(--muted); font-size: 14px; }
+.who { color: var(--muted); }
+.when { font-weight: 700; text-align: right; white-space: nowrap; }
+
+/* The outline keeps olive and rust visible on the dark page. */
+.progress { height: 12px; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--tool); }
+
+/* 5. Ask your assistant. */
+.ask { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px 16px; padding: 10px var(--gutter); border-top: 1px solid var(--line); background: var(--bar); color: var(--on-bar); }
+.ask label { font-size: 17px; font-weight: 700; white-space: nowrap; }
+.ask input { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--bar-field); color: var(--on-bar); font: 500 16px var(--font); text-overflow: ellipsis; }
+.ask input::placeholder { color: var(--bar-hint); opacity: 1; }
+.ask button { min-height: 44px; padding: 0 24px; border: 0; border-radius: 22px; background: var(--tool); color: var(--on-tool); font: 700 16px var(--font); cursor: pointer; }
+.ask :focus-visible { outline-color: var(--on-bar); }
+
+/* Ten times more: 21 items or more. A smaller headline and arcs, Find, and one-line rows in groups that open. */
+.full .slab { padding-bottom: 38px; }
+.full .slab h1 { margin: 14px 124px 0 0; font-size: 32px; }
+.full .slab .sub { margin-right: 124px; }
+.full .arcs { width: 105px; height: 52px; }
+.full .rows li { min-height: 44px; padding: 0; }
+.full .rows .what { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.full .rows b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.full .rows small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.full .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find { display: block; width: 100%; height: 44px; margin: 18px 0 0; padding: 0 18px; border: 2px solid var(--ink); border-radius: 22px; background: var(--bg); color: var(--ink); font: 500 16px var(--font); }
+.find::placeholder { color: var(--muted); opacity: 1; }
+details { margin-top: 20px; }
+summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; flex: none; width: 9px; height: 9px; border: solid var(--ink); border-width: 0 3px 3px 0; transform: rotate(-45deg); }
+[open] > summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+summary h2 { margin: 0; }
+summary span { color: var(--muted); font-weight: 700; }
+body:not(.full) .only-full, .full .only-few { display: none; }
+
+@media (max-width: 700px) {
+  html { scroll-padding-bottom: 0; }
+  .menu { flex-basis: 100%; gap: 0 20px; order: 3; }
+  .slab h1, .slab .sub { margin-right: 124px; }
+  .arcs { width: 105px; height: 52px; }
+  .full .arcs { display: none; }
+  .full .slab h1, .full .slab .sub { margin-right: 0; }
+  .rows li, .full .rows li { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
+  .rows .what, .full .rows .what { display: block; grid-column: 1 / -1; order: -1; }
+  .full .rows b { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .full .rows small, .who { display: none; }
+  .ask { position: static; }
+  .ask label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (forced-colors: active) { .slab, .needs, .ask, .tools > * { border: 1px solid; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="needs-you" viewBox="0 0 20 20"><path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--mark)" stroke-width="2.2"/></symbol>
+  <symbol id="working" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+  <symbol id="waiting" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5v5h4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="stuck" viewBox="0 0 20 20"><path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.3l2.9 2.9 5.6-6" fill="none" stroke="var(--mark)" stroke-width="2.2"/></symbol>
+  <symbol id="not-started" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="sightline" viewBox="0 0 24 24"><path d="M4 15a8 8 0 0 1 16 0z"/><path d="M2 17.5h20v3H2z"/></symbol>
+  <symbol id="flightdeck" viewBox="0 0 24 24"><path d="M3 16h18v4H3zM9 10h12v4H9zM15 4h6v4h-6z"/></symbol>
+  <symbol id="dailies" viewBox="0 0 24 24"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z"/></symbol>
+</svg>
+
+<header class="slab">
+  <div class="top">
+    <div class="brand"><svg aria-hidden="true"><use id="brand-mark" href="#dailies"/></svg><span id="brand">Dailies</span></div>
+    <nav class="menu" id="menu" aria-label="Pages"></nav>
+    <nav class="tools" id="tools" aria-label="Your tools"></nav>
+  </div>
+  <h1 id="headline"></h1>
+  <p class="sub" id="sub"></p>
+  <svg class="arcs" viewBox="0 0 200 100" aria-hidden="true"><path d="M9 100a91 91 0 0 1 182 0"/><path d="M27 100a73 73 0 0 1 146 0"/><path d="M45 100a55 55 0 0 1 110 0"/><path d="M63 100a37 37 0 0 1 74 0"/></svg>
+</header>
+
+<main>
+  <div id="needs"></div>
+  <p class="only-full"><button class="link">Show all 12</button></p>
+  <input class="find only-full" type="search" aria-label="Find" placeholder="Find">
+  <div id="work"></div>
+  <section class="only-few">
+    <h2>This week</h2>
+    <p>6 of 17 tasks are done.</p>
+    <div class="progress" role="img" aria-label="6 of 17 tasks done"><i style="width:35%"></i></div>
+    <p><button class="button">Add a task</button> <button class="button second">See the plan</button></p>
+  </section>
+</main>
+
+<form class="ask">
+  <label for="question">Ask your assistant</label>
+  <input id="question" autocomplete="off">
+  <button type="button">Copy</button>
+</form>
+
+<script>
+const TOOLS = {
+  sightline: {name: "Sightline", menu: ["Coming up", "Projects", "People", "More"], headline: ["The spring release is on track", "80 projects, 12 need you"], ask: "Who is away when we release?"},
+  flightdeck: {name: "Flightdeck", menu: ["Home", "Runs", "Checklists", "More"], headline: ["The release is two steps from done", "80 runs, 12 need you"], ask: "What's left before we can release?"},
+  dailies: {name: "Dailies", menu: ["Now", "Projects", "People", "More"], headline: ["4 projects in progress, one needs you", "80 projects, 12 need you"], ask: "What was finished overnight?"},
+};
+const WORDS = {"needs-you": "Needs you", working: "Working", waiting: "Waiting", stuck: "Stuck", done: "Done", "not-started": "Not started"};
+const WORK = [
+  ["stuck", "Move the search index", "3 tests are failing", "Avery", "Jan 15"],
+  ["working", "New sign-up page", "From Jira", "Blake and an assistant", "Jan 18"],
+  ["waiting", "Holiday calendar", "Waiting on the design team", "Casey", "Jan 22"],
+  ["not-started", "Invoice export", "Needs a look: no date for the first step", "No owner yet", "Jan 29"],
+  ["done", "Faster reports", "Finished 6 min ago", "Morgan", "Jan 12"],
+];
+const LONG = "Replace the old customer address book and everything that still depends on it, in every region";
+const GROUPS = [["stuck", 4], ["working", 34], ["waiting", 16], ["not-started", 26], ["done", 1240]];
+
+const status = (state) => `<span class="status"><svg aria-hidden="true"><use href="#${state}"/></svg>${WORDS[state]}</span>`;
+const row = ([state, name, why, who, when]) => `<li>${status(state)}<span class="what"><b title="${name}"><a href="#">${name}</a></b><small>${why}</small></span><span class="who">${who}</span><span class="when">${when}</span></li>`;
+const ask = (what, button) => `<div class="needs">${status("needs-you")}<p>${what}</p><button class="button">${button}</button></div>`;
+
+function draw() {
+  const words = location.hash.slice(1).split(",");
+  const tool = words.find((word) => TOOLS[word]) || "dailies";
+  const full = words.includes("full");
+  const theme = words.find((word) => word === "light" || word === "dark");
+  const {name, menu, headline, ask: question} = TOOLS[tool];
+  const $ = (id) => document.getElementById(id);
+  document.documentElement.dataset.tool = tool;
+  if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+  document.body.classList.toggle("full", full);
+  $("brand").textContent = name;
+  $("brand-mark").setAttribute("href", "#" + tool);
+  $("menu").innerHTML = menu.map((item, index) => `<a href="#"${index === (full ? 1 : 0) ? ' aria-current="page"' : ""}>${item}</a>`).join("");
+  $("tools").innerHTML = Object.entries(TOOLS).map(([id, other]) => {
+    const mark = `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+    return id === tool ? `<span role="img" aria-label="You're in ${other.name}">${mark}</span>`
+      : `<a class="${id}" href="#${[id, ...words.filter((word) => !TOOLS[word] && word)].join(",")}" aria-label="Open ${other.name}">${mark}</a>`;
+  }).join("");
+  $("headline").textContent = headline[full ? 1 : 0];
+  $("sub").textContent = full ? "What needs you comes first" : "Nothing else is late";
+  $("needs").innerHTML = [["Approve the plan for the new sign-up page", "Approve"], ...(full ? [["Choose a date for the invoice export", "Choose"], ["Answer Casey about the holiday calendar", "Answer"]] : [])].map((one) => ask(...one)).join("");
+  $("work").innerHTML = full
+    ? GROUPS.map(([state, count], index) => {
+      const sample = WORK.find((one) => one[0] === state);
+      const rows = Array.from({length: Math.min(10, count)}, (_, at) => row([state, at === 1 ? LONG : at ? `${sample[1]}, part ${at + 1}` : sample[1], ...sample.slice(2)]));
+      const total = count.toLocaleString("en-US");
+      return `<details${index < 2 ? " open" : ""}><summary><h2>${WORDS[state]}</h2><span>${total}</span></summary><ul class="rows">${rows.join("")}</ul>${count > 10 ? `<button class="link">Show all ${total}</button>` : ""}</details>`;
+    }).join("")
+    : `<h2>${tool === "flightdeck" ? "Runs" : "Projects"}</h2><ul class="rows">${WORK.map(row).join("")}</ul>`;
+  $("question").placeholder = question;
+}
+addEventListener("hashchange", draw);
+addEventListener("click", (event) => { if (event.target.closest('a[href="#"]')) event.preventDefault(); });
+draw();
+</script>
+</body>
+</html>

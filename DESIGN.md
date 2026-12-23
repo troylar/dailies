@@ -8,13 +8,36 @@ The look is a homage to the 1970s: olive, gold and rust on cream, soft chunky he
 
 These rules are for the tools' own screens. They don't cover the Calvinware logo or website.
 
+## Decided
+
+The owner of the three tools decided these. Don't change them, or build around them, without asking the owner first.
+
+1. **One 1970s look for all three.** Olive, gold and rust on cream and dark green. Each tool has one color.
+2. **Three tools, not one app.** Each solves its own problem and works alone. Together they feel like one suite, the way
+   Word, Excel and PowerPoint do.
+3. **Always build for ten times more.** That means the look, the layout, the code and the data. Test with ten times
+   today's projects, issues, people and updates, not only the demo.
+4. **Dark mode always.** Light and dark ship together.
+5. **Fun to use.** A screen should be a pleasure to look at, to use and to get work done with.
+6. **As much or as little detail as each person wants.** Start simple and never overwhelm. Detail is one click away.
+7. **Assistants do most of the work.** People run the tools through an AI assistant, and the screen shows what is going
+   on. They can still change things on the screen.
+8. **Every fact has one source, and the screen says which.** An issue from Jira is changed in Jira, so show it with
+   “From Jira” and no way to edit it.
+
+The rest of this file is how those decisions are carried out. Follow it too. If a screen needs something different,
+ask before you build it.
+
 ## Before you start
 
-1. Find the nearest finished screen in this repository and copy its structure. Reuse its classes before you write new ones.
-2. Use the color and font names below. Never type a color code in a screen.
-3. Build light and dark, wide and phone, at the same time.
-4. Run `python3 tools/design.py`. It fails when a screen uses a color or font this file doesn't list.
-5. Look at the real screen with the [checklist](#check-your-screen) at the end. The check can't judge layout or words.
+1. Open [`tools/design-example.html`](tools/design-example.html) in a browser. It is one finished screen with every part
+   in it: each tool, light and dark, a phone, and a page with ten times more. Read its code before you write yours.
+2. Find the nearest finished screen in this repository and copy its structure. Reuse its classes before you write new
+   ones. [Where each part is](#where-each-part-is) says where to look.
+3. Use the color and font names below. Never type a color code in a screen.
+4. Build light and dark, wide and phone, at the same time.
+5. Run `python3 tools/design.py`. It fails when a screen uses a color or font this file doesn't list.
+6. Look at the real screen with the [checklist](#check-your-screen) at the end. The check can't judge layout or words.
 
 Some older screens don't follow every rule yet. Where an old screen and this file differ, follow this file.
 
@@ -65,6 +88,7 @@ monospace
 | Text | Font | Size, line height and weight |
 | --- | --- | --- |
 | Headline | Fraunces Headline | `clamp(34px, 4.4vw, 56px)`, 1.05, 800 |
+| Headline that would take three lines | Fraunces Headline | 46px or less, 1.08, 800 |
 | Headline on a full page | Fraunces Headline | 32px, 1.05, 800 |
 | Tool name | Fraunces Headline | 24px, 1.4, 800 |
 | Section heading | Fraunces Headline | 20px to 26px, 1.2, 800 |
@@ -72,8 +96,9 @@ monospace
 | Everything else | Rethink Sans | 16px, 1.4, 500 |
 | Smallest text | Rethink Sans | 14px, 1.4, 500 |
 
-Fraunces has letter spacing of -0.02em. Both fonts ship inside the tool, so it works offline. Never load a font or
-anything else from another site.
+Fraunces has letter spacing of -0.02em. The file in each repository is already cut to its soft, chunky shapes (weight 800,
+`SOFT` 100, `WONK` 1, `opsz` 100), so don't replace it with another Fraunces. Both fonts ship inside the tool with their
+licenses, so it works offline. Never load a font or anything else from another site.
 
 | Size | Value |
 | --- | --- |
@@ -85,6 +110,8 @@ anything else from another site.
 | Keyboard focus | 3px solid outline, 2px away, in the text color |
 | Stripes | four, 5px each |
 | Arcs | 210 by 105px, or half that on a full page |
+| Columns in a row of work | 128px status, name, up to 200px owner, 104px date or number, 18px apart |
+| Gap inside the page | 24px under the top block |
 
 ### Names in each tool
 
@@ -103,29 +130,75 @@ anything else from another site.
 | Text font | `--font` | `--font-ui` | `--body` |
 | Headline font | `--headline` | `--font-head` | `--headline` |
 
+### Where each part is
+
+| Part | Example page | Dailies, in `dailies/static/` | Sightline, in `src/sightline.template.html` | Flightdeck, in `src/ui/` |
+| --- | --- | --- | --- | --- |
+| Top block | `.slab` | `.slab` in `index.html`, `setHeader` in `pages.js` | `ezSlab` | `V.slab` in `views/common.js` |
+| Arcs | `.arcs` | `#arcs` | `ezArcs` | `.slab::after` in `src/page.html` |
+| Switcher | `.tools` | `#tools` in `shared.js` | `#otherTools` | `switcher` in `views/common.js` |
+| Status | `.status` | `stateMark` in `pages.js` | `ezStatusEl`, `ezIcon` | its own step and run marks |
+| Needs you | `.needs` | `.row.needs` | `ezNeedBar` | `.needs` |
+| Row of work | `.rows` | `.row`, `issueRow` in `pages.js` | `ezProjectRow` | the lists in `views/` |
+| Long list | `.full` | `groupView` in `pages.js` | `ezRowList` | `paged` in `views/common.js` |
+| Ask bar | `.ask` | `#ask` | `ezAskBar` | `renderAsk` in `app.js` |
+
 ## What goes where
 
 Every page has the same parts in the same order. Only the work in the middle differs.
 
-1. **Top bar.** The tool's mark and name, a menu, then the switcher. The menu has four items at most: the home page
-   first and More last. Settings, help, refresh and what's new go in More.
-2. **Headline.** One plain sentence that says how things stand. Write “14 projects in progress”, not “Projects”. The
-   top block is the tool's color. Four stripes close it and the arcs sit at the right.
-3. **Needs you.** What waits on the person reading. It's the one solid bar on the page, `--ink` with `--ink-inverse`
-   text. Say what to do, then give one button.
-4. **The work.** Rows or cards on the page color. Each has its status, its name, then one date or number.
-5. **Ask your assistant.** The dark bar at the bottom, with a text box and one button. The button says Send when an
-   assistant is connected and Copy when none is. On a phone the bar ends the page, so it never covers the work.
+| Same in every tool | Different in each tool |
+| --- | --- |
+| Top bar: mark, name, menu, switcher | The color and the mark |
+| One headline that says how things stand | The menu items between home and More |
+| “Needs you” first, then the work | What the work is |
+| Rows: status, name, then one date or number | Views only one tool needs, such as Sightline's six weeks |
+| The dark Ask bar | The example question in it |
+| Fonts, sizes, spacing, corners, status shapes and words | The order of the stripe colors |
 
-The switcher shows only tools the person has linked, always in the order Sightline, Flightdeck, Dailies. The current
-tool is outlined.
+1. **Top bar.** The tool's mark and name, a menu, then the switcher. The menu has four items at most: the home page
+   first and More last. A Projects page is second and is called Projects. The current page is bold with a 3px underline.
+   One or two of the tool's own actions, such as Find or Add, can sit just left of the switcher. Settings, help, refresh
+   and what's new go in More.
+2. **Headline.** One plain sentence that says how things stand. Write “14 projects in progress”, not “Projects”. The
+   top block is the tool's color. Four stripes close it and the arcs sit at the right. One short line can go under the
+   headline, and neither runs under the arcs. A page about one thing has a way back above its headline.
+3. **Needs you.** What waits on the person reading. It's the one solid bar on the page, `--ink` with `--ink-inverse`
+   text. Say what to do, then give one button that starts with a verb. Only a message about something that went wrong may
+   look the same.
+4. **The work.** Rows or cards on the page color. Each has its status, its name, then one date or number. That last
+   column is the same kind of thing all the way down the list. A second line gives one reason or one source. If nobody
+   has it, write “No owner yet”.
+5. **Ask your assistant.** The dark bar at the bottom, with a text box and one button. The button says Send when an
+   assistant is connected and Copy when none is. The gray example is something a person would really ask here. On a wide
+   screen the bar stays in view. On a phone it ends the page, so it never covers the work.
+
+- **No sidebar on a main page.** Extra pages go in More, which is a page of links in groups. Each link has one line that
+  says what it's for. “Made by Calvinware” goes there once, in words, and nowhere else.
+- **The switcher** shows only tools the person has linked, always in the order Sightline, Flightdeck, Dailies. The current
+  tool is outlined with no fill, and the others have their own color. With none linked there is no switcher. Each square
+  says “Open Dailies” or “You're in Dailies” to a screen reader. From five tools on, use one button that opens a list.
+- **Buttons:** solid for the main action, a 2px outline for the other one, an underline for a link. One solid button for
+  each decision.
+- **Detail:** a page that can show a lot has a Simple / Full switch in the top block and opens on Simple.
+
+### On a phone
+
+- The first row is the mark, name and switcher. The second row is the menu. The tool's own actions move into More.
+- In a row of work the name comes first, over its status and its date or number. The owner is left out.
+- The arcs are half size. On a full page they are gone, to make room for Find.
+- Nothing scrolls sideways.
 
 ## Color
 
 - The tool's color goes in the top block, the switcher, the Ask button, and progress bars and charts. Nowhere else.
 - Color never means good, bad, late or urgent. There is no red for errors and no green for done.
 - A status is always a shape in the text color and a word.
-- The stripes and arcs are the only decoration. No gradients, shadows, glows or tints.
+- A link to another tool uses that tool's color and mark.
+- Terracotta is for the stripes, the arcs, and progress on the Needs you bar, where a tool's own color can't be seen.
+- The stripes and arcs are the only decoration. No gradients, shadows, glows or tints. Use one set on a page, in the top
+  block, and never behind text.
+- The arcs can carry one number, such as the share of tasks done in Dailies. Then say the number in words beside them.
 - The stripes and arcs use cream, then the palette without the tool's own color. Dailies: cream, gold, terracotta, olive.
   Sightline: cream, gold, terracotta, rust. Flightdeck: cream, terracotta, rust, olive.
 - Gold is never text or a thin line on cream. It's too pale to read (1.6 to 1).
@@ -156,38 +229,70 @@ tool is outlined.
 - The top block, stripes, arcs and Ask bar are the same in both. The page, text and lines swap.
 - Olive and rust are hard to see on the dark page (2 to 1). Give progress bars, charts and blocks a 2px `--ink` outline.
 - The dark page is dark green. Don't use black or gray.
+- The Needs you bar swaps too, so it is cream in dark mode and still stands out most.
+- Small muted text and thin lines are the first to disappear. Look at those twice.
 - Dim the page behind a dialog with `rgb(26 46 26 / 60%)`, the Ask bar's color, in both.
 
 ## Status and words
 
-Use these words beside a status, on every screen.
+Use these words and shapes, on every screen, always together.
 
-| Use | For | Not |
-| --- | --- | --- |
-| Needs you | Waiting on the person reading | Action required, Attention |
-| Working | Someone or an assistant is on it now | In progress, Active, Running |
-| Waiting | Waiting on someone or something else | Pending, On hold |
-| Stuck | Can't go on until something is fixed | Blocked, Failed |
-| Done | Finished | Complete, Closed |
-| Not started | Nobody has begun | To do, Backlog |
+| Use | Shape | For | Not |
+| --- | --- | --- | --- |
+| Needs you | Solid diamond with “!” | Waiting on the person reading | Action required, Attention |
+| Working | Circle, right half filled | Someone or an assistant is on it now | In progress, Active, Running |
+| Waiting | Circle with clock hands | Waiting on someone or something else | Pending, On hold |
+| Stuck | Outlined triangle with “!” | Can't go on until something is fixed | Blocked, Failed |
+| Done | Solid circle with a check | Finished | Complete, Closed |
+| Not started | Empty circle | Nobody has begun | To do, Backlog |
 
-Also use “Needs a look” for a reason under an item, “Next up” for what comes after now, and “Projects” for a list of
-projects. In a headline, “4 in progress” is fine because it reads as a sentence. Commands, file formats and stored data
+```html
+<!-- The six shapes, 20 by 20px. Set --mark to the color behind the shape: --bg on the page, --ink on the Needs you bar. -->
+<svg viewBox="0 0 20 20" aria-hidden="true"> one of these </svg>
+
+needs you    <path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--mark)" stroke-width="2.2"/>
+working      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 1 0 16z" fill="currentColor"/>
+waiting      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5v5h4" fill="none" stroke="currentColor" stroke-width="2"/>
+stuck        <path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>
+done         <circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.3l2.9 2.9 5.6-6" fill="none" stroke="var(--mark)" stroke-width="2.2"/>
+not started  <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
+```
+
+The tools' own marks are 24 by 24, in one solid color:
+
+```html
+Sightline, a sunrise   <path d="M4 15a8 8 0 0 1 16 0z"/><path d="M2 17.5h20v3H2z"/>
+Flightdeck, steps      <path d="M3 16h18v4H3zM9 10h12v4H9zM15 4h6v4h-6z"/>
+Dailies, bars          <path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z"/>
+```
+
+Any other icon is a plain outline in the text color, next to a word. Never use an icon alone, or an emoji as an icon.
+
+Also use “Needs a look” for a reason under an item, such as “Needs a look: 2 days late”. It isn't a status. Use “Next up”
+for what comes after now, and “Projects” for a list of projects. In a headline, “4 in progress” is fine because it reads as a sentence. Commands, file formats and stored data
 keep their own names. Flightdeck keeps the step and run words it has today, so don't rename those.
 
 - Say the answer first, in everyday words. Use “you”, contractions and US spelling.
 - Use sentence case for headings, buttons and menus.
 - No hype, jargon, exclamation marks or emoji.
-- When something goes wrong, say what happened and what to do. Never joke there.
-- A light line is welcome when something is finished or a list is empty: “Nothing needs you. Enjoy your coffee.”
+- When something goes wrong, say what happened and what to do.
 - Dates are Jan 15. Times are 8:02 AM. Recent things are “6 min ago”.
 - Name the source when it isn't ours: “From Jira”, “From GitHub”.
+- Write Sightline, Flightdeck and Dailies with one capital letter and nothing in front.
 
 | Write | Not |
 | --- | --- |
 | 3 tests are failing | Pipeline execution failure detected |
 | Copied. Paste it into your assistant. | Prompt successfully copied to clipboard |
 | No owner yet | Unassigned (null) |
+| Nothing needs you. Enjoy your coffee. | Woohoo! You crushed your inbox! |
+
+### Where the fun goes
+
+- **In good moments:** something finished, an empty list, a first visit. One light line, after the answer.
+- **In what happens:** a finished task visibly lands in Done, quickly.
+- **Never in bad moments.** Errors, late work and anything stuck stay plain.
+- **Never in a label.** Buttons, menus and status words stay clear, not clever.
 
 ## Ten times more
 
@@ -201,12 +306,18 @@ never moves.
 | 21 or more | One-line rows in groups, with Find above them, a 32px headline and half-size arcs |
 | A home page of any size | Eight cards, a count for each status, then “Show all 80” |
 
+- A page of projects groups them by what the tool is for, because one project holds work in many states. Sightline uses
+  Now, then Starting later, then Done, in the order they finish. Dailies uses Needs a look, Moving, then Quiet for no
+  change in 7 days. Each row still shows its status.
 - Show up to four things that need you. With five or more, show three, then “Show all 12”.
 - Groups go Stuck, Working, Waiting, Not started, Done, each with its count. The last three start closed.
-- Show ten in a group, then “Show all 34”. Always say the number.
+- Show ten in a group, then “Show all 34”. Always say the number. If only one or two are left over, show them all.
+  Remember what the person opened.
 - In one-line rows a long name ends in “…” and shows in full on hover and focus. Anywhere else it gets two lines.
 - Never cut a status, a count or a date. The name gives up space first.
 - Draw 50 rows at a time. Find still looks through everything. Big numbers get a comma: 1,240 tasks.
+- The headline counts. It never lists names.
+- The code has to hold too. Don't read all the history to draw one page, or do one lookup for each row.
 
 ## Movement
 
@@ -216,12 +327,14 @@ never moves.
 ## Check your screen
 
 1. `python3 tools/design.py` passes.
-2. The top bar, headline and Ask bar are there, in that order.
+2. The top bar, headline and Ask bar are there, in that order. The menu has four items or fewer.
 3. The headline makes sense if you read nothing else.
 4. You looked at it in light and dark, at 1366px and 375px wide. Nothing is cut off or hard to read.
 5. It works with only a keyboard, and focus is easy to see.
 6. It works with 60 projects, 300 issues and a very long name.
 7. Every status is a shape and a word from the table.
+8. The tool's color is only in the top block, the switcher, the Ask button, and progress and charts.
+9. Put it beside `tools/design-example.html`. Only the color and the work should differ.
 
 ## When the check fails
 

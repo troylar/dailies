@@ -3,7 +3,8 @@
     "dailies/static/**/*.css",
     "dailies/static/**/*.html",
     "dailies/static/**/*.js",
-    "dailies/**/*.py"
+    "dailies/**/*.py",
+    "tools/design-example.html"
   ],
   "known": {
     "dailies/client_board.py": {

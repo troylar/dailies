@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,19 @@ class DesignCheck(unittest.TestCase):
         self.assertIn("(DESIGN.md)", (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
         claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertTrue("@AGENTS.md" in claude or "(DESIGN.md)" in claude)
+
+    def test_the_example_page_follows_the_rules(self):
+        page = (ROOT / "tools" / "design-example.html").read_text(encoding="utf-8")
+        self.assertEqual(found("design-example.html", page), {})
+        self.assertIn("(tools/design-example.html)", RULES)
+        for word in ("needs you", "working", "waiting", "stuck", "done", "not started"):
+            shape = re.search(rf"^{word} +(<.+)$", RULES, re.M).group(1)
+            self.assertIn(
+                f'<symbol id="{word.replace(" ", "-")}" viewBox="0 0 20 20">{shape}</symbol>', page
+            )
+        colors = re.compile(r"(--[a-z0-9-]+): (#[0-9a-f]{6}|light-dark\([^)]+\));")
+        rules, used = dict(colors.findall(RULES)), dict(colors.findall(page))
+        self.assertEqual(used, {name: rules.get(name, "#f3ede1") for name in used})
 
     def test_it_finds_a_typed_color_in_every_form(self):
         for value, name in {
