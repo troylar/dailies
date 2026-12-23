@@ -10,12 +10,27 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stderr, redirect_stdout
+from functools import lru_cache
 from pathlib import Path
 from unittest.mock import patch
 
 from dailies import cli, sync, sync_format, sync_publish, sync_receive
 from dailies.storage import Store
 from dailies.tracker import Error
+
+build_parser = cli.parser
+PARSER_VARIABLES = ("DAILIES_USER", "DAILIES_AGENT", "DAILIES_LANE", "DAILIES_CONFIG", "DAILIES_TEAM")
+
+
+@lru_cache
+def parser_for(environment):
+    """Building the parser takes most of a command's time. Its defaults depend only on these variables."""
+    return build_parser()
+
+
+def cached_parser():
+    return parser_for(tuple(sorted(item for item in os.environ.items() if item[0] in PARSER_VARIABLES)))
+
 
 SECRET = "password = hunter2hunter2"
 
@@ -29,6 +44,7 @@ class SyncCase(unittest.TestCase):
         self.folder.mkdir()
         values = dict(HOME=temp.name, DAILIES_FEATURE="", DAILIES_SESSION="", DAILIES_PROJECT="")
         self.enterContext(patch.dict(os.environ, values))
+        self.enterContext(patch.object(cli, "parser", cached_parser))
         self.dana("plan", "WEB-5", "Invite a user", "--project", "Portal")
         self.dana("add", "WEB-5", "Write the email")
         self.dana("plan", "SEC-1", "Hidden plan", "--project", "Skunkworks")
