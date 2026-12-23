@@ -2165,6 +2165,7 @@ function milestoneDetail(groups, scope) {
   if (!group) return "";
   return `<button class="text-action all-milestones" data-up-milestone>↑ All milestones</button>
     <h3 id="milestone-title" tabindex="-1">${esc(group.name)}</h3><p class="quiet">${esc(group.goal)}</p>
+    ${group.added ? `<p class="quiet">${addedTasks(group)}</p>` : ""}
     ${group.scopeChanged ? '<p class="attention">Approved scope changed. Review the milestone plan.</p>' : ""}
     <div class="workspace-lines">${group.issues.map((issue) => {
       const open = taskIssue === issue.key;
@@ -2193,6 +2194,13 @@ function milestoneDetail(groups, scope) {
     ${group.issueCount ? "" : '<p class="quiet">No current tasks in this group.</p>'}`;
 }
 
+function addedTasks(group) {
+  return group.added ? `${group.added} task${group.added === 1 ? "" : "s"} added since approval` : "";
+}
+function unclearTasks(count) {
+  return count ? `<p class="quiet">${count} new ${count === 1 ? "task fits" : "tasks fit"} more than one milestone. Choose in the next plan.</p>` : "";
+}
+
 function milestoneRow(group) {
   const key = milestoneId(group);
   const segments = [
@@ -2201,7 +2209,7 @@ function milestoneRow(group) {
     ["remaining", group.left - group.blocked],
   ];
   return `<button class="milestone-row" data-milestone="${esc(key)}" aria-controls="milestone-detail" aria-expanded="${expanded === key}">
-    <strong>${esc(group.name)}<small class="goal-effort">${taskEffort(group.forecast)}</small>${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
+    <strong>${esc(group.name)}<small class="goal-effort">${[taskEffort(group.forecast), addedTasks(group)].filter(Boolean).join(" · ")}</small>${group.scopeChanged ? ' <span class="attention">· Scope changed</span>' : ""}</strong>
     <span class="milestone-track" aria-hidden="true">${segments.filter(([, count]) => count > 0).map(([status, count]) => `
       <progress class="${status}" max="${group.total}" value="${count}"></progress>`).join("")}</span>
     <span>${group.done} / ${group.total}${group.blocked ? ` <small class="attention">· ${group.blocked} blocked</small>` : ""}</span>
@@ -2410,7 +2418,7 @@ function portfolioView(overview) {
           </div></div>
           ${projectEffort(plan.forecast)}
           ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
-          ${plan.groups.map(milestoneRow).join("")}</section>
+          ${plan.groups.map(milestoneRow).join("")}${unclearTasks(plan.unclear)}</section>
           <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>`
       : `<section class="project-ledger" aria-label="Project progress">${overview.projects.map((project) => `
         <button class="project-line" data-project="${esc(project.name)}">
@@ -2523,7 +2531,7 @@ function progressView(brief) {
     ${!window.dailiesSnapshot?`<p class="quiet">Use <b>+ Watch</b> in the issue list to combine work.${protectedWorkspace?"": " Bookmark this view to reopen it."}</p>`:""}
     ${brief.goals?.length?`<div class="journey-goals"><h3>${esc(projectName)} milestones</h3>
       ${brief.goals.map(g=>`<button class="journey-row" data-journey="${esc(g.id||"unassigned")}">
-        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}</small><small>${taskEffort(g.forecast)}</small></span>
+        <span>${esc(g.name)}<small>${g.done} of ${g.total} done · ${g.total-g.done} left${g.finished_today?" · "+g.finished_today+" finished today":""}${g.blocked?" · "+g.blocked+" blocked":""}${g.added?" · "+addedTasks(g):""}</small><small>${taskEffort(g.forecast)}</small></span>
         <progress max="${g.total||1}" value="${g.done}" aria-hidden="true"></progress>
         <b>${g.percent==null?(g.total?"Review":"—"):g.percent+"%"}</b>${icon("right")}</button>`).join("")}</div>`:""}
   </section>`;

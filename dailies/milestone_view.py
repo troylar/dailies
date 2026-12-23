@@ -25,6 +25,22 @@ def scope_notice(group):
     )
 
 
+def tasks(count):
+    return f"{count} task" + ("" if count == 1 else "s")
+
+
+def added_notice(group):
+    return f"{tasks(group['added'])} added since approval"
+
+
+def unclear_notice(report):
+    count = report["unclear"]
+    return (
+        f"{count} new {'task fits' if count == 1 else 'tasks fit'} more than one milestone. "
+        "Choose in the next plan."
+    )
+
+
 def groups(report):
     return report["milestones"] + ([report["unassigned"]] if report["unassigned"]["total"] else [])
 
@@ -140,6 +156,8 @@ def print_group(group, now):
     )
     print(" ", group["goal"])
     print(" ", effort(group["forecast"]))
+    if group["added"]:
+        print(" ", added_notice(group))
     if group["scope_changes"]:
         print(" ", scope_notice(group))
         for ref in group["scope_changes"]:
@@ -194,6 +212,8 @@ def snapshot(report, as_json=False):
             )
     for group in groups(report):
         print_group(group, report["at"])
+    if report["unclear"]:
+        print("\n" + unclear_notice(report))
     if not report["milestones"]:
         print("No milestones. Export a plan and add your first milestone.")
 
@@ -261,6 +281,8 @@ def screen(report, w, h, index=0, offset=0):
     )
     add(ink(selected["goal"], "sky"))
     add(ink(effort(selected["forecast"]), "muted"))
+    if selected["added"]:
+        add(ink(added_notice(selected), "muted"))
     if selected["scope_changes"]:
         add(ink(scope_notice(selected), "peach"))
     add(ink("─" * n, "rule"))
@@ -287,6 +309,8 @@ def screen(report, w, h, index=0, offset=0):
     footer = f"Tab next  ·  j/k scroll  ·  q quit    {offset + 1 if tasks else 0}–{min(len(tasks), offset + room)} of {len(tasks)} tasks"
     if report["retired"]:
         footer += f"   ·   {len(report['retired'])} retired"
+    if report["unclear"]:
+        footer += f"   ·   {report['unclear']} to place"
     add(ink(footer, "mint"), "surface")
     return rows, offset
 

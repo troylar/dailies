@@ -591,14 +591,15 @@ class MilestoneTest(unittest.TestCase):
         self.apply()
         self.write("W", "add", parent=2, name="New child")
         self.write("A", "drop", id=1, detail="Deferred")
-        self.assertEqual(len(self.run_action()["retired"]), 2)
-        self.assertEqual(self.run_action()["unassigned"]["total"], 2)
-        self.assertEqual(self.run_action("export")["milestones"][0]["tasks"], {})
+        # The new child takes the place of its parent. Only the dropped task needs a review.
+        self.assertEqual([ref["feature"] for ref in self.run_action()["retired"]], ["A"])
+        self.assertEqual(self.run_action()["unassigned"]["total"], 1)
+        self.assertEqual(self.run_action("export")["milestones"][0]["tasks"], {"W": [3]})
         self.write("A", "reopen", id=1)
-        self.assertEqual(self.run_action()["milestones"][0]["total"], 1)
+        self.assertEqual(self.run_action()["milestones"][0]["total"], 2)
         self.assertEqual(self.run_action()["totals"]["total"], 3)
 
-    def test_split_requires_review_until_explicit_reassignment(self):
+    def test_parts_of_a_split_task_count_until_the_next_approval(self):
         self.apply()
         self.write("A", "done", id=1)
         self.assertEqual(self.run_action()["milestones"][0]["percent"], 50)
@@ -607,28 +608,31 @@ class MilestoneTest(unittest.TestCase):
         self.write("W", "add", parent=2, name="Integration")
         report = self.run_action()
         group = report["milestones"][0]
-        self.assertIsNone(group["percent"])
-        self.assertEqual(group["scope_changes"][0]["successors"], [4, 5])
+        self.assertEqual((group["done"], group["total"], group["percent"]), (1, 3, 33))
+        self.assertEqual((group["added"], group["scope_changes"], report["retired"]), (2, [], []))
         self.assertEqual(report["totals"]["total"], 4)
-        self.assertEqual(report["unassigned"]["total"], 3)
-        self.assertEqual(report["retired"][0]["milestone"], "profile")
+        self.assertEqual(report["unassigned"]["total"], 1)
         for width_chars in (50, 114):
             lines, _ = milestone_view.screen(report, width_chars, 20)
             text = ESC.sub("", "\n".join(lines))
-            self.assertIn("Scope changed", text)
+            self.assertIn("2 tasks added since approval", text)
+            self.assertNotIn("Scope changed", text)
             self.assertNotIn("Tasks done", text)
             self.assertNotIn("100%", text)
         output = io.StringIO()
         with redirect_stdout(output):
             milestone_view.snapshot(report)
-        self.assertIn("W #2 split → #4, #5", output.getvalue())
+        self.assertIn("2 tasks added since approval", output.getvalue())
+        # The next plan starts from what counts today, so approving it changes no percentage.
         doc = self.run_action("export")
-        doc["milestones"][0]["tasks"]["W"] = [4, 5]
+        self.assertEqual(doc["milestones"][0]["tasks"], {"W": [4, 5], "A": [1]})
         self.run_action("draft", document=doc)
+        applied = self.run_action("apply", draft="v2")["milestones"][0]
+        self.assertEqual((applied["percent"], applied["added"]), (33, 0))
+        # Finished parts that were dropped again leave nothing to count, so that needs a review.
+        self.write("W", "add", parent=4, name="Part")
+        self.write("W", "drop", id=6, detail="Not needed")
         self.assertIsNone(self.run_action()["milestones"][0]["percent"])
-        applied = self.run_action("apply", draft="v2")
-        self.assertEqual(applied["milestones"][0]["percent"], 33)
-        self.assertEqual(applied["retired"], [])
 
     def test_retired_task_can_be_removed_with_approval(self):
         self.apply()
