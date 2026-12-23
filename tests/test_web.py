@@ -953,6 +953,10 @@ class WebTests(unittest.TestCase):
                     status, _, content = get(route)
                     self.assertEqual(status, 200)
                     self.assertTrue(content)
+                for route, kept in (("/fraunces-headline.woff2", "max-age=86400"), ("/now", "no-store")):
+                    with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
+                        client.request("GET", route)
+                        self.assertEqual(client.getresponse().getheader("Cache-Control"), kept)
                 self.assertEqual(get("/", Host="foreign.example")[0], 403)
                 self.assertEqual(get("/", Origin="https://foreign.example")[0], 403)
                 self.assertEqual(get("/api/work")[0], 404)

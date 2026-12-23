@@ -362,6 +362,16 @@ class Page(PagesCase):
                 re.findall(r">(\w+)</(?:a|button)>", menu), ["Now", "Projects", "People", "More"]
             )
 
+    def test_both_pages_are_ready_before_the_first_paint(self):
+        shared = (STATIC / "shared.css").read_text(encoding="utf-8")
+        fonts = re.findall(r'url\("(.*?)"\)', shared)
+        self.assertEqual(shared.count("font-display: block"), len(fonts))
+        for name in ("index.html", "now.html"):
+            head = (STATIC / name).read_text(encoding="utf-8").partition("</head>")[0]
+            self.assertEqual(re.findall(r'rel="preload" href="(.*?)"', head), fonts)
+            # The start script waits for the shared styles and runs before the body exists.
+            self.assertLess(head.index("/shared.css"), head.index('<script src="/start.js">'))
+
     def test_every_control_that_the_script_needs_is_on_the_page(self):
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         known = set(re.findall(r'id="([\w-]+)"', page))
