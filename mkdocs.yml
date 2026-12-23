@@ -44,6 +44,7 @@ nav:
       - Progress and timing: progress.md
   - Work together:
       - Work with agents: agents.md
+      - Share work through a folder: sync.md
       - Team dashboard: team-dashboard.md
       - Team rules and review: teams.md
       - Preflight before pushing: preflight.md

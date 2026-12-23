@@ -1,0 +1,8 @@
+title = "Share work with teammates through a folder"
+
+[[change]]
+label = "Team sync"
+issue = 616
+text = "See what teammates are doing without a server. Choose which projects to share, and Dailies sends them to a folder you already share, such as one in OneDrive or Google Drive. You each keep your own database, and other projects stay on your computer. This early version runs from the command line and is not yet tested on a real folder service."
+command = "dailies sync run"
+link = ["Share work through a folder", "sync.md#set-it-up"]
