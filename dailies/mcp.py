@@ -324,8 +324,6 @@ def chosen_project(db: sqlite3.Connection, caller: Caller, wanted: str | None, n
     name = caller.project or line(projects.current(db, flag=wanted)["project"] or "Personal", "project")
     if wanted and not new and not caller.project:
         names = {row[0] for row in db.execute("SELECT DISTINCT project FROM summaries")}
-        if projects.available(db):  # A new project can still be without issues.
-            names |= {row[0] for row in db.execute("SELECT name FROM project_registry")}
         if name not in names:
             shown = ", ".join(sorted(names)[:MAX_LISTED])
             raise Error(
