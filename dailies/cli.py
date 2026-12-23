@@ -24,7 +24,6 @@ from . import (
     assistants,
     changelog,
     client_board,
-    continuity,
     dashboards,
     decisions,
     discussions,
@@ -33,8 +32,10 @@ from . import (
     git_hook,
     inbox,
     integrations,
+    issue_report,
     kits,
     live_tools,
+    mcp,
     permissions,
     policy,
     policy_cli,
@@ -55,11 +56,10 @@ from . import projects as project_registry
 from .demo import demo
 from .hooks import dispatch
 from .storage import SCHEMA_VERSION, Store
-from .storage import description as issue_description
 from .tracker import COMMAND_HEARTBEAT, LINK_TYPES, PR_STATES, Error, require
 
 GROUPS = {
-    "Get started": "init integrate environment run changelog update",
+    "Get started": "init integrate mcp environment run changelog update",
     "Find work": "demo info watch web list rollup search decision thread inbox profile settings views kit kit-review kit-roster attention show users milestones briefing",
     "Plan and update": "project post git-hook sources plan describe correct attach roadmap link depends hierarchy add start note wait pause resume done result drop reopen",
     "Time a workflow": "flow begin pulse end time activity",
@@ -487,6 +487,7 @@ Start here
     status_updates.arguments(sub, clean)
     sources.arguments(sub, clean)
     settings.arguments(sub, clean)
+    mcp.arguments(sub, clean)
     git_hook.arguments(sub, clean)
     changelog.register(sub, clean)
     update = sub.add_parser(
@@ -1475,6 +1476,8 @@ def main(args):
         from . import updates
 
         return updates.command(path, opts["apply"], as_json, opts["skills"], opts["skill_path"])
+    if action == "mcp":
+        return mcp.command(path, opts["project"])
     if action == "settings":
         user = os.environ.get("DAILIES_USER") or getpass.getuser()
         return settings.command(path, user, os.environ.get("DAILIES_AGENT") or user, opts, as_json)
@@ -2017,25 +2020,15 @@ def execute(store, action, key, actor, opts, as_json, argv):
             store.db.execute("BEGIN")
         f = store.read(key)
         require(f.key, f"Unknown feature {key}. Run dailies list or check the database with dailies info.")
-        hist = store.history(f) if action in ("activity", "show") else {}
         now = store.clock()
-        data = display.snapshot(f, action, now, hist, opts.get("date"))
+        if action == "show":
+            viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
+            data = issue_report.detail(store, key, viewer, now)
+        else:
+            hist = store.history(f) if action == "activity" else {}
+            data = display.snapshot(f, action, now, hist, opts.get("date"))
         if action == "activity" and live_tools.revision(store.db) is not None:
             data["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=f.key)
-        if action == "show":
-            from .milestones import Project
-
-            memberships = Project(store, f.project).issue_summary(f)
-            if memberships is not None:
-                data["milestones"] = memberships
-            data["event_count"] = len(f.events)
-            data["commits"] = status_updates.commits(f.events)
-            data["sources"] = sources.issue(store.db, f, now)
-            data["description"] = issue_description(f)
-            data["attachments"] = artifacts.listing(store.db, key)
-        if action == "show" and continuity.visible():
-            viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
-            data["resume"] = continuity.summary(f, data, viewer, now)
         if action == "show" and as_json:
             store.identify(data)
         if action == "timeline" and opts.get("user"):

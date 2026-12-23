@@ -1,4 +1,4 @@
-"""Settings give the same result from the screen, the command line and the local API."""
+"""Settings give the same result from the screen, the command line, the local API and MCP."""
 
 import json
 import os
@@ -12,7 +12,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import settings, web
+from dailies import mcp, settings, web
 from dailies.tracker import Error
 from tests.test_status_updates import UpdateCase
 
@@ -54,6 +54,12 @@ class Settings(UpdateCase):
     def cli(self, *args):
         return self.data("settings", *args)
 
+    def mcp(self, name, value, issue):
+        server = mcp.Server(str(self.path), "Sam", actor="Sam")
+        arguments = dict(name=name, value=value) | issue
+        reply = server.call(dict(name="change_setting", arguments=arguments), None)
+        return json.loads(reply["content"][0]["text"])
+
     def one(self, name=ORDER, *args):
         return self.cli(name, *args)["settings"][0]
 
@@ -70,6 +76,7 @@ class Settings(UpdateCase):
                 name, value, *(["--issue", *issue.values()] if issue else [])
             ),
             API=lambda name, value, issue: self.api(body=dict(name=name, value=value) | issue),
+            MCP=lambda name, value, issue: self.mcp(name, value, issue),
         )
         self.assertEqual(tuple(routes), settings.ROUTES)
         listed = self.cli()["settings"]
@@ -92,6 +99,7 @@ class Settings(UpdateCase):
                 saved.append(entries)
             self.assertEqual(saved[0], saved[1])
             self.assertEqual(saved[1], saved[2])
+            self.assertEqual(saved[2], saved[3])
 
     def test_values_match_the_page(self):
         static = Path(web.__file__).with_name("static")
