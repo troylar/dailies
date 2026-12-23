@@ -534,22 +534,26 @@ class MilestoneTest(unittest.TestCase):
         self.assertEqual(fresh.run("export"), proposal)
         self.assertEqual(fresh.run("apply", draft="v2", user="Riley")["approved"], "v2")
 
-    def test_check_ins_cannot_hide_intervening_changes(self):
+    def test_progress_and_notes_keep_a_draft_open(self):
         for action, data in (
             ("note", dict(detail="New context")),
             ("describe", dict(description="Scope changed")),
             ("done", dict(id=2)),
         ):
             with self.subTest(action=action):
-                draft = self.run_action("draft", document=plan())["draft"]
+                draft = self.run_action("draft", document=self.current_plan())["draft"]
                 self.write("W", action, **data)
                 self.write("W", "note", detail="Routine", check_in=True)
                 self.write("A", "note", detail="Routine", check_in=True)
-                self.assertTrue(self.run_action("diff", draft=draft)["stale_draft"])
-                with self.assertRaisesRegex(Error, "Stale"):
-                    Project(self.store, "Portal").run("apply", draft=draft)
+                self.assertFalse(self.run_action("diff", draft=draft)["stale_draft"])
+                applied = Project(self.store, "Portal").run("apply", draft=draft, now=NOW, user="Riley")
+                self.assertEqual(applied["approved"], draft)
+        self.assertEqual(applied["milestones"][0]["done"], 1)
 
-    def test_legacy_description_check_in_makes_draft_stale(self):
+    def current_plan(self):
+        return dict(self.run_action("export"), milestones=plan()["milestones"])
+
+    def test_descriptions_and_check_ins_keep_a_draft_open(self):
         for label, detail, key in (
             ("legacy description", "Issue context · Scope changed", "W"),
             ("issue check-in", "Still on track", "W"),
@@ -562,27 +566,21 @@ class MilestoneTest(unittest.TestCase):
                     data["id"] = 2
                 self.write(key, "note", **data)
                 self.write("W", "note", detail="Routine", check_in=True)
-                changed = label == "legacy description"
-                if changed:
+                if label == "legacy description":
                     self.assertEqual(description(self.store.read("W")), "Scope changed")
                 for reader in (self.project, Project(self.store, "Portal")):
-                    self.assertEqual(reader.run("diff", now=NOW, draft=draft)["stale_draft"], changed)
-                if changed:
-                    for reader in (self.project, Project(self.store, "Portal")):
-                        with self.assertRaisesRegex(Error, "Stale"):
-                            reader.run("apply", now=NOW, user="Riley", draft=draft)
+                    self.assertFalse(reader.run("diff", now=NOW, draft=draft)["stale_draft"])
 
-    def test_stale_or_superseded_proposal(self):
+    def test_superseded_proposal(self):
         self.run_action("draft", document=plan())
         other = Store(self.path)
         self.addCleanup(other.db.close)
         other.write("W", "note", "Sam", now=NOW, detail="New context")
-        self.assertTrue(self.run_action("diff")["stale_draft"])
-        with self.assertRaisesRegex(Error, "Stale"):
-            self.run_action("apply", draft="v1")
+        self.assertFalse(self.run_action("diff")["stale_draft"])
         for _ in range(2):
             self.run_action("draft", document=plan())
-        with self.assertRaisesRegex(Error, "superseded"):
+        self.assertTrue(self.run_action("diff", draft="v2")["stale_draft"])
+        with self.assertRaisesRegex(Error, "v2 was superseded by a newer draft, v3"):
             self.run_action("apply", draft="v2")
         self.write("X", "done", id=1)
         self.assertEqual(self.run_action("apply", draft="v3")["approved"], "v3")
