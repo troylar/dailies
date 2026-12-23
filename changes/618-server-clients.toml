@@ -1,0 +1,15 @@
+title = "Show clients their progress"
+
+[[change]]
+label = "Client view on a shared server"
+issue = 618
+text = "Give clients a page in plain words with live progress. A manager chooses the milestones and issues, writes the wording and sees the exact page before sharing it. Issue keys, tasks, notes, people and code stay hidden."
+command = "dailies-server person add client@example.com --project Portal --role client"
+link = ["Show a client their progress", "server.md#show-a-client-their-progress"]
+
+[[change]]
+label = "Client sign-in"
+issue = 620
+text = "Clients sign in to a shared server like everyone else and reach only what a manager shared with them. Every change to what they see is recorded. An owner can turn all client views off."
+command = "dailies-server person add client@example.com --project Portal --role client"
+link = ["Show a client their progress", "server.md#show-a-client-their-progress"]

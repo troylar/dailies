@@ -22,7 +22,7 @@ from .providers import Providers
 from .roles import Action, Role
 from .settings import Settings
 from .sign_in import SignIn
-from .sqlite_projects import Projects
+from .sqlite_projects import Caches, Projects
 from .sqlite_store import SqliteStore
 from .store import StoreError
 from .wire import group
@@ -141,8 +141,10 @@ def session_state(desk: Desk, body: dict) -> dict:
 
 
 def list_projects(desk: Desk, body: dict) -> dict:
+    """List the projects this person can read. A client gets no project names, only that a view exists."""
     rights = desk.access.rights(desk.me())
-    return dict(projects=[dict(name=project.name, can=sorted(can)) for project, can in rights])
+    rows = [dict(name=project.name, can=sorted(can)) for project, can in rights if Action.READ in can]
+    return dict(projects=rows, client=len(rows) < len(rights))
 
 
 def add_project(desk: Desk, body: dict) -> dict:
@@ -192,8 +194,36 @@ def approve_plan(desk: Desk, body: dict) -> dict:
     return desk.projects.approve_plan(desk.me(), text(body, "project"), text(body, "draft"))
 
 
+def show_client_page(desk: Desk, body: dict) -> dict:
+    """Show one project's client view, or a client everything that is shared with them."""
+    me = desk.me()
+    if "project" in body:
+        return dict(pages=[desk.projects.client_page(me, text(body, "project"))])
+    names = [project.name for project, can in desk.access.rights(me) if can == {Action.CLIENT_VIEW}]
+    return dict(pages=[page for name in names if (page := desk.projects.client_page(me, name))])
+
+
+def edit_client_view(desk: Desk, body: dict) -> dict:
+    return desk.projects.client_choices(desk.me(), text(body, "project"))
+
+
+def client_document(body: dict) -> dict:
+    require(isinstance(body.get("view"), dict), "Send the client view as an object.")
+    return body["view"]
+
+
+def preview_client_view(desk: Desk, body: dict) -> dict:
+    return dict(page=desk.projects.client_preview(desk.me(), text(body, "project"), client_document(body)))
+
+
+def share_client_view(desk: Desk, body: dict) -> dict:
+    require(type(body.get("version")) is int, "Send the version you opened.")
+    document = None if body.get("stop") is True else client_document(body)
+    return desk.projects.client_share(desk.me(), text(body, "project"), document, body["version"])
+
+
 def list_people(desk: Desk, body: dict) -> dict:
-    rows = desk.access.people(desk.me())
+    rows = desk.access.people(desk.me())  # Empty for anyone who manages no project.
     return dict(
         people=[
             dict(
@@ -244,7 +274,7 @@ def invite_link(settings: Settings, code: str) -> str:
 
 def list_keys(desk: Desk, body: dict) -> dict:
     me = desk.me()
-    names = {project.id: project.name for project in desk.access.projects(me)}
+    names = {project.id: project.name for project, can in desk.access.rights(me) if Action.READ in can}
     return dict(
         now=desk.access.now(),
         keys=[
@@ -309,7 +339,11 @@ def use_passkey(desk: Desk, body: dict) -> dict:
 def assistant_projects(desk: Desk) -> dict:
     rights = desk.access.rights(desk.me())
     return dict(
-        projects=[dict(id=project.id, name=project.name, can=sorted(can)) for project, can in rights]
+        projects=[
+            dict(id=project.id, name=project.name, can=sorted(can))
+            for project, can in rights
+            if Action.READ in can
+        ]
     )
 
 
@@ -331,6 +365,8 @@ READS = {
     "/api/issue": show_issue,
     "/api/issues": find_issues,
     "/api/plan": show_plan,
+    "/api/client": show_client_page,
+    "/api/client/edit": edit_client_view,
     "/api/people": list_people,
     "/api/keys": list_keys,
     "/api/log": show_log,
@@ -340,6 +376,8 @@ CHANGES = {
     "/api/task": change_task,
     "/api/note": add_note,
     "/api/plan/approve": approve_plan,
+    "/api/client/preview": preview_client_view,
+    "/api/client/share": share_client_view,
     "/api/people": set_person,
     "/api/people/remove": remove_person,
     "/api/people/invite": invite_person,
@@ -365,6 +403,7 @@ class Site:
             Limit(settings[f"limits.{name}"], clock) for name in ("sign_ins", "refusals", "assistant_calls")
         )
         self.noted, self.notes = Limit(1, clock), Limit(NOTES, clock)
+        self.caches = Caches(settings["limits.projects_in_memory"])
         self.authority = settings.url.removeprefix("https://")
         self.pages = {path: self._page(name) for path, (name, _) in FILES.items()}
         routes = [Route(path, self.file, methods=["GET"]) for path in FILES]
@@ -438,7 +477,7 @@ class Site:
             desk = Desk(
                 access,
                 sign_in,
-                Projects(access, self.settings.folder),
+                Projects(access, self.settings.folder, self.caches),
                 Passkeys(sign_in, self.settings.host, self.settings.url),
                 self.providers,
                 self.settings,
@@ -592,7 +631,7 @@ class Site:
             rights = desk.access.rights(desk.me())
             names = [project.name for project, can in rights if Action.READ in can]
             if not names:
-                return JSONResponse(dict(projects=[]))
+                return JSONResponse(dict(projects=[], client=bool(rights)))
             asked = {k: v for k, v in request.query_params.items() if k in ("project", "since")}
             asked["project"] = asked.get("project") or names[0]
             tag = request.headers.get("if-none-match")

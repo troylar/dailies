@@ -2,7 +2,7 @@
 
 Share projects with a team on a server you host. People sign in with Google or GitHub, see only their own projects, and work through the same rules as local Dailies. Your own Dailies works as before and does not need a server.
 
-**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`. The client view comes later.
+**New, and not yet audited by a person.** A separate automated review checked its security before it could listen on a network. It listens only on its own computer until you change `address.listen`.
 
 ## Set it up
 
@@ -130,6 +130,23 @@ Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) no
 Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also refuses a server without a post-quantum key exchange. Before that, only the server decides, so keep `security.level` at `standard`. The live activity that [assistant hooks](assistants.md#native-hooks) record stays on your computer. Changes made with a key show the key's name and your address.
 
 `--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
+
+## Show a client their progress
+
+Add someone with the **Client** role, then open **Projects → Client view → Change what clients see**. A manager or owner decides what is shown:
+
+1. Choose milestones from the approved plan, and add single issues if you want.
+2. Write a plain title for each one, and a summary and date if they help.
+3. Select **Preview**. It is the exact page that clients get. Then select **Share this with clients**.
+
+- **Clients see only that wording, the dates, a state such as "In progress" and a percentage.** Progress updates by itself. New work changes the percentage, but its name stays hidden.
+- **Clients never get** project names, issue keys, task names, notes, people, branches, commits or links. The server refuses every other page and request.
+- **Technical words are caught before you share.** The server refuses text that looks like an issue key, branch, commit, path or web address, or that names this project's repository. It cannot judge anything else, so read the preview as your client would.
+- **Finished tasks are not called finished work** while a review or release is still open. The client sees "Final checks". The same goes for a milestone whose tasks changed until a manager approves the new plan.
+- **An open page updates itself** every 30 seconds.
+- **Stop sharing** works on the next request. Nobody can take back what a client already read.
+
+Turn all client views off with `features.clients`.
 
 ## Back up the server
 
