@@ -9,9 +9,12 @@ import json
 import os
 import secrets
 import time
+import webbrowser
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from . import vault
 from .publishing import write_snapshot
@@ -33,6 +36,7 @@ class Setting:
     values: tuple[str, ...]  # The first value is the default.
     applies: str
     per_issue: bool = False  # Each issue has its own value.
+    address: bool = False  # Also accepts a web address or an HTML file.
 
 
 SETTINGS = {
@@ -49,6 +53,18 @@ SETTINGS = {
         ("normal", "pinned", "deprioritized"),
         "One issue in your web view",
         per_issue=True,
+    ),
+    "sightline-link": Setting(
+        "Where your Sightline opens",
+        ("none",),
+        "The tools in the top corner of your web view",
+        address=True,
+    ),
+    "flightdeck-link": Setting(
+        "Where your Flightdeck opens",
+        ("none",),
+        "The tools in the top corner of your web view",
+        address=True,
     ),
 }
 
@@ -81,7 +97,7 @@ def read(root: Path) -> list[dict]:
         entries = content["history"]
         valid = all(
             entry["name"] in SETTINGS
-            and entry["value"] in SETTINGS[entry["name"]].values
+            and allowed(entry["name"], entry["value"])
             and type(entry["revision"]) is int
             and isinstance(entry.get("issue"), str) is SETTINGS[entry["name"]].per_issue
             for entry in entries
@@ -132,6 +148,55 @@ def by_issue(entries: list[dict], name: str = PRIORITY) -> dict[str, dict]:
         for entry in entries
         if entry["name"] == name
     }
+
+
+def web_address(value: str) -> bool:
+    """Accept only addresses that are safe to put in a link."""
+    try:
+        parts = urlsplit(value)
+        return (
+            parts.scheme in ("http", "https")
+            and bool(parts.hostname)
+            and not (parts.username or parts.password)
+            and value.isprintable()
+            and " " not in value
+        )
+    except ValueError:
+        return False
+
+
+def allowed(name: str, value) -> bool:
+    setting = SETTINGS[name]
+    return value in setting.values or (
+        setting.address and isinstance(value, str) and (value.startswith("file:///") or web_address(value))
+    )
+
+
+def checked(name: str, value: str) -> str:
+    """Return the value to save. A file becomes a full file address, so it opens from anywhere."""
+    setting = SETTINGS[name]
+    if value in setting.values:
+        return value
+    require(setting.address, f"Unknown value for {name}. Choose " + ", ".join(setting.values) + ".")
+    if web_address(value):
+        return value
+    try:
+        local = url2pathname(urlsplit(value).path) if value.startswith("file:///") else value
+        file = Path(local).expanduser().resolve()
+        found = file.suffix.lower() in (".html", ".htm") and file.is_file()
+    except (OSError, ValueError, RuntimeError):
+        found = False
+    require(found, f"Cannot open that for {name}. Use a web address, the path of an HTML file, or none.")
+    return file.as_uri()
+
+
+def open_link(root: Path, payload) -> None:
+    """Open a linked HTML file. A web page cannot open a file itself, so it names only the tool."""
+    name = f"{payload.get('tool')}-link" if isinstance(payload, dict) else ""
+    require(name in SETTINGS, "Choose sightline or flightdeck.")
+    value = describe(read(root), name)["value"]
+    require(value.startswith("file:"), "That tool is not linked to a file.")
+    require(checked(name, value) and webbrowser.open(value), "Could not open that file.")
 
 
 def describe(entries: list[dict], name: str, issue: str | None = None) -> dict:
@@ -215,8 +280,7 @@ def change(
     require(route in ROUTES, "Unknown route.")
     require(undo is (value is None), "Choose a value or undo, not both.")
     require(revision is None or (type(revision) is int and revision >= 0), "Use a revision of 0 or more.")
-    allowed = SETTINGS[name].values
-    require(undo or value in allowed, f"Unknown value for {name}. Choose " + ", ".join(allowed) + ".")
+    value = None if undo else checked(name, value)
     if preview:
         return apply(load(root, name), name, issue, value, undo, revision)[0]
     with locked_folder(root):
@@ -404,5 +468,8 @@ def command(path, viewer: str, actor: str, opts: dict, as_json: bool) -> int:
         else:
             chosen = row["revision"] or row["value"] != row["default"]
             print(f"{row['name']}{target} · {row['value']}" + ("" if chosen else " · Default"))
-        print(f"  {row['label']} · {', '.join(row['values'])}")
+        print(
+            f"  {row['label']} · {', '.join(row['values'])}"
+            + (", a web address or an HTML file" if SETTINGS[row["name"]].address else "")
+        )
     return 0

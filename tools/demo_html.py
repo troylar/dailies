@@ -1,6 +1,7 @@
 """Build a self-contained offline HTML demo from the packaged Dailies viewer."""
 
 import argparse
+import base64
 import json
 import os
 import time
@@ -9,12 +10,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
-from dailies import reports, web
+from dailies import pages, reports, web
 from dailies.storage import Store
 from dailies.web_activity import WINDOWS
 from dailies.web_overview import BRIEFING_DAYS
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ("shared.js", "tour.js", "pages.js", "app.js")
 SAMPLE_TIME = 1780412400  # Fixed sample day for repeatable builds.
 
 
@@ -96,7 +98,23 @@ def snapshot(folder):
             window = read(view="activity", hours=hours, page=page)["activity"]
             lanes.extend(window["lanes"])
         activity[hours] = {"from": window["from"], "to": window["to"], "hours": hours, "lanes": lanes}
+    # Every group arrives open. The offline script filters and closes them like the server does.
+    everything = ",".join(f"{name}:1" for name in (*pages.LABELS, *pages.PROJECT_GROUPS))
+    lists = {mode: read(view=mode, open=everything) for mode in ("issues", "projects", "people", "more")}
     return {
+        "lists": lists,
+        "projectPages": {p: read(view="project", project=p, open=everything) for p in projects},
+        "listLimits": {
+            "short": pages.SHORT,
+            "first": pages.FIRST,
+            "spare": pages.SPARE,
+            "more": pages.MORE,
+            "closed": {
+                "issues": [state for state in pages.STATES if state not in pages.URGENT],
+                "projects": ["calm", "done"],
+                "people": [],
+            },
+        },
         "releases": web.changelog.RELEASES,
         "now": workspace["now"],
         "projects": projects,
@@ -133,11 +151,14 @@ def build(output):
 
     assets = ROOT / "dailies" / "static"
     page = (assets / "index.html").read_text(encoding="utf-8")
-    page = page.replace(
-        '<link rel="stylesheet" href="/app.css" />',
-        "<style>" + (assets / "app.css").read_text(encoding="utf-8") + "</style>",
-    )
-    for name in ("tour.js", "app.js"):
+    fonts = ("rethink-sans.woff2", "fraunces-headline.woff2")
+    fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
+    for name in ("shared.css", "app.css"):
+        style = (assets / name).read_text(encoding="utf-8")
+        for font, encoded in fonts.items():
+            style = style.replace("/" + font, "data:font/woff2;base64," + encoded)
+        page = page.replace(f'<link rel="stylesheet" href="/{name}" />', f"<style>{style}</style>")
+    for name in SCRIPTS:
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")
     page = (
         page.replace(
@@ -146,9 +167,10 @@ def build(output):
         )
         .replace(
             # The Now page needs the local server, so a single offline file cannot open it.
-            '        <a href="/now">Now</a>\n',
+            '          <a href="/now">Now</a>\n',
             "",
         )
+        .replace('<a class="brand" href="/now">', '<a class="brand" href="#view=portfolio">')
         .replace(
             "Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.",
             "Copy this HTML file to share the same demo. It opens directly in a browser.",
@@ -157,7 +179,7 @@ def build(output):
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", r"\u003c")
     scripts = [
         (ROOT / "tools" / "demo_offline.js").read_text(encoding="utf-8"),
-        *((assets / name).read_text(encoding="utf-8") for name in ("tour.js", "app.js")),
+        *((assets / name).read_text(encoding="utf-8") for name in SCRIPTS),
     ]
     inline = f'<script id="demo-data" type="application/json">{payload}</script>\n' + "\n".join(
         f"<script>{script}</script>" for script in scripts
