@@ -1,0 +1,8 @@
+title = "Ask and change through MCP"
+
+[[change]]
+label = "Assistants through MCP"
+issue = 623
+text = "Ask a connected assistant what is in progress or waiting, add a note, or change your view settings in plain words. It uses the same facts and checks as the command line. An unclear issue name changes nothing, a repeated update counts once, and you can limit an assistant to one project."
+command = "dailies mcp"
+link = ["Connect an assistant", "mcp.md#connect-once"]

@@ -134,6 +134,6 @@ The launcher tests use local stand-ins. Verify skill discovery and permissions w
 
 - Automatic PR polling and background updates from issue trackers and build systems.
 - A delivery-date forecast that also accounts for reviewer availability, future waits and deployments.
-- A public network API and MCP integration. Local commands, subscriptions and writer receipts are available in this build.
+- A public network API. Local commands, [MCP for assistants on the same computer](mcp.md), subscriptions and writer receipts are available in this build.
 
 [Try the guided demo](web.md#explore-the-demo) · [Follow a working day](working-day.md) · [View release notes](changelog.md)
