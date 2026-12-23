@@ -20,6 +20,7 @@ from dailies import (
     handoff,
     hooks,
     inbox,
+    live_board,
     readiness,
     recovery,
     reports,
@@ -255,6 +256,7 @@ def exercise():
             daily = web_overview.DailyCache()
             milestones = web_overview.MilestoneCache()
             activity = web_activity.ActivityCache()
+            board = live_board.BoardCache()
             for i in range(12):
                 store.write(f"A-{i}", "begin", "test", lane="scale", name="check", now=time.time() - 60)
                 store.write(f"A-{i}", "end", "test", lane="scale", name="check", outcome="ok")
@@ -276,6 +278,7 @@ def exercise():
                 "view=briefing&days=7": [],
                 "view=briefing&project=Project-0&watch=A-0&watch=A-20&watch=A-40&watch=A-60&watch=A-80": [],
                 "view=activity": [],
+                "view=now&since=7d": [],
             }
 
             cold = {query: [] for query in view_latencies}
@@ -291,13 +294,15 @@ def exercise():
                     with patch("dailies.storage.time.time", return_value=time.time()):
                         started = time.perf_counter()
                         status, tag, payload = web.view(
-                            path, query, None, False, daily, milestones, activity
+                            path, query, None, False, daily, milestones, activity, board=board
                         )
                         timings.append(1000 * (time.perf_counter() - started))
                         assert status == 200
-                        assert len(payload["rows"]) <= web.PAGE_SIZE
+                        assert len(payload.get("rows", ())) <= web.PAGE_SIZE
                         assert len(json.dumps(payload).encode()) < 64 * 1024
-                        assert web.view(path, query, tag, False, daily, milestones, activity) == (
+                        assert web.view(
+                            path, query, tag, False, daily, milestones, activity, board=board
+                        ) == (
                             304,
                             tag,
                             None,
@@ -343,6 +348,13 @@ def exercise():
                             ]
                         else:
                             assert watch["order"]["seconds"] is None
+                    if query == "view=now&since=7d":
+                        # The finished tasks in this fixture are decades old, so the period must leave them out.
+                        current = payload["now"]
+                        assert payload["done"]["total"] == 0
+                        assert current["counts"]["working"] == active
+                        assert len(current["items"]) == min(active, live_board.NOW_ITEMS)
+                        assert payload["next"]["milestones"][0]["total"] == 5000
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE
