@@ -34,9 +34,12 @@ PARSE_ERROR, INVALID_REQUEST, UNKNOWN_METHOD, INVALID_PARAMS, INTERNAL_ERROR, UN
 MAX_MESSAGE = 1024 * 1024  # Bytes in one line.
 PAGE = 25
 MAX_PAGE = 100
-MAX_TASKS = 200
+TASK_PAGE = 40
+MAX_LISTED = 20  # Links, pull requests and other short lists in one answer.
+MAX_WAITS = 5  # Waits or active tasks named for each issue.
 RECENT = 10
-MAX_TEXT = 1000  # Characters of one recent entry.
+MAX_REASON = 120  # Characters of a task name or reason in a list of issues.
+MAX_TEXT = 500  # Characters of one note, result or reason.
 MAX_CANDIDATES = 10
 CACHE_MS = 3_600_000
 START = (
@@ -118,19 +121,37 @@ def one_issue(db: sqlite3.Connection, wanted: str, project: str | None) -> str:
     raise Error("Unknown issue. Use find_issues to look for it.")
 
 
+def short(value: str | None, limit: int = MAX_TEXT) -> str | None:
+    return value[: limit - 1] + "…" if value and len(value) > limit else value
+
+
+def add_list(result: dict, name: str, items: list, limit: int = MAX_LISTED) -> None:
+    """Add the first items, and say how many were left out. An assistant pays for everything it reads."""
+    result[name] = items[:limit]
+    if len(items) > limit:
+        result[name + "_not_listed"] = len(items) - limit
+
+
 def brief(row: dict) -> dict:
-    return dict(
+    result = dict(
         key=row["key"],
         title=row["title"],
         project=row["project"],
         status=row["status"],
         tasks=dict(done=row["done"], total=row["total"], left=row["left"]),
-        working_on=row["working"],
-        waiting_on=[
-            dict(person=wait["on"], task=wait["name"], reason=wait["reason"]) for wait in row["requests"]
-        ],
         changed_at=exact_time(last_change(row)),
     )
+    waits = [
+        dict(
+            person=wait["on"],
+            task=short(wait["name"], MAX_REASON),
+            reason=short(wait["reason"], MAX_REASON),
+        )
+        for wait in row["requests"]
+    ]
+    add_list(result, "working_on", row["working"], MAX_WAITS)
+    add_list(result, "waiting_on", waits, MAX_WAITS)
+    return result
 
 
 def find_issues(
@@ -167,47 +188,70 @@ def find_issues(
     return result
 
 
-def show_issue(caller: Caller, *, issue: str) -> dict:
+def by_need(tasks: list[dict], events: list[dict]) -> list[dict]:
+    """Put what is left first, in task order, then closed tasks with the last closed first."""
+    parents = {task["id"]: task["parent"] for task in tasks}
+    closed = {e["id"]: n for n, e in enumerate(events) if e["kind"] in ("done", "result", "drop")}
+    left, last = set(), {}
+    for task in tasks:
+        if task["status"] == "group":
+            continue  # A group is as open, or as recently closed, as the tasks in it.
+        uid, still_open = task["id"], task["status"] not in ("done", "dropped")
+        moment = closed.get(uid, 0)
+        while uid:
+            if still_open:
+                left.add(uid)
+            last[uid] = max(last.get(uid, 0), moment)
+            uid = parents.get(uid)
+    first = sorted((task for task in tasks if task["id"] in left), key=lambda task: task["id"])
+    rest = [task for task in tasks if task["id"] not in left]
+    return first + sorted(rest, key=lambda task: (-last.get(task["id"], 0), task["id"]))
+
+
+def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
     store = open_store(caller, read_only=True)
     with closing(store.db) as db:
         db.execute("BEGIN")
-        data = issue_report.detail(
-            store, store.read(one_issue(db, issue, caller.project)), caller.user, store.clock()
-        )
-    tasks = [
-        dict(
-            id=task["id"],
-            name=task["name"],
-            parent=task["parent"] or None,
-            status=task["status"],
-            result=task["detail"] or None,
-        )
-        for task in data["tasks"]
-    ]
+        key = one_issue(db, issue, caller.project)
+        feature = store.read(key)
+        data = issue_report.detail(store, feature, caller.user, store.clock())
+    ordered = by_need(data["tasks"], feature.events)
+    following = task_offset + TASK_PAGE
     result = dict(
         brief(data),
         description=data["description"],
-        task_list=tasks[:MAX_TASKS],
+        next_step=short(data.get("resume", {}).get("action")),
+        task_list=[
+            dict(
+                id=task["id"],
+                name=short(task["name"]),
+                parent=task["parent"] or None,
+                status=task["status"],
+                result=short(task["detail"]) or None,
+            )
+            for task in ordered[task_offset:following]
+        ],
         delivery={k: data["delivery"][k] for k in ("done", "total", "finished", "next", "waiting")},
-        pull_requests=[dict(ref=pull["ref"], status=pull["status"]) for pull in data["prs"]],
-        links=data["refs"],
-        jira_and_github=data["sources"],
-        commits=data["commits"][:10],
-        next_step=data.get("resume", {}).get("action"),
         recent=[
             dict(
                 at=exact_time(event["at"]),
                 by=event["actor"],
                 kind=event["kind"],
-                text=(event.get("detail") or event.get("name") or event.get("title") or "")[:MAX_TEXT],
+                text=short(event.get("detail") or event.get("name") or event.get("title") or ""),
             )
             for event in data["recent"][:RECENT]
         ],
     )
-    if len(tasks) > MAX_TASKS:
-        result["tasks_not_listed"] = len(tasks) - MAX_TASKS
+    if following < len(ordered):
+        result["next_task_offset"] = following
+    add_list(
+        result, "pull_requests", [dict(ref=pull["ref"], status=pull["status"]) for pull in data["prs"]]
+    )
+    add_list(result, "links", data["refs"])
+    add_list(result, "jira_and_github", data["sources"])
+    add_list(result, "commits", data["commits"])
     if "milestones" in data:
-        result["milestones"] = data["milestones"]
+        add_list(result, "milestones", data["milestones"])
     return result
 
 
@@ -289,8 +333,9 @@ def read_settings(
         require(settings.SETTINGS[name].per_issue, f"{name} is not set for each issue.")
     rows = [settings.describe(settings.load(root, name), name, key)] if name else settings.everything(root)
     for row in rows:
-        if visible is not None and "issues" in row:
-            row["issues"] = [each for each in row["issues"] if each["issue"] in visible]
+        if "issues" in row:
+            shown = [each for each in row["issues"] if visible is None or each["issue"] in visible]
+            add_list(row, "issues", shown, MAX_PAGE if name else MAX_LISTED)
     return dict(settings=rows)
 
 
@@ -346,8 +391,14 @@ TOOLS = {
         show_issue,
         "Read one issue",
         "Read one issue: tasks, waits, delivery, pull requests, commits, linked Jira and GitHub items,"
-        " recent notes and the next step. Changes nothing.",
-        dict(issue=ISSUE),
+        " recent notes and the next step. Unfinished tasks come first. Long lists and texts are shortened."
+        " Changes nothing.",
+        dict(
+            issue=ISSUE,
+            task_offset=dict(
+                type="integer", minimum=0, description="Start here. Use next_task_offset for more tasks."
+            ),
+        ),
         ("issue",),
         READS,
     ),
@@ -403,7 +454,10 @@ TOOLS = {
         " and nobody else's view. Send value, or undo with the current revision.",
         dict(
             name=NAME,
-            value=text("New value. read_settings lists the allowed ones."),
+            value=text(
+                "New value. read_settings lists the allowed ones. A setting for where a tool opens"
+                " also takes a web address or the path of an HTML file."
+            ),
             issue=SETTING_ISSUE,
             undo=dict(type="boolean", description="Go back to the value before the last change."),
             revision=dict(
