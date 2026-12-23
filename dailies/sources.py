@@ -233,7 +233,7 @@ def arguments(sub, clean) -> None:
         "project",
         nargs="?",
         type=clean,
-        help="project name (default: the project this repository is linked to)",
+        help="project name (default: the one dailies project current shows)",
     )
     parser.add_argument("--offset", type=int, default=0, metavar="N", help="skip the first N items")
     parser.add_argument(
@@ -247,14 +247,9 @@ def arguments(sub, clean) -> None:
 
 
 def current_project(db: sqlite3.Connection) -> str:
-    from .status_updates import linked_project
-
-    remote, _ = projects.checkout_remote(".")
-    row = linked_project(db, remote)
-    require(
-        row, f"{remote} is not linked to a project. Name one, or use dailies project repo PROJECT --add."
-    )
-    return row[1]
+    row = projects.current(db)
+    require(row["project"], row["reason"])
+    return row["project"]
 
 
 def age(seconds: float) -> str:

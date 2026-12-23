@@ -2,7 +2,7 @@
 
 **See what’s running, what’s waiting on you, and what’s left to ship.** Dailies is a local web dashboard for developers and coding agents. Follow issues across projects, from the first task through review and delivery.
 
-[Try the guided demo](#try-the-web-demo) · [Connect an assistant](docs/assistants.md) · [Web handbook](docs/web.md) · [What’s new in 0.5.0](CHANGELOG.md)
+[Try the guided demo](#try-the-web-demo) · [Connect an assistant](docs/assistants.md) · [Web handbook](docs/web.md) · [What’s new](CHANGELOG.md)
 
 <p><a href="docs/images/web.png"><picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/readme-compact-dark.png">
@@ -24,7 +24,7 @@ dailies web --demo
 
 The demo opens in your browser with sample work. Jump to **Tasks and scope**, **Assistants and handoffs** or **Coverage and Preflight**. Select **End tour** to explore freely. The appearance menu offers light, dark and system modes.
 
-[More install options](docs/start.md#install-dailies) · [Build a shareable offline demo](docs/web.md#open-the-demo-without-a-web-server) · [Upgrade from 0.3](docs/recovery.md#upgrade-from-03)
+[More install options](docs/start.md#install-dailies) · [Build a shareable offline demo](docs/web.md#open-the-demo-without-a-web-server) · [Upgrade from 0.5](docs/recovery.md#upgrade-from-05)
 
 ## Follow the work in your browser
 

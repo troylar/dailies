@@ -1,6 +1,6 @@
 """Personal view settings. The screen, command line and local API all change them here.
 
-Settings belong to one person in one workspace. They are kept beside sidebar priorities, outside the
+Settings belong to one person in one workspace. They are kept in a private folder, outside the
 database, so changing one never adds to an issue's history and never syncs to a team.
 """
 
@@ -23,6 +23,7 @@ SCHEMA = "dailies.settings.v1"
 FILE = "settings.json"
 TOKEN = "api-token"
 MAX_HISTORY = 500  # Changes kept for each setting. The oldest are dropped first.
+PRIORITY = "sidebar-priority"
 ROUTES = ("Screen", "CLI", "API")
 
 
@@ -31,6 +32,7 @@ class Setting:
     label: str
     values: tuple[str, ...]  # The first value is the default.
     applies: str
+    per_issue: bool = False  # Each issue has its own value.
 
 
 SETTINGS = {
@@ -41,6 +43,12 @@ SETTINGS = {
         "Order of the issue list",
         ("recent", "roadmap", "priority", "start", "due", "oldest", "project"),
         "The issue list in your web view",
+    ),
+    PRIORITY: Setting(
+        "Place of one issue in the sidebar",
+        ("normal", "pinned", "deprioritized"),
+        "One issue in your web view",
+        per_issue=True,
     ),
 }
 
@@ -75,6 +83,7 @@ def read(root: Path) -> list[dict]:
             entry["name"] in SETTINGS
             and entry["value"] in SETTINGS[entry["name"]].values
             and type(entry["revision"]) is int
+            and isinstance(entry.get("issue"), str) is SETTINGS[entry["name"]].per_issue
             for entry in entries
         )
     except FileNotFoundError:
@@ -85,12 +94,63 @@ def read(root: Path) -> list[dict]:
     return entries
 
 
-def describe(entries: list[dict], name: str) -> dict:
-    """Describe one setting. Revision 0 means that nobody has chosen a value yet."""
+def earlier_priorities(root: Path) -> list[dict]:
+    """Return sidebar priorities saved before they had a history, as entries with revision 0.
+
+    The older file is only read. A later choice for the same issue replaces its value.
+    """
+    file = root.parents[1] / "priorities" / root.name / "issues.json"
+    try:
+        content = json.loads(file.read_text(encoding="utf-8"))
+        valid = isinstance(content, dict) and all(
+            value in SETTINGS[PRIORITY].values for value in content.values()
+        )
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        raise Error(f"Cannot read your sidebar priorities. Check {file}.") from exc
+    require(valid, f"Unknown value in your sidebar priorities. Check {file}.")
+    return [dict(name=PRIORITY, issue=issue, value=value, revision=0) for issue, value in content.items()]
+
+
+def load(root: Path, name: str) -> list[dict]:
+    """Return every entry that can decide the value of one setting, oldest first."""
+    return [*(earlier_priorities(root) if name == PRIORITY else ()), *read(root)]
+
+
+def latest(entries: list[dict], name: str, issue: str | None) -> dict | None:
+    """Return the entry that decides the current value."""
+    return next(
+        (entry for entry in reversed(entries) if (entry["name"], entry.get("issue")) == (name, issue)), None
+    )
+
+
+def by_issue(entries: list[dict], name: str = PRIORITY) -> dict[str, dict]:
+    """Return the current value and revision of every issue that has had a choice."""
+    return {
+        entry["issue"]: dict(value=entry["value"], revision=entry["revision"])
+        for entry in entries
+        if entry["name"] == name
+    }
+
+
+def describe(entries: list[dict], name: str, issue: str | None = None) -> dict:
+    """Describe one setting. Revision 0 means that nobody has chosen a value here yet."""
     setting = SETTINGS[name]
-    last = next((entry for entry in reversed(entries) if entry["name"] == name), None)
+    if setting.per_issue and issue is None:
+        chosen = by_issue(entries, name).items()
+        return dict(
+            name=name,
+            label=setting.label,
+            default=setting.values[0],
+            values=list(setting.values),
+            applies=setting.applies,
+            issues=[dict(issue=key, **row) for key, row in chosen if row["value"] != setting.values[0]],
+        )
+    last = latest(entries, name, issue)
     return dict(
         name=name,
+        **(dict(issue=issue) if setting.per_issue else {}),
         label=setting.label,
         value=last["value"] if last else setting.values[0],
         default=setting.values[0],
@@ -108,19 +168,30 @@ def known(name) -> str:
 
 
 def everything(root: Path) -> list[dict]:
-    entries = read(root)
-    return [describe(entries, name) for name in SETTINGS]
+    return [describe(load(root, name), name) for name in SETTINGS]
 
 
-def current(root: Path) -> dict[str, dict]:
-    """Return only what the web view needs on each refresh."""
-    return {row["name"]: dict(value=row["value"], revision=row["revision"]) for row in everything(root)}
+def current(entries: list[dict]) -> dict[str, dict]:
+    """Return only what the web view needs on each refresh. Issues carry their own settings."""
+    rows = [describe(entries, name) for name, setting in SETTINGS.items() if not setting.per_issue]
+    return {row["name"]: dict(value=row["value"], revision=row["revision"]) for row in rows}
 
 
-def history(root: Path, name: str) -> list[dict]:
-    """List changes to one setting, newest first."""
+def history(root: Path, name: str, issue: str | None = None) -> list[dict]:
+    """List changes to one setting, newest first. Without an issue, include every issue."""
     known(name)
-    return [entry for entry in reversed(read(root)) if entry["name"] == name]
+    require(issue is None or SETTINGS[name].per_issue, f"{name} is not set for each issue.")
+    return [
+        entry
+        for entry in reversed(read(root))
+        if entry["name"] == name and issue in (None, entry.get("issue"))
+    ]
+
+
+def require_issue(path: str | Path, issue: str) -> None:
+    with closing(Store(path, read_only=True).db) as db:
+        found = db.execute("SELECT 1 FROM summaries WHERE feature=?", (issue,)).fetchone()
+    require(found, "Unknown issue.")
 
 
 def change(
@@ -128,6 +199,7 @@ def change(
     name,
     value=None,
     *,
+    issue: str | None = None,
     undo: bool = False,
     revision: int | None = None,
     preview: bool = False,
@@ -136,52 +208,59 @@ def change(
 ) -> dict:
     """Set or undo one setting. Repeating a value does nothing. Repeating an undo needs a revision."""
     known(name)
+    require(
+        SETTINGS[name].per_issue is (issue is not None),
+        f"{name} is not set for each issue." if issue is not None else f"Name the issue for {name}.",
+    )
     require(route in ROUTES, "Unknown route.")
     require(undo is (value is None), "Choose a value or undo, not both.")
     require(revision is None or (type(revision) is int and revision >= 0), "Use a revision of 0 or more.")
     allowed = SETTINGS[name].values
     require(undo or value in allowed, f"Unknown value for {name}. Choose " + ", ".join(allowed) + ".")
     if preview:
-        return apply(read(root), name, value, undo, revision)[0]
+        return apply(load(root, name), name, issue, value, undo, revision)[0]
     with locked_folder(root):
         entries = read(root)
-        result, entry = apply(entries, name, value, undo, revision)
+        result, entry = apply(load(root, name), name, issue, value, undo, revision)
         if entry:
             entry.update(route=route, actor=actor, at=time.time())
             own = [row for row in entries if row["name"] == name]
             if len(own) >= MAX_HISTORY:
-                entries.remove(own[0])
+                # Keep the latest choice for every other issue, however old it is.
+                newest = {row.get("issue"): row for row in own}
+                spare = (row for row in own if row.get("issue") == issue or newest[row["issue"]] is not row)
+                if oldest := next(spare, None):
+                    entries.remove(oldest)
             body = dict(version=1, history=[*entries, entry])
             write_snapshot(root / FILE, json.dumps(body, ensure_ascii=False))
     return result
 
 
 def apply(
-    entries: list[dict], name: str, value, undo: bool, revision: int | None
+    entries: list[dict], name: str, issue: str | None, value, undo: bool, revision: int | None
 ) -> tuple[dict, dict | None]:
     """Return the outcome and the entry to add, if anything changes."""
-    before = describe(entries, name)
+    before, last = describe(entries, name, issue), latest(entries, name, issue)
+    target = f"{name} for {issue}" if issue else name
     if undo:
-        require(before["revision"], f"{name} has not been changed, so there is nothing to undo.")
-        value = history_value(entries, name)
-    elif before["revision"] and value == before["value"]:
+        require(before["revision"], f"{target} has not been changed, so there is nothing to undo.")
+        value = last["previous"]
+    elif last and value == before["value"]:
         return dict(before, result="unchanged", previous=value), None
     if revision is not None and revision != before["revision"]:
-        raise Conflict(f"{name} was changed to {before['value']} first. Check it and choose again.", before)
+        raise Conflict(
+            f"{target} was changed to {before['value']} first. Check it and choose again.", before
+        )
     entry = dict(
         revision=max((row["revision"] for row in entries), default=0) + 1,
         name=name,
+        **(dict(issue=issue) if issue else {}),
         value=value,
         previous=before["value"],
     )
     if undo:
         entry["undoes"] = before["revision"]
-    return dict(describe([*entries, entry], name), result="changed", previous=before["value"]), entry
-
-
-def history_value(entries: list[dict], name: str) -> str:
-    """Return the value from before the latest change."""
-    return next(entry["previous"] for entry in reversed(entries) if entry["name"] == name)
+    return dict(describe([*entries, entry], name, issue), result="changed", previous=before["value"]), entry
 
 
 def api_token(root: Path) -> str:
@@ -209,19 +288,21 @@ def authorized(root: Path, header: str | None) -> bool:
     return token is not None and hmac.compare_digest(supplied, token.encode())
 
 
-def request(root: Path, payload, *, route: str, actor: str) -> dict:
+def request(path: str | Path, root: Path, payload, *, route: str, actor: str) -> dict:
     """Apply one JSON request from the screen or the API."""
     require(
         isinstance(payload, dict)
-        and payload.keys() <= {"name", "value", "undo", "revision", "preview"}
+        and payload.keys() <= {"name", "issue", "value", "undo", "revision", "preview"}
         and all(type(payload.get(flag, False)) is bool for flag in ("undo", "preview"))
-        and isinstance(payload.get("value", ""), str),
-        "Send a name with a value or undo, and optionally revision and preview.",
+        and all(isinstance(payload.get(field, ""), str) for field in ("value", "issue")),
+        "Send a name with a value or undo, and optionally issue, revision and preview.",
     )
     require(
         not payload.get("undo") or type(payload.get("revision")) is int,
         "Send the current revision with undo, so a retry cannot undo twice.",
     )
+    if "issue" in payload:
+        require_issue(path, payload["issue"])
     return change(root, payload.pop("name", None), route=route, actor=actor, **payload)
 
 
@@ -230,6 +311,9 @@ def arguments(sub, clean) -> None:
     parser = sub.add_parser("settings", help=label, description=label)
     parser.add_argument("name", nargs="?", type=clean, help="setting to show or change (default: all)")
     parser.add_argument("value", nargs="?", type=clean, help="new value")
+    parser.add_argument(
+        "--issue", metavar="KEY", type=clean, help="issue, for a setting that each issue has"
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--undo", action="store_true", help="return to the value before the last change")
     group.add_argument("--history", action="store_true", help="list changes, newest first")
@@ -245,9 +329,9 @@ def arguments(sub, clean) -> None:
 
 
 def command(path, viewer: str, actor: str, opts: dict, as_json: bool) -> int:
-    name, value = opts["name"], opts["value"]
+    name, value, issue = opts["name"], opts["value"], opts["issue"]
     changing = value is not None or opts["undo"]
-    require(name or not (opts["undo"] or opts["history"]), "Name a setting. Run dailies settings.")
+    require(name or not (opts["undo"] or opts["history"] or issue), "Name a setting. Run dailies settings.")
     require(not ((opts["api_token"] or opts["api_off"]) and name), "Use the API options alone.")
     require(not (opts["history"] and value), "Choose a new value or --history.")
     require(
@@ -263,11 +347,15 @@ def command(path, viewer: str, actor: str, opts: dict, as_json: bool) -> int:
         (root / TOKEN).unlink(missing_ok=True)
         print(json.dumps(dict(schema=SCHEMA, token=None)) if as_json else "The local API is off.")
         return 0
+    if issue:
+        require_issue(path, issue)
+    target = f" · {issue}" if issue else ""
     if changing:
         result = change(
             root,
             name,
             value,
+            issue=issue,
             undo=opts["undo"],
             revision=opts["revision"],
             preview=opts["preview"],
@@ -277,32 +365,44 @@ def command(path, viewer: str, actor: str, opts: dict, as_json: bool) -> int:
         if as_json:
             print(json.dumps(dict(schema=SCHEMA, preview=opts["preview"], setting=result)))
         elif result["result"] == "unchanged":
-            print(f"{name} is already {result['value']}. Nothing changed.")
+            print(f"{name}{target} is already {result['value']}. Nothing changed.")
         else:
             print(
-                f"{name} · {result['previous']} → {result['value']}"
+                f"{name}{target} · {result['previous']} → {result['value']}"
                 + (" · Preview only" if opts["preview"] else "")
             )
         return 0
     if opts["history"]:
-        rows = history(root, name)
+        rows = history(root, name, issue)
         if as_json:
             print(json.dumps(dict(schema=SCHEMA, name=name, history=rows), ensure_ascii=False))
             return 0
         for row in rows:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(row["at"]))
             undone = " · Undo" if "undoes" in row else ""
-            print(f"{when} · {row['previous']} → {row['value']} · {row['actor']} · {row['route']}{undone}")
+            key = f"{row['issue']} · " if "issue" in row and not issue else ""
+            print(
+                f"{when} · {key}{row['previous']} → {row['value']} · {row['actor']} · {row['route']}{undone}"
+            )
         if not rows:
-            print(f"{name} has not been changed.")
+            print(f"{name}{target} has not been changed.")
         return 0
-    rows = everything(root)
-    if name:
-        rows = [row for row in rows if row["name"] == known(name)]
+    if issue:
+        require(SETTINGS[known(name)].per_issue, f"{name} is not set for each issue.")
+    rows = [describe(load(root, known(name)), name, issue)] if name else everything(root)
     if as_json:
         print(json.dumps(dict(schema=SCHEMA, settings=rows)))
         return 0
     for row in rows:
-        print(f"{row['name']} · {row['value']}" + ("" if row["revision"] else " · Default"))
+        if "issues" in row:
+            count = len(row["issues"])
+            print(
+                f"{row['name']} · {count or 'No'} issue{'' if count == 1 else 's'} changed from {row['default']}"
+            )
+            for each in row["issues"] if name else ():
+                print(f"  {each['issue']} · {each['value']}")
+        else:
+            chosen = row["revision"] or row["value"] != row["default"]
+            print(f"{row['name']}{target} · {row['value']}" + ("" if chosen else " · Default"))
         print(f"  {row['label']} · {', '.join(row['values'])}")
     return 0

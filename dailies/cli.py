@@ -1164,7 +1164,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
 
 def database_info(path, as_json):
     """Inspect the selected file without running any Store migrations."""
-    schema = None
+    schema, project = None, None
     if path != ":memory:":
         file = (
             Path(path).expanduser().absolute()
@@ -1175,9 +1175,12 @@ def database_info(path, as_json):
         if vault.selected(path):
             with closing(Store(path, read_only=True).db) as db:
                 schema = db.execute("PRAGMA user_version").fetchone()[0]
+                project = project_registry.current(db)
         elif file.exists():
             with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
                 schema = db.execute("PRAGMA user_version").fetchone()[0]
+                project = project_registry.current(db)
+    project = project or project_registry.current(None)
     if as_json:
         print(
             json.dumps(
@@ -1186,6 +1189,7 @@ def database_info(path, as_json):
                     database=path,
                     schema=schema,
                     supported_schema=SCHEMA_VERSION,
+                    project=project,
                     **({"protected": True} if vault.selected(path) else {}),
                 )
             )
@@ -1203,6 +1207,8 @@ def database_info(path, as_json):
         print(f"Schema {schema} · Update this client before opening the database.")
     else:
         print(f"Schema {schema} · up to date")
+    if project["project"]:
+        print(project_registry.explain(dict(project, project_source=project["source"])))
 
 
 def main(args):
@@ -1955,6 +1961,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
         path, team = opts.pop("config"), opts.pop("team")
         if path or team:
             opts["profile"] = policy.select(path, team)
+        chosen = project_registry.current(store.db, flag=opts["project"])
+        opts["project"] = chosen["project"]
     if action == "gate":
         f = store.read(key)
         require(f.key, "Unknown feature.")
@@ -2048,11 +2056,18 @@ def execute(store, action, key, actor, opts, as_json, argv):
     if action == "time":
         return timed(store, key, actor, opts, argv)
     changes = store.write(key, action, actor, **opts)
+    saved = project_registry.saved_to(store.db, key)
+    if action == "plan" and (saved or chosen["source"] == "env"):
+        saved = dict(
+            saved or dict(project=chosen["project"], conflicts=[]), project_source=chosen["source"]
+        )
     if action == "link" and not changes:
         return policy_cli.show({"result": "already linked", "key": key}, as_json)
     if action == "attach" and not as_json:
         change = changes[0]["payload"]
         print("Local attachment", change["action"], change["attachment"])
+        if saved:
+            print(project_registry.explain(saved))
         return
     if action == "note" or (action == "result" and opts["partial"]):
         event = changes[0]
@@ -2065,10 +2080,16 @@ def execute(store, action, key, actor, opts, as_json, argv):
         if action == "result":
             receipt["partial_outcome"] = opts["outcome"]
             label = "Partial check saved · Task unchanged"
-        print(json.dumps(receipt) if as_json else label + " · " + receipt["note"])
+        print(json.dumps(receipt | (saved or {})) if as_json else label + " · " + receipt["note"])
+        if saved and not as_json:
+            print(project_registry.explain(saved))
         return
     if as_json:
-        print(json.dumps(changes[0] if action == "plan" else changes[-1], ensure_ascii=False))
+        print(
+            json.dumps(
+                (changes[0] if action == "plan" else changes[-1]) | (saved or {}), ensure_ascii=False
+            )
+        )
     else:
         for e in changes:
             if action == "add" and sys.stdout.isatty():
@@ -2076,6 +2097,8 @@ def execute(store, action, key, actor, opts, as_json, argv):
                 print(f"{label} #{e['id']}  {e['name']}")
             else:
                 print(display.event_text(e))
+        if saved:
+            print(project_registry.explain(saved))
         if sys.stdout.isatty():
             feature = shlex.quote(key)
             if action == "plan":

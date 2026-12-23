@@ -154,10 +154,10 @@ class Sources(UpdateCase):
         output = self.command("sources", "Portal", "--limit", "1")
         self.assertIn("3 linked Jira and GitHub items", output)
         self.assertIn("Use --offset 1", output)
-        with patch("dailies.projects.checkout_remote", return_value=(PORTAL, ".")):
+        with patch("dailies.projects.origin", return_value=PORTAL):
             self.assertEqual(self.data("sources")["project"], "Portal")
         with (
-            patch("dailies.projects.checkout_remote", return_value=("github.com/example/other", ".")),
+            patch("dailies.projects.origin", return_value="github.com/example/other"),
             self.assertRaisesRegex(Error, "not linked to a project"),
         ):
             self.command("sources")

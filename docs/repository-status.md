@@ -137,4 +137,25 @@ A repository linked elsewhere is refused with the name of that project. Remove i
 
 Dailies never stores a username or token from the address. It remembers where the checkout is on this computer, in the local database only. If you move the checkout, remove the link and add it again from the new place. No command prints that location, and `share` and `publish` leave out repositories entirely.
 
+### Know the current project
+
+Inside a linked repository, you no longer need `--project`. Every clone and worktree of it belongs to the same project:
+
+```sh
+dailies project current
+dailies plan WEB-20 "Avatar upload"
+```
+
+The new issue goes to Portal, and Dailies says `Project Portal · from repository`. Dailies uses the first of these that it finds:
+
+1. `--project NAME` on the command.
+2. The `DAILIES_PROJECT` variable, which an [assistant session](assistants.md) sets for its issue.
+3. The project the repository is linked to.
+
+Without any of them, a new issue goes to Personal. `dailies project current` then says why no project was found, for example because the repository is not linked yet. If `DAILIES_PROJECT` names another project than the repository, Dailies uses it and tells you about the difference.
+
+When you save an update from inside a linked repository, Dailies also names the project it went to. An issue from another project keeps its own project, and the message says so.
+
+`dailies project current` only reads the local Git configuration and your database. It never contacts the remote. With `--json` it returns `project`, its permanent `id`, `source` (`env`, `repository` or `none`), `remote`, `reason` and `conflicts`. `dailies info --json` includes the same details in `project`, and `dailies plan --json` adds `project_source`.
+
 With `--json`, `project list` and `project show` return `id`, `project`, `issues` and `repos`, where each repository has `remote`, `added` (seconds since 1970) and `actor`. The `id` is [permanent](web.md#local-identity). It is `null` for a project from an earlier version until the next change to that project.

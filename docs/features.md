@@ -4,7 +4,7 @@
 
 ## What can I do in this build?
 
-If you installed 0.5.0, start with [the 0.5 features](#added-in-05). The options below need a newer build. Check the version above before you follow the example.
+These options need 0.6.0 or later. On 0.5.0, start with [the 0.5 features](#added-in-05) or [upgrade](recovery.md#upgrade-from-05).
 
 | Your question | Where to look |
 | --- | --- |

@@ -4,11 +4,12 @@ import getpass
 import json
 import os
 import sqlite3
+import sys
 import uuid
 from pathlib import Path
 
 from . import privacy
-from .tracker import require
+from .tracker import Error, require
 
 EMPTY = "No projects yet. Create one with dailies plan KEY TITLE --project NAME."
 
@@ -96,8 +97,8 @@ def normalize(url: str) -> str | None:
     return f"{parts[1]}/{parts[2]}" if parts else None
 
 
-def checkout_remote(directory: str) -> tuple[str, str]:
-    """Read origin from local Git configuration. Return its normalized form and the checkout root."""
+def origin(directory: str) -> str:
+    """Read origin from local Git configuration and return its normalized form."""
     from . import branch_distance
 
     place = "the current directory" if directory == "." else directory
@@ -106,8 +107,80 @@ def checkout_remote(directory: str) -> tuple[str, str]:
     remote = normalize(url)
     # Never repeat the configured URL. It can contain credentials.
     require(remote, f"Unsupported origin remote in {place}. Use an SSH or HTTPS repository URL.")
+    return remote
+
+
+def checkout_remote(directory: str) -> tuple[str, str]:
+    """Return the normalized origin of a checkout and its root."""
+    from . import branch_distance
+
+    remote = origin(directory)
     root = branch_distance.read(directory, "rev-parse", "--show-toplevel")
     return remote, str(Path(root or directory).resolve())
+
+
+def linked_project(db: sqlite3.Connection, repository: str) -> tuple[str, str] | None:
+    """Return the ID and name of the project that owns a repository."""
+    if not available(db):
+        return None
+    return db.execute(
+        """SELECT p.id,p.name FROM project_repositories r
+           JOIN project_registry p ON p.id=r.project WHERE r.remote=?""",
+        (repository,),
+    ).fetchone()
+
+
+def repository_project(db: sqlite3.Connection | None, directory: str = ".") -> dict:
+    """Find the project that owns the checkout in a directory. Say why when there is none."""
+    try:
+        remote = origin(directory)
+    except Error as exc:
+        return dict(project=None, id=None, remote=None, reason=str(exc))
+    if row := db and linked_project(db, remote):
+        return dict(project=row[1], id=row[0], remote=remote, reason=None)
+    reason = f"{remote} is not linked to a project. Link it with dailies project repo PROJECT --add."
+    return dict(project=None, id=None, remote=remote, reason=reason)
+
+
+def current(db: sqlite3.Connection | None, directory: str = ".", *, flag: str | None = None) -> dict:
+    """Choose the project for work in a directory: a flag, then DAILIES_PROJECT, then the repository."""
+    found = repository_project(db, directory)
+    name, source = flag, "flag"
+    if not name:
+        name, source = os.environ.get("DAILIES_PROJECT"), "env"
+    if not name:
+        return dict(found, source="repository" if found["project"] else "none", conflicts=[])
+    row = db and available(db) and db.execute("SELECT id FROM project_registry WHERE name=?", (name,))
+    uid = row and row.fetchone()
+    require(name.isprintable(), "Use printable characters in DAILIES_PROJECT.")
+    differs = found["project"] not in (None, name)
+    return dict(
+        project=name,
+        id=uid[0] if uid else None,
+        remote=found["remote"],
+        reason=None,
+        source=source,
+        conflicts=[dict(project=found["project"], source="repository")] if differs else [],
+    )
+
+
+def explain(row: dict) -> str:
+    """Describe a chosen project in one line."""
+    source = {"repository": "from repository", "env": "from DAILIES_PROJECT"}.get(row.get("project_source"))
+    linked = [f"this repository is linked to {other['project']}" for other in row["conflicts"]]
+    return " · ".join(filter(None, ("Project " + row["project"], source, *linked)))
+
+
+def saved_to(db: sqlite3.Connection, key: str) -> dict | None:
+    """Name the project an update went to. Silent outside a linked repository."""
+    if not available(db) or not db.execute("SELECT 1 FROM project_repositories").fetchone():
+        return None
+    found = repository_project(db)["project"]
+    if not found:
+        return None
+    name = db.execute("SELECT project FROM summaries WHERE feature=?", (key,)).fetchone()[0]
+    conflicts = [dict(project=found, source="repository")] if name != found else []
+    return dict(project=name, conflicts=conflicts)
 
 
 def link(store, name: str, actor: str, remote: str, checkout: str | None) -> str:
@@ -159,9 +232,14 @@ def arguments(sub, clean) -> None:
         ("list", "List projects with their issue counts and repositories"),
         ("show", "Show one project and its repositories"),
         ("repo", "Link or unlink a repository. A project can have several"),
+        ("current", "Show which project this directory belongs to, and why"),
     ):
         command = commands.add_parser(name, help=label, description=label)
-        if name != "list":
+        if name == "current":
+            command.add_argument(
+                "--path", type=clean, metavar="DIR", help="checkout to look at (default: current directory)"
+            )
+        elif name != "list":
             command.add_argument("project", type=clean)
         if name == "repo":
             change = command.add_mutually_exclusive_group(required=True)
@@ -215,6 +293,16 @@ def command(store, opts: dict, as_json: bool) -> int:
     from .display import clock
 
     store.db.execute("BEGIN")
+    if opts["operation"] == "current":
+        row = current(store.db, opts["path"] or ".")
+        for other in row["conflicts"]:
+            print(f"This repository is linked to {other['project']}.", file=sys.stderr)
+        if as_json:
+            print(json.dumps(row, ensure_ascii=False))
+        else:
+            chosen = dict(project=row["project"], project_source=row["source"], conflicts=[])
+            print(explain(chosen) if row["project"] else "No project · " + row["reason"])
+        return 0
     if opts["operation"] == "show":
         row = find(store.db, opts["project"])
         if as_json:

@@ -328,7 +328,7 @@ class Updates(UpdateCase):
     def test_unlinked_project_has_no_unmatched_list(self):
         store = Store(self.path)
         with closing(store.db):
-            linked = status_updates.linked_project(store.db, PORTAL)
+            linked = projects.linked_project(store.db, PORTAL)
             self.assertEqual(status_updates.unmatched(store.db, linked[0], 5)["unmatched_total"], 0)
             projects.unlink(store, "Portal", PORTAL)
             with self.assertRaisesRegex(Error, "not linked"):
