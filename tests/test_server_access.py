@@ -136,7 +136,10 @@ class People(Server):
     def test_there_is_always_an_owner(self):
         message = self.refused("last owner", self.access.remove_person, self.olive, "olive@example.com")
         self.assertIn("Add another owner first", message)
+        key = self.key(self.mona)
         self.access.add_owner(self.olive, "mona@example.com")
+        self.assertTrue(self.can(key, Action.CHANGE), "keys keep working when their maker becomes an owner")
+        self.assertFalse(self.can(key, Action.READ, "Field"), "and reach nothing new")
         self.assertIsNone(self.store.role(self.mona.person, self.store.project_named("Portal").id))
         with self.assertRaisesRegex(Error, "several owners"):
             self.access.act_as(None)
@@ -424,6 +427,14 @@ class Commands(unittest.TestCase):
         data = ("--data", str(self.home / "other"))
         self.fails("full email", *data, "init", "--email", "olive")
         self.run_command(*data, "init", "--email", "olive@example.com")
+        shared = self.home / "shared"
+        shared.mkdir()
+        shared.chmod(0o770)
+        data = ("--data", str(shared))
+        self.fails("chmod 700", *data, "init", "--email", "olive@example.com")
+        self.assertEqual(list(shared.iterdir()), [])
+        shared.chmod(0o700)
+        self.run_command(*data, "init", "--email", "olive@example.com")
 
     def test_no_key_is_made_without_a_place_for_it(self):
         file = self.home / "key"
@@ -434,6 +445,11 @@ class Commands(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_command("key", "add", "k", "--project", "Portal", "--to", str(file))
         self.assertEqual(self.data("key", "list"), [])
+        file.unlink()
+        with patch("os.fsync", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+            self.run_command("key", "add", "k", "--project", "Portal", "--to", str(file))
+        self.assertFalse(file.exists())
+        self.assertEqual(self.data("key", "list"), [], "a key whose secret was not saved is canceled")
 
     def test_every_logged_action_has_words(self):
         source = Path(access.__file__).read_text()

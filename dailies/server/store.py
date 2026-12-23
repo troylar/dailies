@@ -91,7 +91,9 @@ class AccessStore(Protocol):
         """Find someone who has not been removed."""
 
     def owners(self) -> list[Person]: ...
-    def make_owner(self, id: str) -> None: ...
+    def make_owner(self, id: str) -> None:
+        """Give the person every project instead of single roles. The keys they made keep their projects."""
+
     def remove_person(self, id: str, at: int) -> None: ...
 
     # Projects. Names are compared without regard to case.

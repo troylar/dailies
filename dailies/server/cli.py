@@ -214,13 +214,18 @@ def key_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
         return
     # Open the file first. If it cannot be written, no key is made.
     path = Path(args.to).expanduser()
-    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
-        try:
+    place, key = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), None
+    try:
+        with os.fdopen(place, "w") as file:
             key, secret = make()
             file.write(secret + "\n")
-        except BaseException:
-            path.unlink()
-            raise
+            file.flush()
+            os.fsync(place)
+    except BaseException:
+        path.unlink()
+        if key:  # Nobody has its secret.
+            access.remove_key(caller, key.id)
+        raise
     shown(args, key_data(key), f"Key {key.id} works until {moment(key.expires)}. Saved to {path}.")
 
 

@@ -58,14 +58,18 @@ def person_from(row: tuple) -> Person:
     return Person(id, email, name, bool(owner), created, removed)
 
 
+def check_folder(path: Path) -> None:
+    folder = path.stat()
+    if folder.st_uid != os.getuid() or folder.st_mode & 0o022:
+        raise StoreError(f"Others can replace files in {path}. Run chmod 700 on it, then retry.")
+
+
 def check_private(path: Path) -> None:
     """Refuse a database that another account on this computer could read or replace."""
-    mine = os.getuid()
-    file, folder = path.lstat(), path.parent.stat()
+    mine, file = os.getuid(), path.lstat()
     if not stat.S_ISREG(file.st_mode) or file.st_uid != mine or file.st_mode & 0o077:
         raise StoreError(f"Only your account may open the server data. Run chmod 600 {path}, then retry.")
-    if folder.st_uid != mine or folder.st_mode & 0o022:
-        raise StoreError(f"Others can replace files in {path.parent}. Run chmod 700 on it, then retry.")
+    check_folder(path.parent)
 
 
 class SqliteStore:
@@ -73,6 +77,7 @@ class SqliteStore:
         try:
             if create:
                 path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                check_folder(path.parent)  # Before anything is made there, so setup can be tried again.
                 os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             check_private(path)
         except FileExistsError as exc:
@@ -158,6 +163,7 @@ class SqliteStore:
         return [person_from(row) for row in rows]
 
     def make_owner(self, id: str) -> None:
+        self.db.execute("DELETE FROM roles WHERE person=?", (id,))
         self.db.execute("UPDATE people SET owner=1 WHERE id=?", (id,))
 
     def remove_person(self, id: str, at: int) -> None:

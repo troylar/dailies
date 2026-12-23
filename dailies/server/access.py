@@ -250,7 +250,6 @@ class Access:
             self._owner(caller)
             person = self._found_or_added(caller, email, name)
             require(not person.owner, f"{email} is already an owner.")
-            self.store.drop_roles(person.id)
             self.store.make_owner(person.id)
             self._record(caller, "owner.add", subject=person.id)
         return person
