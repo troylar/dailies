@@ -15,7 +15,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from ..tracker import Error, require
-from .access import Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
+from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
 from .passkeys import Passkeys
 from .providers import Providers
@@ -58,6 +58,13 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
 }
+
+
+NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY = "no key", "assistant keys are off", "unknown key"
+
+
+class BadKey(Refused):
+    """This key does not work, or no longer does. The computer keeps its unsent changes."""
 
 
 REMEMBERED = 10_000  # Addresses to count at once.
@@ -299,6 +306,25 @@ def use_passkey(desk: Desk, body: dict) -> dict:
     return dict(confirmed=True)
 
 
+def assistant_projects(desk: Desk) -> dict:
+    rights = desk.access.rights(desk.me())
+    return dict(
+        projects=[dict(id=project.id, name=project.name, can=sorted(can)) for project, can in rights]
+    )
+
+
+def assistant_send(desk: Desk, body: dict) -> dict:
+    require(isinstance(body.get("arguments"), dict), "Send an object in arguments.")
+    return desk.projects.send(
+        desk.me(),
+        text(body, "project"),
+        text(body, "tool"),
+        body["arguments"],
+        text(body, "id"),
+        days=desk.settings["limits.receipt_days"],
+    )
+
+
 READS = {
     "/api/session": session_state,
     "/api/projects": list_projects,
@@ -335,9 +361,8 @@ class Site:
     def __init__(self, settings: Settings, *, clock: Callable[[], float] = time.time, transport=None):
         self.settings, self.clock = settings, clock
         self.providers = Providers(settings.providers, settings.url, transport=transport, clock=clock)
-        self.sign_ins, self.failures = (
-            Limit(settings["limits.sign_ins"], clock),
-            Limit(settings["limits.refusals"], clock),
+        self.sign_ins, self.failures, self.calls = (
+            Limit(settings[f"limits.{name}"], clock) for name in ("sign_ins", "refusals", "assistant_calls")
         )
         self.noted, self.notes = Limit(1, clock), Limit(NOTES, clock)
         self.authority = settings.url.removeprefix("https://")
@@ -347,6 +372,7 @@ class Site:
         routes += [Route(path, self.change, methods=["POST"]) for path in CHANGES]
         routes += [
             Route("/api/work", self.work, methods=["GET"]),
+            Route("/api/assistant", self.assistant, methods=["GET", "POST"]),
             Route("/api/sign-in", self.start, methods=["GET", "POST"]),
             Route("/api/sign-out", self.leave, methods=["POST"]),
             Route("/sign-in/{provider}", self.returned, methods=["GET"]),
@@ -417,7 +443,9 @@ class Site:
                 self.providers,
                 self.settings,
             )
-            if secret := request.cookies.get(SESSION):
+            if request.scope["path"] == "/api/assistant":
+                desk.caller = self._assistant(access, request)
+            elif secret := request.cookies.get(SESSION):
                 try:
                     desk.caller = sign_in.resume(secret)
                 except SignedOut:
@@ -425,11 +453,40 @@ class Site:
                     if not entering:
                         raise
             # People behind one address must not use up each other's tries, and nor must strangers there.
-            request.state.who = desk.caller.person if desk.caller else address
+            request.state.who = (desk.caller.key or desk.caller.person) if desk.caller else address
             self.failures.check(request.state.who)
             if not entering:
                 desk.me()
             return work(desk)
+
+    def _stranger(self, request: Request, message: str, detail: str) -> BadKey:
+        """Count somebody without a real key by address, and only then, so that they block nobody else."""
+        request.state.who = client_address(request)
+        self.failures.check(request.state.who)
+        return BadKey(message, detail)
+
+    def _assistant(self, access: Access, request: Request) -> Caller:
+        """Recognize a key. A browser session never counts here, so another site cannot borrow one."""
+        if not self.settings["features.assistants"]:
+            raise self._stranger(request, "Assistant keys are turned off on this server.", NO_ASSISTANTS)
+        kind, _, secret = request.headers.get("authorization", "").partition(" ")
+        if kind.lower() != "bearer" or not secret:
+            raise self._stranger(request, "Send an assistant key.", NO_KEY)
+        known = access.key_id(secret.strip())
+        if known is None:
+            raise self._stranger(request, BAD_KEY, UNKNOWN_KEY)
+        # A key that no longer works must not use up the tries of other people at its address.
+        request.state.who = known
+        self.failures.check(known)
+        try:
+            caller = access.use_key(secret.strip())
+        except Refused as error:
+            raise BadKey(str(error), error.detail) from None
+        if not getattr(request.state, "counted", False):
+            self.calls.check(caller.key)
+            self.calls.add(caller.key)
+            request.state.counted = True
+        return caller
 
     async def _answer(
         self, request: Request, work: Callable[[Desk], object], *, entering: bool = False
@@ -441,6 +498,11 @@ class Site:
                 self.sign_ins.add(address)
             result = await run_in_threadpool(self._run, request, work, entering)
             return result if isinstance(result, Response) else JSONResponse(result)
+        except BadKey as error:
+            if error.detail in (NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY):  # Access recorded the others.
+                await self._note(request, error.detail)
+            self.failures.add(request.state.who)
+            return JSONResponse(dict(error=str(error), key=False), 401, {"WWW-Authenticate": "Bearer"})
         except SignedOut as error:
             response = JSONResponse(dict(error=str(error), signed_out=True), 401)
             response.delete_cookie(SESSION, path="/", secure=True, httponly=True, samesite="lax")
@@ -463,10 +525,10 @@ class Site:
             print(f"dailies-server: {type(error).__name__} in {request.scope['route'].path}", flush=True)
             return JSONResponse(dict(error="Something went wrong. Nothing was changed."), 500)
 
-    async def _body(self, request: Request) -> dict | Response:
+    async def _body(self, request: Request, *, page: bool = True) -> dict | Response:
         """Return the JSON of a change from this server's own pages, or the answer that refuses it."""
         try:
-            return await self._checked_body(request)
+            return await (self._checked_body(request) if page else self._json(request))
         except Elsewhere as error:
             await self._note(request, "not from the server's own pages")
             return JSONResponse(dict(error=str(error)), 400)
@@ -482,6 +544,9 @@ class Site:
         )
         if not ours:
             raise Elsewhere("Changes must come from this server's own pages.")
+        return await self._json(request)
+
+    async def _json(self, request: Request) -> dict:
         require(request.headers.get("content-type") == "application/json", "Send JSON.")
         raw, limit = b"", self.settings["limits.request_kb"]
         async for part in request.stream():
@@ -503,6 +568,19 @@ class Site:
         if isinstance(body, Response):
             return body
         return await self._answer(request, lambda desk: CHANGES[request.url.path](desk, body))
+
+    async def assistant(self, request: Request) -> Response:
+        """Answer somebody's own computer. It proves itself with a key and never with a cookie."""
+        if request.method == "GET":
+            return await self._answer(request, assistant_projects)
+        # Refuse a wrong key before reading what it sent.
+        first = await self._answer(request, lambda desk: {})
+        if first.status_code != 200:
+            return first
+        body = await self._body(request, page=False)
+        if isinstance(body, Response):
+            return body
+        return await self._answer(request, lambda desk: assistant_send(desk, body))
 
     async def missing(self, request: Request, error: Exception) -> Response:
         return JSONResponse(dict(error="Nothing here."), 404)

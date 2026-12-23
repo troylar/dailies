@@ -25,6 +25,7 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
+from dailies import server_wire
 from dailies.server import cli, serve, settings, tls
 from dailies.server.access import Access
 from dailies.server.sqlite_store import SqliteStore
@@ -285,6 +286,30 @@ class RealConnections(unittest.TestCase):
                         pass
             self.assertLess(time.monotonic() - began, 9)
             self.assertTrue(serve.healthy(chosen))
+
+    def test_another_computer_connects_with_its_key(self):
+        with self.running() as (chosen, port):
+            with closing(SqliteStore(chosen.folder / "access.db")) as store:
+                access = Access(store, via="test")
+                olive = access.act_as(OWNER)
+                access.add_project(olive, "Portal")
+                _, secret = access.add_key(olive, "laptop", ["Portal"])
+            trusted = str(chosen.folder / "self-signed.crt")
+
+            def dial(address, *_, **__):
+                return socket.create_connection(("127.0.0.1", port), 10)
+
+            for certificate, answer in ((trusted, "Portal"), ("", "not trusted")):
+                line = server_wire.Line(chosen.url, secret, certificate)
+                self.addCleanup(line.close)
+                line.http._create_connection = dial
+                if certificate:
+                    self.assertEqual(line.ask("GET")["projects"][0]["name"], answer)
+                    self.assertEqual(line.http.sock.version(), "TLSv1.3")
+                    self.assertIn(line.http.sock.group(), ("X25519MLKEM768",))
+                else:
+                    with self.assertRaisesRegex(server_wire.Unreachable, answer):
+                        line.ask("GET")
 
     def test_a_connection_can_be_used_again(self):
         with self.running(limits__request_seconds="5") as (chosen, port):

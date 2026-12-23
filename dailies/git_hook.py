@@ -8,10 +8,11 @@ import shlex
 import shutil
 import sys
 import tempfile
+import time
 from contextlib import closing
 from pathlib import Path
 
-from . import branch_distance, live_tools, privacy, projects, status_updates, vault
+from . import branch_distance, connected, live_tools, privacy, projects, status_updates, vault
 from .repository_evidence import is_commit
 from .storage import Store
 from .tracker import Error, require
@@ -23,6 +24,7 @@ START, END = "# >>> dailies git-hook >>>", "# <<< dailies git-hook <<<"
 NEW_FILE = "# Dailies created this file."
 BLOCK = re.compile(re.escape(START.encode()) + rb"\n.*?" + re.escape(END.encode()) + rb"\n", re.S)
 MAX_UNMATCHED = 20
+MAX_KEYS = 50
 REPORT_DELAY = 600  # Seconds. A background report is never this late.
 
 # Everything runs in a background subshell with closed streams, so a commit never waits for Dailies.
@@ -190,6 +192,30 @@ def describe(root: str, commit: str, branch: str, remote: str, actor: str, now: 
     ), message
 
 
+def is_recent(root: str, commit: str, now: float) -> bool:
+    stamp = branch_distance.read(root, "log", "-1", "--no-show-signature", "--format=%ct", commit, "--")
+    return bool(stamp) and int(stamp) >= now - REPORT_DELAY
+
+
+def current_branch(root: str, branch: str | None) -> str:
+    ref = branch_distance.read(root, "symbolic-ref", "--quiet", "HEAD") if branch is None else branch
+    return (ref or "").removeprefix("refs/heads/")
+
+
+def facts(root: str, commit: str, branch: str, remote: str) -> dict:
+    """Return what a server may know about a commit: the issue keys in its message, never the message."""
+    document, message = describe(root, commit, branch, remote, "git", time.time())
+    subject, _, rest = message.partition("\n")
+    keys = [KEY.findall(text)[:MAX_KEYS] for text in (subject, rest)]
+    return dict(
+        commit=commit,
+        branch=document["data"].get("branch", ""),
+        subject=document["data"].get("subject", ""),
+        keys="\n".join(" ".join(found) for found in keys).strip(" "),
+        happened_at=document["happened_at"],
+    )
+
+
 class Recorder:
     """Record commits from one checkout into the project its repository is linked to."""
 
@@ -198,15 +224,15 @@ class Recorder:
         linked = projects.linked_project(store.db, remote)
         require(linked, f"{remote} is not linked to a project. Use dailies project repo PROJECT --add.")
         self.project = linked[1]
-        ref = branch_distance.read(root, "symbolic-ref", "--quiet", "HEAD") if branch is None else branch
-        self.branch = (ref or "").removeprefix("refs/heads/")
+        self.branch = current_branch(root, branch)
         self.user = os.environ.get("DAILIES_USER") or getpass.getuser()
         self.replaced = set()
 
+    def read(self, commit: str) -> tuple[dict, str]:
+        return describe(self.root, commit, self.branch, self.remote, self.user, self.store.clock())
+
     def commit(self, commit: str, fallback: str | None = None) -> dict:
-        document, message = describe(
-            self.root, commit, self.branch, self.remote, self.user, self.store.clock()
-        )
+        document, message = self.read(commit)
         refs = live_tools.branch_urls(*self.remote.split("/", 1), self.branch) if self.branch else []
         key, reason = find_issue(self.store.db, self.project, message, refs)
         if key := key or fallback:
@@ -220,10 +246,7 @@ class Recorder:
         return result
 
     def recent(self, commit: str) -> bool:
-        stamp = branch_distance.read(
-            self.root, "log", "-1", "--no-show-signature", "--format=%ct", commit, "--"
-        )
-        return bool(stamp) and int(stamp) >= self.store.clock() - REPORT_DELAY
+        return is_recent(self.root, commit, self.store.clock())
 
     def rewritten(self, old: str, new: str) -> dict | None:
         """Carry an amended or rebased commit to its new hash without counting it twice."""
@@ -256,6 +279,31 @@ class Recorder:
         return result
 
 
+def rewrites() -> list[tuple[str, str]]:
+    """Read the pairs of old and new commits that Git sends after an amend or a rebase."""
+    pairs = [(line.split() + ["", ""])[:2] for line in sys.stdin.read().splitlines()]
+    return [(old, new) for old, new in pairs if is_commit(old) and is_commit(new) and old != new]
+
+
+def full_commit(root: str, commit: str) -> str:
+    full = branch_distance.read(root, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    require(is_commit(full), "Unknown commit.")
+    return full
+
+
+def record_on_server(path, root: str, remote: str, commit: str | None, branch: str | None) -> list[dict]:
+    name = current_branch(root, branch)
+    if commit:
+        sent = [facts(root, full_commit(root, commit), name, remote)]
+    else:
+        now = time.time()
+        sent = [
+            dict(facts(root, new, name, remote), replaces=old, recent=is_recent(root, old, now))
+            for old, new in rewrites()
+        ]
+    return connected.commits(path, remote, sent)
+
+
 def record(path, root: str, remote: str, commit: str | None, branch: str | None) -> list[dict]:
     """Open the store only for writing a commit. Never create one."""
     store = Store(path, existing=True, existing_timeout=8)
@@ -263,14 +311,8 @@ def record(path, root: str, remote: str, commit: str | None, branch: str | None)
     with closing(store.db):
         recorder = Recorder(store, root, remote, branch)
         if commit:
-            full = branch_distance.read(root, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
-            require(is_commit(full), "Unknown commit.")
-            return [recorder.commit(full)]
-        results = []
-        for line in sys.stdin.read().splitlines():
-            old, new = (line.split() + ["", ""])[:2]
-            if is_commit(old) and is_commit(new) and old != new:
-                results.append(recorder.rewritten(old, new))
+            return [recorder.commit(full_commit(root, commit))]
+        results = [recorder.rewritten(old, new) for old, new in rewrites()]
         return [row for row in results if row]
 
 
@@ -286,7 +328,9 @@ def status(path, folder: Path, remote: str) -> dict:
         unmatched=[],
         unmatched_total=0,
     )
-    if exists(path):
+    if project := connected.repository_project(path, remote):
+        result.update(project=project, server=True)
+    elif exists(path):
         with closing(Store(path, read_only=True).db) as db:
             db.execute("BEGIN")
             if linked := projects.linked_project(db, remote):
@@ -329,12 +373,17 @@ def command(path, opts: dict, as_json: bool) -> int:
     folder, remote = place(".")
     root = str(Path.cwd())
     if opts["commit"] or opts["rewritten"]:
-        require(exists(path), "No local store. Check dailies info.")
-        rows = record(path, root, remote, opts["commit"], opts["branch"])
+        if connected.repository_project(path, remote):
+            rows = record_on_server(path, root, remote, opts["commit"], opts["branch"])
+        else:
+            require(exists(path), "No local store. Check dailies info.")
+            rows = record(path, root, remote, opts["commit"], opts["branch"])
         if as_json:
             print(json.dumps(rows, ensure_ascii=False))
         for row in [] if as_json else rows:
-            print(f"{row['result'].capitalize()} · {row['project']} · {row['issue'] or row['reason']}")
+            print(
+                f"{row['result'].capitalize()} · {row['project']} · {row['issue'] or row.get('reason', '')}"
+            )
         return 0
     require(opts["branch"] is None, "Use --branch with --commit.")
     if not (opts["install"] or opts["remove"]):

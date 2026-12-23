@@ -120,10 +120,16 @@ def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
     def run(tool: str, **fields):
         return lambda key: work.call(caller, "Project 0", tool, {k: v or key for k, v in fields.items()})
 
+    def send(key: str) -> dict:
+        change = dict(issue=key, tasks=[f"Sent for {key}"])
+        return work.send(caller, "Project 0", "add_tasks", change, f"scale-{key}", days=90)
+
     result["find_issues"] = measure(run("find_issues", query=""), keys[:20])
     result["show_issue"] = measure(run("show_issue", issue=""), keys)
     result["add_tasks"] = measure(run("add_tasks", issue="", tasks=["One more"]), keys)
     result["now"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:10])
+    result["send"] = measure(send, keys)
+    result["send_again"] = measure(send, keys)
     leaked = 0
     for number in range(1, files):
         for name, key in ((f"Other {number}", "O-1"), ("Project 0", "O-1")):
@@ -132,7 +138,11 @@ def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
                 leaked += 1
             except Error:
                 pass
-    return result | {"other_files_tried": 2 * (files - 1), "leaked": leaked}
+    repeated = 0
+    for key in keys:
+        shown = work.call(caller, "Project 0", "show_issue", dict(issue=key))["task_list"]
+        repeated += sum(task["name"] == f"Sent for {key}" for task in shown) > 1
+    return result | {"other_files_tried": 2 * (files - 1), "leaked": leaked, "sent_twice": repeated}
 
 
 def main() -> None:
@@ -179,7 +189,8 @@ def main() -> None:
             server.start("person0@example.com", "")
             result["work"] = work_checks(server, Path(home) / "work", args.issues, args.files)
     print(json.dumps(result, indent=2))
-    sys.exit(1 if result["other_projects"]["wrong"] or result["work"]["leaked"] else 0)
+    wrong = result["other_projects"]["wrong"], result["work"]["leaked"], result["work"]["sent_twice"]
+    sys.exit(1 if any(wrong) else 0)
 
 
 if __name__ == "__main__":
