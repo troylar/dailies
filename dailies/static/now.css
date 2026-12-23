@@ -1,26 +1,4 @@
-/* Shared look for Sightline, Flightdeck and Dailies: "Color blocks".
-   Color only says which tool this is. Status is always a shape and a word. */
-@font-face {
-  font-family: "Rethink Sans";
-  src: url("/rethink-sans.woff2") format("woff2");
-  font-weight: 400 800;
-  font-display: swap;
-}
-:root {
-  color-scheme: light dark;
-  --tool: #ff7a59;
-  --on-tool: #111114;
-  --bg: light-dark(#ffffff, #111114);
-  --ink: light-dark(#111114, #ffffff);
-  --ink-inverse: light-dark(#ffffff, #111114);
-  --muted: light-dark(#55555c, #b9b9c2);
-  --line: light-dark(#d9d9de, #3a3a42);
-  --gutter: clamp(18px, 4vw, 48px);
-}
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
+/* The Now page. Colors, the top bar and the Ask bar are in shared.css. */
 body {
   margin: 0;
   min-height: 100vh;
@@ -28,7 +6,7 @@ body {
   flex-direction: column;
   background: var(--bg);
   color: var(--ink);
-  font: 500 16px/1.4 "Rethink Sans", "Segoe UI", system-ui, sans-serif;
+  font: 500 16px/1.4 var(--font);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -39,18 +17,12 @@ button, select, input { font: inherit; color: inherit; border-radius: 0; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .slab :focus-visible { outline-color: var(--on-tool); }
-.slab .card :focus-visible, footer :focus-visible { outline-color: currentColor; }
+.slab .card :focus-visible { outline-color: currentColor; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: var(--gutter); top: 8px; z-index: 1; padding: 8px 12px; background: var(--ink); color: var(--ink-inverse); }
 
 .slab { background: var(--tool); color: var(--on-tool); padding: 18px var(--gutter) 34px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px; }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
-.brand svg { width: 30px; height: 30px; fill: currentColor; }
-nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
-nav a { padding: 11px 0; text-decoration: none; }
-nav a:hover { text-decoration: underline; text-underline-offset: 8px; }
-nav a[aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 8px; }
 #clock { margin-left: auto; font-weight: 600; }
 h1 { padding: 26px 0 22px; font-size: clamp(34px, 5vw, 60px); line-height: 1; font-weight: 800; letter-spacing: -0.035em; max-width: 24ch; }
 
@@ -111,14 +83,13 @@ code { font: 600 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 .start { display: grid; gap: 14px; max-width: 62ch; }
 .start code { display: block; padding: 14px 16px; background: var(--ink); color: var(--ink-inverse); }
 
-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 14px var(--gutter); background: #111114; color: #ffffff; border-top: 1px solid light-dark(#111114, #3a3a42); }
-footer button { min-height: 44px; padding: 0 20px; border: 0; background: var(--tool); color: var(--on-tool); font-weight: 700; }
-
 @media (max-width: 860px) {
   main { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
-  #clock { margin-left: 0; width: 100%; font-size: 15px; }
+  .bar .views { order: 2; }
+  #clock { order: 3; margin-left: 0; width: 100%; font-size: 15px; }
+  #tools { margin-left: auto; }
   .controls { gap: 10px; }
   .controls > label { width: 100%; justify-content: space-between; }
   .controls select { flex: 0 1 230px; }

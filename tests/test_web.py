@@ -990,6 +990,7 @@ class WebTests(unittest.TestCase):
             self.assertIn("#view=team&tour=team", output.getvalue())
             launch.assert_called_once()
             self.assertEqual(cli.main(["web", "--no-open", "--port", "0"]), 0)
+            self.assertRegex(output.getvalue(), r"http://127\.0\.0\.1:\d+/now ")
             launch.assert_called_once()
         with self.assertRaises(Error):
             web.server(self.path, 65536, False)

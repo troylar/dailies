@@ -4,7 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Dailies · Now</title>
+    <link rel="stylesheet" href="/shared.css" />
     <link rel="stylesheet" href="/now.css" />
+    <script defer src="/shared.js"></script>
     <script defer src="/now.js"></script>
   </head>
   <body>
@@ -15,14 +17,17 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
           Dailies
         </span>
-        <nav aria-label="Dailies">
+        <nav class="views" aria-label="Dailies">
           <a href="/now" aria-current="page">Now</a>
           <a href="/#view=work">Issues</a>
           <a href="/#view=portfolio">Projects</a>
           <a href="/#view=activity">Agents</a>
           <a href="/#view=team">Team</a>
+          <a href="/#view=briefing">Briefing</a>
+          <a href="/#view=forecast">Forecast</a>
         </nav>
         <span id="clock"></span>
+        <nav id="tools" aria-label="Your tools" hidden></nav>
       </div>
       <h1 id="headline">Loading your work</h1>
       <div class="controls" id="controls" hidden>
@@ -52,12 +57,12 @@
       <section id="next" aria-label="Next"></section>
       <section id="gaps" aria-label="Could be missing"></section>
     </main>
-    <footer id="ask" hidden>
-      <b>Ask your assistant</b>
-      <span>“What’s done, what’s happening now and what’s next in Dailies?”</span>
-      <button type="button" id="copy">Copy</button>
-      <span id="copied" role="status"></span>
-    </footer>
+    <form id="ask" hidden>
+      <label for="question">Ask your assistant</label>
+      <input id="question" name="question" maxlength="4000" autocomplete="off" placeholder="What’s done, what’s happening now and what’s next?" />
+      <button type="submit">Copy</button>
+      <span id="asked" role="status"></span>
+    </form>
     <noscript>This page needs JavaScript. In a terminal, run dailies now.</noscript>
   </body>
 </html>

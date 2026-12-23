@@ -30,8 +30,8 @@ The demo opens in your browser with sample work. Jump to **Tasks and scope**, **
 
 | View | What you can see |
 | --- | --- |
-| [Issues](docs/web.md#follow-an-issue) | Search across projects. Open nested tasks, linked PRs and branches, and the issue timeline. Use **Waiting on you** for decisions assigned to you and **Since you last looked** for changes with their sources. |
-| [Portfolio](docs/web.md#explore-freely) | Scan all projects, then expand a milestone to see which tasks remain across issues. |
+| [Issues](docs/web.md#follow-an-issue) | Search across projects. Open nested tasks, linked PRs and branches, and the issue timeline. Use **Needs you** for decisions assigned to you and **Since you last looked** for changes with their sources. |
+| [Projects](docs/web.md#explore-freely) | Scan all projects, then expand a milestone to see which tasks remain across issues. |
 | [Agents](docs/web.md#follow-agent-activity) | See which steps are running, how long attempts took, and where work paused or waited. Open **Pick up here** on an issue for its latest handoff. |
 | [Forecast](docs/web.md#estimate-remaining-effort) | See a range for remaining active work when there are enough comparable runs. |
 | [Briefing](docs/web.md#explore-freely) | Compare the work you started the day with against what you finished, added or reopened. Copy the update for standup. |

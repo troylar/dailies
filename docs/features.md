@@ -8,7 +8,7 @@ These options need 0.6.0 or later. On 0.5.0, start with [the 0.5 features](#adde
 
 | Your question | Where to look |
 | --- | --- |
-| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Portfolio to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
+| How far are we from a release? | Open [Briefing](web.md#watch-a-group-of-issues) and choose a project. Follow a milestone into Projects to [compare completed tasks and recorded deliveries](milestones.md#check-issue-delivery). |
 | Does the backup match the team stream permissions I recorded? | [Check grants before restoring](recovery.md#check-stream-grants-before-restoring) with an independently saved checkpoint. |
 | Which protected backup am I restoring? | [Check the saved backup ID](recovery.md#confirm-a-protected-backup) before creating a workspace. |
 | What can I start now? | [Watch five issues](#five-issues-one-launch). Check prerequisites, then look for an owner or outstanding decision. |
@@ -88,7 +88,7 @@ The 0.5.0 PyPI package includes the features from the 0.4 Git tag. [Upgrade dire
 | --- | --- |
 | [Catch up](web.md#since-you-last-looked) | Order issues by activity, spot running work and review changes since your last visit. |
 | [Task details](web.md#task-details) | Trace branches and PRs to tasks. Inspect active time and start and finish dates. Opt into local edits. |
-| [Waiting on you](web.md#waiting-on-you) | Identify who needs a decision and follow wait time separately from effort. |
+| [Needs you](web.md#waiting-on-you) | Identify who needs a decision and follow wait time separately from effort. |
 | [Assistant hooks](assistants.md#native-hooks) | Observe tool calls and retries, check the source and hand off between assistants. |
 | [Release history](web.md#whats-new) | Search packaged changes, see the version date, check PyPI and choose when to upgrade. |
 

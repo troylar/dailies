@@ -1,6 +1,7 @@
 """Build a self-contained offline HTML demo from the packaged Dailies viewer."""
 
 import argparse
+import base64
 import json
 import os
 import time
@@ -15,6 +16,7 @@ from dailies.web_activity import WINDOWS
 from dailies.web_overview import BRIEFING_DAYS
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ("shared.js", "tour.js", "app.js")
 SAMPLE_TIME = 1780412400  # Fixed sample day for repeatable builds.
 
 
@@ -133,11 +135,12 @@ def build(output):
 
     assets = ROOT / "dailies" / "static"
     page = (assets / "index.html").read_text(encoding="utf-8")
-    page = page.replace(
-        '<link rel="stylesheet" href="/app.css" />',
-        "<style>" + (assets / "app.css").read_text(encoding="utf-8") + "</style>",
-    )
-    for name in ("tour.js", "app.js"):
+    font = base64.b64encode((assets / "rethink-sans.woff2").read_bytes()).decode()
+    for name in ("shared.css", "app.css"):
+        style = (assets / name).read_text(encoding="utf-8")
+        style = style.replace("/rethink-sans.woff2", "data:font/woff2;base64," + font)
+        page = page.replace(f'<link rel="stylesheet" href="/{name}" />', f"<style>{style}</style>")
+    for name in SCRIPTS:
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")
     page = (
         page.replace(
@@ -157,7 +160,7 @@ def build(output):
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", r"\u003c")
     scripts = [
         (ROOT / "tools" / "demo_offline.js").read_text(encoding="utf-8"),
-        *((assets / name).read_text(encoding="utf-8") for name in ("tour.js", "app.js")),
+        *((assets / name).read_text(encoding="utf-8") for name in SCRIPTS),
     ]
     inline = f'<script id="demo-data" type="application/json">{payload}</script>\n' + "\n".join(
         f"<script>{script}</script>" for script in scripts

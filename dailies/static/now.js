@@ -158,7 +158,7 @@ function nextSection(next) {
   const target = "/#" + new URLSearchParams({view: "work", status: "open", ...(report.project ? {project: report.project} : {})});
   return `<h2>Next</h2>${goals ? `<ul>${goals}</ul>` : '<p class="empty quiet">No milestones yet.</p>'}${
     loose ? `<p class="empty quiet">Not counted above: ${plural(loose, "open task")} outside any milestone.</p>` : ""}${
-    issues ? `<h2 class="open">Up next</h2><ul>${issues}</ul>` : ""}${
+    issues ? `<h2 class="open">Next up</h2><ul>${issues}</ul>` : ""}${
     next.open ? link(target, `See all ${plural(next.open, "open issue")}`, "all-open").replace("<a", '<a class="all"') : ""}`;
 }
 function gapSection(gaps) {
@@ -234,6 +234,7 @@ async function load() {
       tag = response.headers.get("ETag");
       report = next;
       followAppearance(next.settings?.appearance);
+      showTools(next.settings);
       draw();
     }
     $("#connection").textContent = "";
@@ -269,7 +270,7 @@ document.addEventListener("change", ({target}) => {
     draw();
   }
 });
-document.addEventListener("click", async ({target}) => {
+document.addEventListener("click", ({target}) => {
   const button = target.closest("button");
   if (!button) return;
   if (button.dataset.key) {
@@ -278,13 +279,6 @@ document.addEventListener("click", async ({target}) => {
   } else if (button.id === "all-cards") {
     allCards = !allCards;
     draw();
-  } else if (button.id === "copy") {
-    try {
-      await navigator.clipboard.writeText("What’s done, what’s happening now and what’s next in Dailies? Run: dailies now --json");
-      $("#copied").textContent = "Copied. Paste it into your assistant.";
-    } catch (_) {
-      $("#copied").textContent = "Couldn’t copy. Ask your assistant to run dailies now --json.";
-    }
   }
 });
 document.addEventListener("visibilitychange", () => {

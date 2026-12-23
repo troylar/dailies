@@ -50,8 +50,9 @@ HEIGHTS = {
     "delivery": 26,
     "sessions": 17,
 }
+FONT = "/rethink-sans.woff2"
 # The Now page has its own files. No published screenshot shows it, so a change there leaves them current.
-NOW_PAGE = ("/now", "/now.css", "/now.js", "/rethink-sans.woff2")
+NOW_PAGE = ("/now", "/now.css", "/now.js", FONT)
 ASSETS = {route: asset for route, asset in web.ASSETS.items() if route not in NOW_PAGE}
 
 
@@ -517,6 +518,11 @@ def check_agent_groups(page):
     page.locator("#hook-status").evaluate("el => el.remove()")
 
 
+def settle(page):
+    """Put the Ask bar at the end of the page, so that it does not cross the middle of a full-page capture."""
+    page.add_style_tag(content="#ask{position:static}")
+
+
 def capture_comparison(browser, sample):
     """Exercise the local-only dialog against a fixed, synthetic proposal."""
     page = browser.new_page(
@@ -534,6 +540,8 @@ def capture_comparison(browser, sample):
         path = urlsplit(route.request.url).path
         if path in ASSETS:
             route.fulfill(content_type=ASSETS[path][1], body=sample[path])
+        elif path == FONT:
+            route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / FONT[1:])
         elif path == "/api/milestones/compare":
             assert route.request.post_data_json["releases"] == ["access", "profile"]
             route.fulfill(content_type="application/json", body=sample["comparison"])
@@ -622,6 +630,9 @@ def capture(pages, sample):
             url = urlsplit(route.request.url)
             if url.path in ASSETS:
                 route.fulfill(content_type=ASSETS[url.path][1], body=sample[url.path])
+                return
+            if url.path == FONT:
+                route.fulfill(content_type="font/woff2", path=ROOT / "dailies/static" / FONT[1:])
                 return
             query = parse_qs(url.query)
             mode = query.get("view", ["work"])[0]
@@ -713,6 +724,7 @@ def capture(pages, sample):
             browser_page.emulate_media(color_scheme=scheme)
             browser_page.goto(f"http://127.0.0.1/?capture={name}#{fragment}")
             browser_page.locator(ready).first.wait_for()
+            settle(browser_page)
             if name in {"web", "web-review", "web-picker"}:
                 badge = browser_page.locator('.tabs button[aria-pressed="true"] span')
                 contrast = badge.evaluate("""element => {
@@ -794,10 +806,10 @@ def capture(pages, sample):
                 assert browser_page.locator(".release-roadmap strong").inner_text() == "75%"
                 assert (
                     browser_page.locator(".release-activity").inner_text()
-                    == "6 finished today · 1 active · 0 stale"
+                    == "6 finished today · 1 working · 0 stale"
                 )
                 assert (
-                    "1 blocked"
+                    "1 stuck"
                     in browser_page.locator(".release-blockers [data-open-blocked=profile]").inner_text()
                 )
                 browser_page.locator('[data-milestone="profile"]').press("Enter")
@@ -898,6 +910,7 @@ def capture(pages, sample):
                 assert not browser_page.locator("#catchup, .unread").count()
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto(f"http://127.0.0.1/?capture=web-order#{WATCH_QUERY}")
+        settle(browser_page)
         toggle = browser_page.locator("#order-toggle")
         toggle.press("Enter")
         panel = browser_page.locator(".journey-time")
@@ -946,6 +959,7 @@ def capture(pages, sample):
         browser_page.set_viewport_size({"width": 390, "height": 844})
         browser_page.emulate_media(color_scheme="dark")
         browser_page.goto(f"http://127.0.0.1/?capture=web-overlap#{OVERLAP_QUERY}")
+        settle(browser_page)
         toggle.press("Enter")
         assert "WEB · 2 tasks can overlap" in panel.inner_text()
         assert "WEB · 1 task after API" in panel.inner_text()
@@ -972,7 +986,7 @@ def capture(pages, sample):
                 const extra = fixture.querySelector("details");
                 extra.open = true;
                 const ok = quiet.innerText.includes("Last report") && !quiet.querySelector(".live-ring")
-                    && extra.innerText.includes("1 more running") && !extra.querySelector("em")
+                    && extra.innerText.includes("1 more working") && !extra.querySelector("em")
                     && fixture.querySelectorAll(".live-ring").length === 1
                     && document.documentElement.scrollWidth <= innerWidth
                     && !currentWork({...issue,status:"paused"}) && !currentWork({...issue,status:"delivered"})

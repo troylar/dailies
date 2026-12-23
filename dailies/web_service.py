@@ -205,7 +205,7 @@ def command(path, action, as_json, **options):
     message = "Dailies · Background dashboard stopped"
     if state:
         url = f"http://127.0.0.1:{state['port']}/"
-        url += "#view=team&tour=team" if state["demo"] else "#view=team" if state["team"] else ""
+        url += "#view=team&tour=team" if state["demo"] else "#view=team" if state["team"] else "now"
         result.update(state, url=url)
         mode = "demo" if state["demo"] else "editing enabled" if state["edit"] else "read-only"
         message = f"Dailies · {url} · {mode} · stop with dailies web stop"
