@@ -1,0 +1,334 @@
+"""Set up a server and manage its people, keys and activity log from a terminal on it."""
+
+import argparse
+import getpass
+import json
+import os
+import sys
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..tracker import Error, require
+from .access import KEY_DAYS, KEY_DAYS_MOST, LOG_DAYS_LEAST, Access, Caller
+from .roles import MEANING, Action, Role
+from .sqlite_store import SqliteStore
+from .store import Entry, Key, Membership
+
+DATA = "DAILIES_SERVER_DATA"
+FILE = "access.db"
+SECRET_LIMIT = 200
+WORDS = {
+    "server.start": "set up the server",
+    "person.act": "act as someone",
+    "person.add": "add a person",
+    "person.remove": "remove a person",
+    "person.list": "list people",
+    "owner.add": "add an owner",
+    "role.set": "set a role",
+    "role.remove": "take someone off a project",
+    "project.add": "add a project",
+    "project.remove": "remove a project",
+    "project.list": "list projects",
+    "key.add": "make a key",
+    "key.remove": "remove a key",
+    "key.use": "use a key",
+    "key.list": "list keys",
+    "log.read": "read the log",
+    "log.export": "export the log",
+    "log.verify": "check the log",
+    "log.keep": "set how long the log is kept",
+    "log.prune": "drop old log entries",
+} | {f"project.{action}": meaning for action, meaning in MEANING.items()}
+
+
+def count(text: str) -> int:
+    if not text.isdecimal() or not 1 <= int(text) <= 10000:
+        raise argparse.ArgumentTypeError("Use a whole number from 1 to 10000.")
+    return int(text)
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="dailies-server",
+        description="Manage who can use a Dailies server. Nothing here listens on a network yet.",
+        allow_abbrev=False,
+    )
+    p.add_argument("--data", help=f"folder for the server's data (default: {DATA} or ~/.dailies-server)")
+    p.add_argument("--as", dest="email", metavar="EMAIL", help="person this command acts for")
+    areas = p.add_subparsers(dest="area", required=True)
+
+    def command(group, name: str, run: Callable, text: str) -> argparse.ArgumentParser:
+        c = group.add_parser(name, help=text, description=text, allow_abbrev=False)
+        c.add_argument("--json", action="store_true", help="print JSON")
+        c.set_defaults(run=run)
+        return c
+
+    def area(name: str, text: str):
+        a = areas.add_parser(name, help=text, description=text, allow_abbrev=False)
+        return a.add_subparsers(dest="command", required=True)
+
+    c = command(areas, "init", init, "Create the server's data and its first owner")
+    c.add_argument("--email", required=True, dest="owner")
+    c.add_argument("--name", default="")
+
+    projects = area("project", "Add, list or remove projects")
+    command(projects, "add", project_add, "Add a project").add_argument("name")
+    command(projects, "list", project_list, "List the projects you can open")
+    command(
+        projects, "remove", project_remove, "Remove a project and everyone's access to it"
+    ).add_argument("name")
+
+    people = area("person", "Add, list or remove people")
+    c = command(people, "add", person_add, "Put someone on a project, change their role or add an owner")
+    c.add_argument("address", metavar="EMAIL")
+    c.add_argument("--name", default="", help="their name, if they are new")
+    c.add_argument("--project")
+    c.add_argument("--role", type=Role, choices=list(Role))
+    c.add_argument("--owner", action="store_true", help="give them the whole server")
+    command(people, "list", person_list, "List people and their roles")
+    c = command(people, "remove", person_remove, "Remove someone from a project or from the server")
+    c.add_argument("address", metavar="EMAIL")
+    where = c.add_mutually_exclusive_group(required=True)
+    where.add_argument("--project", help="take them off this project only")
+    where.add_argument("--everywhere", action="store_true", help="remove them and cancel their keys")
+
+    keys = area("key", "Make, list or remove keys for assistants")
+    c = command(keys, "add", key_add, "Make a key that can never do more than you can")
+    c.add_argument("name", help="what the key is for, such as laptop-claude")
+    c.add_argument("--project", action="append", required=True, help="repeat to choose more")
+    c.add_argument(
+        "--days", type=count, default=KEY_DAYS, help=f"1 to {KEY_DAYS_MOST} (default: {KEY_DAYS})"
+    )
+    c.add_argument("--read-only", action="store_true")
+    c.add_argument("--to", metavar="FILE", help="save the key to a new private file instead of showing it")
+    command(keys, "list", key_list, "List keys that have not been removed")
+    command(keys, "remove", key_remove, "Cancel a key").add_argument("id")
+
+    c = command(areas, "check", check, "See whether a person or key may do something right now")
+    c.add_argument("action", type=Action, choices=list(Action))
+    c.add_argument("--project", required=True)
+    c.add_argument("--key-file", metavar="FILE", help="check this key. Use - to read it from input")
+
+    log = area("log", "Read, export and check the activity log")
+    c = command(log, "show", log_show, "Show the newest entries")
+    c.add_argument("--limit", type=count, default=50)
+    c.add_argument("--refused", action="store_true", help="only what was refused")
+    command(log, "export", log_export, "Print every entry as one JSON object per line")
+    c = command(log, "verify", log_verify, "Check that no entry was changed")
+    c.add_argument("--seen", metavar="NUMBER:HASH", help="also match an entry from an earlier check")
+    c = command(log, "keep", log_keep, "Set how long entries are kept and drop older ones")
+    c.add_argument("days", type=count, help=f"{LOG_DAYS_LEAST} or more")
+    command(log, "prune", log_prune, "Drop entries older than the log keeps")
+    return p
+
+
+def shown(args: argparse.Namespace, data: object, text: str) -> None:
+    print(json.dumps(data, ensure_ascii=False) if args.json else text)
+
+
+def moment(seconds: int) -> str:
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def init(access: Access, args: argparse.Namespace) -> None:
+    person = access.start(args.owner, args.name)
+    shown(args, asdict(person), f"Server data created. {person.email} is the owner.")
+
+
+def project_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    project = access.add_project(caller, args.name)
+    shown(args, asdict(project), f"Added {project.name}. Only owners can open it so far.")
+
+
+def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    found = access.projects(caller)
+    names = "\n".join(project.name for project in found) or "No projects yet."
+    shown(args, [asdict(project) for project in found], names)
+
+
+def project_remove(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    project = access.remove_project(caller, args.name)
+    shown(args, asdict(project), f"Removed {project.name}. Nobody can open it now.")
+
+
+def person_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    require(
+        bool(args.project) == bool(args.role) != args.owner, "Use --project with --role, or --owner alone."
+    )
+    if args.owner:
+        person = access.add_owner(caller, args.address, args.name)
+        shown(args, {"email": person.email, "owner": True}, f"{person.email} is now an owner.")
+        return
+    changed = access.set_role(caller, args.address, args.project, args.role, args.name)
+    word = "is now" if changed else "is already"
+    shown(
+        args,
+        {"email": args.address, "project": args.project, "role": args.role, "changed": changed},
+        f"{args.address} {word} a {args.role} on {args.project}.",
+    )
+
+
+def membership_text(item: Membership) -> str:
+    if item.person.owner:
+        place = "owner"
+    elif item.project:
+        place = f"{item.role} on {item.project.name}"
+    else:
+        place = "no projects"
+    return f"{item.person.email}  {item.person.name}  {place}"
+
+
+def person_list(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    found = access.people(caller)
+    lines = "\n".join(map(membership_text, found)) or "No people you can manage."
+    shown(args, [asdict(item) for item in found], lines)
+
+
+def person_remove(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    if args.project:
+        access.drop_role(caller, args.address, args.project)
+        text = f"{args.address} can no longer open {args.project}."
+    else:
+        access.remove_person(caller, args.address)
+        text = f"{args.address} was removed. Their keys no longer work."
+    shown(args, {"email": args.address, "project": args.project, "removed": True}, text)
+
+
+def key_data(key: Key) -> dict:
+    return asdict(key) | {"projects": sorted(key.projects)}
+
+
+def key_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    def make() -> tuple[Key, str]:
+        return access.add_key(caller, args.name, args.project, days=args.days, read_only=args.read_only)
+
+    if not args.to:
+        key, secret = make()
+        text = (
+            f"Key {key.id} works until {moment(key.expires)}. Save it now, it is not shown again.\n{secret}"
+        )
+        shown(args, key_data(key) | {"secret": secret}, text)
+        return
+    # Open the file first. If it cannot be written, no key is made.
+    path = Path(args.to).expanduser()
+    place, key = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), None
+    try:
+        with os.fdopen(place, "w") as file:
+            key, secret = make()
+            file.write(secret + "\n")
+            file.flush()
+            os.fsync(place)
+    except BaseException:
+        path.unlink()
+        if key:  # Nobody has its secret.
+            access.remove_key(caller, key.id)
+        raise
+    shown(args, key_data(key), f"Key {key.id} works until {moment(key.expires)}. Saved to {path}.")
+
+
+def key_list(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    found, now = access.keys(caller), access.now()
+
+    def line(key: Key) -> str:
+        state = "expired" if key.expires <= now else "works until"
+        used = f"last used {moment(key.last_used)}" if key.last_used else "never used"
+        limit = "read only" if key.read_only else "can change work"
+        return f"{key.id}  {key.name}  {limit}  {state} {moment(key.expires)}  {used}"
+
+    lines = "\n".join(map(line, found)) or "No keys yet."
+    shown(args, [key_data(key) for key in found], lines)
+
+
+def key_remove(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    key = access.remove_key(caller, args.id)
+    shown(args, {"id": key.id, "removed": True}, f"Key {key.id} ({key.name}) no longer works.")
+
+
+def read_secret(source: str) -> str:
+    if source == "-":
+        return sys.stdin.read(SECRET_LIMIT).strip()
+    with open(Path(source).expanduser(), encoding="utf-8", errors="replace") as file:
+        return file.read(SECRET_LIMIT).strip()
+
+
+def check(access: Access, args: argparse.Namespace) -> None:
+    caller = access.use_key(read_secret(args.key_file)) if args.key_file else access.act_as(args.email)
+    project = access.permit(caller, args.action, args.project)
+    who = "This key" if args.key_file else "This person"
+    shown(
+        args,
+        {"allowed": True, "action": args.action, "project": project.name},
+        f"Allowed. {who} can {MEANING[args.action]} on {project.name}.",
+    )
+
+
+def log_show(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    entries, names = access.log(caller, args.limit, refused=args.refused)
+
+    def line(entry: Entry) -> str:
+        who = names.get(entry.actor, "unknown")
+        if entry.key:
+            who += f" with key {names.get(entry.key, entry.key)}"
+        about = [names.get(id, id) for id in (entry.subject, entry.project) if id]
+        about += [entry.detail] if entry.detail else []
+        return "  ".join(
+            [str(entry.number), moment(entry.at), entry.outcome, who, WORDS[entry.action], *about]
+        )
+
+    text = "\n".join(map(line, entries)) or "Nothing was refused."
+    shown(args, [asdict(entry) for entry in entries], text)
+
+
+def log_export(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    for entry in access.export_log(caller):
+        print(json.dumps(asdict(entry)))
+
+
+def log_verify(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    mark = access.verify_log(caller, args.seen)
+    text = f"No entry was changed. Save this somewhere else to check against later:\n{mark}"
+    shown(args, {"verified": True, "newest": mark}, text)
+
+
+def log_keep(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    dropped = access.keep_log(caller, args.days)
+    shown(
+        args,
+        {"days": args.days, "dropped": dropped},
+        f"The log is kept for {args.days} days. Dropped {dropped} older entries.",
+    )
+
+
+def log_prune(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    dropped = access.prune_log(caller)
+    shown(args, {"dropped": dropped}, f"Dropped {dropped} older entries.")
+
+
+def main(argv: list[str]) -> None:
+    args = parser().parse_args(argv)
+    folder = Path(args.data or os.environ.get(DATA) or "~/.dailies-server").expanduser()
+    creating = args.run is init
+    with closing(SqliteStore(folder / FILE, create=creating)) as store:
+        access = Access(store, via=f"command line ({getpass.getuser()})")
+        if creating:
+            try:
+                init(access, args)
+            except BaseException:
+                (folder / FILE).unlink()
+                raise
+        elif args.run is check:
+            check(access, args)
+        else:
+            args.run(access, args, access.act_as(args.email))
+
+
+def entrypoint() -> None:
+    try:
+        main(sys.argv[1:])
+    except (Error, OSError) as exc:
+        sys.exit(f"dailies-server: {exc}")
+    except KeyboardInterrupt:
+        sys.exit(130)
