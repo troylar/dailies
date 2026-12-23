@@ -26,7 +26,7 @@ from . import (
     workflow,
 )
 from .observations import Observations
-from .reports import overview
+from .reports import outdated, overview
 from .tracker import (
     DESCRIPTION_PREFIX,
     IDLE,
@@ -255,11 +255,9 @@ class Store:
                 revisions[key] = seq
             row = decode(body)
             row.pop("dependency_tasks", None)  # Private to explicit dependency queries.
-            # Summaries from 0.1 predate the requested-changes rule. Re-evaluate
-            # affected rows until the next write replaces the cached projection.
-            gate = row.get("gate")
-            if gate and "block_changes" not in gate:
-                row = overview(self.read(key), row["updated"])
+            # Fill the row in place. A caller that keeps decoded rows then replays each history once.
+            if outdated(row):
+                row.update(overview(self.read(key), row["updated"]))
             cache[key] = row
             after = max(after, seq)
         return after

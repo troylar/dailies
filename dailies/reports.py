@@ -52,6 +52,20 @@ def task_clock(task, now):
     )
 
 
+def outdated(row: dict) -> bool:
+    """Tell whether an earlier version stored this summary without a field that readers need.
+
+    The next write replaces a stored summary. Until then it keeps the shape of the version that
+    wrote it. Add a check here when overview gains a field that a reader takes for granted.
+    """
+    gate = row.get("gate")
+    return (
+        "requests" not in row
+        or any("last" not in step for step in row["steps"])
+        or bool(gate and "block_changes" not in gate)
+    )
+
+
 def overview(f, t):
     done, total = f.counts()
     tasks = f.leaves()
