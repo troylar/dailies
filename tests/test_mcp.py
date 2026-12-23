@@ -298,6 +298,22 @@ class MCP(UpdateCase):
         body = self.refused("limited to Billing", "send_update", id="c2", issue_key="BILL-1", **commit)
         self.assertNotIn("Portal", json.dumps(body))
 
+    def test_the_project_limit_holds_while_a_repository_moves(self):
+        self.project = "Portal"
+        validate = status_updates.validate
+
+        def move(document, now):
+            self.project = None
+            self.command("project", "repo", "Portal", "--remove", "https://" + PORTAL)
+            self.command("project", "repo", "Billing", "--add", "--remote", "https://" + PORTAL)
+            return validate(document, now)
+
+        check = dict(id="c", kind="source_check", source="github", repository="https://" + PORTAL)
+        check.update(data=dict(result="complete"), happened_at="2026-01-05T09:00:00Z")
+        with patch.object(status_updates, "validate", side_effect=move):
+            self.refused("limited to Portal", "send_update", **check)
+        self.assertEqual(self.data("sources", "Billing")["sources"], [])
+
     def note(self, uid, key):
         return dict(
             version=1,

@@ -354,16 +354,22 @@ def lookup(db: sqlite3.Connection, uid: str) -> dict | None:
     return dict(zip(("digest", "seq", "issue", "project"), row, strict=True)) if row else None
 
 
-def apply(store, document, user: str, *, hold: str | None = None) -> dict:
-    """Record one update once. With hold, keep an unmatched commit for its project instead of refusing."""
+def apply(store, document, user: str, *, hold: str | None = None, allow=None) -> dict:
+    """Record one update once. With hold, keep an unmatched commit for its project instead of refusing.
+
+    allow(db, update) can raise Error to refuse. It runs under the same write lock as the change, so
+    nothing can move to another project in between.
+    """
     now = store.clock()
     update = validate(document, now)
     if update["kind"] == "source_check":
-        return apply_check(store, update)
+        return apply_check(store, update, allow)
     uid, fingerprint = identity(update), digest(update)
     db = store.db
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if allow:
+            allow(db, update)
         known = lookup(db, uid)
         if known and known["seq"] is not None:
             require(
@@ -399,13 +405,15 @@ def apply(store, document, user: str, *, hold: str | None = None) -> dict:
     return dict(result="recorded", id=update["id"], project=project, issue=key)
 
 
-def apply_check(store, update: dict) -> dict:
+def apply_check(store, update: dict, allow=None) -> dict:
     """Remember that a source was checked. This adds nothing to any issue's history."""
     # A launched session can update one issue only, so it cannot vouch for a whole project.
     require(not store.binding, "Check a project outside a launched assistant session.")
     db = store.db
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if allow:
+            allow(db, update)
         project = named_project(db, update)
         uid = db.execute("SELECT id FROM project_registry WHERE name=?", (project,)).fetchone()[0]
         changed = sources.record_check(db, update, uid, seconds(update["happened_at"]))

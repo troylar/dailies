@@ -11,6 +11,7 @@ import sqlite3
 import sys
 from contextlib import closing, redirect_stdout
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -210,7 +211,7 @@ def show_issue(caller: Caller, *, issue: str) -> dict:
     return result
 
 
-def within(db: sqlite3.Connection, update: dict, project: str) -> None:
+def within(project: str, db: sqlite3.Connection, update: dict) -> None:
     """Refuse an update outside the one allowed project, without saying what else exists."""
     try:
         if update["kind"] == "source_check":
@@ -243,9 +244,8 @@ def send_update(caller: Caller, **fields) -> dict:
             document.setdefault("actor", caller.actor)
         if "issue_key" in document:
             document["issue_key"] = one_issue(db, document["issue_key"], caller.project)
-        if caller.project:
-            within(db, status_updates.validate(document, now), caller.project)
-        return status_updates.apply(store, document, caller.user)
+        allow = partial(within, caller.project) if caller.project else None
+        return status_updates.apply(store, document, caller.user, allow=allow)
 
 
 def first_time(db: sqlite3.Connection, uid: str) -> str | None:
