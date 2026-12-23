@@ -139,12 +139,20 @@ def build(output):
     )
     for name in ("tour.js", "app.js"):
         page = page.replace(f'    <script defer src="/{name}"></script>\n', "")
-    page = page.replace(
-        "This view follows the local tracker. Update tasks, test runs and reviews from your terminal or\n        coding assistant.",
-        "This file contains a fixed sample workspace. Use the tour or browse the sample issues freely.",
-    ).replace(
-        "Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.",
-        "Copy this HTML file to share the same demo. It opens directly in a browser.",
+    page = (
+        page.replace(
+            "This view follows the local tracker. Update tasks, test runs and reviews from your terminal or\n        coding assistant.",
+            "This file contains a fixed sample workspace. Use the tour or browse the sample issues freely.",
+        )
+        .replace(
+            # The Now page needs the local server, so a single offline file cannot open it.
+            '        <a href="/now">Now</a>\n',
+            "",
+        )
+        .replace(
+            "Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal to stop the server.",
+            "Copy this HTML file to share the same demo. It opens directly in a browser.",
+        )
     )
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", r"\u003c")
     scripts = [
