@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
@@ -139,6 +140,11 @@ class Background(unittest.TestCase):
         with web.server(self.path, 0, False) as foreground:
             with self.assertRaisesRegex(Error, "already in use"):
                 self.call("start", "--port", str(foreground.server_port))
+            # The refused worker reports the busy port just before it exits. Until then, stop would act on it.
+            deadline = time.monotonic() + 10
+            while service.running(root) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertFalse(service.running(root))
             self.assertFalse(self.call("stop")["running"])
             self.assertTrue(foreground.socket.fileno() >= 0)
         with patch.object(service, "running", return_value=True):
