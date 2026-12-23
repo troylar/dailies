@@ -1,0 +1,3 @@
+internal = true
+issues = [623]
+reason = "Shortens answers of the MCP connection before its first release, so nobody has seen the longer ones."

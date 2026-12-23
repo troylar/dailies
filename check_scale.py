@@ -21,6 +21,7 @@ from dailies import (
     hooks,
     inbox,
     live_board,
+    mcp,
     readiness,
     recovery,
     reports,
@@ -70,6 +71,15 @@ def large_portfolio(path: Path) -> dict:
                 tag,
                 None,
             )
+        assistant = mcp.Server(str(path), "Sam")
+        timings = []
+        for query in ({}, dict(query="999"), dict(limit=mcp.MAX_PAGE), dict(waiting_on="me"), {}):
+            start = time.perf_counter()
+            answer = assistant.call(dict(name="find_issues", arguments=query), None)
+            timings.append(1000 * (time.perf_counter() - start))
+            assert not answer["isError"]
+            assert len(answer["content"][0]["text"].encode()) < 32 * 1024
+        print(f"10,000 issues through MCP: median {statistics.median(timings):.1f} ms")
         # Idle reminders appear on the clock boundary, with no writes to invalidate the cache.
         later = now + 86401
         idle = web.view(*args, daily=cache, sample_time=later)[2]

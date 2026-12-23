@@ -89,6 +89,43 @@ class MCP(UpdateCase):
             self.data("show", "WEB-5")
         self.assertEqual(read.call_count, 1)
 
+    def test_a_very_long_issue_gets_a_short_answer(self):
+        self.command("describe", "WEB-5", "d" * 2000)
+        store = mcp.open_store(self.server().caller(None), read_only=False)
+        for number in range(1, 101):
+            store.write("WEB-5", "add", "Sam", name=f"Task {number} " + "n" * 900)
+            if number <= 90:
+                store.write("WEB-5", "start", "Sam", id=number)
+                store.write("WEB-5", "done", "Sam", id=number, detail="r" * 900)
+            else:
+                store.write("WEB-5", "wait", "Sam", id=number, detail="w" * 900, on="Alex")
+        store.db.close()
+        for number in range(25):
+            self.command("link", "WEB-5", f"https://github.com/example/portal/issues/{number + 1}")
+        issue = self.works("show_issue", issue="WEB-5")
+        self.assertLess(len(json.dumps(issue).encode()), 64 * 1024)
+        name = issue["task_list"][0]["name"]
+        self.assertEqual((len(name), name[-1]), (mcp.MAX_TEXT, "…"))
+        self.assertEqual((len(issue["links"]), issue["links_not_listed"]), (20, 5))
+        self.assertEqual((len(issue["waiting_on"]), issue["waiting_on_not_listed"]), (5, 5))
+        # Unfinished tasks first, then the newest finished ones. Every task is on exactly one page.
+        seen, offset = [], 0
+        while offset is not None:
+            issue = self.works("show_issue", issue="WEB-5", task_offset=offset)
+            seen += [task["id"] for task in issue["task_list"]]
+            offset = issue.get("next_task_offset")
+        self.assertEqual(seen, [*range(91, 101), *range(90, 0, -1)])
+        self.assertLess(len(json.dumps(self.works("find_issues")).encode()), 4 * 1024)
+
+    def test_many_issue_settings_are_shortened_in_the_overview(self):
+        self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-5")
+        self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-6")
+        with patch.object(mcp, "MAX_LISTED", 1):
+            row = self.works("read_settings")["settings"][-1]
+            self.assertEqual((len(row["issues"]), row["issues_not_listed"]), (1, 1))
+            [row] = self.works("read_settings", name=settings.PRIORITY)["settings"]
+            self.assertEqual(len(row["issues"]), 2)
+
     def test_filters_and_pages(self):
         self.assertEqual(self.keys(query="DRAFT share"), ["WEB-6"])
         self.assertEqual(self.keys(query="web"), ["WEB-5", "WEB-6"])
@@ -117,12 +154,10 @@ class MCP(UpdateCase):
         self.assertEqual(issue["recent"][0]["text"], "Chose local storage")
         self.assertNotIn("milestones", issue)
         with (
-            patch.object(mcp, "MAX_TASKS", 1),
             patch.dict(os.environ, DAILIES_CONTINUITY="0"),
             patch("dailies.issue_report.Project.issue_summary", return_value=["Beta"]),
         ):
             issue = self.works("show_issue", issue="WEB-5")
-        self.assertEqual((len(issue["task_list"]), issue["tasks_not_listed"]), (1, 1))
         self.assertEqual((issue["milestones"], issue["next_step"]), (["Beta"], None))
 
     def test_never_guesses_an_issue(self):
