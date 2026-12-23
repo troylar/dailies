@@ -378,6 +378,28 @@ class Now(BoardCase):
         )
         self.assertIn("Working · Work not linked to an issue · Codex", self.run_cli(self.now, "now"))
 
+    def test_a_call_across_a_pause_does_not_prove_work(self):
+        self.issue("A-1", "Task")
+        self.do(6 * MINUTE, "pause", "A-1")
+        self.do(4 * MINUTE, "resume", "A-1")
+        self.tool("one", "Tests", 8 * MINUTE, outcome="running")
+        report = self.report()
+        self.assertEqual(self.states(report), [])
+        self.assertEqual([row["key"] for row in report["next"]["issues"]], ["A-1"])
+        self.tool("two", "Edit", 2 * MINUTE)  # Started after the pause ended.
+        self.assertEqual(self.states(), [("working", "A-1", "Editing files")])
+
+    def test_a_busy_project_does_not_hide_another(self):
+        self.issue("A-1", "Task")
+        self.issue("B-1", "Task", project="Billing")
+        self.tool("one", "Edit", 5 * MINUTE, issue="B-1")
+        for _ in range(live_tools.MAX_ROWS):
+            self.tool("two", "Tests", 2 * MINUTE)
+        self.assertEqual({item["key"] for item in self.report()["now"]["items"]}, {"A-1", "B-1"})
+        report = self.report("--project", "Billing", query="project=Billing")
+        self.assertEqual(self.states(report), [("working", "B-1", "Editing files")])
+        self.assertEqual(report["next"]["issues"], [])
+
     def test_long_lists_keep_true_counts_and_never_reappear_as_next(self):
         extra = 3
         for number in range(live_board.NOW_ITEMS + extra):
@@ -506,6 +528,17 @@ class Missing(BoardCase):
         self.assertIn("Nothing here yet.", text)
         self.assertFalse(self.path.exists())
         self.assertEqual(self.page(), (200, "", dict(projects=[], demo=False)))
+
+    def test_activity_shows_before_the_first_issue(self):
+        with self.store():
+            pass
+        self.assertTrue(self.report()["empty"])
+        self.tool("one", "Edit", 5 * MINUTE, issue=None, provider="Codex")
+        report = self.report()
+        self.assertEqual((report["empty"], report["projects"]), (False, []))
+        text = self.run_cli(self.now, "now")
+        self.assertNotIn("Nothing here yet.", text)
+        self.assertIn("Working · Work not linked to an issue · Codex", text)
 
     def test_quiet_night_says_what_it_does_not_know(self):
         self.issue("A-1", "Task")

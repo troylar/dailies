@@ -78,13 +78,15 @@ const people = (who) => who.map((one) =>
   detail === "full" && one.user && one.user !== one.actor ? `${one.actor} for ${one.user}` : one.actor || one.user).filter(Boolean).join(", ");
 const where = (row) => [detail === "full" ? row.key : null, report.project ? null : row.project].filter(Boolean).join(" · ");
 
-function card(row, index) {
+function card(row) {
   const who = people(row.who);
   // A quiet issue names its last sign of life. The others say when their state began or was confirmed.
   const when = row.state === "quiet" ? "Last update " + age(row.at) : age(row.at);
   const line = row.state === "needs_you" && who ? `${who} asks: ${row.text}`
     : ["working", "quiet"].includes(row.state) && who ? `${who}: ${row.text}` : row.text;
-  const id = `card-${row.state}-${row.key || "unlinked-" + index}-${row.at}`;
+  // Only a request keeps its time, because one issue can have several. Other times move with each
+  // report, and an ID that moves would lose keyboard focus.
+  const id = row.state === "needs_you" ? `ask-${row.key}-${row.at}` : `card-${row.key}`;
   return `<li class="card${row.state === "needs_you" ? " needs" : ""}">
     <p class="state"><svg viewBox="0 0 20 20" aria-hidden="true">${
       shapes[row.state]
@@ -173,7 +175,7 @@ function put(id, html) {
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
 function draw() {
-  const empty = !report.projects.length;
+  const empty = report.empty !== false; // Without a database there is no report at all.
   $("#controls").hidden = $("#ask").hidden = empty;
   if (empty) {
     $("#headline").textContent = "Nothing here yet";

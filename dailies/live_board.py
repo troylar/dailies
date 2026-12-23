@@ -251,10 +251,13 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
     if live_tools.revision(db) is None:
         return {}
     found = {}
-    for row in live_tools.recent(db, now, now - IDLE, project, ""):
+    # The usual feed keeps the newest 100 calls of all projects, so a busy one would hide the others.
+    calls = live_tools.recent(db, now, now - IDLE, project, "", finished_since=now - TOOL_QUIET, size=-1)
+    for row in calls:
         running = row["outcome"] == "running"
         at = now if running else row["finished"] or row["started"]
-        if at < now - TOOL_QUIET or row["outcome"] == "stale":
+        # An uncertain call ran across a pause, so it does not prove work on this issue.
+        if at < now - TOOL_QUIET or row["outcome"] in ("stale", "uncertain"):
             continue
         entry = dict(provider=row["provider"], at=at, text=TOOLS.get(row["name"], f"Using {row['name']}"))
         known = found.setdefault(row["issue"], {})
@@ -528,18 +531,21 @@ def read(
         done = done_section(store, current, revisions, chosen["since"], now, cache)
         happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
         upcoming = next_section(store, current, busy, project, now, cache)
+    missing = gaps(store.db, names, project, chosen["since"], now)
     return dict(
         schema=SCHEMA,
         at=now,
         viewer=viewer,
         project=project or None,
         projects=names,
+        # Unlinked activity and unmatched commits can arrive before the first issue.
+        empty=not (names or happening["items"] or missing),
         period=chosen,
         headline=headline(done, happening),
         done=done,
         now=happening,
         next=upcoming,
-        gaps=gaps(store.db, names, project, chosen["since"], now),
+        gaps=missing,
     )
 
 
@@ -607,7 +613,7 @@ def names(who: list[dict]) -> str:
 def lines(report: dict) -> list[str]:
     """Write the report for a terminal, in the order the page shows it."""
     now = report["at"]
-    if not report["projects"]:
+    if report["empty"]:
         return ["Nothing here yet.", 'Start with dailies plan KEY "What you want to do" --project NAME.']
     result = [f"{report['project'] or 'All projects'} · {report['headline']}"]
     happening, done, upcoming = report["now"], report["done"], report["next"]
