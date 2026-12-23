@@ -21,6 +21,8 @@ WORDS = {
     "person.invite": "make an invite link",
     "person.sign-out": "sign someone out everywhere",
     "account.link": "tie an account to a person",
+    "server.backup": "make a backup",
+    "server.restore": "restore a backup",
     "request": "send a request",
     "session.start": "sign in",
     "session.end": "sign out",

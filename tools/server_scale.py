@@ -7,7 +7,9 @@ It uses a temporary folder and made-up names only.
 
 import argparse
 import json
+import os
 import random
+import sqlite3
 import sys
 import tempfile
 import time
@@ -16,7 +18,7 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
-from dailies.server import access, activity
+from dailies.server import access, activity, backups, settings
 from dailies.server.access import DAY, Access, Caller, Refused
 from dailies.server.roles import Action, Role
 from dailies.server.sqlite_projects import Projects
@@ -145,6 +147,37 @@ def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
     return result | {"other_files_tried": 2 * (files - 1), "leaked": leaked, "sent_twice": repeated}
 
 
+def backup_checks(home: Path, projects: list[str]) -> dict:
+    """Time a backup of the large access data, and a restore of it onto an empty server."""
+    for name in ("away", "secrets"):
+        (home / name).mkdir()
+    (home / "secrets" / "github").write_text("secret")
+    backups.new_key(home / "secrets" / "key")
+    lines = (
+        '[address]\nowner = "person0@example.com"\nurl = "https://dailies.test"',
+        '[sign_in.github]\nenabled = true\nclient_id = "id"\nclient_secret_file = "secrets/github"',
+        '[backups]\nto = "away"\nkey_file = "secrets/key"\ncheck = false',
+    )
+    (home / "settings.toml").write_text("\n".join(lines))
+    (home / "data" / "projects").mkdir()
+    for id in projects:
+        with closing(sqlite3.connect(home / "data" / "projects" / f"{id}.db")) as db:
+            db.execute("CREATE TABLE empty(id)")
+    result = {}
+
+    def timed(name: str, run) -> None:
+        started = time.perf_counter()
+        run()
+        result[name] = round(time.perf_counter() - started, 1)
+
+    saved = backups.Backups(settings.load(home / "settings.toml", {}))
+    timed("make_s", saved.make)
+    result["file_mb"] = round(next((home / "away").iterdir()).stat().st_size / 1e6)
+    moved = {settings.BY_NAME["storage.folder"].variable: "restored"}
+    timed("restore_s", lambda: backups.Backups(settings.load(home / "settings.toml", moved)).restore(None))
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name, size in (
@@ -159,6 +192,7 @@ def main() -> None:
     args = parser.parse_args()
     now = int(time.time())
     with tempfile.TemporaryDirectory() as home:
+        os.umask(0o077)
         path = Path(home) / "data" / "access.db"
         with closing(SqliteStore(path, create=True)) as store:
             made = fill(store, args.people, args.projects, args.keys, args.entries, now)
@@ -184,6 +218,7 @@ def main() -> None:
             server.verify_log(owner)
             result["verify_log_s"] = round(time.perf_counter() - started, 1)
             result["other_projects"] = cross_checks(server, made)
+            result["backup"] = backup_checks(Path(home), [place.id for place in made["places"]])
         with closing(SqliteStore(Path(home) / "work" / "access.db", create=True)) as store:
             server = Access(store, via="scale")
             server.start("person0@example.com", "")

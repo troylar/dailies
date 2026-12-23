@@ -490,6 +490,22 @@ class Access:
         with self.store.transaction():
             self._record(None, action, outcome=activity.REFUSED, detail=detail)
 
+    def note_backup(self, detail: str, *, done: bool) -> None:
+        with self.store.transaction():
+            outcome = activity.DONE if done else activity.REFUSED
+            self._record(None, "server.backup", outcome=outcome, detail=detail)
+
+    def check_chain(self) -> str:
+        """Check the log without recording that, for a copy that nobody uses yet."""
+        with self.store.reading():
+            return activity.verify(self.store)
+
+    def restored(self, detail: str, *, keep_keys: bool) -> None:
+        """Do not let a restore bring back a session, invite or key that was ended since the backup."""
+        with self.store.transaction():
+            self.store.end_everything(self.now(), keys=not keep_keys)
+            self._record(None, "server.restore", detail=detail)
+
     def export_log(self, caller: Caller) -> Iterator[Entry]:
         """Yield every entry. The export itself is recorded first, so it is included."""
         with self._request(caller, "log.export"):

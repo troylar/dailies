@@ -49,7 +49,7 @@ class SettingsFile(unittest.TestCase):
 
     def test_the_starter_file_shows_every_setting_and_its_default(self):
         text = settings.starter()
-        everything = settings.flat(tomllib.loads(re.sub(r"(?m)^# ([a-z_]+ = )", r"\1", text)))
+        everything = settings.flat(tomllib.loads(re.sub(r"(?m)^# ([a-z0-9_]+ = )", r"\1", text)))
         self.assertEqual(everything.keys(), settings.BY_NAME.keys())
         for name, value in everything.items():
             setting = settings.BY_NAME[name]
