@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dailies import cli, mcp, settings, status_updates
+from dailies.storage import Store
 from tests.test_status_updates import PORTAL, UpdateCase
 
 META = {
@@ -82,6 +83,11 @@ class MCP(UpdateCase):
 
     def keys(self, **arguments):
         return sorted(row["key"] for row in self.works("find_issues", **arguments)["issues"])
+
+    def test_show_replays_the_history_once(self):
+        with patch("dailies.storage.Store.read", autospec=True, side_effect=Store.read) as read:
+            self.data("show", "WEB-5")
+        self.assertEqual(read.call_count, 1)
 
     def test_filters_and_pages(self):
         self.assertEqual(self.keys(query="DRAFT share"), ["WEB-6"])
@@ -169,7 +175,9 @@ class MCP(UpdateCase):
         status.update(actor="Alex", happened_at=status_updates.utc(when))
         self.works("send_update", issue_key="WEB-5", **status)
         check = dict(id="c", kind="source_check", source="github", repository="https://" + PORTAL)
-        self.works("send_update", data=dict(result="complete"), **check)
+        check.update(data=dict(result="complete"))
+        self.refused("Missing happened_at", "send_update", **check)
+        self.works("send_update", happened_at=status["happened_at"], **check)
         [row] = self.works("show_issue", issue="WEB-5")["jira_and_github"]
         self.assertEqual(row, self.data("sources", "Portal")["items"][0] | row)
         self.assertEqual(row["status"], "Closed")
@@ -271,7 +279,12 @@ class MCP(UpdateCase):
         # The id of another project's update reveals nothing about it.
         self.refused(limited, "send_update", id="theirs", issue_id=ids[1], **note)
         self.works("send_update", id="n", issue_id=ids[1], **note)
-        check = dict(kind="source_check", source="github", data=dict(result="complete"))
+        check = dict(
+            kind="source_check",
+            source="github",
+            data=dict(result="complete"),
+            happened_at="2026-01-05T09:00:00Z",
+        )
         self.works("send_update", id="c", repository="https://" + PORTAL, **check)
         self.refused(limited, "send_update", id="c", repository="https://github.com/a/b", **check)
 

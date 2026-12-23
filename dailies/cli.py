@@ -2023,7 +2023,7 @@ def execute(store, action, key, actor, opts, as_json, argv):
         now = store.clock()
         if action == "show":
             viewer = os.environ.get("DAILIES_USER") or getpass.getuser()
-            data = issue_report.detail(store, key, viewer, now)
+            data = issue_report.detail(store, f, viewer, now)
         else:
             hist = store.history(f) if action == "activity" else {}
             data = display.snapshot(f, action, now, hist, opts.get("date"))

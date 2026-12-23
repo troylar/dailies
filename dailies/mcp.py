@@ -170,7 +170,9 @@ def show_issue(caller: Caller, *, issue: str) -> dict:
     store = open_store(caller, read_only=True)
     with closing(store.db) as db:
         db.execute("BEGIN")
-        data = issue_report.detail(store, one_issue(db, issue, caller.project), caller.user, store.clock())
+        data = issue_report.detail(
+            store, store.read(one_issue(db, issue, caller.project)), caller.user, store.clock()
+        )
     tasks = [
         dict(
             id=task["id"],
@@ -235,10 +237,10 @@ def send_update(caller: Caller, **fields) -> dict:
         if document["kind"] == "note":
             # An assistant's note is always its own. It cannot speak for somebody else.
             document.update(actor=caller.actor, source="assistant")
-        if document["kind"] in ("note", "source_check"):
-            # The assistant did this itself, just now. Other kinds report what somebody else did.
-            document.setdefault("actor", caller.actor)
             document.setdefault("happened_at", first_time(db, document["id"]) or status_updates.utc(now))
+        elif document["kind"] == "source_check":
+            # Its time stays required. A retry must not make an old check look new.
+            document.setdefault("actor", caller.actor)
         if "issue_key" in document:
             document["issue_key"] = one_issue(db, document["issue_key"], caller.project)
         if caller.project:
@@ -372,7 +374,9 @@ TOOLS = {
             issue_link=text("Linked Jira or GitHub item, instead of issue_key."),
             source=text("For status and source_check: jira or github. For a commit: git."),
             actor=text("Who made the change that a status or commit reports. Ignored for a note."),
-            happened_at=text("When it happened, with a time zone, such as 2026-01-05T09:00:00Z."),
+            happened_at=text(
+                "When it happened, with a time zone, such as 2026-01-05T09:00:00Z. Only a note can leave it out."
+            ),
             project_id=text("Permanent project ID, for a source_check."),
             repository=text("Repository URL, for a commit or a source_check."),
             evidence=text("Web address that supports the update."),
