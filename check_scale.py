@@ -21,6 +21,7 @@ from dailies import (
     hooks,
     inbox,
     live_board,
+    mcp,
     readiness,
     recovery,
     reports,
@@ -70,6 +71,15 @@ def large_portfolio(path: Path) -> dict:
                 tag,
                 None,
             )
+        assistant = mcp.Server(str(path), "Sam")
+        timings = []
+        for query in ({}, dict(query="999"), dict(limit=mcp.MAX_PAGE), dict(waiting_on="me"), {}):
+            start = time.perf_counter()
+            answer = assistant.call(dict(name="find_issues", arguments=query), None)
+            timings.append(1000 * (time.perf_counter() - start))
+            assert not answer["isError"]
+            assert len(answer["content"][0]["text"].encode()) < 32 * 1024
+        print(f"10,000 issues through MCP: median {statistics.median(timings):.1f} ms")
         # Idle reminders appear on the clock boundary, with no writes to invalidate the cache.
         later = now + 86401
         idle = web.view(*args, daily=cache, sample_time=later)[2]
@@ -279,6 +289,11 @@ def exercise():
                 "view=briefing&project=Project-0&watch=A-0&watch=A-20&watch=A-40&watch=A-60&watch=A-80": [],
                 "view=activity": [],
                 "view=now&since=7d": [],
+                "view=projects": [],
+                "view=project&project=Project-0": [],
+                "view=people": [],
+                "view=issues": [],
+                "view=issues&sort=due&open=next:1,todo:1": [],
             }
 
             cold = {query: [] for query in view_latencies}
@@ -355,6 +370,15 @@ def exercise():
                         assert current["counts"]["working"] == active
                         assert len(current["items"]) == min(active, live_board.NOW_ITEMS)
                         assert payload["next"]["milestones"][0]["total"] == 5000
+                    if query.startswith(("view=issues", "view=project&")):
+                        # A list sends its first rows, but its counts cover every open issue.
+                        assert payload["counts"].get("working", 0) >= active * (
+                            query != "view=project&project=Project-0"
+                        )
+                        # The only group on a page opens by itself, so the press in the query adds 50 more.
+                        rows = 102 if "&open=" in query and len(payload["groups"]) == 1 else 52
+                        assert all(len(group["rows"]) <= rows for group in payload["groups"])
+                        assert sum(payload["counts"].values()) == payload["issues"]
                     if query == "view=activity":
                         view = payload["activity"]
                         assert view["more"] and len(view["lanes"]) == web_activity.ISSUES_PER_PAGE

@@ -21,6 +21,9 @@ PRIORITY = settings.PRIORITY
 KEY = "WEB-5"
 
 
+LINK = "sightline-link"
+
+
 class Settings(UpdateCase):
     def setUp(self):
         super().setUp()
@@ -87,7 +90,7 @@ class Settings(UpdateCase):
             issue = dict(issue=KEY) if setting.per_issue else {}
             for route, send in routes.items():
                 (self.path_root / settings.FILE).unlink(missing_ok=True)
-                for value in setting.values:
+                for value in (*setting.values, *(["https://example.com/plan"] if setting.address else [])):
                     result = send(name, value, issue)["setting"]
                     self.assertEqual((result["value"], result["result"]), (value, "changed"))
                     page = web.view(self.path, "key=" + KEY, None, False)[2]
@@ -114,7 +117,7 @@ class Settings(UpdateCase):
         for value in settings.SETTINGS[ORDER].values:
             self.assertEqual(web.view(self.path, "sort=" + value, None, False)[0], 200)
         # A choice kept only by one browser would skip the shared layer.
-        self.assertEqual(script.count("localStorage.setItem"), 1)
+        self.assertEqual(script.count("localStorage.setItem"), 2)  # The theme and Simple or Full.
 
     def test_repeat_changes_nothing(self):
         self.cli(ORDER, "due")
@@ -131,6 +134,58 @@ class Settings(UpdateCase):
         self.assertIn("recent · Default", self.command("settings", ORDER))
         self.assertEqual(self.cli(ORDER, "recent")["setting"]["result"], "changed")
         self.assertNotIn("Default", self.command("settings", ORDER))
+
+    def test_link_to_another_tool(self):
+        file = self.root / "My plan.html"
+        file.write_text("<!doctype html>")
+        address = file.resolve().as_uri()
+        self.assertIn("a web address or an HTML file", self.command("settings", LINK))
+        self.assertEqual(self.cli(LINK, str(file))["setting"]["value"], address)
+        self.assertEqual(self.screen(dict(name=LINK, value=address))["setting"]["result"], "unchanged")
+        message = f"Cannot open that for {LINK}. Use a web address, the path of an HTML file, or none."
+        for bad in (
+            "javascript:alert(1)",
+            "https://",
+            "http://[",
+            "https://user:secret@example.com",
+            "https://example.com/a b",
+            "file://server/share/plan.html",
+            str(self.path),
+            str(self.root / "missing.html"),
+            "plan\0.html",
+        ):
+            with self.subTest(bad=bad):
+                body = dict(name=LINK, value=bad)
+                self.assertEqual([self.screen(body)["error"], self.api(body=body)["error"]], [message] * 2)
+        self.assertEqual(self.one(LINK)["value"], address)
+        # A file that goes away later must not lock the other settings.
+        file.unlink()
+        self.assertEqual(self.cli(ORDER, "due")["setting"]["value"], "due")
+
+    def test_open_a_linked_file(self):
+        def click(body, **headers):
+            headers = dict(X_Dailies="1", Origin="http://" + self.host) | headers
+            reply = self.call("POST", body, "/api/open", **headers)
+            return self.status, reply and reply["error"]
+
+        file = self.root / "plan.html"
+        file.write_text("<!doctype html>")
+        self.cli("flightdeck-link", "https://example.com")
+        self.cli(LINK, str(file))
+        body = dict(tool="sightline")
+        with patch("dailies.settings.webbrowser.open", return_value=True) as launch:
+            self.assertEqual(click(body), (204, None))
+            launch.assert_called_once_with(file.resolve().as_uri())
+            self.assertEqual(click(body, Origin="https://example.com")[0], 403)
+            for bad in ([], dict(tool="issue"), dict(tool="flightdeck"), dict(tool="dailies")):
+                self.assertEqual(click(bad)[0], 409)
+            launch.return_value = False
+            self.assertEqual(click(body), (409, "Could not open that file."))
+            file.unlink()
+            self.assertIn("Cannot open that", click(body)[1])
+            self.assertEqual(launch.call_count, 2)
+        self.http.sample = True
+        self.assertEqual(click(body)[0], 404)
 
     def test_undo_keeps_history(self):
         with self.assertRaisesRegex(Error, "nothing to undo"):

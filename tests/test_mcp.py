@@ -89,6 +89,58 @@ class MCP(UpdateCase):
             self.data("show", "WEB-5")
         self.assertEqual(read.call_count, 1)
 
+    def test_a_very_long_issue_gets_a_short_answer(self):
+        self.command("describe", "WEB-5", "d" * 2000)
+        store = mcp.open_store(self.server().caller(None), read_only=False)
+        for number in range(1, 101):
+            store.write("WEB-5", "add", "Sam", name=f"Task {number} " + "n" * 900)
+            if number <= 90:
+                store.write("WEB-5", "start", "Sam", id=number)
+                store.write("WEB-5", "done", "Sam", id=number, detail="r" * 900)
+            else:
+                store.write("WEB-5", "wait", "Sam", id=number, detail="w" * 900, on="Alex")
+        store.db.close()
+        for number in range(25):
+            self.command("link", "WEB-5", f"https://github.com/example/portal/issues/{number + 1}")
+        issue = self.works("show_issue", issue="WEB-5")
+        self.assertLess(len(json.dumps(issue).encode()), 64 * 1024)
+        name = issue["task_list"][0]["name"]
+        self.assertEqual((len(name), name[-1]), (mcp.MAX_TEXT, "…"))
+        self.assertEqual((len(issue["links"]), issue["links_not_listed"]), (20, 5))
+        self.assertEqual((len(issue["waiting_on"]), issue["waiting_on_not_listed"]), (5, 5))
+        # Unfinished tasks first, then the newest finished ones. Every task is on exactly one page.
+        seen, offset = [], 0
+        while offset is not None:
+            issue = self.works("show_issue", issue="WEB-5", task_offset=offset)
+            seen += [task["id"] for task in issue["task_list"]]
+            offset = issue.get("next_task_offset")
+        self.assertEqual(seen, [*range(91, 101), *range(90, 0, -1)])
+        self.assertLess(len(json.dumps(self.works("find_issues")).encode()), 4 * 1024)
+
+    def test_tasks_are_listed_by_what_is_left_and_then_by_when_they_closed(self):
+        for name in ("Late", "Early", "Group", "Open group", "Dropped"):
+            self.command("add", "WEB-5", name)
+        self.command("add", "WEB-5", "Inside", "--parent", "3")
+        self.command("add", "WEB-5", "Still open", "--parent", "4")
+        for task in ("2", "6"):
+            self.command("start", "WEB-5", task)
+            self.command("done", "WEB-5", task)
+        self.command("drop", "WEB-5", "5", "Not needed")
+        self.command("start", "WEB-5", "1")
+        self.command("done", "WEB-5", "1")
+        issue = self.works("show_issue", issue="WEB-5")
+        self.assertEqual([task["id"] for task in issue["task_list"]], [4, 7, 1, 5, 3, 6, 2])
+
+    def test_many_issue_settings_are_shortened_in_the_overview(self):
+        self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-5")
+        self.command("settings", settings.PRIORITY, "pinned", "--issue", "WEB-6")
+        with patch.object(mcp, "MAX_LISTED", 1):
+            rows = {row["name"]: row for row in self.works("read_settings")["settings"]}
+            row = rows[settings.PRIORITY]
+            self.assertEqual((len(row["issues"]), row["issues_not_listed"]), (1, 1))
+            [row] = self.works("read_settings", name=settings.PRIORITY)["settings"]
+            self.assertEqual(len(row["issues"]), 2)
+
     def test_filters_and_pages(self):
         self.assertEqual(self.keys(query="DRAFT share"), ["WEB-6"])
         self.assertEqual(self.keys(query="web"), ["WEB-5", "WEB-6"])
@@ -117,12 +169,10 @@ class MCP(UpdateCase):
         self.assertEqual(issue["recent"][0]["text"], "Chose local storage")
         self.assertNotIn("milestones", issue)
         with (
-            patch.object(mcp, "MAX_TASKS", 1),
             patch.dict(os.environ, DAILIES_CONTINUITY="0"),
             patch("dailies.issue_report.Project.issue_summary", return_value=["Beta"]),
         ):
             issue = self.works("show_issue", issue="WEB-5")
-        self.assertEqual((len(issue["task_list"]), issue["tasks_not_listed"]), (1, 1))
         self.assertEqual((issue["milestones"], issue["next_step"]), (["Beta"], None))
 
     def test_never_guesses_an_issue(self):
@@ -244,6 +294,14 @@ class MCP(UpdateCase):
         self.refused("Unknown value", "change_setting", name="appearance", value="pink")
         self.refused("value or undo", "change_setting", name="appearance")
 
+    def test_a_link_setting_takes_an_address(self):
+        address = "https://example.com/plan"
+        changed = self.works("change_setting", name="sightline-link", value=address)
+        self.assertEqual(changed["setting"]["value"], address)
+        self.assertEqual(
+            self.works("read_settings", name="sightline-link")["settings"][0]["value"], address
+        )
+
     def test_a_setting_for_one_issue(self):
         change = dict(name=settings.PRIORITY, issue="Save a draft", value="pinned")
         self.assertEqual(self.works("change_setting", **change)["setting"]["issue"], "WEB-5")
@@ -251,6 +309,167 @@ class MCP(UpdateCase):
         self.assertEqual(row["value"], "pinned")
         self.refused("Name the setting", "read_settings", issue="WEB-5")
         self.refused("not set for each issue", "read_settings", name="appearance", issue="WEB-5")
+
+    # Issues and tasks
+
+    def test_create_an_issue_with_tasks_once(self):
+        request = dict(key="WEB-8", title="Export a draft", project="Portal", tasks=["Write it", "Try it"])
+        made = self.works("create_issue", description="People keep a copy.", **request)
+        self.assertEqual((made["result"], made["issue"], made["project"]), ("created", "WEB-8", "Portal"))
+        self.assertEqual(
+            [(task["id"], task["status"]) for task in made["tasks"]], [(1, "todo"), (2, "todo")]
+        )
+        before = self.rows()
+        again = self.works("create_issue", **request)
+        self.assertEqual((again["result"], again["tasks"]), ("already created", made["tasks"]))
+        self.assertEqual(self.rows(), before)
+        shown = self.data("show", "WEB-8")
+        self.assertEqual((shown["description"], len(shown["tasks"])), ("People keep a copy.", 2))
+        event = self.events("WEB-8")[0]
+        self.assertEqual((event["actor"], event["user"], event["origin"]), ("Helper", "Sam", "MCP"))
+        # A reply lost halfway: only the missing task is added.
+        more = self.works("create_issue", **dict(request, tasks=["Write it", "Tell people"]))
+        self.assertEqual([task["id"] for task in more["tasks"]], [1, 3])
+
+    def test_an_issue_is_not_created_twice_or_in_a_misspelled_project(self):
+        request = dict(key="WEB-9", title="Something new")
+        self.refused(
+            "already has this issue.*WEB-5",
+            "create_issue",
+            **dict(request, title="save a DRAFT", project="Portal"),
+        )
+        self.refused("key is taken", "create_issue", **dict(request, key="WEB-5", project="Portal"))
+        self.refused("Use one of: Billing, Portal", "create_issue", project="Portl", **request)
+        self.refused("own name", "create_issue", tasks=["A", " A"], **request)
+        self.refused("up to 50", "create_issue", tasks=[str(n) for n in range(51)], **request)
+        self.refused("must be a string", "create_issue", tasks=[1], **request)
+        self.refused("one line of 1 to 300", "create_issue", **dict(request, title="Two\nlines"))
+        self.assertEqual(self.works("create_issue", **request)["project"], "Personal")
+        made = self.works("create_issue", key="LAB-1", title="Try it", project="Lab", new_project=True)
+        self.assertEqual(made["project"], "Lab")
+        self.project = "Portal"
+        self.refused("limited to Portal", "create_issue", key="B-2", title="Hidden", project="Billing")
+        self.refused("key is taken", "create_issue", key="BILL-1", title="Send an invoice")
+        self.assertEqual(self.works("create_issue", key="WEB-10", title="Visible")["project"], "Portal")
+
+    def test_add_tasks_once_and_under_a_group(self):
+        self.works("add_tasks", issue="WEB-5", tasks=["Build", "Check"])
+        before = self.rows()
+        self.works("add_tasks", issue="WEB-5", tasks=["Build", "Check"])
+        self.assertEqual(self.rows(), before)
+        added = self.works("add_tasks", issue="WEB-5", tasks=["Check"], group="build", test=True)
+        self.assertEqual([task["id"] for task in added["tasks"]], [3])
+        [task] = [task for task in self.data("show", "WEB-5")["tasks"] if task["id"] == 3]
+        self.assertEqual((task["parent"], task["test"]), (1, True))
+        self.refused("at least one", "add_tasks", issue="WEB-5", tasks=[])
+        self.refused("up to 50", "add_tasks", issue="WEB-5", tasks=[str(n) for n in range(51)])
+
+    def change(self, task, action, **more):
+        return self.works("change_task", issue="WEB-5", task=task, action=action, **more)
+
+    def test_change_a_task_step_by_step(self):
+        self.works("add_tasks", issue="WEB-5", tasks=["Build", "Write it up"])
+        self.works("add_tasks", issue="WEB-5", tasks=["Check"], test=True)
+        for task, action, more, status in (
+            ("build", "start", {}, "active"),
+            ("#1", "wait", dict(text="Pick a color", waiting_on="me"), "waiting"),
+            ("1", "wait", dict(text="Pick a font", waiting_on="Alex"), "waiting"),
+            ("1", "pause", {}, "todo"),
+            ("1", "done", dict(text="Works offline"), "done"),
+            ("1", "reopen", {}, "todo"),
+            ("1", "drop", dict(text="Not needed"), "dropped"),
+            ("3", "fail", dict(text="Too slow"), "failed"),
+            ("3", "pass", dict(text="Fast enough"), "done"),
+        ):
+            first = self.change(task, action, **more)
+            self.assertEqual((first["result"], first["task"]["status"]), ("changed", status))
+            before = self.rows()
+            again = self.change(task, action, **more)
+            self.assertEqual((again["result"], again["task"]), ("already so", first["task"]))
+            self.assertEqual(self.rows(), before)
+        self.assertEqual(first["tasks"], dict(done=1, total=2, left=1))
+        waits = [event["on"] for event in self.events() if event["kind"] == "wait"]
+        self.assertEqual(waits, ["Sam", "Alex"])
+        self.assertEqual({event["actor"] for event in self.events()[1:]}, {"Helper"})
+
+    def test_an_unclear_or_unexplained_task_change_does_nothing(self):
+        self.works("add_tasks", issue="WEB-5", tasks=["Write the email", "Write the guide"])
+        change = dict(issue="WEB-5", action="start")
+        self.refused("#1 · Write the email; #2 · Write the guide", "change_task", task="write", **change)
+        self.refused("Tasks: #1", "change_task", task="99", **change)
+        self.refused("Tasks: none", "change_task", **dict(change, issue="WEB-6", task="1"))
+        self.refused("Say why", "change_task", issue="WEB-5", task="1", action="wait")
+        self.refused(
+            "only with wait", "change_task", issue="WEB-5", task="1", action="start", waiting_on="me"
+        )
+        self.refused("Unknown action", "change_task", issue="WEB-5", task="1", action="deliver")
+        self.command("add", "WEB-6", "Write the email")
+        self.command("add", "WEB-6", "Part", "--parent", "1")
+        self.command("add", "WEB-6", "Write the email", "--parent", "1")
+        self.refused("#1 · .*#3 · ", "change_task", **dict(change, issue="WEB-6", task="Write the email"))
+        self.refused("group", "change_task", **dict(change, issue="WEB-6", task="1"))
+
+    def test_a_refused_task_leaves_nothing_behind(self):
+        tasks = ["Build", "Check api_key=abcdefghijklmnopqrstuvwxyz123456"]
+        self.refused(
+            "credential|secret|api",
+            "create_issue",
+            key="WEB-8",
+            title="Export",
+            project="Portal",
+            tasks=tasks,
+        )
+        self.assertNotIn("WEB-8", self.keys())
+        self.refused("credential|secret|api", "add_tasks", issue="WEB-5", tasks=tasks)
+        self.assertEqual(self.data("show", "WEB-5")["tasks"], [])
+
+    def test_a_configured_project_without_issues_is_known(self):
+        store = Store(str(self.path))
+        store.db.execute("INSERT INTO stage_defaults VALUES ('Empty','[\"Review\"]')")
+        store.db.commit()
+        store.db.close()
+        self.refused(
+            "Use one of: Billing, Empty, Portal", "create_issue", key="E-1", title="First", project="Emty"
+        )
+        made = self.works("create_issue", key="E-1", title="First", project="Empty")
+        self.assertEqual(made["project"], "Empty")
+
+    def test_a_dropped_task_is_found_by_name(self):
+        self.works("add_tasks", issue="WEB-5", tasks=["Build"])
+        self.change("Build", "drop", text="Not needed")
+        self.assertEqual(self.change("Build", "drop", text="Not needed")["result"], "already so")
+        self.assertEqual(self.change("Build", "reopen")["task"]["status"], "todo")
+        self.change("Build", "drop", text="Replaced")
+        self.works("add_tasks", issue="WEB-5", tasks=["Build"])
+        self.assertEqual(self.change("Build", "start")["task"]["id"], 2)
+        self.refused("#1 · Build; #2 · Build", "change_task", issue="WEB-5", task="Build", action="reopen")
+
+    def test_a_launched_assistant_can_finish_what_the_person_started(self):
+        self.command("add", "WEB-5", "Mine")
+        self.command("start", "WEB-5", "1")
+        self.command("session", "WEB-5", "start", "one", "--agent", "Launched")
+        launched = dict(DAILIES_FEATURE="WEB-5", DAILIES_SESSION="one")
+        with patch.dict(os.environ, launched):
+            self.refused("active assistant session", "change_task", issue="WEB-5", task="1", action="done")
+            server = mcp.Server(str(self.path), "Sam", actor="Launched")
+            arguments = dict(issue="WEB-5", task="1", action="done")
+            reply = server.call(dict(name="change_task", arguments=arguments), None)
+        self.assertFalse(reply["isError"], reply)
+        self.assertEqual(self.events()[-1]["actor"], "Sam")
+
+    def test_work_that_somebody_has_active_stays_theirs(self):
+        for name in ("Mine", "Theirs"):
+            self.command("add", "WEB-5", name)
+        self.command("start", "WEB-5", "1")
+        self.command("start", "WEB-5", "2", "--agent", "Other helper")
+        for action in ("start", "done"):
+            self.refused(
+                "active under Sam/Other helper", "change_task", issue="WEB-5", task="2", action=action
+            )
+        # The person started this one, and now asks the assistant to finish it.
+        self.assertEqual(self.change("Mine", "done")["task"]["status"], "done")
+        event = self.events()[-1]
+        self.assertEqual((event["actor"], event["origin"]), ("Sam", "MCP · Helper"))
 
     # Limits
 

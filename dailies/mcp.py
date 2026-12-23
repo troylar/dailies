@@ -15,10 +15,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import __version__, issue_report, policy, settings, status_updates, vault
-from .reports import STATUS_FILTERS, choose, last_change, status_selection
+from . import __version__, issue_report, policy, projects, settings, status_updates, vault
+from .reports import STATUS_FILTERS, choose, last_change, overview, status_selection
 from .storage import Store
-from .tracker import Error, require
+from .tracker import Error, Feature, Task, require
 
 MODERN = "2026-07-28"  # Every request names its version.
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")  # One handshake for each process.
@@ -34,10 +34,26 @@ PARSE_ERROR, INVALID_REQUEST, UNKNOWN_METHOD, INVALID_PARAMS, INTERNAL_ERROR, UN
 MAX_MESSAGE = 1024 * 1024  # Bytes in one line.
 PAGE = 25
 MAX_PAGE = 100
-MAX_TASKS = 200
+TASK_PAGE = 40
+MAX_LISTED = 20  # Links, pull requests and other short lists in one answer.
+MAX_WAITS = 5  # Waits or active tasks named for each issue.
 RECENT = 10
-MAX_TEXT = 1000  # Characters of one recent entry.
+MAX_REASON = 120  # Characters of a task name or reason in a list of issues.
+MAX_TEXT = 500  # Characters of one note, result or reason.
 MAX_CANDIDATES = 10
+MAX_LINE = 300  # Characters of a title, task name or reason.
+MAX_NEW_TASKS = 50
+# What an assistant can do to a task: the command it runs and the status it leads to.
+ACTIONS = {
+    "start": ("start", "active"),
+    "done": ("done", "done"),
+    "pass": ("result", "done"),
+    "fail": ("result", "failed"),
+    "wait": ("wait", "waiting"),
+    "pause": ("pause", "todo"),
+    "drop": ("drop", "dropped"),
+    "reopen": ("reopen", "todo"),
+}
 CACHE_MS = 3_600_000
 START = (
     'No Dailies database yet. Ask the person to create the first issue with dailies plan APP-1 "Title".'
@@ -90,6 +106,7 @@ def open_store(caller: Caller, *, read_only: bool) -> Store:
     store = Store(caller.path, read_only=read_only, existing=True, existing_timeout=8)
     if (key := os.environ.get("DAILIES_FEATURE")) and (session := os.environ.get("DAILIES_SESSION")):
         store.binding = (key, session)
+    store.origin = "MCP"
     return store
 
 
@@ -118,19 +135,37 @@ def one_issue(db: sqlite3.Connection, wanted: str, project: str | None) -> str:
     raise Error("Unknown issue. Use find_issues to look for it.")
 
 
+def short(value: str | None, limit: int = MAX_TEXT) -> str | None:
+    return value[: limit - 1] + "…" if value and len(value) > limit else value
+
+
+def add_list(result: dict, name: str, items: list, limit: int = MAX_LISTED) -> None:
+    """Add the first items, and say how many were left out. An assistant pays for everything it reads."""
+    result[name] = items[:limit]
+    if len(items) > limit:
+        result[name + "_not_listed"] = len(items) - limit
+
+
 def brief(row: dict) -> dict:
-    return dict(
+    result = dict(
         key=row["key"],
         title=row["title"],
         project=row["project"],
         status=row["status"],
         tasks=dict(done=row["done"], total=row["total"], left=row["left"]),
-        working_on=row["working"],
-        waiting_on=[
-            dict(person=wait["on"], task=wait["name"], reason=wait["reason"]) for wait in row["requests"]
-        ],
         changed_at=exact_time(last_change(row)),
     )
+    waits = [
+        dict(
+            person=wait["on"],
+            task=short(wait["name"], MAX_REASON),
+            reason=short(wait["reason"], MAX_REASON),
+        )
+        for wait in row["requests"]
+    ]
+    add_list(result, "working_on", row["working"], MAX_WAITS)
+    add_list(result, "waiting_on", waits, MAX_WAITS)
+    return result
 
 
 def find_issues(
@@ -167,47 +202,70 @@ def find_issues(
     return result
 
 
-def show_issue(caller: Caller, *, issue: str) -> dict:
+def by_need(tasks: list[dict], events: list[dict]) -> list[dict]:
+    """Put what is left first, in task order, then closed tasks with the last closed first."""
+    parents = {task["id"]: task["parent"] for task in tasks}
+    closed = {e["id"]: n for n, e in enumerate(events) if e["kind"] in ("done", "result", "drop")}
+    left, last = set(), {}
+    for task in tasks:
+        if task["status"] == "group":
+            continue  # A group is as open, or as recently closed, as the tasks in it.
+        uid, still_open = task["id"], task["status"] not in ("done", "dropped")
+        moment = closed.get(uid, 0)
+        while uid:
+            if still_open:
+                left.add(uid)
+            last[uid] = max(last.get(uid, 0), moment)
+            uid = parents.get(uid)
+    first = sorted((task for task in tasks if task["id"] in left), key=lambda task: task["id"])
+    rest = [task for task in tasks if task["id"] not in left]
+    return first + sorted(rest, key=lambda task: (-last.get(task["id"], 0), task["id"]))
+
+
+def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
     store = open_store(caller, read_only=True)
     with closing(store.db) as db:
         db.execute("BEGIN")
-        data = issue_report.detail(
-            store, store.read(one_issue(db, issue, caller.project)), caller.user, store.clock()
-        )
-    tasks = [
-        dict(
-            id=task["id"],
-            name=task["name"],
-            parent=task["parent"] or None,
-            status=task["status"],
-            result=task["detail"] or None,
-        )
-        for task in data["tasks"]
-    ]
+        key = one_issue(db, issue, caller.project)
+        feature = store.read(key)
+        data = issue_report.detail(store, feature, caller.user, store.clock())
+    ordered = by_need(data["tasks"], feature.events)
+    following = task_offset + TASK_PAGE
     result = dict(
         brief(data),
         description=data["description"],
-        task_list=tasks[:MAX_TASKS],
+        next_step=short(data.get("resume", {}).get("action")),
+        task_list=[
+            dict(
+                id=task["id"],
+                name=short(task["name"]),
+                parent=task["parent"] or None,
+                status=task["status"],
+                result=short(task["detail"]) or None,
+            )
+            for task in ordered[task_offset:following]
+        ],
         delivery={k: data["delivery"][k] for k in ("done", "total", "finished", "next", "waiting")},
-        pull_requests=[dict(ref=pull["ref"], status=pull["status"]) for pull in data["prs"]],
-        links=data["refs"],
-        jira_and_github=data["sources"],
-        commits=data["commits"][:10],
-        next_step=data.get("resume", {}).get("action"),
         recent=[
             dict(
                 at=exact_time(event["at"]),
                 by=event["actor"],
                 kind=event["kind"],
-                text=(event.get("detail") or event.get("name") or event.get("title") or "")[:MAX_TEXT],
+                text=short(event.get("detail") or event.get("name") or event.get("title") or ""),
             )
             for event in data["recent"][:RECENT]
         ],
     )
-    if len(tasks) > MAX_TASKS:
-        result["tasks_not_listed"] = len(tasks) - MAX_TASKS
+    if following < len(ordered):
+        result["next_task_offset"] = following
+    add_list(
+        result, "pull_requests", [dict(ref=pull["ref"], status=pull["status"]) for pull in data["prs"]]
+    )
+    add_list(result, "links", data["refs"])
+    add_list(result, "jira_and_github", data["sources"])
+    add_list(result, "commits", data["commits"])
     if "milestones" in data:
-        result["milestones"] = data["milestones"]
+        add_list(result, "milestones", data["milestones"])
     return result
 
 
@@ -246,6 +304,178 @@ def send_update(caller: Caller, **fields) -> dict:
             document["issue_key"] = one_issue(db, document["issue_key"], caller.project)
         allow = partial(within, caller.project) if caller.project else None
         return status_updates.apply(store, document, caller.user, allow=allow)
+
+
+def line(value: str, name: str) -> str:
+    """Return one trimmed line of text, with the same rules as the command line."""
+    require(
+        value.isprintable() and 0 < len(value.strip()) <= MAX_LINE,
+        f"Use one line of 1 to {MAX_LINE} characters for {name}.",
+    )
+    return value.strip()
+
+
+def chosen_project(db: sqlite3.Connection, caller: Caller, wanted: str | None, new: bool) -> str:
+    """Choose a project for a new issue. A misspelled name must not start another project."""
+    require(
+        caller.project is None or wanted in (None, caller.project),
+        f"This connection is limited to {caller.project}. Nothing changed.",
+    )
+    name = caller.project or line(projects.current(db, flag=wanted)["project"] or "Personal", "project")
+    if wanted and not new and not caller.project:
+        names = [row["project"] for row in projects.listing(db)]
+        if name not in names:
+            shown = ", ".join(sorted(names)[:MAX_LISTED])
+            raise Error(
+                f"No project has this name. Nothing changed. Use one of: {shown}. Or set new_project."
+            )
+    return name
+
+
+def create_issue(
+    caller: Caller,
+    *,
+    key: str,
+    title: str,
+    project: str | None = None,
+    new_project: bool = False,
+    description: str | None = None,
+    tasks: list[str] | None = None,
+) -> dict:
+    key, title = line(key, "key"), line(title, "title")
+    names = [line(name, "each task") for name in tasks or []]
+    require(len(set(names)) == len(names), "Each task needs its own name. Nothing changed.")
+    require(len(names) <= MAX_NEW_TASKS, f"Send up to {MAX_NEW_TASKS} tasks at once. Nothing changed.")
+    store = open_store(caller, read_only=False)
+    with closing(store.db) as db, store.transaction():
+        name = chosen_project(db, caller, project, new_project)
+        same = db.execute(
+            "SELECT feature,json_extract(body,'$.title'),project FROM summaries WHERE feature=?", (key,)
+        ).fetchone()
+        result = "created"
+        if same:
+            # The first answer may have been lost. Only the same request may continue here.
+            hidden = caller.project not in (None, same[2])
+            require(
+                not hidden and same[1] == title and same[2] == name,
+                "This key is taken. Nothing changed. Use another key.",
+            )
+            result = "already created"
+        else:
+            twins = db.execute(
+                "SELECT feature,json_extract(body,'$.title') FROM summaries WHERE project=?", (name,)
+            )
+            twins = [row for row in twins if row[1].casefold() == title.casefold()]
+            require(not twins, "This project already has this issue. Nothing changed: " + candidates(twins))
+            details = dict(description=description) if description else {}
+            store.write(key, "plan", caller.actor, user=caller.user, title=title, project=name, **details)
+        return dict(result=result, **added(store, caller, key, names))
+
+
+def added(store: Store, caller: Caller, key: str, names: list[str], **options) -> dict:
+    """Add the tasks that are missing, so a retry adds nothing twice."""
+    group = options.get("parent") or 0
+    known = {
+        (task.name, task.parent) for task in store.read(key).tasks.values() if task.status != "dropped"
+    }
+    for name in names:
+        if (name, group) not in known:
+            store.write(key, "add", caller.actor, user=caller.user, name=name, **options)
+    issue = store.read(key)
+    wanted = [
+        dict(id=task.id, name=short(task.name), status=task.status)
+        for task in issue.tasks.values()
+        if task.name in names and task.parent == group and task.status != "dropped"
+    ]
+    return dict(issue=key, title=issue.title, project=issue.project, tasks=wanted)
+
+
+def add_tasks(
+    caller: Caller, *, issue: str, tasks: list[str], group: str | None = None, test: bool = False
+) -> dict:
+    names = [line(name, "each task") for name in tasks]
+    require(names and len(set(names)) == len(names), "Send at least one task, each with its own name.")
+    require(len(names) <= MAX_NEW_TASKS, f"Send up to {MAX_NEW_TASKS} tasks at once. Nothing changed.")
+    store = open_store(caller, read_only=False)
+    with closing(store.db) as db, store.transaction():
+        key = one_issue(db, issue, caller.project)
+        options = dict(parent=one_task(store.read(key), group).id) if group else {}
+        return dict(result="added", **added(store, caller, key, names, test=test, **options))
+
+
+def one_task(feature: Feature, wanted: str, *, dropped: bool = False) -> Task:
+    """Return the task with exactly this number or name. A partial match only lists what was found.
+
+    An open or done task wins over a dropped one with the same name, unless dropped is set.
+    """
+    number = wanted.strip().removeprefix("#")
+    if number.isascii() and number.isdigit() and int(number) in feature.tasks:
+        return feature.tasks[int(number)]
+    needle = wanted.strip().casefold()
+    tasks = list(feature.tasks.values())
+    same = [task for task in tasks if task.name.casefold() == needle]
+    if not dropped:
+        same = [task for task in same if task.status != "dropped"] or same
+    if len(same) == 1:
+        return same[0]
+    close = same or [task for task in tasks if needle in task.name.casefold()] or tasks
+    found = candidates([(f"#{task.id}", short(task.name, MAX_REASON)) for task in close]) or "none"
+    raise Error(f"Name exactly one task of {feature.key}. Nothing changed. Tasks: {found}")
+
+
+def change_task(
+    caller: Caller,
+    *,
+    issue: str,
+    task: str,
+    action: str,
+    text: str | None = None,
+    waiting_on: str | None = None,
+) -> dict:
+    verb, state = ACTIONS[action]
+    detail = line(text, "text") if text else ""
+    require(detail or action not in ("wait", "drop", "fail"), "Say why in text. Nothing changed.")
+    require(waiting_on is None or action == "wait", "Use waiting_on only with wait. Nothing changed.")
+    store = open_store(caller, read_only=False)
+    with closing(store.db) as db, store.transaction():
+        key = one_issue(db, issue, caller.project)
+        feature = store.read(key)
+        item = one_task(feature, task, dropped=action == "reopen")
+        before = dict(status=item.status, actor=item.actor, detail=item.detail)
+        person = caller.user if waiting_on == "me" else waiting_on and line(waiting_on, "waiting_on")
+        already = item.status == state and not item.children
+        if already and action == "wait":
+            already = (item.waits[-1]["on"] or None, item.detail) == (person, detail)
+        if already and action == "fail":
+            already = item.detail == detail
+        # Work that somebody else has active is theirs. Dailies then refuses and names them.
+        already = already and not (
+            action == "start" and (item.actor, item.user) != (caller.actor, caller.user)
+        )
+        already = already and not (action == "start" and item.stale(store.clock()))
+        if not already:
+            data = dict(id=item.id, user=caller.user)
+            data.update(dict(detail=detail) if action != "start" else {})
+            data.update(dict(on=person) if person else {})
+            data.update(dict(outcome=action, partial=False) if verb == "result" else {})
+            # A person can ask for a change to the task that they started themselves. The history
+            # then shows their name, with this connection as the origin.
+            own = item.status == "active" and item.actor == item.user == caller.user
+            if own:
+                store.origin += " · " + caller.actor
+            store.write(key, verb, caller.user if own else caller.actor, session_actor=caller.actor, **data)
+            feature = store.read(key)
+            item = feature.tasks[item.id]
+        row = overview(feature, store.clock())
+        return dict(
+            result="already so" if already else "changed",
+            issue=key,
+            title=feature.title,
+            project=feature.project,
+            task=dict(id=item.id, name=short(item.name), status=item.status),
+            before=before["status"],
+            tasks=dict(done=row["done"], total=row["total"], left=row["left"]),
+        )
 
 
 def first_time(db: sqlite3.Connection, uid: str) -> str | None:
@@ -289,8 +519,9 @@ def read_settings(
         require(settings.SETTINGS[name].per_issue, f"{name} is not set for each issue.")
     rows = [settings.describe(settings.load(root, name), name, key)] if name else settings.everything(root)
     for row in rows:
-        if visible is not None and "issues" in row:
-            row["issues"] = [each for each in row["issues"] if each["issue"] in visible]
+        if "issues" in row:
+            shown = [each for each in row["issues"] if visible is None or each["issue"] in visible]
+            add_list(row, "issues", shown, MAX_PAGE if name else MAX_LISTED)
     return dict(settings=rows)
 
 
@@ -324,6 +555,7 @@ class Tool:
         )
 
 
+LINES = dict(type="array", items=dict(type="string"), description="Task names, one short line each.")
 READS = dict(readOnlyHint=True)
 WRITES = dict(readOnlyHint=False, destructiveHint=False, idempotentHint=True)
 TOOLS = {
@@ -346,10 +578,70 @@ TOOLS = {
         show_issue,
         "Read one issue",
         "Read one issue: tasks, waits, delivery, pull requests, commits, linked Jira and GitHub items,"
-        " recent notes and the next step. Changes nothing.",
-        dict(issue=ISSUE),
+        " recent notes and the next step. Unfinished tasks come first. Long lists and texts are shortened."
+        " Changes nothing.",
+        dict(
+            issue=ISSUE,
+            task_offset=dict(
+                type="integer", minimum=0, description="Start here. Use next_task_offset for more tasks."
+            ),
+        ),
         ("issue",),
         READS,
+    ),
+    "create_issue": Tool(
+        create_issue,
+        "Create an issue",
+        "Create one issue, with its first tasks if you know them. Look for an existing one with find_issues"
+        " first. Sending the same request again adds nothing.",
+        dict(
+            key=text("Short unique key in the style of the project's other issues, such as APP-43."),
+            title=text("What should be achieved, in one short line."),
+            project=text(
+                "Exact name of an existing project. Leave it out to use the current repository's."
+            ),
+            new_project=dict(
+                type="boolean", description="Start a new project with this name, if asked to."
+            ),
+            description=text("Purpose and expected outcome."),
+            tasks=LINES,
+        ),
+        ("key", "title"),
+        WRITES,
+    ),
+    "add_tasks": Tool(
+        add_tasks,
+        "Add tasks",
+        "Add tasks to an issue. A task that is already there is not added again.",
+        dict(
+            issue=ISSUE,
+            tasks=LINES,
+            group=text("Number or exact name of the task to put them under."),
+            test=dict(type="boolean", description="These are checks that must pass."),
+        ),
+        ("issue", "tasks"),
+        WRITES,
+    ),
+    "change_task": Tool(
+        change_task,
+        "Change a task",
+        "Start, finish or stop one task. Mark a task done only when the work is finished, or when the person"
+        " says it is. If more than one task fits the person's words, ask first. Finished tasks do not mean"
+        " that the work was delivered.",
+        dict(
+            issue=ISSUE,
+            task=text("Task number such as 3, or its exact name."),
+            action=text(
+                "start (also after a wait), done, pause (back to not started), wait (blocked), drop (not needed)"
+                " or reopen."
+                " For a check: pass or fail.",
+                enum=list(ACTIONS),
+            ),
+            text=text("What was done or found, or why. Needed for wait, drop and fail."),
+            waiting_on=text('Who must act before work can continue, for wait. "me" is the person here.'),
+        ),
+        ("issue", "task", "action"),
+        WRITES,
     ),
     "send_update": Tool(
         send_update,
@@ -403,7 +695,10 @@ TOOLS = {
         " and nobody else's view. Send value, or undo with the current revision.",
         dict(
             name=NAME,
-            value=text("New value. read_settings lists the allowed ones."),
+            value=text(
+                "New value. read_settings lists the allowed ones. A setting for where a tool opens"
+                " also takes a web address or the path of an HTML file."
+            ),
             issue=SETTING_ISSUE,
             undo=dict(type="boolean", description="Go back to the value before the last change."),
             revision=dict(
@@ -417,7 +712,7 @@ TOOLS = {
         WRITES,
     ),
 }
-TYPES = dict(string=str, integer=int, boolean=bool, object=dict)
+TYPES = dict(string=str, integer=int, boolean=bool, object=dict, array=list)
 
 
 def check_arguments(tool: Tool, arguments: dict) -> None:
@@ -434,6 +729,8 @@ def check_arguments(tool: Tool, arguments: dict) -> None:
         if rule["type"] == "integer":
             require(value >= rule["minimum"], f"{name} must be {rule['minimum']} or more.")
             require(value <= rule.get("maximum", value), f"{name} must be {rule.get('maximum')} or less.")
+        if rule["type"] == "array":
+            require(all(type(item) is str for item in value), f"Every item of {name} must be a string.")
         if rule["type"] == "string":
             require(value.strip(), f"{name} must not be empty.")
 

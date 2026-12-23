@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import time
+import traceback
 import webbrowser
 from contextlib import closing
 from hashlib import sha256
@@ -28,6 +29,7 @@ from . import (
     inbox,
     live_board,
     live_tools,
+    pages,
     photos,
     preflight,
     reports,
@@ -64,12 +66,16 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/locked.html": ("locked.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css"),
+    "/shared.css": ("shared.css", "text/css"),
+    "/shared.js": ("shared.js", "text/javascript"),
     "/tour.js": ("tour.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
+    "/pages.js": ("pages.js", "text/javascript"),
     "/now": ("now.html", "text/html; charset=utf-8"),
     "/now.css": ("now.css", "text/css"),
     "/now.js": ("now.js", "text/javascript"),
     "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
+    "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
 }
 PAGE_SIZE = 60
@@ -253,6 +259,43 @@ def page_settings(path, sample):
         return None  # The page keeps its own choice. Run dailies settings to see the problem.
 
 
+def list_page(path, params, etag, sample, daily, board, now):
+    """Answer a page that lists issues, projects or people."""
+    store = Store(path, read_only=True)
+    with closing(store.db):
+        store.db.execute("BEGIN")
+        source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
+        viewer = "Riley" if sample else local_user()
+        chosen, priorities, root = None, None, None
+        if not sample and not vault.selected(path):
+            root = seen.folder(path, source, viewer)
+            personal = seen.folder(path, source, viewer, area="settings")
+            try:
+                chosen = settings.current(settings.read(personal))
+                priorities = settings.by_issue(settings.load(personal, settings.PRIORITY))
+            except Error:
+                pass  # The page keeps its own choice. Run dailies settings to see the problem.
+        places = {key: row["value"] for key, row in (priorities or {}).items()}
+        status, tag, data = pages.page(
+            store, params, viewer, now, etag, daily, board, priorities=places, root=root, chosen=chosen
+        )
+        if status == 200:
+            data.update(demo=sample, priorityEnabled=priorities is not None)
+            pauses, _ = sharing.state(store.db)
+            if pauses:
+                data["publicationPauses"] = pauses
+            if chosen:
+                data["settings"] = chosen
+        return status, tag, data
+
+
+def fault(exc: Exception) -> str:
+    """Name an unexpected failure and its place. The message itself could quote somebody's work."""
+    last = traceback.extract_tb(exc.__traceback__)[-1]
+    place = f"{type(exc).__name__}, {Path(last.filename).name} line {last.lineno}"
+    return f"Dailies is running, but this page failed ({place}). Your work is safe."
+
+
 def view(
     path,
     query,
@@ -300,6 +343,10 @@ def view(
                 if chosen:
                     report["settings"] = chosen
             return status, tag, report
+    if mode in pages.MODES:
+        if not vault.selected(path) and not path.is_file():
+            return 200, "", dict(projects=[], demo=sample)
+        return list_page(path, params, etag, sample, daily, board, now)
     if mode == "attachment-budget":
         require(not sample and (vault.selected(path) or path.is_file()), "Local budget unavailable.")
         store = Store(path, read_only=True)
@@ -618,6 +665,7 @@ def view(
                     file_limits.effective(store.db, feature, now, measure=False), detail["attachments"]
                 )
                 detail["revision"] = len(feature.events)
+                detail["standing"] = pages.standing(store, feature.key, viewer, now)
                 detail["priority"] = saved_priorities.get(feature.key, "normal")
                 detail["priorityRevision"] = (
                     (chosen_priorities or {}).get(feature.key, {}).get("revision", 0)
@@ -832,7 +880,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         host = f"127.0.0.1:{self.server.server_port}"
         personal = (
-            self.path == "/api/seen" and not self.server.sample and not vault.selected(self.server.database)
+            self.path in ("/api/seen", "/api/open")
+            and not self.server.sample
+            and not vault.selected(self.server.database)
         )
         comparison = self.path == "/api/milestones/compare" and not self.server.sample
         if (
@@ -901,6 +951,8 @@ class Handler(BaseHTTPRequestHandler):
                     apply(store.db, local_user(), store.clock(), payload)
             elif self.path == "/api/seen":
                 seen.acknowledge(self.server.database, local_user(), payload)
+            elif self.path == "/api/open":
+                settings.open_link(settings.location(self.server.database, local_user()), payload)
             else:
                 edit_task(self.server.database, payload)
         except (ValueError, RecursionError, sqlite3.Error, vault.driver().Error, OSError) as exc:
@@ -939,7 +991,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in ASSETS:
             name, mime = ASSETS[route.path]
             body = (Path(__file__).parent / "static" / name).read_bytes()
-            if route.path == "/" and vault.selected(self.server.database):
+            if route.path in ("/", "/now") and vault.selected(self.server.database):
                 body = body.replace(b"<html ", b"<html data-protected ", 1)
         elif route.path == "/api/update" and self.headers.get("X-Dailies") == "1":
             from . import updates
@@ -968,6 +1020,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
+            except Exception as exc:
+                # Always answer. A dropped connection looks like a stopped server.
+                status, result = 500, {"error": fault(exc)}
             if result is not None and self.server.edit:
                 result["editable"] = True
             body = b"" if result is None else json.dumps(result).encode()
@@ -1067,6 +1122,8 @@ def serve(
                 url += "#view=team&tour=team"
             elif shared:
                 url += "#view=team"
+            else:
+                url += "now"
             print(f"Dailies · {url}  (Ctrl+C to stop)", flush=True)
             if not no_open:
                 webbrowser.open(url)

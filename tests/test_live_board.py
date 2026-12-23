@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from dailies import cli, live_board, live_tools, status_updates, web
 from dailies.milestones import Project
+from dailies.reports import overview
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -447,6 +448,26 @@ class Next(BoardCase):
         self.assertIn("Due 2026-01-20", text)
         self.assertIn("7 open issues in total", text)
 
+    def test_share_done_counts_milestones_past_the_shown_ones(self):
+        for number in range(live_board.MILESTONES + 5):
+            self.issue(f"M-{number}", "First", project=f"Project {number}")
+            self.do(DAY, "add", f"M-{number}", "Second")
+            self.approve(f"Project {number}", ("Pilot", {f"M-{number}": [1, 2]}))
+            self.do(HOUR, "done", f"M-{number}", "1")
+        report = self.report()["next"]
+        self.assertEqual(len(report["milestones"]), live_board.MILESTONES)
+        self.assertEqual((report["done"], report["total"], report["percent"]), (25, 50, 50))
+
+    def test_share_done_has_no_percentage_while_a_plan_needs_review(self):
+        self.issue("A-1", "Keep", "Leave out")
+        self.assertIsNone(self.report()["next"]["percent"])
+        self.approve("Portal", ("Pilot", {"A-1": [1, 2]}))
+        self.do(MINUTE, "done", "A-1", "1")
+        self.do(MINUTE, "drop", "A-1", "2", "Deferred")
+        report = self.report()["next"]
+        # One of one task left is done, but nobody approved the smaller plan.
+        self.assertEqual((report["done"], report["total"], report["percent"]), (1, 1, None))
+
     def test_unfinished_workflow_is_not_called_finished(self):
         self.issue("A-1", "Task")
         self.do(2 * DAY, "begin", "A-1", "Unit tests")
@@ -603,6 +624,31 @@ class Requests(BoardCase):
             self.page(board=cache)
         self.assertEqual(reads, ["A-2"])
 
+    def test_work_saved_by_an_older_version_reads_the_same(self):
+        self.issue("A-1", "Draft")
+        self.do(MINUTE, "begin", "A-1", "tests")
+        self.issue("A-2", "Review")
+        self.do(MINUTE, "wait", "A-2", "1", "Choose a name", "--on", "Riley")
+        expected = self.page()[2]
+        self.assertEqual(expected["now"]["counts"]["working"], 1)
+        self.assertEqual(expected["now"]["counts"]["needs_you"], 1)
+        with self.store() as store, store.db:
+            for key, body in store.db.execute("SELECT feature,body FROM summaries").fetchall():
+                row = json.loads(body)
+                for step in row["steps"]:
+                    del step["last"]  # Not stored up to 0.5.0.
+                if key == "A-2":
+                    del row["requests"]  # Not stored up to 0.2.0.
+                store.db.execute("UPDATE summaries SET body=? WHERE feature=?", (json.dumps(row), key))
+        self.assertEqual(self.page()[2], expected)
+        with (
+            web.server(self.path, 0, False) as http,
+            patch("dailies.storage.overview", wraps=overview) as made,
+        ):
+            for _ in range(3):
+                self.assertEqual(self.page(daily=http.daily)[2], expected)
+        self.assertEqual(made.call_count, 2)  # Once for each issue, not on every refresh.
+
     def test_restored_database_is_read_again(self):
         self.issue("A-1", "Task")
         self.do(HOUR, "done", "A-1", "1")
@@ -618,14 +664,21 @@ class Requests(BoardCase):
 
         output = self.path.parent / "demo.html"
         demo_html.build(output)
-        self.assertNotIn('href="/now"', output.read_text(encoding="utf-8"))
+        page = output.read_text(encoding="utf-8")
+        self.assertNotIn('href="/now"', page)
+        data = page.split('<script id="demo-data" type="application/json">')[1].split("</script>")[0]
+        self.assertTrue(json.loads(data)["rows"])
 
     def test_routes_over_http(self):
         with web.server(self.path, 0, False) as http:
             thread = threading.Thread(target=http.serve_forever, daemon=True)
             thread.start()
             try:
-                for route, kind in (("/now", "text/html"), ("/rethink-sans.woff2", "font/woff2")):
+                for route, kind in (
+                    ("/now", "text/html"),
+                    ("/rethink-sans.woff2", "font/woff2"),
+                    ("/fraunces-headline.woff2", "font/woff2"),
+                ):
                     with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
                         client.request("GET", route)
                         response = client.getresponse()
@@ -637,6 +690,18 @@ class Requests(BoardCase):
                     client.request("GET", "/api/work?view=now", headers={"X-Dailies": "1"})
                     result = json.loads(client.getresponse().read())
                 self.assertEqual((result["schema"], result["viewer"]), ("dailies.now.v1", "Riley"))
+                with (
+                    patch.object(live_board, "read", side_effect=KeyError("Secret title")),
+                    closing(HTTPConnection(*http.server_address, timeout=5)) as client,
+                ):
+                    client.request("GET", "/api/work?view=now", headers={"X-Dailies": "1"})
+                    response = client.getresponse()
+                    message = json.loads(response.read())["error"]
+                self.assertEqual(response.status, 500)
+                self.assertRegex(
+                    message, r"^Dailies is running, but this page failed \(KeyError, \S+ line \d+\)"
+                )
+                self.assertNotIn("Secret", message)
             finally:
                 http.shutdown()
                 thread.join()
