@@ -1,0 +1,79 @@
+{
+  "screens": [
+    "dailies/static/**/*.css",
+    "dailies/static/**/*.html",
+    "dailies/static/**/*.js",
+    "dailies/**/*.py"
+  ],
+  "known": {
+    "dailies/client_board.py": {
+      "gray": 2
+    },
+    "dailies/dashboard_reports.py": {
+      "#076456": 1,
+      "#14232d": 1,
+      "#152931": 1,
+      "#319679": 1,
+      "#399580": 1,
+      "#435965": 1,
+      "#778899": 2,
+      "#91ebcb": 1,
+      "#b4cbd4": 1,
+      "#e9f5f4": 1,
+      "#f7faf9": 1
+    },
+    "dailies/photos.py": {
+      "#173442": 1
+    },
+    "dailies/roadmap_report.py": {
+      "#076553": 1,
+      "#14232d": 1,
+      "#182d30": 1,
+      "#39525e": 1,
+      "#415957": 1,
+      "#98efd0": 1,
+      "#b6cbd3": 1,
+      "#cddcda": 1,
+      "#ebf3f5": 1,
+      "#f7faf9": 1
+    },
+    "dailies/static/app.css": {
+      "#0a140a": 2,
+      "#111114": 3,
+      "#203520": 1,
+      "#34492f": 3,
+      "#6b4a1c": 1,
+      "#7a3524": 1,
+      "#ddd2b8": 3,
+      "#f0cf96": 2,
+      "#f9f5ec": 1,
+      "#ffffff": 2,
+      "font sfmono-regular": 1
+    },
+    "dailies/static/app.js": {
+      "#7cd1b8": 1,
+      "#b5e8d6": 1
+    },
+    "dailies/static/client-board.html": {
+      "#066956": 1,
+      "#112738": 1,
+      "#14222d": 1,
+      "#172f38": 1,
+      "#192f39": 1,
+      "#21463f": 1,
+      "#365360": 1,
+      "#48616b": 1,
+      "#904700": 1,
+      "#90e4c5": 2,
+      "#b2c8d0": 1,
+      "#cae0e8": 1,
+      "#cddcd9": 1,
+      "#def4eb": 1,
+      "#e5f3f7": 1,
+      "#e7f1f4": 1,
+      "#f0f5f2": 1,
+      "#fcfcf9": 1,
+      "#ffc18a": 1
+    }
+  }
+}
