@@ -390,6 +390,8 @@ class Now(BoardCase):
         )
         self.tool("one", "Shell", 1 * MINUTE, issue=None)  # The first session left its issue again.
         self.assertEqual([key for _, key, _ in self.states()], [None, "A-1", None])
+        self.tool("one", "Tests", 90, outcome="running")  # An older call still runs on the issue.
+        self.assertEqual([key for _, key, _ in self.states()], ["A-1", None, None])
 
     def test_a_call_across_a_pause_does_not_prove_work(self):
         self.issue("A-1", "Task")
