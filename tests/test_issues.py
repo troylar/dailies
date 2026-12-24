@@ -20,6 +20,16 @@ class CommitReferences(unittest.TestCase):
         for sha, number in issues.BACKFILL.items():
             issues.check(sha, "old", lambda n, expected=number: n == expected)
 
+    def test_old_merges_name_their_issue(self):
+        merges = {
+            "436756bcd0249b60a423156831ba6085e9a3bab3": ("Merge pull request #519", "518"),
+            "3d0bf57a03343383ff962d4a709d632bf5bf8d6f": ("Merge pull request #586", "584"),
+        }
+        for sha, (message, number) in merges.items():
+            issues.check(sha, message, lambda n, expected=number: n == expected)
+            with self.assertRaises(ValueError):
+                issues.check("new", message, lambda _: True)
+
     def test_missing(self):
         for message in ("Unlinked", "PR #3", "Refs another/repo#7", "Refs me/troylar/dailies#7", "#7b"):
             with self.assertRaises(ValueError):

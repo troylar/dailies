@@ -141,8 +141,11 @@ git fetch origin main --tags
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
   git tag -a "v${VERSION:?}" -m "Dailies $VERSION (Refs #${ISSUE:?})" &&
   python -m tools.release --tag "v$VERSION" &&
+  python -m tools.issues --head "$(git rev-parse HEAD)" &&
   git push origin "refs/tags/v$VERSION"
 ```
+
+`tools.issues` checks every commit in the history, as the release run does. Pull request checks read only new commits. The command needs a signed-in GitHub CLI. If it stops, nothing has been pushed: delete the local tag, fix the cause and start again.
 
 ## Approve and verify
 
