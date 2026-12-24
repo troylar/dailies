@@ -1068,9 +1068,8 @@ def capture(pages, sample):
         update = history.locator(".update-more")
         disclosure = update.locator("summary")
         disclosure.click()
-        node = update.element_handle()
-        browser_page.locator("#refresh").evaluate("(button) => button.click()")
-        browser_page.wait_for_function("(old) => !old.isConnected", arg=node)
+        # A refresh keeps what did not change, so wait for the refresh itself and not for a new element.
+        browser_page.evaluate("load(true)")
         assert update.locator("p").is_visible()
         assert disclosure.evaluate("(el) => el === document.activeElement")
 
