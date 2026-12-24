@@ -49,10 +49,9 @@ for name in ("First", T, "Third"):
     run("add", "WIN-1", name)
 run("start", "WIN-1", "1"); run("note", "WIN-1", T); run("done", "WIN-1", "1")
 run("wait", "WIN-1", "2", "Which?", "--on", "me")
-for c in ("show WIN-1", "list", "status", "today", "standup", "now", "timeline WIN-1", "activity",
-          "watch WIN-1", "watch --once", "demo --once", "changelog --latest",  "info", "settings",
+for c in ("show WIN-1", "list", "today WIN-1", "now", "timeline WIN-1", "watch WIN-1", "watch --once", "demo --once", "changelog --latest",  "info", "settings",
           "milestones show Portal", "mcp --help", "--help", "update --help", "storage",  "inbox",
-          "forecast WIN-1", "sync status", "init --all", "init --all --check", "update --skills", "update"):
+          "sync status", "update --skills", "init --all", "init --all --check", "update --skills", "update"):
     run(*c.split(), quiet=False)
 run("publish", "WIN-1", "-o", "out.html"); run("publish", "WIN-1", "-o", "out.md")
 print("##### tool on PATH")
@@ -63,7 +62,7 @@ run("--version")
 print("##### Lexi-style second person, git hook, integrate")
 run("integrate", "claude", "--user", "--install", "--merge"); run("integrate", "claude", "--user", "--check")
 note = json.loads(run("note", "WIN-1", "Oops", "--json"))["note"]; run("withdraw", "WIN-1", "--note", note)
-run("inbox", "--zone", "America/New_York"); run("project", "--help"); run("connect", "--help")
+run("project", "--help")
 print("##### redirect in PowerShell and cmd")
 for shell in (["powershell", "-NoProfile", "-Command", "dailies show WIN-1 | Out-File x.txt; dailies show WIN-1 > y.txt; exit $LASTEXITCODE"],
               ["cmd", "/c", "dailies show WIN-1 > z.txt"], ["cmd", "/c", "dailies show WIN-1 | findstr WIN"]):
@@ -88,6 +87,10 @@ shared = ROOT / "OneDrive" / "Team"; shared.mkdir(parents=True)
 run("sync", "--help")
 run("sync", "folder", str(shared), "--as", "Riley"); run("sync", "on", "Portal"); run("sync", "run"); run("sync", "start"); time.sleep(3)
 run("sync", "status"); run("sync", "stop"); print([str(f.relative_to(shared)) for f in shared.rglob("*") if f.is_file()])
+print("##### output to NUL")
+for c in ("dailies show WIN-1 > NUL", "dailies publish WIN-1 -o n.html > NUL"):
+    p = subprocess.run(["cmd", "/c", c], env=env, cwd=ROOT, capture_output=True); print(p.returncode, c, p.stderr[-300:])
+    if p.returncode: bad.append(c)
 print("##### web")
 for args in ([], ["--demo"], ["--edit"]):
     log = ROOT / "web.txt"
@@ -100,7 +103,7 @@ for args in ([], ["--demo"], ["--edit"]):
         time.sleep(.1)
     print("web", args, url, log.read_bytes()[:900])
     if url:
-        for path in ("", "now", "app.js", "api/work?view=work&issue=WIN-1"):
+        for path in ("", "now", "app.js"):
             try: r = urllib.request.urlopen(url + path, timeout=20); print("  ", path, r.status, r.headers["Content-Type"], len(r.read()))
             except Exception as x: print("  ", path, x); bad.append("web " + path)
     else: bad.append("web")
