@@ -1,8 +1,0 @@
-title = "Prepare a shared server"
-
-[[change]]
-label = "Server access"
-issue = 620
-text = "Decide who may open which project before your team shares a server. Add people as managers, members or clients, give assistants keys that expire, and read a log of every change and refusal. This first part runs only in a terminal: there is no sign-in or network connection yet."
-command = "dailies-server init --email YOU@EXAMPLE.COM"
-link = ["Prepare a shared server", "server.md#set-it-up"]

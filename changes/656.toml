@@ -1,8 +1,0 @@
-title = "Assistant sessions show once on the Now page"
-
-[[change]]
-label = "One card per session"
-issue = 656
-text = "An assistant session that links its branch to an issue leaves Work not linked to an issue right away. Before, the Now page could show it in both places for up to 10 minutes."
-command = "dailies now"
-link = ["See what is done, now and next", "web.md#see-what-is-done-now-and-next"]

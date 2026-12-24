@@ -1,8 +1,0 @@
-title = "Move a project to a shared server"
-
-[[change]]
-label = "Server projects"
-issue = 620
-text = "Copy a project from your own Dailies into a shared server with its history and permanent IDs. Each project has its own file there, and every read and change checks the person, their role and their key first. A project uses the server or folder sync, never both. The server still runs only in a terminal."
-command = "dailies-server project import PROJECT --from FILE"
-link = ["Move a project in", "server.md#move-a-project-in"]

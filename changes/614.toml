@@ -1,8 +1,0 @@
-title = "Approve milestone plans while work continues"
-
-[[change]]
-label = "Approve while work continues"
-issue = 614
-text = "Assistants can keep working while you review a milestone draft. Notes and progress no longer make it stale, and tasks added meanwhile are listed with where they will count. Approval is refused only when a task in the draft was dropped, split or renamed, or another plan replaced it, and the message says which."
-command = "dailies milestones diff PROJECT"
-link = ["Approve while work continues", "milestones.md#approve-while-work-continues"]

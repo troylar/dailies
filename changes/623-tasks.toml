@@ -1,8 +1,0 @@
-title = "Manage work through MCP"
-
-[[change]]
-label = "Issues and tasks through MCP"
-issue = 623
-text = "Ask a connected assistant to create an issue, add tasks, or start, finish, block or reopen a task. An unclear name or a misspelled project changes nothing, and a repeated request counts once."
-command = "dailies mcp"
-link = ["See what an assistant can do", "mcp.md#what-an-assistant-can-do"]

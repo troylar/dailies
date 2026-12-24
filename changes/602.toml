@@ -1,8 +1,0 @@
-title = "See what is done, now and next on one page"
-
-[[change]]
-label = "Done, now and next"
-issue = 602
-text = "Open Now in the web view to see what was finished since yesterday evening, what is happening now and what comes next, across all projects or for one. Requests that wait for you come first. Choose a shorter or longer period, and show a little or a lot of detail. The page says when a source is old or missing."
-command = "dailies now"
-link = ["See what is done, now and next", "web.md#see-what-is-done-now-and-next"]

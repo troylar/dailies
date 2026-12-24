@@ -1,8 +1,0 @@
-title = "Four menu items, one status and lists that hold hundreds of issues"
-
-[[change]]
-label = "Simpler pages"
-issue = 644
-text = "The web view has four menu items: Now, Projects, People and More. Find is on every page and the side list is gone. Projects, issues and people are grouped by status with what needs you first, and long lists shorten to one line per row. An issue has the same status on every page. Choose Simple or Full on a project or an issue. Old links keep working."
-command = "dailies web"
-link = ["Review a large backlog", "web.md#review-a-large-backlog"]

@@ -1,8 +1,0 @@
-title = "Use a shared server from your own computer"
-
-[[change]]
-label = "Server projects on your computer"
-issue = 620
-text = "Connect a project to a shared server and keep your usual commands, Git hook and assistant tools. Changes made without a connection wait on your computer and are sent once, in order. A key reaches only its chosen projects and stops working on the next request after it is canceled."
-command = "dailies server connect URL --project NAME"
-link = ["Connect a project", "server.md#use-a-server-project-from-your-computer"]
