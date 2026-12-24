@@ -83,7 +83,9 @@ def install_command(version):
     prefix = Path(sys.prefix)
     package = f"dailies-tracker=={version}"
     if (prefix / "uv-receipt.toml").is_file():
-        root = subprocess.run(["uv", "tool", "dir"], capture_output=True, text=True, check=False)
+        root = subprocess.run(
+            ["uv", "tool", "dir"], capture_output=True, encoding="utf-8", errors="replace", check=False
+        )
         require(
             root.returncode == 0
             and (Path(root.stdout.strip()) / "dailies-tracker").resolve() == prefix.resolve(),

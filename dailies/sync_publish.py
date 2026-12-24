@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import decisions, discussions, privacy, sharing, sources, withdrawals
+from .publishing import replace
 from .sync_format import (
     FILE,
     FOLDER,
@@ -128,7 +129,7 @@ def write_file(path: Path, raw: bytes) -> None:
             os.fsync(stream.fileno())
         # mkstemp makes a private file. Leave access to the shared folder's own permissions.
         os.chmod(temporary, 0o644)
-        os.replace(temporary, path)
+        replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
 

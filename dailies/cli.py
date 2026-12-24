@@ -31,6 +31,7 @@ from . import (
     display,
     environment,
     git_hook,
+    hooks,
     inbox,
     integrations,
     issue_report,
@@ -1137,7 +1138,7 @@ def run_timed(store, key, actor, params, argv, spawn, stopping):
     try:
         if stopping():
             raise KeyboardInterrupt
-        child = spawn(argv)
+        child = spawn(hooks.command(argv))
         heartbeat = time.monotonic() + COMMAND_HEARTBEAT
         while not stopping():
             try:
@@ -1507,7 +1508,10 @@ def main(args):
         return settings.command(path, user, os.environ.get("DAILIES_AGENT") or user, opts, as_json)
     if action == "web":
         if operation := opts.pop("operation"):
-            require(sys.platform != "win32", "Background web commands require macOS or Linux.")
+            require(
+                sys.platform != "win32",
+                "Background web commands require macOS or Linux. Run dailies web and leave its window open.",
+            )
             from . import web_service
 
             return web_service.command(path, operation, as_json, **opts)

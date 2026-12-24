@@ -241,9 +241,11 @@ Windows currently exercises only the public report exchange.
 
 ## Windows CLI check
 
+The Windows runner uses the default encodings of a normal Windows computer for the CLI check and a set of everyday tests. Do not set `PYTHONUTF8` there, or a character that Windows cannot print goes unnoticed.
+
 The Windows runner checks the packaged wheel against its SHA-256 manifest and installs it outside the checkout. It creates a temporary database in a path containing spaces and non-ASCII characters, pauses and resumes a task, and verifies its completion after reopening. It checks a milestone snapshot, invalid input and two processes contending for a local state lock.
 
-To match the Windows runner, use a disposable Python 3.13 environment. In PowerShell, set `$env:PYTHONUTF8 = "1"` for Unicode output in redirected commands.
+To match the Windows runner, use a disposable Python 3.13 environment.
 
 On Windows, watch commands print one snapshot. Background web commands require macOS or Linux. The Windows job also installs Playwright 1.57.0 and runs `python -I tools/installed_dashboard.py` against the installed wheel in Edge. It tests a foreground CLI and browser round trip at phone and desktop widths. On macOS or Linux, install Playwright’s Chromium browser to repeat the same checks. Service management, protected storage and cross-device synchronization need separate qualification.
 

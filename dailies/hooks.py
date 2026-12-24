@@ -1,6 +1,7 @@
 """Versioned JSON Lines output and opt-in, at-least-once delivery to external tools."""
 
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -16,6 +17,13 @@ def change(event: dict) -> dict:
         schema=hook_scope.CHANGE_SCHEMA,
         **{k: event[k] for k in ("id", "seq", "project", "feature", "kind", "at")},
     )
+
+
+def command(argv: list) -> list:
+    """Find tools such as npm on Windows. They are .cmd files, which need their full path to start."""
+    if sys.platform != "win32":
+        return argv
+    return [shutil.which(argv[0]) or argv[0], *argv[1:]]
 
 
 def dispatch(
@@ -87,7 +95,9 @@ def dispatch(
                         hook_scope.prepare(store, name, entries)
                     check_publication()
                     try:
-                        result = run(argv, input=payload.encode("utf-8"), timeout=timeout, check=False)
+                        result = run(
+                            command(argv), input=payload.encode("utf-8"), timeout=timeout, check=False
+                        )
                     except subprocess.TimeoutExpired:
                         failure = "timed out"
                     else:

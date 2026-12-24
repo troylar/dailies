@@ -47,7 +47,8 @@ def git(directory, *args):
         ["git", "--no-optional-locks", "-C", directory, *args],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=0.35,
         check=False,
     )

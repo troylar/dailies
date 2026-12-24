@@ -15,7 +15,7 @@ In the demo, **Publish a client update** has four tasks left, one new task in sc
 
 ## Try the web demo
 
-Python 3.11+ · macOS or Linux · [uv](https://docs.astral.sh/uv/) · No account required
+Python 3.11+ · macOS, Linux or Windows · [uv](https://docs.astral.sh/uv/) · No account required
 
 ```sh
 uv tool install dailies-tracker

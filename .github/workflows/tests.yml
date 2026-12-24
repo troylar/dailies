@@ -345,7 +345,6 @@ jobs:
         working-directory: ${{ runner.temp }}/dist
         env:
           VERSION: ${{ needs.package.outputs.version }}
-          PYTHONUTF8: '1'
         run: |
           $wheel = @(Get-ChildItem -File -Filter *.whl)
           if ($wheel.Count -ne 1) { throw "Expected one wheel" }
@@ -357,6 +356,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ((dailies --version) -ne "Dailies $env:VERSION") { throw "Wrong CLI version" }
           python -I "$env:GITHUB_WORKSPACE/tools/installed_cli.py"
+
+      - name: Test everyday use with the encodings of a normal Windows computer
+        run: >-
+          python -B -m unittest tests.test_windows_use tests.test_updates tests.test_inbox tests.test_mcp
+          tests.test_answers tests.test_settings tests.test_sync tests.test_seen
 
       - name: Recover interrupted publication with the installed wheel
         working-directory: ${{ runner.temp }}

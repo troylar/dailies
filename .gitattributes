@@ -1,0 +1,2 @@
+# Skill and plugin copies are compared byte for byte, so Windows checkouts keep the same line ends.
+* text=auto eol=lf

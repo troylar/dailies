@@ -6,7 +6,7 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 ## Install and explore
 
-Dailies supports Python 3.11 or newer on macOS and Linux. Install the CLI in an isolated environment.
+Dailies supports Python 3.11 or newer on macOS, Linux and Windows. Install the CLI in an isolated environment.
 
 ```sh
 uv tool install dailies-tracker
@@ -14,6 +14,8 @@ dailies web --demo
 ```
 
 You can also use `pipx install dailies-tracker` or install with `python -m pip install dailies-tracker` in a virtual environment. The installed command is `dailies`. The web demo uses an isolated sample workspace with 15 interactive chapters. Press **Ctrl+C** in the terminal to stop it. For the terminal dashboard run `dailies demo` and press **q** to quit.
+
+On Windows, run `python -m pip install dailies-tracker` in a virtual environment and keep the window with `dailies web` open. [Windows setup and differences](https://github.com/troylar/dailies/blob/main/docs/start.md#use-dailies-on-windows).
 
 ## Track your first feature
 
@@ -32,7 +34,7 @@ Dailies tracks nested work, project milestones, timed workflow steps, PR review 
 
 The dashboard includes team snapshots, nested features, revision-specific Preflight and read-only GitHub and Bitbucket Data Center PR refresh. Open **What’s new** or use `dailies changelog --latest`. Automatic PyPI checks are off until you turn them on. Start with `DAILIES_UPDATE_CHECK=1 dailies web` to enable daily checks. Run `dailies update` to check manually.
 
-Run `dailies info` to locate the database without upgrading it. Before upgrading, stop older writers and [back up your tracker](https://github.com/troylar/dailies/blob/main/docs/recovery.md#before-an-upgrade). Update every client that opens the file. Versions 0.4 to 0.6 use schema 6. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
+Run `dailies info` to locate the database without upgrading it. Before upgrading, stop older writers and [back up your tracker](https://github.com/troylar/dailies/blob/main/docs/recovery.md#before-an-upgrade). Update every client that opens the file. Versions 0.4 to 0.7 use schema 6. Each developer keeps a separate local database. Shared reports and signed policy files can travel through a synced folder.
 
 [Source and handbook](https://github.com/troylar/dailies) · [MIT license](https://github.com/troylar/dailies/blob/main/LICENSE)
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,11 +16,15 @@ def exercise(root):
     title = "Résumé · Manila 東京"
     database = root / "Local data" / "día.db"
     env = dict(
-        {k: v for k, v in os.environ.items() if not k.startswith("DAILIES_")},
+        # Use the encodings that a person's own computer has.
+        {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("DAILIES_") and k not in ("PYTHONUTF8", "PYTHONIOENCODING")
+        },
         HOME=str(root),
         USERPROFILE=str(root),
         DAILIES_USER="Riley",
-        PYTHONUTF8="1",
     )
 
     def run(*args, failure=False, db=database):
@@ -58,6 +63,10 @@ def exercise(root):
     run("start", "WIN-1", task)
     run("pause", "WIN-1", task)
     run("start", "WIN-1", task)
+    # Assistants and scripts read this output through a pipe.
+    for command in (["show", "WIN-1"], ["list"], ["now"]):
+        assert title in run(*command), command
+    run("inbox")  # Its default time zone needs time zone data, which Windows does not have.
     # A snapshot must recover the earlier state, even after more work is recorded.
     backup = root / "Before completion 東京.db"
     recovered = root / "Restored copy día.db"
@@ -96,6 +105,16 @@ def exercise(root):
     assert read("timeline", "WIN-1") == finished_history
     assert backup.read_bytes() == snapshot
     print("Installed backup, overwrite refusal and recovery passed")
+
+    assert run("init", "claude")
+    assert "ready" in run("update", "--skills")
+    note = read("note", "WIN-1", "Sent by mistake")["note"]
+    run("withdraw", "WIN-1", "--note", note)
+    assert "Sent by mistake" not in run("timeline", "WIN-1")
+    # On Windows npm is a command file, which only starts by its full path.
+    if shutil.which("npm"):
+        run("time", "WIN-1", "tool-version", "--", "npm", "--version")
+    print("Installed note withdrawal and timed command passed")
 
     # Real Git runs the installed hook, which must find the installed command.
     checkout = root / "Local data" / "portal checkout"

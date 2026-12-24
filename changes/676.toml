@@ -1,0 +1,8 @@
+title = "Dailies works on Windows"
+
+[[change]]
+label = "Windows"
+issue = 676
+text = "Dailies runs on Windows for everyday tracking. Assistants and scripts can read what every command prints, where a title such as 東京 or a check mark could stop it before. The inbox opens, notes can be withdrawn, timed commands can start tools such as npm and an updated assistant skill stays up to date. On Windows, dailies web keeps its window open."
+command = "dailies web"
+link = ["Use Dailies on Windows", "start.md#use-dailies-on-windows"]
