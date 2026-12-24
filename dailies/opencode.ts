@@ -1,4 +1,4 @@
-// Dailies plugin 0.7.0
+// Dailies plugin 0.7.1
 // Local OpenCode server plugin. No shell interpolation, tool decisions or output capture.
 import { spawn } from "node:child_process"
 import { Plugin } from "@opencode/plugin"

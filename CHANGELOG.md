@@ -4,6 +4,10 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.7.1 · Released
+
+**The changes in 0.7.0, ready to install** · 2026-12-24
+
 ## 0.7.0 · Released
 
 **See your team's work, on Windows too** · 2026-12-24

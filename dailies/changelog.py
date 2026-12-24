@@ -13,6 +13,14 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.7.1",
+        date="2026-12-24",
+        status="Released",
+        title="The changes in 0.7.0, ready to install",
+        issues={},
+        changes=[],
+    ),
+    dict(
         version="0.7.0",
         date="2026-12-24",
         status="Released",
