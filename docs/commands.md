@@ -1,8 +1,8 @@
 # Command reference
 
-Use these 119 commands with `dailies` or `python -m dailies`.
+Use these 124 commands with `dailies` or `python -m dailies`.
 
-This reference covers Dailies 0.6.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
+This reference covers Dailies 0.7.0 (released). See [assistant sessions](assistants.md), [release notes](changelog.md), [managed policies](rollouts.md), [backup and restore](recovery.md). Check `dailies --version` before using those commands.
 
 Run `dailies COMMAND --help` for parameter details. Brackets indicate optional arguments. Replace FEATURE with a local key and TASK with the numeric task ID.
 
@@ -24,6 +24,14 @@ Preview native assistant hooks. Select --install to write.
 
 ```text
 dailies integrate [-h] [--path PATH | --user] [--merge] [--install | --print | --check] [ASSISTANT ...]
+```
+
+### mcp
+
+Let an assistant read and change Dailies through MCP.
+
+```text
+dailies mcp [-h] [--project NAME]
 ```
 
 ### environment
@@ -74,6 +82,14 @@ Show the local database path and version without upgrading it.
 
 ```text
 dailies info [-h] [--json]
+```
+
+### now
+
+Show what was done, what is happening now and what is next.
+
+```text
+dailies now [-h] [--project PROJECT] [--since PERIOD] [--user USER] [--json]
 ```
 
 ### watch
@@ -424,6 +440,14 @@ Record a blocker.
 
 ```text
 dailies wait [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] [--on ON] FEATURE TASK detail
+```
+
+### answer
+
+Answer a wait that names you and end it.
+
+```text
+dailies answer [-h] [--json] [--user USER] [--agent AGENT] [--origin ORIGIN] FEATURE TASK detail
 ```
 
 ### pause
@@ -870,6 +894,24 @@ Convert an offline schema 6 snapshot to a new encrypted archive.
 
 ```text
 dailies vault-import [-h] [--json] snapshot DIR.backup.vault
+```
+
+## Work as a team
+
+### sync
+
+Share chosen projects with teammates through a synced folder.
+
+```text
+dailies sync [-h] {status,folder,on,off,run,start,stop,restart} ...
+```
+
+### server
+
+Connect projects on a shared server and see what still has to be sent.
+
+```text
+dailies server [-h] COMMAND ...
 ```
 
 ## Report and integrate

@@ -1,8 +1,0 @@
-title = "Pages that hold still while they load and refresh"
-
-[[change]]
-label = "No more flicker"
-issue = 659
-text = "Moving between pages no longer flashes an empty page, a different font or the wrong theme. The page before stays on screen until the next one is ready. A refresh redraws only what changed, so nothing blinks under your pointer and an open list stays open."
-command = "dailies web"
-link = ["Follow an issue", "web.md#follow-an-issue"]

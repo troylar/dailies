@@ -4,6 +4,234 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before upgrading** · Check `dailies info` and [back up your database](recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.7.0 · Released
+
+**See your team's work, on Windows too** · 2026-12-24
+
+### Done, now and next
+
+Open Now in the web view to see what was finished since yesterday evening, what is happening now and what comes next, across all projects or for one. Requests that wait for you come first. Choose a shorter or longer period, and show a little or a lot of detail. The page says when a source is old or missing.
+
+`dailies now`
+
+[See what is done, now and next](web.md#see-what-is-done-now-and-next) · [#602](https://github.com/troylar/dailies/issues/602)
+
+### Progress arcs on Now
+
+A set of arcs on Now fills as milestone tasks get done. With a lot going on, Now shows eight cards, requests first, and opens the rest as one-line rows.
+
+`dailies web`
+
+[See what is done, now and next](web.md#see-what-is-done-now-and-next) · [#602](https://github.com/troylar/dailies/issues/602)
+
+### New tasks count in milestones
+
+A milestone's percentage now includes tasks added to its issues after you approved the plan, and shows how many were added. 80% done means 80% of the work known today, so the figure can go down when work grows. Plans you approved earlier follow the same rule.
+
+`dailies milestones show PROJECT`
+
+[Count tasks added later](milestones.md#count-tasks-added-later) · [#613](https://github.com/troylar/dailies/issues/613)
+
+### Approve while work continues
+
+Assistants can keep working while you review a milestone draft. Notes and progress no longer make it stale, and tasks added meanwhile are listed with where they will count. Approval is refused only when a task in the draft was dropped, split or renamed, or another plan replaced it, and the message says which.
+
+`dailies milestones diff PROJECT`
+
+[Approve while work continues](milestones.md#approve-while-work-continues) · [#614](https://github.com/troylar/dailies/issues/614)
+
+### Background sync
+
+Team sync now keeps going after you close the terminal. After you restart the computer, it starts again with your next Dailies command. The sync status shows whether it is running and when it last worked.
+
+`dailies sync start`
+
+[Keep syncing](sync.md#keep-syncing) · [#616](https://github.com/troylar/dailies/issues/616) · [#651](https://github.com/troylar/dailies/issues/651)
+
+### Team sync
+
+See what teammates are doing without a server. Choose which projects to share, and Dailies sends them to a folder you already share, such as one in OneDrive or Google Drive. You each keep your own database, and other projects stay on your computer. This early version runs from the command line and is not yet tested on a real folder service.
+
+`dailies sync run`
+
+[Share work through a folder](sync.md#set-it-up) · [#616](https://github.com/troylar/dailies/issues/616)
+
+### Client view on a shared server
+
+Give clients a page in plain words with live progress. A manager chooses the milestones and issues, writes the wording and sees the exact page before sharing it. Issue keys, tasks, notes, people and code stay hidden.
+
+`dailies-server person add client@example.com --project Portal --role client`
+
+[Show a client their progress](server.md#show-a-client-their-progress) · [#618](https://github.com/troylar/dailies/issues/618)
+
+### Client sign-in
+
+Clients sign in to a shared server like everyone else and reach only what a manager shared with them. Every change to what they see is recorded. An owner can turn all client views off.
+
+`dailies-server person add client@example.com --project Portal --role client`
+
+[Show a client their progress](server.md#show-a-client-their-progress) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Server projects
+
+Copy a project from your own Dailies into a shared server with its history and permanent IDs. Each project has its own file there, and every read and change checks the person, their role and their key first. A project uses the server or folder sync, never both. The server still runs only in a terminal.
+
+`dailies-server project import PROJECT --from FILE`
+
+[Move a project in](server.md#move-a-project-in) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Encrypted server backups
+
+Save encrypted backups of a shared server to another disk or any storage that speaks S3. Each one is fetched again and opened, so you know that it can be restored.
+
+`dailies-server backup make`
+
+[Back up the server](server.md#back-up-the-server) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Server names
+
+Run every dailies-server command inside Docker, also when the container's account has no name. Changes made with an assistant key now always show whose key it is, and a key's name can no longer hold an email address.
+
+`docker compose exec dailies dailies-server person list`
+
+[Use Docker](server.md#use-docker) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Server projects on your computer
+
+Connect a project to a shared server and keep your usual commands, Git hook and assistant tools. Changes made without a connection wait on your computer and are sent once, in order. A key reaches only its chosen projects and stops working on the next request after it is canceled.
+
+`dailies server connect URL --project NAME`
+
+[Connect a project](server.md#use-a-server-project-from-your-computer) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Server sign-in and web pages
+
+Run a shared server with one settings file. People open an invite, sign in with Google or GitHub and see only their projects, and owners confirm with a passkey. It listens only on its own computer until you choose otherwise.
+
+`dailies-server settings new FILE`
+
+[Start a server](server.md#set-it-up) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Server access
+
+Decide who may open which project before your team shares a server. Add people as managers, members or clients, give assistants keys that expire, and read a log of every change and refusal. This first part runs only in a terminal: there is no sign-in or network connection yet.
+
+`dailies-server init --email YOU@EXAMPLE.COM`
+
+[Prepare a shared server](server.md#set-it-up) · [#620](https://github.com/troylar/dailies/issues/620)
+
+### Backups sealed with AES-256
+
+Backups are encrypted before they leave the server, with a key that only you keep. A damaged or changed backup is refused.
+
+`dailies-server backup check`
+
+[Back up the server](server.md#back-up-the-server) · [#621](https://github.com/troylar/dailies/issues/621)
+
+### Post-quantum connections
+
+The shared server accepts only TLS 1.3 with a post-quantum key exchange unless you choose otherwise, and shows what it really accepts.
+
+`dailies-server tls`
+
+[See what protects a connection](server.md#what-protects-a-connection) · [#621](https://github.com/troylar/dailies/issues/621)
+
+### Post-quantum passkeys
+
+A shared server asks for a post-quantum passkey first, and accepts an ordinary one from devices that cannot make it. You can also require the new kind.
+
+`dailies-server serve`
+
+[What protects a connection](server.md#what-protects-a-connection) · [#621](https://github.com/troylar/dailies/issues/621)
+
+### Post-quantum server certificate
+
+A shared server can hold a second certificate with a post-quantum signature, for connected computers that trust it. Browsers keep the ordinary one.
+
+`dailies-server tls`
+
+[What protects a connection](server.md#what-protects-a-connection) · [#621](https://github.com/troylar/dailies/issues/621)
+
+### Issues and tasks through MCP
+
+Ask a connected assistant to create an issue, add tasks, or start, finish, block or reopen a task. An unclear name or a misspelled project changes nothing, and a repeated request counts once.
+
+`dailies mcp`
+
+[See what an assistant can do](mcp.md#what-an-assistant-can-do) · [#623](https://github.com/troylar/dailies/issues/623)
+
+### Assistants through MCP
+
+Ask a connected assistant what is in progress or waiting, add a note, or change your view settings in plain words. It uses the same facts and checks as the command line. An unclear issue name changes nothing, a repeated update counts once, and you can limit an assistant to one project.
+
+`dailies mcp`
+
+[Connect an assistant](mcp.md#connect-once) · [#623](https://github.com/troylar/dailies/issues/623)
+
+### One look
+
+Every page of the web view now shares one warm, 1970s-inspired look in light and dark, with the navigation and words of the Now page, and the web view opens on Now. Portfolio is called Projects. Type a question in the dark bar and copy it for your assistant. Existing links and commands keep working.
+
+`dailies web`
+
+[Words on each page](web.md#words-on-each-page) · [#640](https://github.com/troylar/dailies/issues/640)
+
+### Tool switcher
+
+Link Sightline or Flightdeck to move between your tools from the top corner. Nothing appears until you link one.
+
+`dailies settings sightline-link ~/Documents/sightline.html`
+
+[Link your other tools](web.md#link-your-other-tools) · [#640](https://github.com/troylar/dailies/issues/640)
+
+### Simpler pages
+
+The web view has four menu items: Now, Projects, People and More. Find is on every page and the side list is gone. Projects, issues and people are grouped by status with what needs you first, and long lists shorten to one line per row. An issue has the same status on every page. Choose Simple or Full on a project or an issue. Old links keep working.
+
+`dailies web`
+
+[Review a large backlog](web.md#review-a-large-backlog) · [#644](https://github.com/troylar/dailies/issues/644)
+
+### Answer a request
+
+Choose Answer on anything that needs you, on Now or on the issue. Your answer is saved on the issue and the wait ends. The assistant finds it when it returns, and you can copy a message that gets it going now. A person who asked sees the answer in their Inbox. This works without the edit option. Moving by keyboard no longer hides the selected item behind the bar at the bottom.
+
+`dailies answer APP-42 1 "Use the shared test inbox"`
+
+[Answer a request](web.md#answer-a-request) · [#653](https://github.com/troylar/dailies/issues/653)
+
+### Older work on the Now page
+
+Now, Projects and People open issues last saved by an older version. Before, one such issue with an open workflow step could stop the whole page. If a page fails for another reason, it now says that Dailies is running and names the place that failed, instead of saying that Dailies cannot be reached.
+
+`dailies web`
+
+[Find a page that fails](web.md#if-a-page-fails) · [#654](https://github.com/troylar/dailies/issues/654)
+
+### One card per session
+
+An assistant session that links its branch to an issue leaves Work not linked to an issue right away. Before, the Now page could show it in both places for up to 10 minutes.
+
+`dailies now`
+
+[See what is done, now and next](web.md#see-what-is-done-now-and-next) · [#656](https://github.com/troylar/dailies/issues/656)
+
+### No more flicker
+
+Moving between pages no longer flashes an empty page, a different font or the wrong theme. The page before stays on screen until the next one is ready. A refresh redraws only what changed, so nothing blinks under your pointer and an open list stays open.
+
+`dailies web`
+
+[Follow an issue](web.md#follow-an-issue) · [#659](https://github.com/troylar/dailies/issues/659)
+
+### Windows
+
+Dailies runs on Windows for everyday tracking. Assistants and scripts can read what every command prints, where a title such as 東京 or a check mark could stop it before. The inbox opens, notes can be withdrawn, timed commands can start tools such as npm and an updated assistant skill stays up to date. On Windows, dailies web keeps its window open.
+
+`dailies web`
+
+[Use Dailies on Windows](start.md#use-dailies-on-windows) · [#676](https://github.com/troylar/dailies/issues/676)
+
 ## 0.6.0 · Released
 
 **Work that reports itself** · 2026-12-23

@@ -1,6 +1,6 @@
 # Dailies features and release status
 
-**Guide build · 0.6.0 (released)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
+**Guide build · 0.7.0 (released)** · Run `dailies --version` to compare your installation. [Check release notes](changelog.md) before using a newer command. [Back up your workspace](recovery.md#before-an-upgrade) before switching builds.
 
 ## What can I do in this build?
 

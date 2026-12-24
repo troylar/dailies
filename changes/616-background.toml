@@ -1,9 +1,0 @@
-title = "Keep team sync running in the background"
-
-[[change]]
-label = "Background sync"
-issue = 616
-text = "Team sync now keeps going after you close the terminal. After you restart the computer, it starts again with your next Dailies command. The sync status shows whether it is running and when it last worked."
-command = "dailies sync start"
-link = ["Keep syncing", "sync.md#keep-syncing"]
-fixes = [651]

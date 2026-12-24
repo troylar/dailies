@@ -1,8 +1,0 @@
-title = "Answer what needs you"
-
-[[change]]
-label = "Answer a request"
-issue = 653
-text = "Choose Answer on anything that needs you, on Now or on the issue. Your answer is saved on the issue and the wait ends. The assistant finds it when it returns, and you can copy a message that gets it going now. A person who asked sees the answer in their Inbox. This works without the edit option. Moving by keyboard no longer hides the selected item behind the bar at the bottom."
-command = "dailies answer APP-42 1 \"Use the shared test inbox\""
-link = ["Answer a request", "web.md#answer-a-request"]

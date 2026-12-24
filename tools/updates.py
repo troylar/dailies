@@ -15,6 +15,52 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Done, now and next": ("See what is done, now and next", "web.md#see-what-is-done-now-and-next"),
+        "New tasks count in milestones": (
+            "Count tasks added later",
+            "milestones.md#count-tasks-added-later",
+        ),
+        "Approve while work continues": (
+            "Approve while work continues",
+            "milestones.md#approve-while-work-continues",
+        ),
+        "Background sync": ("Keep syncing", "sync.md#keep-syncing"),
+        "Team sync": ("Share work through a folder", "sync.md#set-it-up"),
+        "Client view on a shared server": (
+            "Show a client their progress",
+            "server.md#show-a-client-their-progress",
+        ),
+        "Client sign-in": ("Show a client their progress", "server.md#show-a-client-their-progress"),
+        "Server projects": ("Move a project in", "server.md#move-a-project-in"),
+        "Encrypted server backups": ("Back up the server", "server.md#back-up-the-server"),
+        "Backups sealed with AES-256": ("Back up the server", "server.md#back-up-the-server"),
+        "Server names": ("Use Docker", "server.md#use-docker"),
+        "Server projects on your computer": (
+            "Connect a project",
+            "server.md#use-a-server-project-from-your-computer",
+        ),
+        "Server sign-in and web pages": ("Start a server", "server.md#set-it-up"),
+        "Post-quantum connections": (
+            "See what protects a connection",
+            "server.md#what-protects-a-connection",
+        ),
+        "Server access": ("Prepare a shared server", "server.md#set-it-up"),
+        "Post-quantum passkeys": ("What protects a connection", "server.md#what-protects-a-connection"),
+        "Post-quantum server certificate": (
+            "What protects a connection",
+            "server.md#what-protects-a-connection",
+        ),
+        "Issues and tasks through MCP": ("See what an assistant can do", "mcp.md#what-an-assistant-can-do"),
+        "Assistants through MCP": ("Connect an assistant", "mcp.md#connect-once"),
+        "One look": ("Words on each page", "web.md#words-on-each-page"),
+        "Tool switcher": ("Link your other tools", "web.md#link-your-other-tools"),
+        "Progress arcs on Now": ("See what is done, now and next", "web.md#see-what-is-done-now-and-next"),
+        "Simpler pages": ("Review a large backlog", "web.md#review-a-large-backlog"),
+        "Answer a request": ("Answer a request", "web.md#answer-a-request"),
+        "Older work on the Now page": ("Find a page that fails", "web.md#if-a-page-fails"),
+        "One card per session": ("See what is done, now and next", "web.md#see-what-is-done-now-and-next"),
+        "No more flicker": ("Follow an issue", "web.md#follow-an-issue"),
+        "Windows": ("Use Dailies on Windows", "start.md#use-dailies-on-windows"),
         "Project repositories": (
             "Link repositories to a project",
             "repository-status.md#link-repositories-to-a-project",
