@@ -3,6 +3,7 @@
 import html
 import os
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -12,6 +13,8 @@ from . import privacy, sharing
 from .display import clock, duration, percent, remaining
 from .reports import snapshot
 from .tracker import Error, require
+
+REPLACE_WAIT = 2  # Seconds.
 
 
 def render(data, template, web):
@@ -75,13 +78,27 @@ def render(data, template, web):
         raise Error(f"Invalid report placeholder: {exc}") from exc
 
 
+def replace(source, target) -> None:
+    """Put a finished file in place. Windows refuses while a sync client or a reader has the old one open."""
+    deadline = time.monotonic() + REPLACE_WAIT
+    while True:
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def write_snapshot(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    tmp = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False
+    )
     try:
         with tmp:
             tmp.write(body)
-        os.replace(tmp.name, path)
+        replace(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
 

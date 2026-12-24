@@ -10,23 +10,18 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import assistants, hooks, integrations, live_tools, startup, withdrawals
+from dailies import assistants, hooks, integrations, live_tools, publishing, startup, withdrawals
 from dailies.storage import Store
 from dailies.tracker import Error
 
 
-class Terminal(io.TextIOWrapper):
-    def isatty(self):
-        return True
-
-
-def stream(kind=io.TextIOWrapper, raw=b"", errors="strict"):
-    return kind(io.BytesIO(raw), encoding="cp1252", errors=errors, newline="")
+def stream(raw=b"", errors="strict", encoding="cp1252"):
+    return io.TextIOWrapper(io.BytesIO(raw), encoding=encoding, errors=errors, newline="")
 
 
 class WindowsUse(unittest.TestCase):
-    def streams(self, *, platform="win32", kind=io.TextIOWrapper, raw=b"", **env):
-        given = stream(kind, raw), stream(kind), stream(kind, errors="backslashreplace")
+    def streams(self, *, platform="win32", raw=b"", **env):
+        given = stream(raw), stream(), stream(errors="backslashreplace")
         with (
             patch.object(sys, "platform", platform),
             patch.dict(os.environ, dict(dict(PYTHONIOENCODING=""), **env)),
@@ -49,18 +44,38 @@ class WindowsUse(unittest.TestCase):
         source, _, _ = self.streams(raw=b"caf\xe9")
         self.assertEqual(source.read(), "caf\ufffd")
 
-    def test_terminals_other_systems_and_a_chosen_encoding_stay(self):
-        for options in (dict(kind=Terminal), dict(platform="linux"), dict(PYTHONIOENCODING="cp1252")):
+    def test_other_systems_and_a_chosen_encoding_stay(self):
+        for options in (dict(platform="linux"), dict(PYTHONIOENCODING="cp1252")):
             with self.subTest(options=options):
                 self.assertEqual([item.encoding for item in self.streams(**options)], ["cp1252"] * 3)
 
-    def test_a_process_without_streams(self):
+    def test_a_terminal_or_no_streams_stay(self):
+        terminal = stream(encoding="utf-8", errors="surrogateescape")
         with (
             patch.object(sys, "platform", "win32"),
             patch.dict(os.environ, PYTHONIOENCODING=""),
-            patch.multiple(sys, stdin=None, stdout=None, stderr=None),
+            patch.multiple(sys, stdin=None, stdout=terminal, stderr=None),
         ):
             startup.use_utf8()
+        self.assertEqual(terminal.errors, "surrogateescape")
+
+    def test_a_file_that_is_open_elsewhere_is_replaced_when_it_closes(self):
+        busy = PermissionError("in use")
+        with patch.object(publishing.time, "sleep"), patch.object(publishing.os, "replace") as move:
+            with patch.object(publishing.sys, "platform", "win32"):
+                move.side_effect = [busy, busy, None]
+                publishing.replace("new", "old")
+                self.assertEqual(move.call_count, 3)
+                move.side_effect = busy
+                with patch.object(publishing, "REPLACE_WAIT", 0), self.assertRaises(PermissionError):
+                    publishing.replace("new", "old")
+            with patch.object(publishing.sys, "platform", "linux"), self.assertRaises(PermissionError):
+                publishing.replace("new", "old")
+
+    def test_snapshots_keep_their_line_ends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            publishing.write_snapshot(Path(folder, "skill.md"), "one\ntwo\n")
+            self.assertEqual(Path(folder, "skill.md").read_bytes(), b"one\ntwo\n")
 
     def test_command_files_start_by_their_full_path(self):
         argv = ["npm", "test"]
