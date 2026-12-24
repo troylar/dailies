@@ -19,7 +19,8 @@ REFERENCES = re.compile(
     re.I,
 )
 QUALIFIED = re.compile(rf"(?<![\w./#-]){re.escape(REPO)}#([1-9][0-9]*)\b", re.I)
-# Existing main, merged branch tips and PR 3 predate the reference requirement.
+# Existing main, merged branch tips and PR 3 predate the reference requirement. The last two are merge
+# commits that reached main without a reference. A release tag checks the whole history, so they count here.
 BACKFILL = {
     "51559bd24b4c0620edabd990560fede3d617b947": "11",
     "4beed4034d5a4a310b7e7687f8a1c36c5e0681d6": "11",
@@ -28,6 +29,8 @@ BACKFILL = {
     "c1e46979c3e27372aa2b2a4153ab7c4f4dc15ed7": "11",
     "b13405af0322d4aa5137d98ce0354c73f650fd8f": "10",
     "2af54655110137446597f6b3c5672bdb700bcc8c": "10",
+    "436756bcd0249b60a423156831ba6085e9a3bab3": "518",
+    "3d0bf57a03343383ff962d4a709d632bf5bf8d6f": "584",
 }
 
 
