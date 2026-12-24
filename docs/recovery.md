@@ -2,7 +2,7 @@
 
 Use a backup to recover a database. To undo a change to the checklist, [publish a higher rollout](rollouts.md#roll-back-a-change) so work recorded since the change stays in place.
 
-Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 to 0.6 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
+Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 to 0.7 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
 Projects, linked repositories, stored issue IDs and [received updates](updates.md) also use schema 6. An earlier schema 6 client still opens the database and keeps them. It reports a different `issue_id` for issues created after the upgrade, so a handoff pin for one of those issues does not match there. Its `vault-import` stops at the tables it does not know. Use the newer client for both.
 
@@ -73,7 +73,7 @@ backup and current independent record. Never drop a check to force recovery.
 
 ## Upgrade from 0.5
 
-Dailies 0.6 keeps schema 6, so your database needs no migration and your history stays as it is.
+Dailies 0.7 keeps schema 6, so your database needs no migration and your history stays as it is.
 
 1. Stop dashboards, assistants and hooks, then make the [backup above](#before-an-upgrade).
 2. Upgrade with the tool you installed with: `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker` or `python -m pip install --upgrade dailies-tracker`.

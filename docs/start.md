@@ -19,10 +19,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-**Local wheel** · Substitute the filename you downloaded. This example uses 0.6.0.
+**Local wheel** · Substitute the filename you downloaded. This example uses 0.7.0.
 
 ```sh
-python -m pip install ./dailies_tracker-0.6.0-py3-none-any.whl
+python -m pip install ./dailies_tracker-0.7.0-py3-none-any.whl
 ```
 
 **Source checkout** · If you have the source checkout, run `python -m pip install .` at its root. Use the same installation in every terminal.
@@ -32,7 +32,7 @@ dailies info --json
 dailies web --demo
 ```
 
-Check the installed version with `dailies --version`. A checkout reports the version in its `pyproject.toml`. Dailies 0.4 to 0.6 expect supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
+Check the installed version with `dailies --version`. A checkout reports the version in its `pyproject.toml`. Dailies 0.4 to 0.7 expect supported schema **6** and a null schema on a new machine. No database initialization is required. Your first plan creates it. The [15-stop demo](web.md#explore-the-demo) starts on Team and keeps sample work separate. Stop it with **Ctrl+C**.
 
 ### Install the published CLI
 
