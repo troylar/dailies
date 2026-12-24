@@ -8,7 +8,7 @@ def use_utf8() -> None:
     """Read and write UTF-8 when Windows output goes to a file, a pipe or an assistant.
 
     Windows would use the regional code page there, which has no arrows, check marks or most alphabets.
-    A terminal window already takes any character. PYTHONIOENCODING still wins.
+    A terminal window already uses UTF-8. PYTHONIOENCODING still wins.
     """
     if sys.platform != "win32" or os.environ.get("PYTHONIOENCODING"):
         return
@@ -17,7 +17,7 @@ def use_utf8() -> None:
         (sys.stdout, "replace"),
         (sys.stderr, "backslashreplace"),
     ):
-        if stream and not stream.isatty():
+        if stream and stream.encoding.lower() != "utf-8":
             stream.reconfigure(encoding="utf-8", errors=errors)
 
 

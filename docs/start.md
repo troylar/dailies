@@ -60,6 +60,7 @@ Tracking, the web page, assistants, Git hooks and team sync through a shared fol
 
 - `dailies web` stays in its window. The background commands `dailies web start`, `status` and `stop` need macOS or Linux.
 - `dailies watch` and `dailies demo` print one view instead of refreshing.
+- `dailies storage` shows file sizes, without the space they take on the disk or a daily record.
 - Private signing keys, protected vaults and running a shared server need macOS or Linux.
 
 Output that goes to a file, a pipe or an assistant is UTF-8. Set `PYTHONIOENCODING` to choose another encoding. Windows PowerShell 5 reads piped output in an older encoding, so run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first if accents look wrong there.

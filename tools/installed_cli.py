@@ -106,6 +106,8 @@ def exercise(root):
     assert backup.read_bytes() == snapshot
     print("Installed backup, overwrite refusal and recovery passed")
 
+    assert run("init", "claude")
+    assert "ready" in run("update", "--skills")
     note = read("note", "WIN-1", "Sent by mistake")["note"]
     run("withdraw", "WIN-1", "--note", note)
     assert "Sent by mistake" not in run("timeline", "WIN-1")
