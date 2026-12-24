@@ -1,3 +1,0 @@
-internal = true
-issues = [679]
-reason = "Only the release checks and their steps change. Dailies works the same."
