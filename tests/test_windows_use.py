@@ -79,7 +79,8 @@ class WindowsUse(unittest.TestCase):
 
     def test_command_files_start_by_their_full_path(self):
         argv = ["npm", "test"]
-        self.assertEqual(hooks.command(argv), argv)
+        with patch.object(hooks.sys, "platform", "linux"):
+            self.assertEqual(hooks.command(argv), argv)
         with patch.object(hooks.sys, "platform", "win32"):
             with patch.object(hooks.shutil, "which", return_value="C:\\node\\npm.CMD"):
                 self.assertEqual(hooks.command(argv), ["C:\\node\\npm.CMD", "test"])
