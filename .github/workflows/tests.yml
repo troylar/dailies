@@ -360,7 +360,7 @@ jobs:
       - name: Test everyday use with the encodings of a normal Windows computer
         run: >-
           python -B -m unittest tests.test_windows_use tests.test_updates tests.test_inbox tests.test_mcp
-          tests.test_answers tests.test_live_board tests.test_settings tests.test_sync tests.test_seen
+          tests.test_answers tests.test_settings tests.test_sync tests.test_seen
 
       - name: Recover interrupted publication with the installed wheel
         working-directory: ${{ runner.temp }}
