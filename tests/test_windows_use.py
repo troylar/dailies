@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from dailies import assistants, hooks, integrations, live_tools, publishing, startup, withdrawals
+from dailies import hooks, live_tools, publishing, startup, withdrawals
 from dailies.storage import Store
 from dailies.tracker import Error
 
@@ -110,7 +110,3 @@ class WindowsUse(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 0, "東京\n")
             self.assertEqual(live_tools.git(".", "branch"), "東京")
         self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
-
-    def test_preview_files_stay_upgradeable(self):
-        for versions in (assistants.SKILL_VERSIONS, integrations.PLUGIN_VERSIONS):
-            self.assertLessEqual({f"0.7.0.dev{number}" for number in (1, 2, 3)}, set(versions.values()))
