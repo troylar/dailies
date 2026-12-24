@@ -182,6 +182,14 @@ SKILL_VERSIONS = {
     "779821cf38e81f2e943d5f44f08edb3aedafe5e754ec445479584bd31a7bca03": "0.5.1.dev1",
     "656dac8bc710ec1013e517f6d12ea6a8f1c7ef747a7f1bbcadabee2cf90e3055": "0.5.1.dev1",
 }
+# Previews built from main and installed from a file. Their copies stay upgradeable.
+SKILL_VERSIONS.update(
+    {
+        "23e170d499c782067a7a75e8824ac7b2d5d9a3a36fd8031941926591bb9e68ae": "0.7.0.dev3",
+        "e664f1fee8887d2f9d7bf89c7f952a5def31e587e071e037b7e0c01659a5dddc": "0.7.0.dev2",
+        "886d3044a9b2c32ec2878c3eb620cf13340aac371effd90babf91691d9232ca7": "0.7.0.dev1",
+    }
+)
 
 
 def skill_version(content):

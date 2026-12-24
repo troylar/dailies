@@ -6,7 +6,7 @@ For the guided demo, install Dailies and open the web view. To track work in a r
 
 ## Install Dailies
 
-Use Python 3.11 or later on macOS or Linux. The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
+Use Python 3.11 or later on macOS, Linux or [Windows](#use-dailies-on-windows). The distribution is called `dailies-tracker`. It installs the `dailies` command. Choose one installation below. Use a fresh shell for practice.
 
 Run `python3 --version` before installing. If it reports a version below 3.11, install a newer Python and create a fresh virtual environment with that interpreter. An existing virtual environment keeps its original Python version.
 
@@ -39,6 +39,30 @@ Check the installed version with `dailies --version`. A checkout reports the ver
 Install from PyPI with `uv tool install dailies-tracker`, `pipx install dailies-tracker` or `python -m pip install dailies-tracker` in an active virtual environment. Check your version first. PyPI may lag behind a tag or preview. Use `dailies demo` for the terminal or `dailies web --demo` on 0.4 and later. Coming from 0.5.0? [Follow the short upgrade](recovery.md#upgrade-from-05). Coming from 0.3.0? [Back up and migrate your store](recovery.md#upgrade-from-03) before starting the dashboard. Run `command -v dailies` and `dailies info` to check which client you have. For existing data see [backup and recovery](recovery.md#before-an-upgrade).
 
 The walkthroughs use the `python` command. If only `python3` is available, use it in the examples or activate a virtual environment.
+
+### Use Dailies on Windows
+
+In PowerShell, check that Python is 3.11 or later, then install in an environment of its own.
+
+```powershell
+py --version
+py -m venv $HOME\dailies-env
+& $HOME\dailies-env\Scripts\Activate.ps1
+python -m pip install dailies-tracker
+dailies web --demo
+```
+
+If pip reports **No matching distribution found**, look at two things. An older Python cannot use this version. A company package index may not carry it yet: `python -m pip config list` shows which index pip asks, and whoever runs that index can add `dailies-tracker`.
+
+If PowerShell does not allow `Activate.ps1`, run `$HOME\dailies-env\Scripts\dailies.exe` by its full path.
+
+Tracking, the web page, assistants, Git hooks and team sync through a shared folder work as on other systems. These parts differ:
+
+- `dailies web` stays in its window. The background commands `dailies web start`, `status` and `stop` need macOS or Linux.
+- `dailies watch` and `dailies demo` print one view instead of refreshing.
+- Private signing keys, protected vaults and running a shared server need macOS or Linux.
+
+Output that goes to a file, a pipe or an assistant is UTF-8. Set `PYTHONIOENCODING` to choose another encoding. Windows PowerShell 5 reads piped output in an older encoding, so run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first if accents look wrong there.
 
 ## Check for updates
 

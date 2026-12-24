@@ -6,7 +6,7 @@ Dailies is a local Python tracker for developers and coding agents. Group relate
 
 ## Install and explore
 
-Dailies supports Python 3.11 or newer on macOS and Linux. Install the CLI in an isolated environment.
+Dailies supports Python 3.11 or newer on macOS, Linux and Windows. Install the CLI in an isolated environment.
 
 ```sh
 uv tool install dailies-tracker
@@ -14,6 +14,8 @@ dailies web --demo
 ```
 
 You can also use `pipx install dailies-tracker` or install with `python -m pip install dailies-tracker` in a virtual environment. The installed command is `dailies`. The web demo uses an isolated sample workspace with 15 interactive chapters. Press **Ctrl+C** in the terminal to stop it. For the terminal dashboard run `dailies demo` and press **q** to quit.
+
+On Windows, run `python -m pip install dailies-tracker` in a virtual environment and keep the window with `dailies web` open. [Windows setup and differences](https://github.com/troylar/dailies/blob/main/docs/start.md#use-dailies-on-windows).
 
 ## Track your first feature
 

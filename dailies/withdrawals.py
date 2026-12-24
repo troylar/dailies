@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import sys
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -45,11 +46,16 @@ def notes(db, key):
         yield seq, identity(lineage, seq, key, event), event
 
 
+def is_private(folder: Path) -> bool:
+    """Windows keeps the user's folder private through access lists and reports every mode as open."""
+    return not folder.is_symlink() and (sys.platform == "win32" or not folder.stat().st_mode & 0o077)
+
+
 def receipt(db, seq, uid):
     require(len(uid) == 32 and all(c in "0123456789abcdef" for c in uid), INVALID)
     folder = directory(db)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, INVALID)
+    require(is_private(folder), INVALID)
     path = folder / f"{seq}-{uid}.receipt"
 
     def save(tmp):
@@ -137,7 +143,7 @@ def receipts(db: sqlite3.Connection) -> Iterator[tuple[str, str]]:
         paths = sorted(folder.iterdir())
     except FileNotFoundError:
         return
-    require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, INVALID)
+    require(is_private(folder), INVALID)
     for path in paths:
         if path.is_dir() and not path.is_symlink():
             continue

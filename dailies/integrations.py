@@ -116,6 +116,14 @@ PLUGIN_VERSIONS = {
     "f87a4e351818c66bcd26e1fa7b21185fea0a2b20592c1e890af397a30f6d1185": "0.5.1.dev0",
     "12443c9014763eb574e4a9e7054b27f0d1eac9af56dcb2e1005e04006c09e195": "0.5.1.dev1",
 }
+# Previews built from main and installed from a file. Their copies stay upgradeable.
+PLUGIN_VERSIONS.update(
+    {
+        "b24547b005772cbb9354680ae3ad2e3251fc2edae079ebec2e977f5b7562e46b": "0.7.0.dev3",
+        "0578868c876cd195bf96e81798d38953bc8053680a19f6b1f203310f7e86818c": "0.7.0.dev2",
+        "33c1b0bb1436565831d770a3a652fb2cf0671393922b06c7e5caf8a4b765c80b": "0.7.0.dev1",
+    }
+)
 
 PROJECT = {
     "claude": ".claude/settings.json",

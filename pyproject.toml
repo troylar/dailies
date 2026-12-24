@@ -14,7 +14,7 @@ readme = "PYPI.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["PyYAML>=6.0.2,<7", "cryptography>=43"]
+dependencies = ["PyYAML>=6.0.2,<7", "cryptography>=43", "tzdata>=2025.2; sys_platform == 'win32'"]
 
 [project.urls]
 Repository = "https://github.com/troylar/dailies"
