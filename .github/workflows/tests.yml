@@ -95,7 +95,7 @@ jobs:
           python-version: '3.13'
       - name: Build source archive and wheel from that archive
         run: |
-          python -m pip install uv==0.12.15
+          python -m pip install uv==0.13.17
           uv build
           python -m pip install dist/*.whl
       - name: Check version, archive contents and tag identity

@@ -159,7 +159,7 @@ class ReleaseTests(unittest.TestCase):
             member = ("dailies/__init__.py", b"original")
             (root / member[0]).write_bytes(member[1])
 
-            def build(wheel_files, source_files):
+            def build(wheel_files, source_files, tar_format=tarfile.PAX_FORMAT):
                 with zipfile.ZipFile(dist / (stem + "-py3-none-any.whl"), "w") as whl:
                     for name in ("WHEEL", "RECORD", "METADATA", "entry_points.txt", "licenses/LICENSE"):
                         whl.writestr(stem + ".dist-info/" + name, metadata)
@@ -167,7 +167,7 @@ class ReleaseTests(unittest.TestCase):
                         warnings.filterwarnings("ignore", "Duplicate name", UserWarning)
                         for name, data in wheel_files:
                             whl.writestr(name, data)
-                with tarfile.open(dist / (stem + ".tar.gz"), "w:gz") as archive:
+                with tarfile.open(dist / (stem + ".tar.gz"), "w:gz", format=tar_format) as archive:
                     files = [
                         (name, metadata)
                         for name in (
@@ -195,6 +195,12 @@ class ReleaseTests(unittest.TestCase):
                     with self.subTest(pair=pair), self.assertRaises(ValueError):
                         build(*pair)
                         release.verify_dist(dist, "1.2.3", ">=3.11", root=root)
+
+            build([member], [member], tarfile.GNU_FORMAT)
+            with self.assertRaisesRegex(
+                ValueError, "not in pax tar format: dailies_tracker-1.2.3/PKG-INFO"
+            ):
+                release.verify_dist(dist, "1.2.3", ">=3.11", root=root)
 
     def test_guide_tracks_current_release(self):
 
