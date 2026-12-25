@@ -1,0 +1,3 @@
+internal = true
+issues = [682]
+reason = "The source archive now uses the pax tar format that PyPI asks for; the installed package is the same."

@@ -91,6 +91,19 @@ def check_members(archive, names, expected):
         )
 
 
+def verify_pax(sdist):
+    """Refuse GNU tar headers, which PyPI will stop accepting: https://packaging.python.org/en/latest/specifications/source-distribution-format/"""
+    for item in sdist:
+        # A member can have an extended header before its own; both must be POSIX.
+        for offset in (item.offset, item.offset_data - tarfile.BLOCKSIZE):
+            sdist.fileobj.seek(offset)
+            header = sdist.fileobj.read(tarfile.BLOCKSIZE)
+            if header[257:265] != tarfile.POSIX_MAGIC:
+                raise ValueError(
+                    f"Source archive is not in pax tar format: {item.name}. Build with uv 0.13 or newer"
+                )
+
+
 def verify_dist(folder, version, requires_python, *, root=Path(".")):
     stem = f"dailies_tracker-{version}"
     wheel = folder / (stem + "-py3-none-any.whl")
@@ -114,6 +127,7 @@ def verify_dist(folder, version, requires_python, *, root=Path(".")):
             stem + "/" + f
             for f in ("PKG-INFO", "pyproject.toml", "pyproject.toml.orig", "LICENSE", "PYPI.md")
         }
+        verify_pax(sdist)
         check_members("wheel", wheel_files, expected | metadata)
         check_members("source archive", source_files, {stem + "/" + name for name in expected} | packaging)
         verify_metadata(whl.read(info + "METADATA"), version, requires_python)

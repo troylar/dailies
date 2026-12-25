@@ -124,7 +124,7 @@ python -m tools.checkpoint apply --version X.Y.Z --title "Release title"
 
 Promotion creates a new entry from the pending fragments. With user-facing fragments pending, the entry lists their changes. With only internal fragments pending, such as the release issue's own fragment, `--title` is required and the entry has no changes. The notes of earlier previews stay under their own `devN` entries. Keep previous entries intact. Development versions such as `0.3.0.dev0` must remain `Preview` and cannot publish.
 
-On Python 3.13, follow [the documentation checks](maintainers.md), check the reference and captures, and build into a new directory.
+On Python 3.13, follow [the documentation checks](maintainers.md), check the reference and captures, and build into a new directory. Use uv 0.13 or newer. Older versions write GNU tar headers, which PyPI plans to refuse, and `tools.release` rejects them.
 
 ```sh
 python -m tools.reference --check
