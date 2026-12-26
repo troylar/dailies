@@ -1,13 +1,45 @@
 """The pages behind a picture, and what the pictures add to the list pages. Expectations are written by hand."""
 
+import json
+import re
+import shutil
+import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from dailies import live_board, pictures
+from dailies import live_board, pictures, web
 from dailies.storage import Store
 
 from .test_live_board import DAY, HOUR, MINUTE
 from .test_pages import PagesCase
+
+# The page scripts share one scope in the browser. Only the header and the chips need a real document.
+PAGE = """
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const [width, folder, expression] = process.argv.slice(1);
+Object.assign(globalThis, {
+  window: {matchMedia: () => ({matches: width === "narrow", addEventListener() {}})},
+  protectedWorkspace: false, projectName: "Portal", detail: "simple", demoSeen: new Set(),
+  esc: (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
+  stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
+  answerButton: () => "",
+});
+const load = (name) => vm.runInThisContext(fs.readFileSync(path.join(folder, name), "utf8"));
+load("pictures.js");
+globalThis.pictures = window.pictures;
+load("pages.js");
+globalThis.setHeader = () => {};
+globalThis.issueChips = () => {};
+process.stdout.write(String(vm.runInThisContext(expression)));
+"""
+
+
+def draw(expression, width="wide"):
+    folder = Path(web.__file__).with_name("static")
+    return subprocess.run(
+        ["node", "-e", PAGE, width, str(folder), expression], capture_output=True, check=True, text=True
+    ).stdout
 
 
 class DrillCase(PagesCase):
@@ -18,6 +50,9 @@ class DrillCase(PagesCase):
             for group in self.ask(query)["groups"]
             for row in group["rows"]
         }
+
+    def question(self, key, task, question, on="Riley", ago=HOUR):
+        self.do(ago, "wait", key, str(task), question, "--on", on, "--agent", "Codex")
 
     def refused(self, query):
         return self.ask(query, status=400)["error"]
@@ -191,7 +226,7 @@ class Finished(DrillCase):
         self.assertEqual(self.refused(f"view=finished&from={old}"), "Choose a more recent time.")
 
 
-class Milestones(DrillCase):
+class MilestoneCounts(DrillCase):
     def test_a_milestone_counts_only_its_own_tasks(self):
         self.issue("A-1", "In", "Out")
         self.issue("A-2", "Out")
@@ -206,6 +241,228 @@ class Milestones(DrillCase):
             self.rows("view=milestone&project=Portal&milestone=first"), {"A-1": (1, 1, ["done"])}
         )
         self.assertEqual(self.refused("view=milestone&project=Portal&milestone=gone"), "Unknown milestone.")
+
+
+class Counting(DrillCase):
+    def test_a_projects_page_ring_counts_every_question(self):
+        self.issue("A-1", "One", "Two", "Three")
+        self.issue("A-2", "One")
+        for key, task in (("A-1", 1), ("A-1", 2), ("A-1", 3), ("A-2", 1)):
+            self.question(key, task, f"Ship {key} {task}?")
+        [row] = self.ask("view=projects")["groups"][0]["rows"]
+        self.assertEqual((row["say"], row["marks"]), ("4 questions", ["held", "held"]))
+
+    def test_finished_tasks_are_not_delivered_work_on_any_ring(self):
+        self.issue("A-1", "One")
+        self.do(HOUR, "done", "A-1", "1")
+        [project] = [row for group in self.ask("view=projects")["groups"] for row in group["rows"]]
+        self.assertEqual(
+            (project["say"], project["marks"]), ("All tasks finished, delivery not recorded", ["ended"])
+        )
+        [person] = [
+            row
+            for group in self.ask("view=people")["groups"]
+            for row in group["rows"]
+            if row["name"] == "Riley"
+        ]
+        self.assertEqual(person["marks"], ["ended"])
+
+    def test_a_project_page_counts_every_question_it_does_not_show(self):
+        for key, count in (("A-1", 3), ("A-2", 2), ("A-3", 2)):
+            self.issue(key, *(f"Task {number}" for number in range(count)))
+            for task in range(1, count + 1):
+                self.question(key, task, f"Ship {key} {task}?")
+        found = self.ask("view=project&project=Portal")["pictures"]
+        self.assertEqual((len(found["needs_you"]), found["total"]), (7, 7))
+
+
+class Words(DrillCase):
+    def test_full_writes_out_what_a_project_finished(self):
+        self.issue("A-1", "One", "Two")
+        self.do(2 * HOUR, "done", "A-1", "1")
+        self.issue("A-2", "Still open")
+        self.issue("B-1", "Elsewhere", project="Billing")
+        self.do(HOUR, "done", "B-1", "1")
+        done = self.ask("view=portfolio&project=Portal")["overview"]["done"]
+        self.assertEqual(done["label"], live_board.period("overnight", self.now)["label"])
+        self.assertEqual(
+            [(row["key"], row["title"], row["text"], row["at"]) for row in done["issues"]],
+            [("A-1", "Title of A-1", "1 task finished", self.now - 2 * HOUR)],
+        )
+        self.assertEqual(done["total"], 1)
+
+
+class Milestones(DrillCase):
+    def setUp(self):
+        super().setUp()
+        self.issue("A-1", "Inside", "Also inside", "Outside")
+        self.approve("Portal", ("First", {"A-1": [1, 2]}))
+
+    def feed(self):
+        entries = self.ask("view=milestone&project=Portal&milestone=first")["pictures"]["feed"]["entries"]
+        return [
+            (entry["kind"], entry["text"], [line["done"] for line in entry["lines"]]) for entry in entries
+        ]
+
+    def test_the_feed_counts_only_the_tasks_of_the_milestone(self):
+        for task in ("1", "3"):
+            self.do(HOUR, "done", "A-1", task)
+        self.assertEqual(self.feed(), [("done", "", ["1 task finished"])])
+
+    def test_work_on_another_task_is_not_the_milestones_news(self):
+        self.do(30 * MINUTE, "start", "A-1", "3", "--agent", "Codex")
+        self.assertEqual(self.feed(), [])
+        self.question("A-1", 3, "Outside question?", ago=20 * MINUTE)
+        self.assertEqual(self.feed(), [])
+        self.do(MINUTE, "done", "A-1", "1")
+        self.assertEqual(self.feed(), [("done", "", ["1 task finished"])])
+
+    def test_a_milestone_task_says_what_it_is_doing(self):
+        self.do(5 * MINUTE, "start", "A-1", "1", "--agent", "Codex")
+        self.assertEqual(self.feed(), [("working", "Inside", [""])])
+        self.question("A-1", 2, "Which color?", on="Priya", ago=4 * MINUTE)
+        self.assertEqual(self.feed(), [("working", "Inside", [""])])
+        self.question("A-1", 1, "Which size?", ago=3 * MINUTE)
+        self.assertEqual(self.feed(), [("needs_you", "Which size?", [""])])
+
+    def test_a_milestone_task_that_waits_or_failed_says_so(self):
+        self.question("A-1", 1, "Vendor reply", on="Priya")
+        self.assertEqual(self.feed(), [("waiting", "Inside", [""])])
+        self.do(30 * MINUTE, "add", "A-1", "Check", "--test")
+        self.do(MINUTE, "result", "A-1", "4", "fail", "Broken")
+        # A check added to a planned issue joins its milestone.
+        self.assertEqual(self.feed(), [("stuck", "Check", [""])])
+
+
+class SharedIssue(DrillCase):
+    def test_a_person_page_leaves_out_what_only_somebody_else_is_doing(self):
+        self.issue("A-1", "One", "Two")
+        with patch.dict("os.environ", DAILIES_USER="Priya"):
+            self.do(2 * HOUR, "done", "A-1", "1", "--agent", "Copilot")
+        self.do(MINUTE, "start", "A-1", "2", "--agent", "Codex")
+        self.assertEqual(
+            self.entries("view=person&name=Priya&since=7d"), [("done", "A-1", ["1 task finished"])]
+        )
+        self.assertEqual(self.entries("view=person&name=Riley&since=7d"), [("working", "A-1", [""])])
+
+
+class PlacedPullRequests(DrillCase):
+    def test_an_issue_places_a_pull_request_where_the_stage_chart_does(self):
+        self.issue("A-1", "Task")
+        for status in ("changes", "draft"):
+            self.do(HOUR, "pr", "A-1", "example/portal#1", status)
+        self.do(HOUR, "pr", "A-1", "example/portal#2", "draft")
+        self.do(HOUR, "pr", "A-1", "example/portal#3", "closed")
+        issue = self.ask("view=work&issue=A-1")["issue"]
+        self.assertEqual(
+            [(pull["ref"][-1], pull["place"], pull["asked"]) for pull in issue["prs"]],
+            [("1", "review", True), ("2", "draft", False), ("3", "closed", False)],
+        )
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Pages(unittest.TestCase):
+    def project_page(self, width):
+        asks = [
+            dict(key=f"A-{number}", title="Guide", task=1, at=number, question="Ship it?", who=[])
+            for number in range(7)
+        ]
+        row = dict(key="A-1", title="Guide", text="Write it", state="working", label="Working")
+        row.update(blocks=[], owner="Riley", done=0, total=1)
+        person = dict(name="Priya", working=False, blocks=[])
+        drawn = dict(
+            needs_you=asks,
+            stuck=[],
+            total=7,
+            feed=dict(
+                entries=[
+                    dict(
+                        key="A-1",
+                        title="Guide",
+                        kind="working",
+                        at=5,
+                        text="",
+                        who=[],
+                        done="",
+                        lines=[],
+                        others=0,
+                    )
+                ],
+                working=0,
+                more=0,
+            ),
+            people=dict(since=0, total=2, rows=[person, dict(person, name="Sam")]),
+            pulls=[dict(stage="review", label="In review", count=1, asked=0)],
+        )
+        page = dict(
+            done=0,
+            total=1,
+            now=10,
+            waiting=3,
+            unplanned=0,
+            milestones=[],
+            milestones_total=0,
+            states=dict(needs_you=3),
+            groups=[dict(id="working", label="Working", count=1, rows=[row])],
+            pictures=drawn,
+        )
+        return draw(f"globalThis.data = {json.dumps(page)}; projectPage()", width)
+
+    def order(self, html):
+        return re.findall(r'id="(strip)-|data-tile="(feed|pulls|people)"', html)
+
+    def test_a_project_page_says_how_many_questions_are_hidden(self):
+        self.assertIn("4 more to look at", self.project_page("wide"))
+
+    def test_the_document_follows_the_order_on_screen(self):
+        wide = ["".join(found) for found in self.order(self.project_page("wide"))]
+        narrow = ["".join(found) for found in self.order(self.project_page("narrow"))]
+        self.assertEqual(wide, ["strip", "pulls", "people", "feed"])
+        self.assertEqual(narrow, ["strip", "feed", "pulls", "people"])
+
+    def test_a_finished_list_gives_each_issue_its_time_count_and_link(self):
+        finished = dict(
+            label="since 6 PM yesterday",
+            total=3,
+            issues=[dict(key="A-1", title="Guide", at=5, text="1 task finished")],
+        )
+        html = draw(f"globalThis.data = {{now: 9}}; finishedList({json.dumps(finished)})")
+        for part in (
+            "Done since 6 PM yesterday",
+            'data-key="A-1"',
+            "1 task finished",
+            "t5",
+            "2 more issues.",
+        ):
+            self.assertIn(part, html)
+
+    def test_a_card_that_cuts_a_name_short_still_gives_it(self):
+        row = dict(
+            key="A-1",
+            title="A long guide",
+            text="Write it",
+            state="working",
+            label="Working",
+            blocks=[],
+            total=0,
+        )
+        self.assertIn('title="A long guide: Write it"', draw(f"pictures.strip({json.dumps(row)}, '')"))
+        ring = dict(name="A long project", text="Write it", marks=[], say="1 working", state="working")
+        self.assertIn('title="A long project: Write it"', draw(f"pictures.dial({json.dumps(ring)}, '')"))
+
+    def test_a_pull_request_shows_where_the_server_placed_it(self):
+        pull = dict(status="draft", place="review", asked=True)
+        html = draw(f"pictures.way({json.dumps(pull)}, 'Guide')")
+        self.assertIn('aria-current="step"><span class="stop">', html)
+        here = html.split('class="here"')[1].split("</li>")[0]
+        self.assertIn("<small>Changes asked for</small>", here)
+
+    def test_a_title_that_writes_its_facts_stays_a_button_on_every_page(self):
+        rows = [dict(name="Priya", working=False, blocks=[])]
+        lanes = f"pictures.people({json.dumps(dict(since=0, total=1, rows=rows))}, {{to: {{issue: () => ''}}, now: 9, hour: time, time}})"
+        self.assertIn('data-words="people"', draw(f"pictures.words(false); {lanes}"))
+        again = draw(f"pictures.toggle('people'); pictures.fold(); {lanes}")
+        self.assertIn('class="lane"', again)
 
 
 if __name__ == "__main__":

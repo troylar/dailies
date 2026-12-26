@@ -266,7 +266,7 @@
   }
 
   // One ring for each project or person on a list page.
-  const dial = (row, link, {person = false, state = row.state} = {}) => `<li><a class="dial" id="ring-${esc(row.name)}" ${link} title="${esc(row.text || row.name)}">${
+  const dial = (row, link, {person = false, state = row.state} = {}) => `<li><a class="dial" id="ring-${esc(row.name)}" ${link} title="${esc([row.name, row.text].filter(Boolean).join(": "))}">${
     ring(row.marks, {name: row.name, person, text: person ? initials(row.name) : ""})}<b>${esc(row.name || "No project")}</b>${word(state, row.say)}</a></li>`;
   const ringKeys = `<p class="keys">${Object.entries(counted).map(([kind, text]) =>
     `<span><svg class="sample" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
@@ -276,7 +276,7 @@
   const blockNames = {done: "done", going: "going now", held: "failed", asked: "asked and waiting", quiet: "no news", rest: "not started"};
   function strip(row, link, {tags = "", facts = []} = {}) {
     const blocks = row.blocks.map(([kind, name]) => `<i class="${kind}"${name ? ` title="${esc(`${name}, ${blockNames[kind]}`)}"` : ""}></i>`).join("");
-    return `<li><a class="strip" id="strip-${esc(row.key)}" ${link} title="${esc(row.text)}"><span class="top">${row.owner ? face(row.owner) : ""}<b>${esc(row.title)}</b></span>
+    return `<li><a class="strip" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}"><span class="top">${row.owner ? face(row.owner) : ""}<b>${esc(row.title)}</b></span>
       <span class="blocks" role="img" aria-label="${row.total ? `${row.done} of ${many(row.total, "task")} done` : "No tasks yet"}">${blocks}</span>
       <span class="stand">${word(row.state, row.label)}${tags}<small>${esc([...facts, row.total ? `${row.done} of ${row.total}` : "No tasks yet"].join(", "))}</small></span></a></li>`;
   }
@@ -312,8 +312,9 @@
 
   // Where one pull request is on its way in.
   function way(pull, link) {
-    const at = {draft: 0, approved: 2, merged: 3, closed: -1}[pull.status] ?? 1;
-    const names = ["Draft", at === 1 && pull.status === "changes" ? "Changes asked for" : "In review", "Approved", "Merged"];
+    // The server places each one, with the same rule as the chart of every stage.
+    const at = {draft: 0, review: 1, approved: 2, merged: 3}[pull.place] ?? -1;
+    const names = ["Draft", pull.asked ? "Changes asked for" : "In review", "Approved", "Merged"];
     const line = at < 0 ? "<p>Closed without a merge</p>" : `<ol class="way">${Object.values(stops).map((name, index) =>
       `<li class="${index < at ? "past" : index === at ? "here" : ""}"${index === at ? ' aria-current="step"' : ""}><span class="stop">${icon(index < at ? "check" : name)}</span><small>${names[index]}</small></li>`).join("")}</ol>`;
     return `<li><h3>${link}</h3>${line}</li>`;

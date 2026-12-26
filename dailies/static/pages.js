@@ -190,6 +190,14 @@ function happened(rows) {
     <time datetime="${stamp(at).toISOString()}" title="${esc(stamp(at).toLocaleString())}">${esc(clock(at))}</time>
     <div><h3>${title}</h3>${line ? `<p>${esc(line)}</p>` : ""}</div></li>`).join("")}</ul>`;
 }
+// What the project finished, issue by issue, with when and how much.
+function finishedList(finished) {
+  if (!finished) return "";
+  const rows = finished.issues.map((row) => ({at: row.at, title: issueLink(row, "finished-" + row.key), line: row.text}));
+  const more = finished.total - finished.issues.length;
+  return `<section class="group-block"><h2>Done ${esc(finished.label)}</h2>${rows.length ? happened(rows)
+    : '<p class="note">Nothing was reported as finished.</p>'}${more > 0 ? `<p class="note">${many(more, "more issue")}.</p>` : ""}</section>`;
+}
 const projectNeeds = (count) => count ? ` ${many(count, "issue")} need${count === 1 ? "s" : ""} you` : "";
 function projectHeader(done, total) {
   setHeader({
@@ -202,7 +210,6 @@ function projectPage() {
   projectHeader(data.done, data.total);
   issueChips();
   const drawn = data.pictures;
-  const {needs_you: needs = 0, stuck = 0} = data.states;
   const ask = window.dailiesSnapshot ? null : (row, id, label, fill = "") => answerButton(id, {key: row.key, task: row.task, name: row.task_name, at: row.at,
     question: row.question, ...row.who[0], viewer: data.viewer, can: Boolean(data.canAnswer)}, label, fill);
   const goals = data.milestones;
@@ -213,7 +220,7 @@ function projectPage() {
     pictures.pulls(drawn.pulls, {to}),
     drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
   ].join("");
-  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: needs + stuck}) + beside(issueStrips(), feedTile("What’s happening"), rest));
+  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: drawn.total}) + beside(issueStrips(), feedTile("What’s happening"), rest));
 }
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
@@ -256,7 +263,7 @@ function peoplePage() {
 function personDial(row) {
   const {name, state, total} = row;
   const say = state === "idle" ? "Not on now" : state === "working" ? `On ${many(total, "issue")}` : stateLabels[state];
-  return pictures.dial({...row, say, text: row.items[0] ? `${name}: ${row.items[0].title}` : name}, to.person(name), {person: true, state: state === "idle" ? "" : state});
+  return pictures.dial({...row, say, text: row.items[0]?.title}, to.person(name), {person: true, state: state === "idle" ? "" : state});
 }
 
 // The pages behind a person, a stage, an hour or a milestone. Each one is a picture of its own.

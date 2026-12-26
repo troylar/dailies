@@ -9,7 +9,7 @@ main .button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .pictures { --mark: var(--bg); }
 .tiles, .questions ul { --mark: var(--side); }
 .tiles > :is(.list, .keys, .buttons) { grid-column: 1 / -1; }
-.tiles:not(:has([data-tile="pulls"])) [data-tile="goals"], .tiles:not(:has([data-tile="goals"])) [data-tile="pulls"] { grid-column: 1 / -1; }
+:is(.tiles, .stacked):not(:has([data-tile="pulls"])) > [data-tile="goals"], :is(.tiles, .stacked):not(:has([data-tile="goals"])) > [data-tile="pulls"] { grid-column: 1 / -1; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-content: start; }
 .spread { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; align-items: start; }
 .spread.one { grid-template-columns: minmax(0, 1fr); }
@@ -208,7 +208,7 @@ a.who:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .steps li { display: grid; grid-template-columns: minmax(150px, 270px) minmax(0, 1fr) 168px; gap: 4px 16px; align-items: center; border-radius: 10px; }
 .steps li + li { border-top: 1px solid var(--line); }
 .steps .who { min-height: 60px; }
-.steps .who b { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.steps .who b { display: block; overflow: visible; -webkit-line-clamp: unset; }
 .steps .stand { display: block; }
 .steps .word { justify-content: flex-start; }
 .steps .note { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 0 12px; color: inherit; font-size: 16px; font-weight: 700; }

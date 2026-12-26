@@ -236,7 +236,14 @@ class BoardCache:
         """Return the tasks of one issue, read again only after it changed."""
         if self.leaves.get(key, (None,))[0] != revision:
             leaves = [
-                dict(id=task.id, name=shorten(task.name), status=task.status, since=task.since)
+                dict(
+                    id=task.id,
+                    name=shorten(task.name),
+                    status=task.status,
+                    since=task.since,
+                    actor=task.actor or "",
+                    user=task.user or "",
+                )
                 for task in store.read(key).leaves()
             ]
             self.leaves[key] = revision, leaves

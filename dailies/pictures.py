@@ -8,6 +8,7 @@ Nothing here changes work.
 import sqlite3
 from bisect import bisect
 from collections import Counter, defaultdict
+from copy import copy
 from datetime import datetime, timedelta
 
 from . import live_board, pages
@@ -68,13 +69,18 @@ def marks(states: Counter) -> list[str]:
     return [kind for kind in KINDS for _ in range(counts[kind])]
 
 
+def kind_of(work: pages.Workspace, row: dict) -> str:
+    """Name an issue's status, apart from work that only awaits its delivery."""
+    state = work.status[row["key"]]["state"]
+    ended = state == "next" and row["total"] and row["done"] == row["total"]
+    return "tasks_done" if ended else state
+
+
 def members_of(work: pages.Workspace) -> dict[str, Counter]:
-    """Count the issues of each project by status, apart from the ones that only await their delivery."""
+    """Count the issues of each project by status."""
     members = defaultdict(Counter)
     for row in work.rows:
-        state = work.status[row["key"]]["state"]
-        ended = state == "next" and row["total"] and row["done"] == row["total"]
-        members[row["project"]]["tasks_done" if ended else state] += 1
+        members[row["project"]][kind_of(work, row)] += 1
     return members
 
 
@@ -408,7 +414,7 @@ def faces(work: pages.Workspace, names: set[str]) -> dict[str, list[str]]:
             *(item["actor"] for item in (*row["running"], *row["sessions"], *row["requests"])),
         }
         for name in on & names:
-            found[name][work.status[row["key"]]["state"]] += 1
+            found[name][kind_of(work, row)] += 1
     return {name: marks(states) for name, states in found.items()}
 
 
@@ -430,9 +436,11 @@ def shift(store, work: pages.Workspace, cache, only: str = "") -> dict:
 def projects_page(work: pages.Workspace, data: dict) -> None:
     """Add a ring to each project that the page sends."""
     members = members_of(work)
+    questions, _ = reports_of(work)
     for group in data["groups"]:
         for row in group["rows"]:
-            row.update(marks=marks(members[row["name"]]), say=say(members[row["name"]]))
+            name = row["name"]
+            row.update(marks=marks(members[name]), say=say(members[name], questions[name]))
 
 
 def people_page(store, work: pages.Workspace, data: dict, cache) -> None:
@@ -451,6 +459,8 @@ def project_page(store, work: pages.Workspace, data: dict, report: dict, cache) 
     data["pictures"] = dict(
         needs_you=report["now"]["needs_you"],
         stuck=stuck(work),
+        # Every question and failure, including those that the lists above leave out.
+        total=report["now"]["counts"]["needs_you"] + report["now"]["counts"]["stuck"],
         feed=feed(work, cache.items(), since),
         people=shift(store, work, cache),
         pulls=pulls(work, since),
@@ -459,6 +469,48 @@ def project_page(store, work: pages.Workspace, data: dict, report: dict, cache) 
 
 
 DRILLS = ("person", "pulls", "finished", "milestone")
+
+
+def placed(pull: dict) -> dict:
+    """Add where one pull request stands, by the same rule as the chart of every stage."""
+    place = stage(pull, 0) or "closed"
+    return dict(pull, place=place, asked=place == "review" and changes_asked(pull))
+
+
+def milestone_status(row: dict, tasks: list[dict], viewer: str, now: float) -> dict:
+    """Say what a milestone's own tasks are doing on one issue. Other tasks of the issue do not count."""
+    who = viewer.casefold()
+    chosen = {task["id"] for task in tasks}
+    asks = [ask for ask in row["requests"] if ask["task"] in chosen and ask["on"].casefold() == who]
+    if asks:
+        first = min(asks, key=lambda ask: ask["start"])
+        text = live_board.shorten(first["reason"])
+        return dict(state="needs_you", at=first["start"], who=[live_board.person(first)], text=text)
+    going = [task for task in tasks if task["status"] == "active" and now - task["since"] <= IDLE]
+    failed = [task for task in tasks if task["status"] == "failed"]
+    waiting = [task for task in tasks if task["status"] == "waiting"]
+    for state, found in (("stuck", failed), ("working", going), ("waiting", waiting)):
+        if found:
+            latest = max(found, key=lambda task: task["since"])
+            people = [] if state == "waiting" else [live_board.person(task) for task in found]
+            return dict(state=state, at=latest["since"], who=people, text=latest["name"])
+    return dict(state="next", at=0, who=[], text="")
+
+
+def milestone_feed(store, work: pages.Workspace, only: dict, cache) -> tuple[pages.Workspace, dict]:
+    """Return the statuses and the finished tasks that a milestone's feed may tell."""
+    told = copy(work)
+    told.status, done = {}, {}
+    for row in work.rows:
+        key = row["key"]
+        tasks = [task for task in cache.tasks(store, key, work.revisions[key]) if task["id"] in only[key]]
+        told.status[key] = milestone_status(row, tasks, work.viewer, work.now)
+        finished = [task for task in tasks if task["status"] == "done"]
+        done[key] = [
+            dict(kind="task", at=task["since"], actor=task["actor"], user=task["user"])
+            for task in sorted(finished, key=lambda task: -task["since"])
+        ]
+    return told, done
 
 
 def moment(value: str, now: float) -> float:
@@ -521,9 +573,12 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
         require(keys or name in kinds or name in items, "Nobody has that name.")
         extra = dict(name=name, kind=kinds.get(name, "assistant"), on=len(mine))
     work = work.only(keys)
-    if kind in ("milestone", "pulls"):
+    told = work
+    if kind == "milestone":
+        told, done = milestone_feed(store, work, only, cache)
+    elif kind == "pulls":
         done = recent(store, work, cache, since)
-    shown = entries(work, done, since, going=kind != "finished", name=name if kind == "person" else "")
+    shown = entries(told, done, since, going=kind != "finished", name=name if kind == "person" else "")
     data = dict(
         pages.issue_list(work, params, priorities, unread),
         **extra,

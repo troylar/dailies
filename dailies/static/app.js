@@ -851,6 +851,7 @@ function openInbox() {
 // Another page starts with its long parts closed.
 function foldPage() {
   pageOpens.clear();
+  pictures.fold();
   Object.assign(unfolded, {feed: FEED_FIRST, goals: false, questions: false});
 }
 function resetMilestoneTasks() {
@@ -2395,7 +2396,7 @@ function portfolioView(overview) {
       ${plan.approved ? "" : '<p class="quiet">No approved plan yet. Current tasks appear under Unassigned.</p>'}
       ${plan.groups.map(milestoneRow).join("")}${unclearTasks(plan.unclear)}</section>
     <section id="milestone-detail" class="milestone-detail">${milestoneDetail(plan.groups, overview.taskScope)}</section>
-    <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>`;
+    <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>${finishedList(overview.done)}`;
 }
 
 function dayChange(counts) {
@@ -3653,6 +3654,12 @@ document.addEventListener("click", async (e) => {
     showAllTasks = showAllTasks === data.issue.key ? "" : data.issue.key;
     render();
     $("#all-tasks")?.focus();
+    return;
+  }
+  // Some titles write their own facts in place. The others are told under Full.
+  if (d.words && pictures.toggle(d.words)) {
+    render();
+    document.getElementById("words-" + d.words)?.focus();
     return;
   }
   if (button.id === "see-full" || d.words) return showDetail("full");
