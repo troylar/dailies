@@ -179,7 +179,14 @@ const choices = [
   ["questions", "Questions and stuck work", "chat"], ["projects", "Projects", "flag"], ["feed", "What’s happening", "clock"],
   ["people", "Who’s on what", "people"], ["finished", "What got finished", "moon"], ["pulls", "Pull requests", "branch"], ["goals", "Milestones", "chart"],
 ];
+const behind = (view, choice) => `href="${esc("/#" + new URLSearchParams({view, ...choice, ...(report.project ? {project: report.project} : {})}))}"`;
+// The shared server has no page behind a person, a stage or a bar.
 const to = {
+  ...(sharedServer ? {} : {
+    person: (name) => behind("person", {name}),
+    pulls: (stage) => behind("pulls", {stage, since: since === "visit" ? new Date(lastVisit * 1000).toISOString() : since}),
+    finished: (from, until) => behind("finished", {from: Math.floor(Math.max(from, report.period.since)), ...(until ? {to: Math.floor(until)} : {})}),
+  }),
   issue: (key) => `href="${esc(issueUrl(key))}"`,
   project: (name) => `href="${esc(projectUrl(name))}"`,
   goal: (name, id) => `href="${esc(projectUrl(name, id))}"`,

@@ -7,6 +7,7 @@ All times are Unix seconds. Nothing here changes work.
 
 import json
 from collections import Counter, defaultdict
+from copy import copy
 from hashlib import sha256
 
 from . import live_board, reports, roadmap, seen, web_activity
@@ -139,6 +140,12 @@ class Workspace:
             row["key"]: status(row, rows[row["key"]]["running"], self.tools.get(row["key"], ()), viewer)
             for row in self.rows
         }
+
+    def only(self, keys: set[str]) -> "Workspace":
+        """Keep some of the issues, without reading anything again."""
+        found = copy(self)
+        found.rows = [row for row in self.rows if row["key"] in keys]
+        return found
 
 
 def issue_rows(work: Workspace, rows: list, priorities: dict, unread) -> list[dict]:
@@ -357,6 +364,9 @@ def people_list(work: Workspace, params: dict) -> dict:
 
 def project_page(store, work: Workspace, params: dict, priorities: dict, unread, board) -> dict:
     """Show one project: its issues, what was finished and its milestones."""
+    from . import pictures  # It reads the statuses of this module.
+
+    kept: dict = {}
     report = live_board.read(
         store,
         work.viewer,
@@ -365,8 +375,9 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         project=params["project"],
         loaded=work.loaded,
         cache=board,
+        kept=kept,
     )
-    return dict(
+    data = dict(
         issue_list(work, params, priorities, unread),
         name=params["project"],
         period=report["period"],
@@ -377,6 +388,8 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         gaps=report["gaps"],
         **totals(work),
     )
+    pictures.project_page(store, work, data, report, board, kept)
+    return data
 
 
 def totals(work: Workspace) -> dict:
@@ -400,7 +413,7 @@ def standing(store, key: str, viewer: str, now: float) -> dict:
     return status(row, rows[key]["running"], tools, viewer)
 
 
-MODES = ("issues", "projects", "project", "people", "more")
+MODES = ("issues", "projects", "project", "people", "more", "person", "pulls", "finished", "milestone")
 
 
 def page(
@@ -417,12 +430,15 @@ def page(
     chosen,
 ) -> tuple:
     """Answer one request from a list page, or 304 when nothing changed."""
+    from . import pictures  # It reads the statuses of this module.
+
     marker = seen.version(root) if root else None
     state = [live_board.revision(store.db, now), params, viewer, priorities, marker, chosen]
     tag = '"' + sha256(json.dumps(state, sort_keys=True).encode()).hexdigest() + '"'
     if tag == etag:
         return 304, tag, None
     mode = params["view"]
+    board = board or live_board.BoardCache()
 
     def unread(key, revision):
         return seen.changed(root, key, revision)
@@ -432,10 +448,14 @@ def page(
         work = Workspace(store, viewer, now, daily, project=params.get("project", ""))
         if mode == "projects":
             data = dict(project_list(work, params), **totals(work))
+            pictures.projects_page(work, data)
         elif mode == "project":
             data = project_page(store, work, params, priorities, unread, board)
         elif mode == "people":
             data = people_list(work, params)
+            pictures.people_page(store, work, data, board)
+        elif mode in pictures.DRILLS:
+            data = pictures.drill(store, work, params, priorities, unread, board)
         elif mode == "more":
             data = totals(work)
         else:

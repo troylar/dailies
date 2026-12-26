@@ -73,7 +73,31 @@ function chips(rows, chosen) {
 }
 const countAll = (counts, skip = "") => Object.entries(counts).reduce((sum, [name, count]) => sum + (name === skip ? 0 : count), 0);
 
-function groupView(group, row, noun) {
+// The attributes of each link inside a picture. A press follows them in place, and a new tab uses the address.
+const drillLink = (page, choice = {}) => `href="${esc(hash({view: page, ...choice}))}" data-drill="${esc(JSON.stringify({view: page, ...choice}))}"`;
+const withProject = (choice) => projectName ? {...choice, project: projectName} : choice;
+const to = {
+  issue: (key) => `href="${esc(hash({view: "work", issue: key}))}" data-key="${esc(key)}"`,
+  project: (name) => `href="${esc(hash({view: "portfolio", project: name}))}" data-project="${esc(name)}"`,
+  goal: (project, id) => `href="${esc(hash({view: "portfolio", project, milestone: id}))}" data-open-goal="${esc(id)}"`,
+  person: (name) => drillLink("person", {name}),
+  pulls: (stage) => drillLink("pulls", withProject({stage})),
+  get people() { return `href="${hash({view: "people"})}" data-view="people"`; },
+};
+const hourOf = (at) => stamp(at).toLocaleTimeString([], {hour: "numeric", ...(stamp(at).getMinutes() ? {minute: "2-digit"} : {})});
+function dayOf(at) {
+  const days = Math.round((stamp(data.now).setHours(0, 0, 0, 0) - stamp(at).setHours(0, 0, 0, 0)) / 86400000);
+  return !days ? "" : days === 1 ? "Yesterday" : stamp(at).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"});
+}
+const FEED_FIRST = 12;
+const unfolded = {feed: FEED_FIRST, questions: false, goals: false}; // What somebody opened on this page.
+const feedTile = (title) => pictures.feed(data.pictures.feed, {to, title, day: dayOf, shown: unfolded.feed,
+  when: (at) => data.now - at < 3600 ? `${Math.max(1, Math.floor((data.now - at) / 60))} min` : time(at)});
+const lanesTile = (title, all = false) => pictures.people(data.pictures.people, {to, now: data.now, hour: hourOf, time, title, all});
+const framed = (html) => `<div class="pictures">${html}</div>`;
+const simple = () => detail !== "full";
+
+function groupView(group, row, noun, looks = "") {
   const presses = pageOpens.get(group.id) || 0;
   // A person's row lists all their work, so a long list starts with three people. Every other list keeps its rows.
   const shorten = noun === "person" && group.id === "needs_you" && !presses && !data.chosen && group.count > NEEDS_FULL;
@@ -86,10 +110,10 @@ function groupView(group, row, noun) {
   ].filter(Boolean).join("");
   const quiet = group.id === "calm" ? '<p class="note">Nothing has changed in these for 7 days.</p>' : "";
   return `<section class="group-block" aria-labelledby="group-${group.id}"><h2 id="group-${group.id}">${esc(group.label)} <span>${group.count}</span></h2>
-    ${quiet}${rows.length ? `<ul class="rows">${rows.map(row).join("")}</ul>` : ""}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</section>`;
+    ${quiet}${rows.length ? `<ul class="rows ${looks}">${rows.map(row).join("")}</ul>` : ""}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</section>`;
 }
-function groupList(report, row, noun, empty) {
-  const body = report.groups.map((group) => groupView(group, row, noun)).join("");
+function groupList(report, row, noun, empty, looks = "") {
+  const body = report.groups.map((group) => groupView(group, row, noun, looks)).join("");
   return `<div class="list ${report.full ? "roomy" : "dense"}">${body || empty}</div>`;
 }
 const noMatch = (noun) => `<div class="start"><h2>No matching ${noun}</h2><p><button id="clear" class="pill">Clear the search and filters</button></p></div>`;
@@ -125,17 +149,18 @@ function projectsPage() {
   });
   chips([["", "All", total], ...[["look", "Needs a look"], ["moving", "Moving"], ["calm", "Quiet"], ["done", "Done"]]
     .filter(([name]) => counts[name] || data.chosen === name).map(([name, label]) => [name, label, counts[name] || 0])], data.chosen || "");
-  return groupList(data, projectRow, "project", noMatch("projects"));
+  if (!simple()) return groupList(data, projectRow, "project", noMatch("projects"));
+  return framed(groupList(data, (row) => pictures.dial(row, to.project(row.name)), "project", noMatch("projects"), "dials") + pictures.ringKeys);
 }
 
 const placeNames = {pinned: "Pinned", deprioritized: "Later"};
-function issueRow(row, index, inProject = false) {
+function issueRow(row, index) {
   const solid = row.state === "needs_you" && (data.full || index < NEEDS_FIRST);
-  const fact = inProject ? row.text : [row.project || "No project", row.key].join(" · ");
+  const fact = [row.project || "No project", row.key].join(" · ");
   const place = placeNames[row.place];
   const due = row.due ? `Due ${date(new Date(row.due + "T00:00") / 1000)}` : "";
   return `<li class="row ${solid ? "needs" : ""}">${stateMark(row.state, row.label)}
-    <div class="what"><h3>${issueLink(row, (inProject ? "member-" : "issue-") + row.key)}${row.unread && !demoSeen.has(row.key) ? '<b class="tag">New</b>' : ""}${
+    <div class="what"><h3>${issueLink(row, "issue-" + row.key)}${row.unread && !demoSeen.has(row.key) ? '<b class="tag">New</b>' : ""}${
       place ? `<b class="tag">${place}</b>` : ""}</h3><p title="${esc(fact)}">${esc(fact)}</p></div>
     <span class="count">${[due, tasksDone(row)].filter(Boolean).join(" · ")}</span></li>`;
 }
@@ -160,19 +185,18 @@ function issuesPage() {
   return groupList(data, (row, index) => issueRow(row, index), "issue", noMatch("issues"));
 }
 
-function goalRow(goal) {
-  const facts = [
-    goal.total && !goal.left ? `All ${many(goal.total, "task")} done` : goal.total ? `${many(goal.left, "task")} left` : "No tasks yet",
-    goal.blocked ? `${goal.blocked} stuck` : "",
-  ].filter(Boolean).join(" · ");
-  return `<li class="goal"><div><h3><a id="goal-${esc(goal.id)}" href="${esc(hash({view: "portfolio", project: goal.project, milestone: goal.id}))}" data-open-goal="${esc(goal.id)}">${esc(goal.name)}</a></h3>
-    ${goal.percent === null ? "" : `<b>${goal.percent}%</b>`}</div>${goal.total ? bar(goal, goal.name) : ""}
-    <p>${goal.percent === null && goal.total ? "Tasks were removed or split, so the plan needs a review. " : ""}${facts}</p></li>`;
-}
 function happened(rows) {
   return `<ul class="happened">${rows.map(({at, title, line, id = ""}) => `<li${id ? ` data-happened="${esc(id)}"` : ""}>
     <time datetime="${stamp(at).toISOString()}" title="${esc(stamp(at).toLocaleString())}">${esc(clock(at))}</time>
     <div><h3>${title}</h3>${line ? `<p>${esc(line)}</p>` : ""}</div></li>`).join("")}</ul>`;
+}
+// What the project finished, issue by issue, with when and how much.
+function finishedList(finished) {
+  if (!finished) return "";
+  const rows = finished.issues.map((row) => ({at: row.at, title: issueLink(row, "finished-" + row.key), line: row.text}));
+  const more = finished.total - finished.issues.length;
+  return `<section class="group-block"><h2>Done ${esc(finished.label)}</h2>${rows.length ? happened(rows)
+    : '<p class="note">Nothing was reported as finished.</p>'}${more > 0 ? `<p class="note">${many(more, "more issue")}.</p>` : ""}</section>`;
 }
 const projectNeeds = (count) => count ? ` ${many(count, "issue")} need${count === 1 ? "s" : ""} you` : "";
 function projectHeader(done, total) {
@@ -185,19 +209,19 @@ function projectHeader(done, total) {
 function projectPage() {
   projectHeader(data.done, data.total);
   issueChips();
-  const finished = data.finished;
-  const more = finished.total - finished.issues.length;
+  const drawn = data.pictures;
+  const ask = window.dailiesSnapshot ? null : (row, id, label, fill = "") => answerButton(id, {key: row.key, task: row.task, name: row.task_name, at: row.at,
+    question: row.question, ...row.who[0], viewer: data.viewer, can: Boolean(data.canAnswer)}, label, fill);
   const goals = data.milestones;
-  const loose = data.unplanned ? `<p class="note">${many(data.unplanned, "open task")} not in a milestone yet.</p>` : "";
-  return `<div class="columns"><div>
-    ${groupList(data, (row, index) => issueRow(row, index, true), "issue", noMatch("issues"))}
-    <section class="group-block"><h2>Done ${esc(data.period.label)}</h2>${finished.issues.length
-      ? happened(finished.issues.map((row) => ({at: row.at, title: issueLink(row, "finished-" + row.key), line: row.text})))
-      : '<p class="note">Nothing was reported as finished.</p>'}${more > 0 ? `<p class="note">${many(more, "more issue")}.</p>` : ""}</section></div>
-    <section class="group-block"><h2>Milestones</h2>${goals.length ? `<ul>${goals.map(goalRow).join("")}</ul>`
-      : '<p class="note">No milestones yet. Ask your assistant to propose some.</p>'}${loose}</section></div>`;
+  const note = [goals.length ? "" : "No milestones yet. Ask your assistant to propose some.",
+    data.unplanned ? `${many(data.unplanned, "open task")} not in a milestone yet.` : ""].filter(Boolean).join(" ");
+  const rest = [
+    pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
+    pictures.pulls(drawn.pulls, {to}),
+    drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
+  ].join("");
+  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: drawn.total}) + beside(issueStrips(), feedTile("What’s happening"), rest));
 }
-
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
   return `<li class="row ${item.state === "needs_you" ? "needs" : ""}">${stateMark(item.state, item.label)}
@@ -231,37 +255,98 @@ function peoplePage() {
     compact: total > COMPACT, ask: "What did the assistants do overnight?",
   });
   chips([["", "Everyone", total], ["person", "People", people], ["assistant", "Assistants", assistants]], data.kind || "");
-  return groupList(data, personRow, "person", noMatch("people")).replaceAll("persons", "people");
+  const named = (html) => html.replaceAll("persons", "people");
+  if (!simple()) return named(groupList(data, personRow, "person", noMatch("people")));
+  const hours = searching() ? "" : lanesTile("The last few hours");
+  return framed(hours + named(groupList(data, personDial, "person", noMatch("people"), "dials")) + pictures.ringKeys);
+}
+function personDial(row) {
+  const {name, state, total} = row;
+  const say = state === "idle" ? "Not on now" : state === "working" ? `On ${many(total, "issue")}` : stateLabels[state];
+  return pictures.dial({...row, say, text: row.items[0]?.title}, to.person(name), {person: true, state: state === "idle" ? "" : state});
+}
+
+// The pages behind a person, a stage, an hour or a milestone. Each one is a picture of its own.
+const tagsOf = (row) => [row.unread && !demoSeen.has(row.key) ? "New" : "", placeNames[row.place], row.due ? `Due ${date(new Date(row.due + "T00:00") / 1000)}` : ""]
+  .filter(Boolean).map((tag) => `<b class="tag">${tag}</b>`).join("");
+const issueStrip = (row) => pictures.strip(row, to.issue(row.key), {tags: tagsOf(row), facts: row.pulls || []});
+// Every strip says its own status, so all of them share one grid, urgent first. Each cut group keeps its button.
+function issueStrips() {
+  const rows = data.groups.flatMap((group) => group.rows.map(issueStrip)).join("");
+  const buttons = data.groups.map((group) => {
+    const presses = pageOpens.get(group.id) || 0;
+    const label = group.label.toLowerCase();
+    const hidden = group.count > group.rows.length;
+    return `${hidden ? `<button class="pill" id="open-${group.id}" data-open="${group.id}">${group.rows.length ? `More of ${group.count}` : `Show ${group.count}`} ${label}</button>` : ""}${
+      presses ? `<button class="pill" id="close-${group.id}" data-close-group="${group.id}">Show fewer ${label}</button>` : ""}`;
+  }).join("");
+  return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys}`;
+}
+const nowPage = "/now";
+const goBack = () => projectName ? back(projectName, `href="${esc(hash({view: "portfolio", project: projectName}))}" data-project="${esc(projectName)}"`) : back("Now", `href="${nowPage}"`);
+// A narrow screen puts the feed after the first picture, in the document as well as on screen.
+const beside = (first, feed, rest = "") => pictures.columns(first, rest, feed);
+function missingPage() {
+  setHeader({title: "This page isn’t here any more", crumb: goBack(), line: "It may have a new name, or its work moved"});
+  return '<p class="note">Use Find to look for it.</p>';
+}
+function personPage() {
+  issueChips();
+  setHeader({title: data.name, crumb: back("People", to.people), line: data.on ? `On ${many(data.on, "issue")} now` : "Not on anything now", ask: `What did ${data.name} finish today?`});
+  return framed(lanesTile("The last few hours") + beside(issueStrips(), feedTile(`What ${data.kind === "person" ? data.name.split(" ")[0] : data.name} did`)));
+}
+const stageLines = {draft: "Still being written", review: "Waiting for somebody to read them", approved: "Ready to go in", merged: ""};
+function pullsPage() {
+  issueChips();
+  const title = data.stage === "draft" ? many(data.count, "draft pull request")
+    : `${many(data.count, "pull request")} ${data.stage === "review" ? "in review" : data.stage}`;
+  setHeader({title, crumb: goBack(), line: stageLines[data.stage] || esc(data.period.label.replace(/^./, (c) => c.toUpperCase())),
+    ask: "Which pull requests can go in today?"});
+  return framed(beside(issueStrips(), feedTile("What’s happening")));
+}
+function finishedPage() {
+  issueChips();
+  const day = dayOf(data.since) || "Today";
+  setHeader({title: `${many(data.count, "task")} finished`, crumb: goBack(), line: esc(`${day}, ${time(data.since)} to ${data.until ? time(data.until) : "now"}`), ask: "What did we get done today?"});
+  return framed(beside(issueStrips(), feedTile("What got finished")));
+}
+function milestonePage() {
+  issueChips();
+  const review = data.percent === null && data.total;
+  setHeader({title: data.name, crumb: goBack(), share: data.percent === null ? 0 : data.percent / 100, ask: `What’s left before ${data.name} is done?`,
+    line: esc([data.total ? `${data.done} of ${many(data.total, "task")} done` : "No tasks yet", data.blocked ? `${data.blocked} stuck` : "", review ? "the plan needs a review" : ""].filter(Boolean).join(", "))});
+  const goal = data.goal && data.goal !== data.name ? `<p class="lead">${esc(data.goal)}</p>` : "";
+  return framed(goal + beside(issueStrips(), feedTile("What’s happening")));
 }
 
 function morePage() {
   setHeader({title: "Everything else", line: "Every page of Dailies is here", ask: "Make me a dashboard of everything that’s stuck"});
   const local = !window.dailiesSnapshot && !data.demo;
-  const item = (id, title, line, attributes = "") => `<li><button id="more-${id}" ${attributes}><b>${title}</b><span>${line}</span></button></li>`;
-  const page = (view, title, line) => item(view, title, line, `data-view="${view}"`);
+  const item = (id, picture, title, line, attributes = "") => ({id: "more-" + id, picture, title, line, attributes});
+  const page = (view, picture, title, line) => item(view, picture, title, line, `data-view="${view}"`);
   const groups = [
     ["Work", [
-      page("work", "Issues", "Every issue, to search, filter and sort"),
-      local && item("inbox", "Inbox", inboxLine),
-      local && item("dashboards", "Dashboards", "Views you’ve put together and saved"),
-      page("team", "Team report", "Shared progress by feature and person"),
+      page("work", "list", "Issues", "Every issue, to search, filter and sort"),
+      local && item("inbox", "mail", "Inbox", inboxLine),
+      local && item("dashboards", "chart", "Dashboards", "Views you’ve put together and saved"),
+      page("team", "people", "Team report", "Shared progress by feature and person"),
     ]],
     ["Activity", [
-      page("briefing", "Daily summary", "Today’s work, ready to paste into a standup"),
-      page("activity", "Assistant timeline", "What each assistant ran, minute by minute"),
+      page("briefing", "page", "Daily summary", "Today’s work, ready to paste into a standup"),
+      page("activity", "clock", "Assistant timeline", "What each assistant ran, minute by minute"),
     ]],
     ["Settings", [
-      item("appearance", "Appearance", "Light, dark or match your computer"),
-      !$("#tool-links").hidden && item("links", "Your other tools", "Links to Sightline and Flightdeck"),
-      local && item("storage", "Local storage", "How much space Dailies uses"),
+      item("appearance", "sun", "Appearance", "Light, dark or match your computer"),
+      !$("#tool-links").hidden && item("links", "link", "Your other tools", "Links to Sightline and Flightdeck"),
+      local && item("storage", "disk", "Local storage", "How much space Dailies uses"),
     ]],
     ["Help", [
-      item("help", "Using Dailies", "Shortcuts and how updates arrive"),
-      item("news", "What’s new", esc(newsLine)),
-      data.demo && item("tour", "Take the tour", "Sample work to click through"),
+      item("help", "question", "Using Dailies", "Shortcuts and how updates arrive"),
+      item("news", "star", "What’s new", esc(newsLine)),
+      data.demo && item("tour", "globe", "Take the tour", "Sample work to click through"),
     ]],
   ];
-  return `<div class="more">${groups.map(([name, items]) => `<section><h2>${name}</h2><ul>${items.filter(Boolean).join("")}</ul></section>`).join("")}</div>`;
+  return framed(groups.map(([name, items]) => `<section class="group-block"><h2>${name}</h2>${pictures.doors(items.filter(Boolean))}</section>`).join(""));
 }
 
 // The button for a task that waits for the viewer.
@@ -310,15 +395,22 @@ function simpleTasks(issue) {
   });
   if (dense) rows.sort((a, b) => Object.keys(stateLabels).indexOf(a.state) - Object.keys(stateLabels).indexOf(b.state));
   const all = showAllTasks === issue.key || !dense || rows.length - TASKS_FIRST <= 2;
-  const shown = all ? rows : rows.slice(0, TASKS_FIRST);
-  return `<ul class="rows">${shown.map(({task, state}) => {
-    const who = listed([...new Set([task.user, task.actor].filter(Boolean))]);
-    const line = state === "done" ? [who, task.finished && clock(task.finished)].filter(Boolean).join(", ")
-      : ["waiting", "needs_you"].includes(state) && task.waits.length ? task.waits.at(-1).reason
-        : task.answer ? `${task.answer.by} answered: ${task.answer.text}` : who || "No owner yet";
-    return `<li class="row task-line ${state === "needs_you" ? "needs" : ""}" data-focus-task="${task.id}" data-state="${state}" tabindex="-1">${stateMark(state, stateLabels[state])}
-      <div class="what"><h3 title="${esc(task.name)}">${esc(task.name)}</h3><p>${esc(line)}</p></div>${state === "needs_you" ? answerFor(issue, task, "task") : ""}</li>`;
-  }).join("")}</ul>${dense && rows.length - TASKS_FIRST > 2 ? `<p class="buttons"><button class="pill" id="all-tasks">${all ? "Show fewer" : `Show all ${rows.length}`}</button></p>` : ""}`;
+  const drawn = (all ? rows : rows.slice(0, TASKS_FIRST)).map(({task, state}) => {
+    const waiting = task.status === "waiting" ? task.waits.at(-1) : null;
+    const note = waiting ? (state === "waiting" && waiting.on ? `Asked ${waiting.on}: ` : "") + waiting.reason
+      : task.answer ? `${task.answer.by} answered: ${task.answer.text}` : state === "stuck" ? task.detail : "";
+    // A test can fail before anybody starts a timer, so its result says when.
+    const failed = state === "stuck" && !task.started && issue.standing.text.startsWith(task.name) ? issue.standing.at : null;
+    return {
+      id: task.id, name: task.name, user: task.user, actor: task.actor, before: task.before, state, label: stateLabels[state], start: task.started || failed, note,
+      // Work stops when the task ends, when somebody asks and when a timer stops reporting.
+      stop: task.finished || failed || waiting?.start || task.paused_at || (state === "quiet" ? task.expires : data.now),
+      waits: task.waits.map((wait) => [wait.start, wait.end]), seconds: task.seconds,
+      action: state === "needs_you" ? answerFor(issue, task, "task") : "",
+    };
+  });
+  const button = dense && rows.length - TASKS_FIRST > 2 ? `<p class="buttons"><button class="pill" id="all-tasks">${all ? "Show fewer" : `Show all ${rows.length}`}</button></p>` : "";
+  return pictures.steps(drawn, data.now, {span: duration, when: clock}) + button;
 }
 function simpleHistory(issue) {
   // Bookkeeping has no words of its own, and a step that ended says so itself. Full has both.
@@ -331,9 +423,10 @@ function simpleHistory(issue) {
   return rows.length ? happened(rows) : '<p class="note">Nothing yet.</p>';
 }
 function issueSimple(issue) {
-  return `${catchup(issue)}<div class="columns"><section class="group-block list ${issue.tasks.length > COMPACT ? "dense" : "roomy"}"><h2>Tasks</h2>${simpleTasks(issue)}</section>
-    <section class="group-block"><h2>What happened</h2>${simpleHistory(issue)}
-    <p class="buttons"><button class="pill" id="see-full">See everything</button></p></section></div>`;
+  const link = (pull) => pull.url ? `<a href="${esc(pull.url)}" target="_blank" rel="noopener noreferrer">${esc(pull.title || pull.ref)}</a>` : esc(pull.title || pull.ref);
+  const pulls = issue.prs.length ? pictures.tile("ways", "Pull requests", `<ul class="ways">${issue.prs.map((pull) => pictures.way(pull, link(pull))).join("")}</ul>`, "wide") : "";
+  const history = pictures.tile("history", "What happened", `${simpleHistory(issue)}<p class="buttons"><button class="pill" id="see-full">See everything</button></p>`, "aside");
+  return catchup(issue) + framed(beside(pictures.tile("steps", "Who did what", simpleTasks(issue), "wide") + pulls, history));
 }
 // A finished task lands in Done where somebody can see it. Reduced motion keeps it still.
 let finishedBefore = null;
@@ -356,9 +449,9 @@ function showControls(page) {
     "#search": find,
     "#project-filter": ["issues", "briefing", "activity", "team"].includes(page) && (page !== "issues" || total > 0),
     "#issue-order": page === "issues" && total > 0,
-    "#chips": find && list || page === "project" && !data.full,
+    "#chips": find && list || ["project", ...drillPages].includes(page) && data.full === false,
     "#pick-status": page === "issues" && total > 0,
-    "#detail-switch": ["project", "portfolio", "work"].includes(page),
+    "#detail-switch": ["projects", "people", "project", "milestone", "portfolio", "work"].includes(page),
   };
   for (const [selector, shown] of Object.entries(show)) $(selector).hidden = !shown;
   $("#controls").hidden = !Object.values(show).some(Boolean);

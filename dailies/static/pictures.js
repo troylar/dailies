@@ -26,6 +26,12 @@
     people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.500 3.500 5.500"/>',
     box: '<path d="M12 3l8.500 4.500v9L12 21l-8.500-4.500v-9zM3.500 7.500 12 12l8.500-4.500M12 12v9"/>',
     mail: '<rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="M3.500 7l8.500 6.500L20.500 7"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/>',
+    question: '<circle cx="12" cy="12" r="8.500"/><path d="M9.500 10a2.500 2.500 0 1 1 3.500 2.300q-1 .5-1 1.700M12 16.500v.3"/>',
+    star: '<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900-4.300-4.100 5.900-.8z"/>',
+    link: '<path d="M10 14l4-4M8.500 11.500l-3 3a3.500 3.500 0 0 0 5 5l3-3M15.500 12.500l3-3a3.500 3.500 0 0 0-5-5l-3 3"/>',
+    disk: '<ellipse cx="12" cy="6" rx="7.500" ry="3"/><path d="M4.500 6v12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>',
     clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.500h4"/>',
   };
   // A project's name often says what it is. Otherwise its ring shows its first letters.
@@ -52,7 +58,7 @@
     const spot = (turn, radius) => `${(64 + radius * Math.cos(turn)).toFixed(1)} ${(64 + radius * Math.sin(turn)).toFixed(1)}`;
     const arcs = Array.from({length: count}, (_, index) => {
       const kind = marks[index] || "rest";
-      const radius = kind === "held" ? 55 : 51;
+      const radius = kind === "held" ? 53.5 : 51;
       const from = index / count * 2 * Math.PI - Math.PI / 2 + gap / 2;
       const to = (index + 1) / count * 2 * Math.PI - Math.PI / 2 - gap / 2;
       const d = `M${spot(from, radius)}A${radius} ${radius} 0 ${to - from > Math.PI ? 1 : 0} 1 ${spot(to, radius)}`;
@@ -71,14 +77,18 @@
   // The title opens the same facts in words. These write them out in place, and each page says where the others are.
   const inPlace = ["projects", "people", "pulls"];
   const spoken = new Set();
+  // A page that has no words behind its pictures turns this off.
+  let readable = true;
+  const words = (on) => { readable = on; };
+  const fold = () => spoken.clear();
   function toggle(name) {
     if (!inPlace.includes(name)) return false;
     if (!spoken.delete(name)) spoken.add(name);
     return true;
   }
   const tile = (name, title, body, extra = "", side = "") => `<section class="tile ${extra}" data-tile="${name}" aria-labelledby="tile-${name}">
-    <header><h2 id="tile-${name}"><button type="button" id="words-${name}" data-words="${name}" ${
-      inPlace.includes(name) ? `aria-pressed="${spoken.has(name)}" ` : ""}title="${spoken.has(name) ? "Show the picture" : "Read it in words"}">${title}</button></h2>${side}</header>${body}</section>`;
+    <header><h2 id="tile-${name}">${readable || inPlace.includes(name) ? `<button type="button" id="words-${name}" data-words="${name}" ${
+      inPlace.includes(name) ? `aria-pressed="${spoken.has(name)}" ` : ""}title="${spoken.has(name) ? "Show the picture" : "Read it in words"}">${title}</button>` : `<span>${title}</span>`}</h2>${side}</header>${body}</section>`;
   const spelled = (name, rows) => `<ul class="said">${rows.join("")}</ul><button type="button" class="button" id="picture-${name}" data-words="${name}">Show the picture</button>`;
   const counted = {done: "Delivered", ended: "All tasks finished, delivery not recorded", going: "Being worked on", held: "Needs a look", rest: "Not started"};
 
@@ -94,10 +104,7 @@
     const rings = rows.map((row) => `<li><a class="dial" id="ring-${esc(row.name)}" ${to.project(row.name)} title="${esc(row.name)}">${
       ring(row.marks, {name: row.name})}<b>${esc(row.name || "No project")}</b>${word(row.state, row.text)}</a></li>`);
     if (left > 0) rings.push(`<li><a class="dial" id="ring-more" ${to.projects}>${ring([], {text: "+" + left})}<b>More projects</b>${word("", "See them all")}</a></li>`);
-    return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul><p class="keys">${
-      Object.entries(counted).map(([kind, text]) =>
-        `<span><svg class="mark" width="30" height="20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
-          kind === "ended" ? '<path class="ended-gap" d="M6 10h18"/>' : ""}</svg>${text}</span>`).join("")}</p>`, "wide");
+    return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul>${ringKeys}`, "wide");
   }
 
   const yesNo = (question) => /^(should|can|could|is|are|do|does|did|may|shall|will|would|ok|okay)\b[^?？]*[?？]\s*$/i.test(question) && !/\bor\b/i.test(question);
@@ -145,11 +152,11 @@
         return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${esc(when(part.at))}` : ""}</small>`;
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
       const rest = entry.kind === "working" && entry.lines.length === 1 && ++going === 4 && working
-        ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="event working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
+        ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="badge working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
       // Work that no issue claims has nowhere to lead.
       const [element, opens] = entry.key ? ["a", `id="feed-${esc(entry.key)}" ${to.issue(entry.key)}`] : ["div", 'id="feed-unlinked"'];
       return `${heading}<li><${element} class="entry" ${opens} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
-        <span class="event ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
+        <span class="badge ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
         <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></${element}></li>${rest}`;
     }).join("");
     const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
@@ -158,7 +165,8 @@
   }
 
   const pattern = '<svg class="patterns" aria-hidden="true"><defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="gap" width="8" height="8"/><rect class="stroke" width="3.500" height="8"/></pattern></defs></svg>';
-  const key = (kind, text) => `<span><svg width="24" height="15" aria-hidden="true"><rect class="block ${kind}" x="1" y="1" width="22" height="13" rx="5"/></svg>${text}</span>`;
+  const key = (kind, text) => `<span><svg class="piece" viewBox="0 0 24 15" aria-hidden="true"><rect class="block ${kind}" x="1" y="1" width="22" height="13" rx="5"/></svg>${text}</span>`;
+  const pieceKeys = `<p class="keys">${key("worked", "Worked")}${key("working", "Going now")}${key("failed", "Failed")}${key("waiting", "Asked and waiting")}</p>`;
   const kinds = {worked: "worked", working: "working now", failed: "failed", waiting: "waiting for an answer"};
   // Each person's hours on one clock, with Now on the right.
   function people({since, total, rows}, {to, now, hour, time, title = "Who’s on what", all = true}) {
@@ -193,12 +201,12 @@
       const who = `${face(row.name)}<span><b>${esc(label)}</b><small>${esc(doing)}</small></span>`;
       const link = to.person?.(row.name);
       return `<li>${link ? `<a class="who" id="lane-${esc(row.name)}" ${link} title="${esc(row.name)}">${who}</a>` : `<span class="who" tabindex="0" title="${esc(row.name)}">${who}</span>`}
-        <svg class="lane" height="48"><line x1="0" x2="100%" y1="24" y2="24"/>${blocks}<line class="now" x1="100%" x2="100%" y1="0" y2="48"/></svg></li>`;
+        <svg class="lane"><line x1="0" x2="100%" y1="24" y2="24"/>${blocks}<line class="present" x1="100%" x2="100%" y1="0" y2="48"/></svg></li>`;
     }).join("");
     const ticks = [0, 1, 2].map((part) => since + part * span / 3);
-    const clock = `<svg class="clock" height="22" aria-hidden="true">${ticks.map((at, index) => `<text x="${spot(at).toFixed(2)}%" y="16"${index ? ' class="mid" text-anchor="middle"' : ""}>${esc(hour(at))}</text>`).join("")}
-      <text class="now" x="100%" y="16" text-anchor="end">Now</text></svg>`;
-    return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}<p class="keys">${key("worked", "Worked")}${key("working", "Going now")}${key("failed", "Failed")}${key("waiting", "Asked and waiting")}</p>${seeAll}`, "wide");
+    const clock = `<svg class="clock" aria-hidden="true">${ticks.map((at, index) => `<text x="${spot(at).toFixed(2)}%" y="16"${index ? ' class="mid" text-anchor="middle"' : ""}>${esc(hour(at))}</text>`).join("")}
+      <text class="present" x="100%" y="16" text-anchor="end">Now</text></svg>`;
+    return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}${pieceKeys}${seeAll}`, "wide");
   }
 
   function finished({total, bins, step}, {label, hour, day, to}) {
@@ -207,7 +215,7 @@
       const last = index === bins.length - 1;
       const name = last ? step >= 86400 ? "Today" : "Now" : step >= 86400 ? day(bin.at) : hour(bin.at);
       const height = bin.count ? Math.max(9, 100 * bin.count / top) : 4;
-      const inside = `<b>${bin.count ? bin.count.toLocaleString() : ""}</b><svg height="100" aria-hidden="true"><rect y="${(100 - height).toFixed(1)}" width="100%" height="${(height + 8).toFixed(1)}" rx="7"/></svg><small>${esc(name)}</small>`;
+      const inside = `<b>${bin.count ? bin.count.toLocaleString() : ""}</b><svg aria-hidden="true"><rect y="${(100 - height).toFixed(1)}" width="100%" height="${(height + 8).toFixed(1)}" rx="7"/></svg><small>${esc(name)}</small>`;
       const link = bin.count && to.finished?.(bin.at, last ? null : bin.at + step, name);
       const words = `${many(bin.count, "task")} finished, ${name}`;
       return `<li class="${last ? "last" : ""} ${bin.count ? "" : "zero"}">${link ? `<a id="bar-${bin.at}" ${link} aria-label="${esc(words)}">${inside}</a>` : `<div role="img" aria-label="${esc(words)}">${inside}</div>`}</li>`;
@@ -245,26 +253,89 @@
     const path = `d="M${75 - radius} 76a${radius} ${radius} 0 0 1 ${2 * radius} 0" pathLength="100"`;
     return `<path class="track" ${path}/>${percent ? `<path class="arc-${index}" ${path} stroke-dasharray="${percent} 200"/>` : ""}`;
   }).join("")}<text x="75" y="76">${esc(text)}</text></svg>`;
-  function goals(rows, total, {to, day, title, projects: named = true, open = false}) {
-    if (!rows.length) return "";
+  function goals(rows, total, {to, day, title, projects: named = true, open = false, note = ""}) {
+    if (!rows.length) return note && tile("goals", title, `<p class="none">${esc(note)}</p>`);
     const shown = open ? rows : rows.slice(0, 3);
     const items = shown.map((goal) => {
       const review = goal.percent === null && goal.total;
       const text = goal.percent === null ? goal.total ? "Review" : "0%" : goal.percent + "%";
       const second = [named ? goal.project : "", !goal.total ? "no tasks yet" : review ? "the plan needs a review" : goal.blocked ? `${goal.blocked} stuck` : goal.left ? many(goal.left, "task") + " left" : "all tasks done",
         goal.due ? "due " + day(goal.due) : ""].filter(Boolean).join(", ");
-      return `<li><a class="goal" id="goal-${esc(goal.project)}-${esc(goal.id)}" ${to.goal(goal.project, goal.id)} title="${esc(goal.name)}">${arc(goal.percent || 0, text)}<b>${esc(goal.name)}</b><small>${esc(second)}</small></a></li>`;
+      return `<li><a class="aim" id="goal-${esc(goal.project)}-${esc(goal.id)}" ${to.goal(goal.project, goal.id)} title="${esc(goal.name)}">${arc(goal.percent || 0, text)}<b>${esc(goal.name)}</b><small>${esc(second)}</small></a></li>`;
     }).join("");
     const button = rows.length > 3 ? `<button type="button" class="button" id="all-goals" aria-expanded="${open}">${open ? "Show fewer" : `Show ${rows.length < total ? rows.length + " of " + total : "all " + total}`}</button>` : "";
-    return tile("goals", title, `<ul class="goals">${items}</ul>${button}`);
+    return tile("goals", title, `<ul class="goals">${items}</ul>${button}${note ? `<p class="none">${esc(note)}</p>` : ""}`);
   }
+
+  // One ring for each project or person on a list page.
+  const dial = (row, link, {person = false, state = row.state} = {}) => `<li><a class="dial" id="ring-${esc(row.name)}" ${link} title="${esc([row.name, row.text].filter(Boolean).join(": "))}">${
+    ring(row.marks, {name: row.name, person, text: person ? initials(row.name) : ""})}<b>${esc(row.name || "No project")}</b>${word(state, row.say)}</a></li>`;
+  const ringKeys = `<p class="keys">${Object.entries(counted).map(([kind, text]) =>
+    `<span><svg class="sample" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
+      kind === "ended" ? '<path class="ended-gap" d="M6 10h18"/>' : ""}</svg>${text}</span>`).join("")}</p>`;
+
+  // One issue as a strip with a block for each task.
+  const blockNames = {done: "done", going: "going now", held: "failed", asked: "asked and waiting", quiet: "no news", rest: "not started"};
+  function strip(row, link, {tags = "", facts = []} = {}) {
+    const blocks = row.blocks.map(([kind, name]) => `<i class="${kind}"${name ? ` title="${esc(`${name}, ${blockNames[kind]}`)}"` : ""}></i>`).join("");
+    return `<li><a class="strip" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}"><span class="top">${row.owner ? face(row.owner) : ""}<b>${esc(row.title)}</b></span>
+      <span class="blocks" role="img" aria-label="${row.total ? `${row.done} of ${many(row.total, "task")} done` : "No tasks yet"}">${blocks}</span>
+      <span class="stand">${word(row.state, row.label)}${tags}<small>${esc([...facts, row.total ? `${row.done} of ${row.total}` : "No tasks yet"].join(", "))}</small></span></a></li>`;
+  }
+  const stripKeys = `<p class="keys blocks">${[["done", "Task done"], ["going", "Going now"], ["held", "Failed"], ["asked", "Asked and waiting"], ["quiet", "No news"], ["rest", "Not started"]]
+    .map(([kind, text]) => `<span><i class="${kind}"></i>${text}</span>`).join("")}</p>`;
+
+  // One issue on a clock: who did each task, when, for how long and what stopped it.
+  function steps(tasks, now, {span, when}) {
+    const starts = tasks.map((task) => task.start).filter(Boolean);
+    const first = starts.length ? Math.min(...starts) : now;
+    const over = starts.length && tasks.every((task) => task.state === "done");
+    const last = over ? Math.max(...tasks.map((task) => task.stop)) : now;
+    const range = Math.max(60, last - first);
+    const spot = (at) => 100 * Math.min(1, Math.max(0, (at - first) / range));
+    const piece = (kind, from, to) => {
+      const width = Math.max(1.5, spot(to) - spot(from));
+      return `<rect class="block ${kind}" x="${Math.min(100 - width, spot(from)).toFixed(2)}%" y="10" width="${width.toFixed(2)}%" height="28" rx="8"/>`;
+    };
+    const rows = tasks.map((task) => {
+      const kind = {working: "working", stuck: "failed"}[task.state] || "worked";
+      const drawn = task.start ? piece(kind, task.start, task.stop) + task.waits.map(([from, to]) => piece("waiting over", from, to ?? now)).join("") : "";
+      const names = [...new Set([task.user, task.actor].filter(Boolean))];
+      // The bar holds everybody's time on the task, so a handoff names who had it first.
+      const before = (task.before || []).map((one) => [...new Set([one.user, one.actor].filter(Boolean))].join(" with "));
+      const who = [names.join(" with ") || "Nobody yet", ...(before.length ? [`after ${before.join(" and ")}`] : [])].join(", ");
+      const facts = [task.state === "done" && task.stop ? when(task.stop) : "", task.seconds >= 60 ? (task.state === "done" ? "took " : "worked ") + span(task.seconds) : ""];
+      return `<li class="step" data-focus-task="${task.id}" data-state="${task.state}" tabindex="-1"><span class="who">${names.length ? face(names[0]) : '<span class="face nobody" aria-hidden="true"></span>'}<span><b title="${esc(task.name)}">${esc(task.name)}</b><small>${
+        esc(who)}</small></span></span>
+        <svg class="lane" aria-hidden="true"><line x1="0" x2="100%" y1="24" y2="24"/>${drawn}</svg>
+        <span class="stand">${word(task.state, task.label)}<small>${esc(facts.filter(Boolean).join(", "))}</small></span>${
+        task.note || task.action ? `<div class="note">${task.note ? `<p>${esc(task.note)}</p>` : ""}${task.action || ""}</div>` : ""}</li>`;
+    }).join("");
+    const clock = starts.length ? `<svg class="clock" aria-hidden="true"><text x="0" y="16">${esc(when(first))}</text><text class="present" x="100%" y="16" text-anchor="end">${over ? esc(when(last)) : "Now"}</text></svg>` : "";
+    return `${pattern}<ul class="steps">${rows}</ul>${clock}${starts.length ? pieceKeys : ""}`;
+  }
+
+  // Where one pull request is on its way in.
+  function way(pull, link) {
+    // The server places each one, with the same rule as the chart of every stage.
+    const at = {draft: 0, review: 1, approved: 2, merged: 3}[pull.place] ?? -1;
+    const names = ["Draft", pull.asked ? "Changes asked for" : "In review", "Approved", "Merged"];
+    const line = at < 0 ? "<p>Closed without a merge</p>" : `<ol class="way">${Object.values(stops).map((name, index) =>
+      `<li class="${index < at ? "past" : index === at ? "here" : ""}"${index === at ? ' aria-current="step"' : ""}><span class="stop">${icon(index < at ? "check" : name)}</span><small>${names[index]}</small></li>`).join("")}</ol>`;
+    return `<li><h3>${link}</h3>${line}</li>`;
+  }
+
+  // Doors to the other pages: a picture, a name and one line.
+  const doors = (rows) => `<ul class="doors">${rows.map(({id, picture, title, line, attributes = ""}, index) =>
+    `<li><button type="button" id="${id}" ${attributes}><span class="plate tint-${index % 5}">${icon(picture)}</span><span><b>${title}</b><small>${line}</small></span></button></li>`).join("")}</ul>`;
+
   // The pictures sit beside the feed, or in one stack on a narrow screen. The document is written in the order
   // that each layout shows, so a keyboard walks it the way it reads. What just happened comes second there.
   const narrow = window.matchMedia("(max-width: 1180px)");
   function columns(first, rest, feed) {
     const both = Boolean(feed && (first || rest));
-    if (both && narrow.matches) return `<div class="columns stacked">${first}${feed}${rest}</div>`;
-    return `<div class="columns${both ? "" : " one"}"><div class="tiles">${first}${rest}</div>${feed}</div>`;
+    if (both && narrow.matches) return `<div class="spread stacked">${first}${feed}${rest}</div>`;
+    return `<div class="spread${both ? "" : " one"}"><div class="tiles">${first}${rest}</div>${feed}</div>`;
   }
-  window.pictures = {arc, columns, face, feed, finished, goals, icon, mark, narrow, people, projects, pulls, questions, ring, tile, toggle, word};
+  window.pictures = {arc, columns, dial, doors, face, feed, finished, fold, goals, icon, mark, narrow, people, projects, pulls, questions, ring, ringKeys, steps, strip, stripKeys, tile, toggle, way, word, words};
 }

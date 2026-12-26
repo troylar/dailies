@@ -10,13 +10,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
-from dailies import pages, reports, web
+from dailies import pages, pictures, reports, web
 from dailies.storage import Store
 from dailies.web_activity import WINDOWS
 from dailies.web_overview import BRIEFING_DAYS
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ("shared.js", "tour.js", "pages.js", "app.js")
+SCRIPTS = ("shared.js", "tour.js", "pictures.js", "pages.js", "app.js")
 SAMPLE_TIME = 1780412400  # Fixed sample day for repeatable builds.
 
 
@@ -78,7 +78,7 @@ def snapshot(folder):
     rows = workspace["rows"]
     projects = workspace["projects"]
     issues = {row["key"]: read(key=row["key"], history=1000)["issue"] for row in rows}
-    overview = {p: read(view="portfolio", project=p)["overview"] for p in ["", *projects]}
+    overview = {p: read(view="portfolio", project=p, finished=1)["overview"] for p in ["", *projects]}
     scopes = {}
     for project in projects:
         for group in overview[project].get("plan", {}).get("groups", []):
@@ -101,9 +101,18 @@ def snapshot(folder):
     # Every group arrives open. The offline script filters and closes them like the server does.
     everything = ",".join(f"{name}:1" for name in (*pages.LABELS, *pages.PROJECT_GROUPS))
     lists = {mode: read(view=mode, open=everything) for mode in ("issues", "projects", "people", "more")}
+    project_pages = {p: read(view="project", project=p, open=everything) for p in projects}
+    people = {row["name"] for group in lists["people"]["groups"] for row in group["rows"]}
+    for page in (lists["people"], *project_pages.values()):
+        people |= {row["name"] for row in page["pictures"]["people"]["rows"]}
+    chosen = [dict(view="person", name=name) for name in sorted(people)]
+    for project, page in project_pages.items():
+        chosen += [dict(view="milestone", project=project, milestone=m["id"]) for m in page["milestones"]]
+        chosen += [dict(view="pulls", project=project, stage=stage) for stage in pictures.STAGES]
     return {
         "lists": lists,
-        "projectPages": {p: read(view="project", project=p, open=everything) for p in projects},
+        "projectPages": project_pages,
+        "drills": [dict(choice, page=read(**choice, open=everything)) for choice in chosen],
         "listLimits": {
             "short": pages.SHORT,
             "first": pages.FIRST,
@@ -153,7 +162,7 @@ def build(output):
     page = (assets / "index.html").read_text(encoding="utf-8")
     fonts = ("rethink-sans.woff2", "fraunces-headline.woff2")
     fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
-    for name in ("shared.css", "app.css"):
+    for name in ("shared.css", "app.css", "pictures.css"):
         style = (assets / name).read_text(encoding="utf-8")
         for font, encoded in fonts.items():
             style = style.replace("/" + font, "data:font/woff2;base64," + encoded)

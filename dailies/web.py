@@ -31,6 +31,7 @@ from . import (
     live_tools,
     pages,
     photos,
+    pictures,
     preflight,
     reports,
     repository_evidence,
@@ -627,6 +628,17 @@ def view(
                     delivery_filter=params.get("releaseDelivery"),
                     delivery_page=int(params.get("releasePage", 1)),
                 )
+                if project and params.get("finished") == "1":
+                    # Full writes out what the project finished, which its picture only draws.
+                    span = live_board.period("overnight", now)
+                    mine = [row for row in rows if row["project"] == project]
+                    replayed = board or live_board.BoardCache()
+                    with replayed.lock:
+                        replayed.reset(source, sequence)
+                        finished = live_board.done_section(
+                            store, mine, revisions, span["since"], now, replayed
+                        )
+                    data["overview"]["done"] = dict(finished, label=span["label"])
             else:
                 from . import rollup
 
@@ -677,7 +689,10 @@ def view(
                     None if vault.selected(path) else seen.details(store.db, root, feature, now)
                 )
                 detail["pickup"] = pickup(feature, detail["sessions"])
-                detail["prs"] = [dict(pr, url=web_url(pr["ref"])) for pr in detail["prs"]]
+                detail["prs"] = [dict(pictures.placed(pr), url=web_url(pr["ref"])) for pr in detail["prs"]]
+                for task in detail["tasks"]:
+                    if before := pictures.earlier(feature.tasks[task["id"]]):
+                        task["before"] = before
                 if live_revision is not None:
                     detail["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=feature.key)
                 detail["stages"] = feature.delivery.report(now)

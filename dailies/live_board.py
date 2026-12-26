@@ -200,13 +200,19 @@ class BoardCache:
         self.source = None
         self.sequence = 0
         self.done = {}
+        self.leaves = {}
         self.scopes = {}
 
     def reset(self, source: str, sequence: int) -> None:
         """Forget everything after a restore, when event numbers can repeat."""
         if self.source != source or sequence < self.sequence:
-            self.done, self.scopes = {}, {}
+            self.done, self.leaves, self.scopes = {}, {}, {}
         self.source, self.sequence = source, sequence
+
+    def sync(self, store) -> None:
+        """Drop what a replaced or restored database left here. Call it under the lock, before reading."""
+        [source] = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
+        self.reset(source, store.latest_sequence())
 
     def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
         """Read only issues that changed, and keep only those still in the chosen period."""
@@ -231,6 +237,23 @@ class BoardCache:
     def pieces(self) -> dict[str, list[dict]]:
         """Return when somebody was on each kept issue."""
         return {key: rows for key, (_, _, rows) in self.done.items()}
+
+    def tasks(self, store, key: str, revision: int) -> list[dict]:
+        """Return the tasks of one issue, read again only after it changed."""
+        if self.leaves.get(key, (None,))[0] != revision:
+            leaves = [
+                dict(
+                    id=task.id,
+                    name=shorten(task.name),
+                    status=task.status,
+                    since=task.since,
+                    actor=task.actor or "",
+                    user=task.user or "",
+                )
+                for task in store.read(key).leaves()
+            ]
+            self.leaves[key] = revision, leaves
+        return self.leaves[key][1]
 
     def milestones(self, store, project: str, now: float) -> dict:
         scope = self.scopes.setdefault(project, ProjectScope())
@@ -643,9 +666,8 @@ def read(
     current = reports.choose(rows, False, now, preserve_order=True)
     if project:
         current = [row for row in current if row["project"] == project]
-    source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
     with cache.lock:
-        cache.reset(source, store.latest_sequence())
+        cache.sync(store)
         done = done_section(store, current, revisions, chosen["since"], now, cache)
         happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
         upcoming = next_section(store, current, busy, project, now, cache)

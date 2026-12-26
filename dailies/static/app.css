@@ -2133,7 +2133,7 @@ main { width: 100%; padding: 30px var(--gutter) 40px; }
 #detail { max-width: none; }
 #detail:focus { outline: 0; }
 main h2, dialog h2, .tour-story h2 { font-family: var(--headline); font-weight: 800; letter-spacing: -0.02em; }
-.group-block + .group-block, .list + .group-block { margin-top: 38px; }
+.group-block + .group-block, .list + .group-block, .focus-list + .group-block { margin-top: 38px; }
 .group-block > h2, .lower h2 { padding-bottom: 10px; border-bottom: 2px solid var(--ink); font-size: 24px; }
 .group-block > h2 span { font-weight: 400; font-family: var(--font); }
 .rows, .happened, .group-block > ul { margin: 0; padding: 0; list-style: none; }
@@ -2183,14 +2183,6 @@ main .note { color: var(--muted); font-size: 15px; }
 .row.idle { grid-template-columns: minmax(0, 1fr) auto; }
 .name { display: inline-block; padding: 10px 0; }
 .name:not(:last-child)::after { content: ","; margin-right: 6px; }
-
-.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 34px clamp(20px, 3vw, 40px); }
-.more h2 { padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 24px; }
-.more ul { margin: 0; padding: 0; list-style: none; }
-.more button { display: grid; gap: 2px; width: 100%; padding: 13px 0; border-bottom: 1px solid var(--line); text-align: left; }
-.more b { font-size: 17px; font-weight: 700; }
-.more span { color: var(--muted); font-size: 15px; }
-.more button:hover b { text-decoration: underline; text-underline-offset: 4px; }
 
 .start { display: grid; gap: 14px; max-width: 62ch; }
 .start ol { display: grid; gap: 14px; }

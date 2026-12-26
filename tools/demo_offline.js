@@ -109,6 +109,12 @@
   const projectLabels = {look: "Needs a look", moving: "Moving", calm: "Quiet", done: "Done"};
   const kindLabels = {person: "People", assistant: "Assistants"};
 
+  const drillFields = ["name", "project", "stage", "milestone"];
+  function drillPage(mode, params) {
+    const {page} = demo.drills.find(drill => drill.view === mode && drillFields.every(field => (drill[field] || "") === (params.get(field) || "")));
+    return {...page, ...cutGroups("issues", page.groups.flatMap(group => group.rows), row => row.state, issueLabels, params)};
+  }
+
   function listPage(mode, params, included) {
     const q = (params.get("q") || "").trim().toLowerCase();
     const base = mode === "project" ? demo.projectPages[params.get("project")] : demo.lists[mode];
@@ -151,6 +157,7 @@
     if (mode === "team") {
       return {demo: true, configured: true, team: teamBoard(project, params.get("person") || "", q)};
     }
+    if (["person", "pulls", "milestone"].includes(mode)) return drillPage(mode, params);
     const lists = ["issues", "projects", "project", "people", "more"].includes(mode);
     const mine = mode === "work" && params.get("mine") === "1";
     const states=mode==="work"||lists?(params.get("status")||"").split(",").filter(Boolean):[];
