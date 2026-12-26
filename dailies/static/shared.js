@@ -136,8 +136,9 @@
   // A wait can be a question or a plain statement, so the verb follows the text.
   window.asks = (who, text, full = text) => who ? `${who} ${/[?？]\s*$/.test(full) ? "asks" : "says"}: ${text}` : text;
   // One request, on every page: {key, task, name, at, question, actor, user, viewer, can}.
-  window.answerButton = (id, ask) => `<button type="button" class="answer" id="answer-${esc(id)}" data-ask="${
-    esc(JSON.stringify(ask))}" aria-label="${esc("Answer: " + ask.question)}">Answer</button>`;
+  // Fill is an answer to start from, such as Yes. Nothing is sent before somebody saves it.
+  window.answerButton = (id, ask, label = "Answer", fill = "") => `<button type="button" class="answer" id="answer-${esc(id)}" data-ask="${
+    esc(JSON.stringify(ask))}"${fill ? ` data-fill="${esc(fill)}"` : ""} aria-label="${esc(`${label}: ${ask.question}`)}">${esc(label)}</button>`;
   const box = document.createElement("dialog");
   box.id = "answer-box";
   box.setAttribute("aria-labelledby", "answer-title");
@@ -156,9 +157,11 @@
       status.textContent = "Couldn’t copy. Select the text above instead.";
     }
   }
-  function openAnswer(button) {
+  // Fill is the answer somebody pressed. Next question only moves on, and keeps what was typed.
+  function openAnswer(button, fill) {
     const ask = JSON.parse(button.dataset.ask);
     const draft = [ask.key, ask.task, ask.at].join("\n");
+    if (fill) drafts.set(draft, fill);
     opener = {id: button.id, index: requests().indexOf(button)};
     const who = ask.actor || ask.user;
     const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` for ${ask.user}` : "";
@@ -209,7 +212,8 @@
       answered(ask, text, who);
     };
     if (!box.open) box.showModal();
-    field.focus();
+    // Somebody who pressed Yes only has to confirm it.
+    if (fill) form.querySelector("[type=submit]").focus(); else field.focus();
   }
   function answered(ask, text, who) {
     // Dailies cannot wake an assistant. It can hand over the words that do.
@@ -242,7 +246,7 @@
   });
   document.addEventListener("click", ({target}) => {
     const button = target.closest("[data-ask]");
-    if (button) openAnswer(button);
+    if (button) openAnswer(button, button.dataset.fill);
   });
 
   document.addEventListener("submit", async (event) => {

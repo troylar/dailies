@@ -52,7 +52,7 @@ HEIGHTS = {
 }
 FONTS = ("/rethink-sans.woff2", "/fraunces-headline.woff2")
 # The Now page has its own files. No published screenshot shows it, so a change there leaves them current.
-NOW_PAGE = ("/now", "/now.css", "/now.js", *FONTS)
+NOW_PAGE = ("/now", "/now.css", "/now.js", "/pictures.css", "/pictures.js", *FONTS)
 ASSETS = {route: asset for route, asset in web.ASSETS.items() if route not in NOW_PAGE}
 
 

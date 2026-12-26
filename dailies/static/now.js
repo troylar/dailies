@@ -9,11 +9,14 @@ const FIRST_CARDS = 8;
 const protectedWorkspace = document.documentElement.hasAttribute("data-protected");
 const sharedServer = document.documentElement.hasAttribute("data-server");
 const shapes = {
-  needs_you: '<path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--ink)" stroke-width="2.2"/>',
+  needs_you: '<path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--mark)" stroke-width="2.2"/>',
   stuck: '<path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>',
   working: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 1 0 16z" fill="currentColor"/>',
   waiting: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5v5h4" fill="none" stroke="currentColor" stroke-width="2"/>',
   quiet: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/>',
+  next: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/>',
+  paused: '<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 6.5v7M12 6.5v7" stroke="currentColor" stroke-width="2"/>',
+  done: '<circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m6 10 3 3 5-6" fill="none" stroke="var(--mark)" stroke-width="2.2"/>',
 };
 function remembered(name) {
   try { return localStorage.getItem("dailies.now." + name); } catch (_) { return null; }
@@ -39,6 +42,9 @@ let detail = remembered("detail") === "full" ? "full" : "simple";
 let since = ranges.includes(remembered("since")) ? remembered("since") : "overnight";
 let allCards = false;
 let allNeeds = false;
+let feedRows = 12;
+let allGoals = false;
+const hiddenPictures = new Set((remembered("hidden") || "").split(",").filter(Boolean));
 const toggled = new Set(); // Issues opened in Simple or closed in Full.
 
 function readVisit() {
@@ -167,6 +173,74 @@ function nextSection(next) {
     issues ? `<h2 class="open">Next up</h2><ul>${issues}</ul>` : ""}${
     next.open ? link(target, `See all ${plural(next.open, "open issue")}`, "all-open").replace("<a", '<a class="all"') : ""}`;
 }
+
+// Simple draws these. Everything they leave out is in Full.
+const choices = [
+  ["questions", "Questions and stuck work", "chat"], ["projects", "Projects", "flag"], ["feed", "What’s happening", "clock"],
+  ["people", "Who’s on what", "people"], ["finished", "What got finished", "moon"], ["pulls", "Pull requests", "branch"], ["goals", "Milestones", "chart"],
+];
+const to = {
+  issue: (key) => `href="${esc(issueUrl(key))}"`,
+  project: (name) => `href="${esc(projectUrl(name))}"`,
+  goal: (name, id) => `href="${esc(projectUrl(name, id))}"`,
+  projects: 'href="/#view=portfolio"',
+  people: 'href="/#view=people"',
+};
+const hour = (at) => {
+  const moment = new Date(at * 1000);
+  return moment.toLocaleTimeString([], {hour: "numeric", ...(moment.getMinutes() ? {minute: "2-digit"} : {})});
+};
+const time = (at) => new Date(at * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+function dayName(at) {
+  const days = Math.round((new Date(report.at * 1000).setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
+  return !days ? "" : days === 1 ? "Yesterday" : new Date(at * 1000).toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"});
+}
+const periodLabel = () => since === "visit" ? "since your last visit" : report.period.label;
+function askButton(row, id, label, fill = "") {
+  return answerButton(id, {key: row.key, task: row.task, name: row.task_name, at: row.at, question: row.question,
+    ...row.who[0], viewer: report.viewer, can: Boolean(report.canAnswer)}, label, fill);
+}
+function pictureSection() {
+  const drawn = report.pictures;
+  const show = (name) => !hiddenPictures.has(name);
+  const goals = report.next.milestones.filter((goal) => goal.left || !goal.total);
+  const top = show("questions") ? pictures.questions(report.now.needs_you, drawn.stuck, {to, ask: sharedServer ? null : askButton, open: allNeeds,
+    total: report.now.counts.needs_you + report.now.counts.stuck}) : "";
+  const feed = show("feed") ? pictures.feed(drawn.feed, {to, when: (at) => report.at - at < 3600 ? `${Math.max(1, Math.floor((report.at - at) / 60))} min` : time(at),
+    day: dayName, shown: feedRows}) : "";
+  const first = show("projects") && !report.project ? pictures.projects(drawn.projects, to) : "";
+  const rest = [
+    show("people") ? pictures.people(drawn.people, {to, now: report.at, hour, time, all: !sharedServer}) : "",
+    show("finished") ? pictures.finished(drawn.finished, {label: periodLabel(), hour, day: (at) => new Date(at * 1000).toLocaleDateString([], {month: "short", day: "numeric"}), to}) : "",
+    show("pulls") ? pictures.pulls(drawn.pulls, {to}) : "",
+    show("goals") ? pictures.goals(goals, goals.length + report.next.milestones_total - report.next.milestones.length,
+      {to, day, title: "Milestones", projects: !report.project, open: allGoals}) : "",
+  ].join("");
+  const none = top || feed || first || rest ? "" : '<p class="none">Every picture is hidden. Press Choose pictures to bring them back.</p>';
+  return `${top}${none}${pictures.columns(first, rest, feed)}`;
+}
+function pictureHeadline() {
+  const {needs_you: needs, stuck, working} = report.now.counts;
+  return [
+    needs ? `${plural(needs, "thing")} need${needs === 1 ? "s" : ""} you` : stuck ? `${stuck} stuck, nothing needs you` : working ? `${working} being worked on, nothing needs you` : "Nothing needs you",
+    needs ? `${working || "None"} being worked on, ${stuck ? stuck + " stuck" : "nothing stuck"}` : report.headline,
+  ];
+}
+function readInWords(section) {
+  detail = "full";
+  remember("detail", detail);
+  draw();
+  const place = document.getElementById(section);
+  place.tabIndex = -1;
+  place.focus();
+  place.scrollIntoView();
+}
+function choosePictures() {
+  const box = $("#choose");
+  $("#choices").innerHTML = choices.map(([name, title, icon]) => `<label>${pictures.icon(icon)}<span>${title}</span><input type="checkbox" value="${name}"${
+    hiddenPictures.has(name) ? "" : " checked"}></label>`).join("");
+  box.showModal();
+}
 function gapSection(gaps) {
   return gaps.length ? `<h2>Could be missing</h2><ul>${gaps.map((gap) => `<li>${esc(gap.text)}</li>`).join("")}</ul>` : "";
 }
@@ -217,6 +291,19 @@ function drawPicker() {
   }
   picker.value = report.project || "";
 }
+// Simple and Full are two pages at one address, so only one of them is ever drawn.
+function simplePage(simple) {
+  document.body.classList.toggle("simple", simple);
+  $("#line").hidden = !simple;
+  $("#pictures").hidden = !simple;
+  $("#choose-pictures").hidden = !simple;
+  $("#project-filter").hidden = simple && !sharedServer && !report.project;
+  for (const id of simple ? ["now", "done", "next"] : ["pictures"]) put(id, "");
+  if (simple) {
+    $("#share").hidden = true;
+    finished = null;
+  }
+}
 function draw() {
   const empty = report.empty !== false; // Without a database there is no report at all.
   $("#controls").hidden = empty;
@@ -230,8 +317,10 @@ function draw() {
       const none = report.projects.length ? "Work shows up here when somebody adds it." : "You are not on a project yet. Ask a manager to add you.";
       put("now", `<p class="plain">${none}</p>`);
       for (const id of ["done", "next", "gaps"]) put(id, "");
+      simplePage(false);
       return;
     }
+    simplePage(false);
     put("now", '<p class="plain">Add your first piece of work and it shows up here.</p>');
     put("done", `<div class="start"><h2>Start with one piece of work</h2><p>Run this in a terminal, with your own words.</p>
       <code>dailies plan WEB-1 "Update the sign-up page" --project Website</code>
@@ -240,14 +329,23 @@ function draw() {
     put("gaps", "");
     return;
   }
-  setText($("#headline"), report.headline);
+  const simple = detail !== "full";
+  simplePage(simple);
   drawPicker();
   $("#since").value = since;
   $(`[name="detail"][value="${detail}"]`).checked = true;
+  put("gaps", gapSection(report.gaps));
+  if (simple) {
+    const [title, line] = pictureHeadline();
+    setText($("#headline"), title);
+    setText($("#line"), line);
+    put("pictures", pictureSection());
+    return;
+  }
+  setText($("#headline"), report.headline);
   put("now", nowSection(report.now));
   put("done", doneSection(report.done, report.period, report.gaps));
   put("next", nextSection(report.next));
-  put("gaps", gapSection(report.gaps));
   drawShare(report.next);
   celebrate();
 }
@@ -349,6 +447,10 @@ document.addEventListener("change", ({target}) => {
     remember("detail", detail);
     toggled.clear();
     draw();
+  } else if (target.closest("#choices")) {
+    if (target.checked) hiddenPictures.delete(target.value); else hiddenPictures.add(target.value);
+    remember("hidden", [...hiddenPictures].join(","));
+    draw();
   }
 });
 document.addEventListener("click", ({target}) => {
@@ -360,7 +462,23 @@ document.addEventListener("click", ({target}) => {
   } else if (button.id === "all-cards") {
     allCards = !allCards;
     draw();
-  } else if (button.id === "all-needs") {
+  } else if (button.dataset.words) {
+    const name = button.dataset.words;
+    if (pictures.toggle(name)) {
+      draw();
+      document.getElementById("words-" + name).focus();
+    } else readInWords({finished: "done", goals: "next"}[name] || "now");
+  } else if (button.id === "choose-pictures") {
+    choosePictures();
+  } else if (button.id === "done-choosing") {
+    $("#choose").close();
+  } else if (button.id === "feed-earlier") {
+    feedRows += 12;
+    draw();
+  } else if (button.id === "all-goals") {
+    allGoals = !allGoals;
+    draw();
+  } else if (["all-needs", "all-questions"].includes(button.id)) {
     allNeeds = !allNeeds;
     draw();
   }
@@ -370,6 +488,7 @@ document.addEventListener("visibilitychange", () => {
   readVisit();
   load();
 });
+pictures.narrow.addEventListener("change", () => { if (report) draw(); });
 readVisit();
 load();
 setInterval(() => { if (!document.hidden) load(); }, REFRESH);

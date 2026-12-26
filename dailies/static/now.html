@@ -9,11 +9,13 @@
     <link rel="stylesheet" href="/shared.css" />
     <script src="/start.js"></script>
     <link rel="stylesheet" href="/now.css" />
+    <link rel="stylesheet" href="/pictures.css" />
     <script defer src="/shared.js"></script>
+    <script defer src="/pictures.js"></script>
     <script defer src="/now.js"></script>
   </head>
   <body>
-    <a class="skip" href="#done">Skip to finished work</a>
+    <a class="skip" href="#work">Skip to the work</a>
     <header class="slab">
       <div class="bar">
         <a class="brand" href="/now">
@@ -35,6 +37,7 @@
       <div class="intro">
         <div>
           <h1 id="headline">Loading your work</h1>
+          <p id="line" hidden></p>
           <div class="controls" id="controls" hidden>
             <label>Finished
               <select id="since">
@@ -45,7 +48,7 @@
                 <option value="7d">In the last 7 days</option>
               </select>
             </label>
-            <label>Project
+            <label id="project-filter">Project
               <select id="project"><option value="">All projects</option></select>
             </label>
             <fieldset>
@@ -53,6 +56,7 @@
               <label><input type="radio" name="detail" value="simple" checked />Simple</label>
               <label><input type="radio" name="detail" value="full" />Full</label>
             </fieldset>
+            <button type="button" class="button" id="choose-pictures" aria-haspopup="dialog" hidden>Choose pictures</button>
           </div>
         </div>
         <div id="share" hidden>
@@ -73,8 +77,9 @@
       <div id="now" role="region" aria-label="Now"></div>
     </header>
     <p id="connection" role="status"></p>
-    <main>
-      <section id="done" tabindex="-1" aria-label="Done"></section>
+    <main id="work" tabindex="-1">
+      <div id="pictures" hidden></div>
+      <section id="done" aria-label="Done"></section>
       <section id="next" aria-label="Next"></section>
       <section id="gaps" aria-label="Could be missing"></section>
     </main>
@@ -84,6 +89,12 @@
       <button type="submit">Copy</button>
       <span id="asked" role="status"></span>
     </form>
+    <dialog id="choose" aria-labelledby="choose-title">
+      <h2 id="choose-title">What do you want to see on Now?</h2>
+      <div id="choices"></div>
+      <p>Hidden work is still under Full.</p>
+      <button type="button" class="answer" id="done-choosing">Done</button>
+    </dialog>
     <noscript>This page needs JavaScript. In a terminal, run dailies now.</noscript>
   </body>
 </html>

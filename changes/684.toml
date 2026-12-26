@@ -1,0 +1,8 @@
+title = "Now in pictures"
+
+[[change]]
+label = "See your work at a glance"
+issue = 684
+text = "Now draws your work: questions you can answer on the spot, a ring for each project, what is happening, who is on what and what got finished. Full still writes out every detail."
+command = "dailies web"
+link = ["Read what each picture means", "web.md#see-what-is-done-now-and-next"]

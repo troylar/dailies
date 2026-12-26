@@ -324,15 +324,29 @@ A check-in appears in the timeline with its source and timestamp. It does not ra
 
 ## See what is done, now and next
 
-Run `dailies web`. It opens on **Now**, the first page in the header. One page answers three questions for every project, or for the one you select.
+Run `dailies web`. It opens on **Now**, the first page in the header. **Simple** draws your work as pictures. **Full** writes out every detail. Press the title of a picture to read it in words. **Projects**, **Who’s on what** and **Pull requests** write their facts out in place, and **Show the picture** brings it back. The other titles open the same facts under **Full**, where **Simple** takes you back. This browser remembers your choice.
+
+**Simple** has these pictures:
+
+- **Questions and stuck work** come first. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
+- **Projects** draws one ring for each project and one mark for each issue. A thick gold mark is delivered, a hollow gold mark has all its tasks finished with delivery not recorded, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. The words under a ring count every question, even when one issue asks several. With more than six projects, the ones that need a look come first and the last ring opens the rest.
+- **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time. Tool calls that no issue claims share one entry.
+- **Who’s on what** shows who worked on which issue in the last five hours. Tool calls less than 10 minutes apart are one block. Work that stops reporting ends after 90 minutes.
+- **What got finished** counts finished tasks by hour or by day.
+- **Pull requests** counts open ones by stage, and the ones that merged in the time you chose. A pull request linked from several issues counts once.
+- **Milestones** fills an arc with the share of tasks that are done.
+
+Press anything in a picture to open its project or issue. **Choose pictures** hides the ones you do not need, in this browser only.
+
+**Full** answers three questions for every project, or for the one you select:
 
 - **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Working** has a running task, workflow step, session or assistant tool. **Waiting** depends on someone else, a delivery step or a pull request. **Quiet** was started, but nothing has been reported for a while.
 - **Done** lists finished tasks, commits, merged pull requests, confirmed delivery steps and Jira or GitHub status changes, grouped by issue. A task that was reopened is left out. A commit counts when it was made, even if it was reported later.
 - **Next** shows each approved milestone with its progress, then open issues nobody is on. The arcs at the top fill with the share of milestone tasks that are done, across all approved milestones. If a plan lost or split tasks after its approval, they stay empty and say that it needs a review. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
 
-Choose **Since 6 PM yesterday**, **Last 5 hours**, **Today** or **Last 7 days**. **Since your last visit** appears after the page has been closed for 30 minutes. **Simple** shows one line for each issue. **Full** adds issue keys, who reported each update and every listed change. Open one issue with its update count without changing the rest. This browser remembers both choices.
+Choose **Since 6 PM yesterday**, **Last 5 hours**, **Today** or **Last 7 days**. **Since your last visit** appears after the page has been closed for 30 minutes. **Full** has issue keys, who reported each update and every listed change. Open or close one issue with its update count without changing the rest.
 
-With a lot going on, the page shows eight cards, with everything that needs you first. The buttons below them show the rest, one line each. Finished work hops once as it arrives. If your system asks for less motion, nothing on the page moves.
+With a lot going on, **Full** shows eight cards, with everything that needs you first. The buttons below them show the rest, one line each. Finished work hops once as it arrives. If your system asks for less motion, nothing on the page moves.
 
 **Could be missing** says what the page could not know, such as an old Jira check or commits that match no issue. An empty list means nothing was reported. It does not prove that nothing happened. Finished tasks never count as delivered.
 

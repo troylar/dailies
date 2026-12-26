@@ -120,8 +120,10 @@ def grouped(entries: list, labels: dict, params: dict, *, closed=(), key="state"
 class Workspace:
     """One reading of every issue, shared by the lists on a page."""
 
-    def __init__(self, store, viewer: str, now: float, daily=None, *, project=""):
-        if daily:
+    def __init__(self, store, viewer: str, now: float, daily=None, *, project="", loaded=None):
+        if loaded:
+            rows, self.revisions = loaded
+        elif daily:
             rows, self.revisions = daily.summaries(store, ())
         else:
             rows, self.revisions = {}, {}

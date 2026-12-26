@@ -14,11 +14,12 @@ from threading import Lock
 
 from . import live_tools, projects, reports, roadmap, sources, status_updates
 from .milestones import Project, ProjectScope
-from .tracker import IDLE, Error, pr_key, require, web_url
+from .tracker import IDLE, Error, pr_key, require, step_expiry, web_url
 
 SCHEMA = "dailies.now.v1"
 EVENING = 18  # The local hour an evening starts, for "Since 6 PM yesterday".
 MAX_DAYS = 31
+SHIFT = 5 * 3600  # Seconds that the picture of who is on what goes back.
 TOOL_QUIET = 10 * 60  # Seconds. A tool call older than this no longer proves that somebody is working.
 DUE_SOON = 14  # Calendar days.
 DONE_ISSUES = 20
@@ -27,6 +28,8 @@ NOW_ITEMS = 30
 NEXT_ISSUES = 12
 MILESTONES = 20
 TEXT = 160
+UNDELIVERED = "All tasks finished, delivery not recorded"
+UNLINKED = "Work not linked to an issue"
 RANGES = {
     "5h": "in the last 5 hours",
     "overnight": "since 6 PM yesterday",
@@ -45,6 +48,7 @@ TOOLS = {
     "Shell": "Running commands",
     "Pull request": "Working on a pull request",
 }
+COUNTED = dict(task="tasks", commit="commits", merged="merged", stage="stages", moved="moved")
 PULLS = {
     "review": "waiting for review",
     "changes": "has requested changes",
@@ -147,6 +151,47 @@ def finished(feature) -> list[dict]:
     return sorted(rows, key=lambda row: row["at"], reverse=True)
 
 
+def pieces(feature) -> list[dict]:
+    """List when somebody worked on an issue, was blocked or asked for something.
+
+    A piece without an end is still going. It counts until its last allowance runs out, when it has one.
+    """
+    rows = []
+
+    def add(kind, text, start, end, item, until=None):
+        rows.append(
+            dict(
+                kind=kind,
+                text=shorten(text),
+                start=start,
+                end=end,
+                until=until,
+                actor=item["actor"] or "",
+                user=item.get("user") or "",
+            )
+        )
+
+    for task in feature.leaves():
+        who = dict(actor=task.actor, user=task.user)
+        for (start, end), (actor, user) in zip(task.spans, task.held, strict=True):
+            add("worked", task.name, start, end, dict(actor=actor, user=user))
+        for wait in task.waits:
+            add("waiting", task.name, wait["start"], wait["end"], wait)
+        if task.status == "active":
+            add("working", task.name, task.since, None, who, task.since + IDLE)
+        elif task.status == "failed" or (task.status == "done" and not task.spans):
+            # A result can arrive without a start, so it marks only its own moment.
+            add("failed" if task.status == "failed" else "worked", task.name, task.since, task.since, who)
+    for flow in feature.flows.values():
+        for attempt in filter(None, [*flow.attempts, flow.current]):
+            failed = attempt.get("outcome") == "failed"
+            for start, end in attempt["pieces"]:
+                add("failed" if failed else "worked", attempt["name"], start, end, attempt)
+            if attempt is flow.current and attempt["start"] is not None:
+                add("working", attempt["name"], attempt["start"], None, attempt, step_expiry(attempt))
+    return rows
+
+
 class BoardCache:
     """Reuse replayed histories between refreshes. Holds no database connection."""
 
@@ -166,32 +211,54 @@ class BoardCache:
     def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
         """Read only issues that changed, and keep only those still in the chosen period."""
         previous = self.done
+
+        def replay(key, revision):
+            feature = store.read(key)
+            return revision, finished(feature), pieces(feature)
+
         self.done = {
             key: previous[key]
             if key in previous and previous[key][0] == revision
-            else (revision, finished(store.read(key)))
+            else replay(key, revision)
             for key, revision in revisions.items()
         }
-        return {key: rows for key, (_, rows) in self.done.items()}
+        return self.items()
+
+    def items(self) -> dict[str, list[dict]]:
+        """Return what each kept issue finished."""
+        return {key: rows for key, (_, rows, _) in self.done.items()}
+
+    def pieces(self) -> dict[str, list[dict]]:
+        """Return when somebody was on each kept issue."""
+        return {key: rows for key, (_, _, rows) in self.done.items()}
 
     def milestones(self, store, project: str, now: float) -> dict:
         scope = self.scopes.setdefault(project, ProjectScope())
         return Project(store, project, scope=scope).current(now)
 
 
+def unanswered(row) -> bool:
+    """Tell whether an open issue has a wait that is still running."""
+    if row["status"] in ("delivered", "paused"):
+        return False
+    return bool(row["requests"]) or any(kind == "waiting" for kind, _, _ in row["signals"])
+
+
 def done_section(store, rows, revisions, since, now, cache) -> dict:
     """Group finished work by issue. Counts cover the whole period, even when rows are left out."""
     # A report can arrive after the work, but never before it. An issue untouched since then has none.
-    changed = {row["key"]: row for row in rows if row["updated"] >= since}
+    # The picture of who is on what covers its own hours, even when the chosen period is shorter,
+    # and a wait that is still open reaches into them however old it is.
+    horizon = min(since, now - SHIFT)
+    changed = {row["key"]: row for row in rows if row["updated"] >= horizon or unanswered(row)}
     found = cache.finished(store, {key: revisions[key] for key in changed})
     totals = Counter(tasks=0, commits=0, merged=0, stages=0, moved=0)
-    names = dict(task="tasks", commit="commits", merged="merged", stage="stages", moved="moved")
     issues = []
     for key, items in found.items():
         recent = [item for item in items if since <= item["at"] <= now]
         if not recent:
             continue
-        counts = Counter(names[item["kind"]] for item in recent)
+        counts = Counter(COUNTED[item["kind"]] for item in recent)
         totals.update(counts)
         issues.append(
             dict(
@@ -404,7 +471,7 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
                 state="working",
                 label=LABELS["working"],
                 key=None,
-                title="Work not linked to an issue",
+                title=UNLINKED,
                 project=None,
                 text=tool["text"],
                 at=tool["at"],
@@ -431,7 +498,7 @@ def next_step(row) -> str:
     if status == "delivery pending":
         return f"Confirm {row['delivery']['next']}"
     if status == "tasks done":
-        return "All tasks finished, delivery not recorded"
+        return UNDELIVERED
     if not row["total"]:
         return "No tasks yet"
     return plural(row["left"], "task") + " left" if row["left"] else "Workflow steps left"
@@ -465,7 +532,7 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
         key=lambda row: (
             row["due"] is None or row["due"] > soon,
             row["due"] or "",
-            row["text"] in ("Paused", "All tasks finished, delivery not recorded"),
+            row["text"] in ("Paused", UNDELIVERED),
             row["priority"] or "P9",
             row["rank"] or 10**10,
             -row["updated"],
@@ -552,9 +619,20 @@ def headline(done: dict, current: dict) -> str:
 
 
 def read(
-    store, viewer: str, now: float, *, since: str = "overnight", project: str = "", loaded=None, cache=None
+    store,
+    viewer: str,
+    now: float,
+    *,
+    since: str = "overnight",
+    project: str = "",
+    loaded=None,
+    cache=None,
+    kept: dict | None = None,
 ) -> dict:
-    """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions."""
+    """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions.
+
+    Kept receives the histories that the report was built from. Another request can change the cache later.
+    """
     chosen = period(since, now)
     cache = cache or BoardCache()
     rows, revisions = loaded or ({}, {})
@@ -571,6 +649,8 @@ def read(
         done = done_section(store, current, revisions, chosen["since"], now, cache)
         happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
         upcoming = next_section(store, current, busy, project, now, cache)
+        if kept is not None:
+            kept.update(done=cache.items(), pieces=cache.pieces())
     missing = gaps(store.db, names, project, chosen["since"], now)
     return dict(
         schema=SCHEMA,
@@ -612,14 +692,26 @@ def page(
     store, params: dict, viewer: str, now: float, etag: str | None, daily, cache, chosen=None
 ) -> tuple:
     """Answer one request from the Now page, or 304 when nothing changed."""
+    from . import pictures  # It reads the statuses of the list pages, which read this module.
+
     since, project = params.get("since", "overnight"), params.get("project", "")
     state = [revision(store.db, now), since, project, viewer, chosen]
     tag = '"' + sha256(json.dumps(state).encode()).hexdigest() + '"'
     if tag == etag:
         return 304, tag, None
-    loaded = daily.summaries(store, ()) if daily else None
+    if daily:
+        loaded = daily.summaries(store, ())
+    else:
+        rows, revisions = {}, {}
+        store.refresh(rows, revisions=revisions)
+        loaded = rows, revisions
+    kept: dict = {}
     try:
-        report = read(store, viewer, now, since=since, project=project, loaded=loaded, cache=cache)
+        report = read(
+            store, viewer, now, since=since, project=project, loaded=loaded, cache=cache, kept=kept
+        )
+        if not report["empty"]:
+            report["pictures"] = pictures.board(store, viewer, report, loaded, kept)
     except Error as exc:
         return 400, "", dict(error=str(exc))
     return 200, tag, report

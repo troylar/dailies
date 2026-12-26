@@ -149,3 +149,25 @@ code { font: 600 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 @media (forced-colors: active) {
   .card, .slab { border: 1px solid; }
 }
+
+/* Simple draws pictures under a smaller top block. */
+#line { margin: -14px 0 20px; font-size: 17px; }
+.simple .slab { padding-bottom: 28px; }
+.simple .slab .button { margin: 0; }
+.simple h1 { font-size: clamp(32px, 3.6vw, 46px); }
+.simple main { display: block; padding-top: 18px; }
+.simple #gaps { margin-top: 18px; }
+main .question .button { display: inline-flex; align-items: center; }
+main:focus { outline: none; }
+[hidden] { display: none !important; }
+#choose { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px 26px; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
+#choose::backdrop { background: rgb(26 46 26 / 60%); }
+#choose h2 { font-size: 28px; line-height: 1.15; }
+#choose p { margin: 16px 0; }
+#choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+#choices label { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; border: 2px solid var(--line); border-radius: var(--radius); font-weight: 600; cursor: pointer; }
+#choices label:has(:checked) { border-color: var(--ink); background: var(--side); }
+#choices label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
+#choices svg { flex: none; width: 28px; height: 28px; }
+#choices input { width: 22px; height: 22px; margin: 0 0 0 auto; accent-color: var(--ink); }
+@media (max-width: 560px) { #choices { grid-template-columns: minmax(0, 1fr); } }

@@ -4,7 +4,8 @@ Read this before you add or change anything a person sees. It covers Sightline, 
 They are separate tools that should feel like one place, so the same file is in all three repositories.
 Change it in all three together.
 
-The look is a homage to the 1970s: olive, gold and rust on cream, soft chunky headlines, stripes and a sunrise of arcs.
+The look is a homage to the 1970s: olive, gold and rust on cream, soft chunky headlines, stripes, a sunrise of arcs, and
+plain drawings that carry the answer.
 
 These rules are for the tools' own screens. They don't cover the Calvinware logo or website.
 
@@ -157,12 +158,15 @@ Every page has the same parts in the same order. Only the work in the middle dif
 | Fonts, sizes, spacing, corners, status shapes and words | The order of the stripe colors |
 
 1. **Top bar.** The tool's mark and name, a menu, then the switcher. The menu has four items at most: the home page
-   first and More last. A Projects page is second and is called Projects. The current page is bold with a 3px underline.
+   first and More last. A Projects page is second and is called Projects. Sightline has
+   two: its menu is Boards, The plan, For you and More. The current page is bold with a 3px underline.
    One or two of the tool's own actions, such as Find or Add, can sit just left of the switcher. Settings, help, refresh
    and what's new go in More.
 2. **Headline.** One plain sentence that says how things stand. Write “14 projects in progress”, not “Projects”. The
    top block is the tool's color. Four stripes close it and the arcs sit at the right. One short line can go under the
    headline, and neither runs under the arcs. A page about one thing has a way back above its headline.
+   A page of [pictures](#pictures) has no top block. Its stripes sit under the top bar, and its first picture says how
+   things stand.
 3. **Needs you.** What waits on the person reading. It's the one solid bar on the page, `--ink` with `--ink-inverse`
    text. Say what to do, then give one button that starts with a verb. Only a message about something that went wrong may
    look the same.
@@ -189,15 +193,35 @@ Every page has the same parts in the same order. Only the work in the middle dif
 - The arcs are half size. On a full page they are gone, to make room for Find.
 - Nothing scrolls sideways.
 
+## Pictures
+
+A picture replaces words. It never sits beside them saying the same thing, and it never makes an answer harder to find.
+
+- **Each picture answers one question** a person would ask out loud, such as “Who's around?”. The question or its short
+  name is the title, and pressing the title shows the same facts in words.
+- **The answer is in words inside the picture.** The scene that opens a board has the headline in it. A chart has its
+  number on it, and a mark has its word under it. Someone who sees no color and reads one line still gets the answer.
+- **Draw only what the plan says.** Every shape stands for something: a ring is a team, a mark on it is a project, a
+  square is a day. The hill and the sunrise behind the first picture are the only shapes that stand for nothing.
+- **Flat shapes, the palette above, one line weight.** No gradients, shadows, photos, faces or characters. The hill is
+  `--bar`, the sky is the tool's color, and gold, terracotta and rust are for shapes, never for good or bad.
+- **Size and shape tell things apart, not color alone.** A late project's mark is longer than one that's going. A day off
+  has a bag on it.
+- **An icon always has a word next to it.** People are initials in a circle, with the full name on hover and focus.
+- **Ten times more:** a picture keeps its size and counts what it can't draw. Show the few that need a look first, then
+  one mark that says “19 more teams”. Never shrink words to fit; 15px is the least on a board.
+- **Dark:** outline a shape that would fade into the page, as for any chart.
+- **Nothing in a picture is only a picture.** Anything you can press is a button, in reading order, with a name.
+
 ## Color
 
-- The tool's color goes in the top block, the switcher, the Ask button, and progress bars and charts. Nowhere else.
+- The tool's color goes in the top block, the switcher, the Ask button, pictures, and progress bars and charts. Nowhere else.
 - Color never means good, bad, late or urgent. There is no red for errors and no green for done.
 - A status is always a shape in the text color and a word.
 - A link to another tool uses that tool's color and mark.
 - Terracotta is for the stripes, the arcs, and progress on the Needs you bar, where a tool's own color can't be seen.
-- The stripes and arcs are the only decoration. No gradients, shadows, glows or tints. Use one set on a page, in the top
-  block, and never behind text.
+- The stripes, the arcs, and the hill and sunrise behind a board's first picture are the only decoration. No gradients,
+  shadows, glows or tints. Use one set on a page, at the top, and never behind text.
 - The arcs can carry one number, such as the share of tasks done in Dailies. Then say the number in words beside them.
 - The stripes and arcs use cream, then the palette without the tool's own color. Dailies: cream, gold, terracotta, olive.
   Sightline: cream, gold, terracotta, rust. Flightdeck: cream, terracotta, rust, olive.
@@ -266,7 +290,7 @@ Flightdeck, steps      <path d="M3 16h18v4H3zM9 10h12v4H9zM15 4h6v4h-6z"/>
 Dailies, bars          <path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z"/>
 ```
 
-Any other icon is a plain outline in the text color, next to a word. Never use an icon alone, or an emoji as an icon.
+Any other icon is a plain outline in the text color, next to a word. In a [picture](#pictures) it can be cream or gold. Never use an icon alone, or an emoji as an icon.
 
 Also use “Needs a look” for a reason under an item, such as “Needs a look: 2 days late”. It isn't a status. Use “Next up”
 for what comes after now, and “Projects” for a list of projects. In a headline, “4 in progress” is fine because it reads as a sentence. Commands, file formats and stored data
@@ -333,8 +357,9 @@ never moves.
 5. It works with only a keyboard, and focus is easy to see.
 6. It works with 60 projects, 300 issues and a very long name.
 7. Every status is a shape and a word from the table.
-8. The tool's color is only in the top block, the switcher, the Ask button, and progress and charts.
-9. Put it beside `tools/design-example.html`. Only the color and the work should differ.
+8. The tool's color is only in the top block, the switcher, the Ask button, pictures, and progress and charts.
+9. Every picture still gives its answer with the color taken away.
+10. Put it beside `tools/design-example.html`. Only the color and the work should differ.
 
 ## When the check fails
 

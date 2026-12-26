@@ -1,0 +1,210 @@
+/* The pictures that every page can draw. pictures.js writes them. Colors are in shared.css. */
+.tiles, .questions ul { --mark: var(--side); }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-content: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; align-items: start; }
+.columns.one { grid-template-columns: minmax(0, 1fr); }
+.columns.one > .tiles:empty { display: none; }
+.tile { --mark: var(--side); position: relative; display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; border-radius: var(--radius); background: var(--side); }
+.tile.wide { grid-column: 1 / -1; }
+.tile header { margin-bottom: 12px; }
+.tile h2 { font-size: 22px; line-height: 1.2; }
+.tile h2 button { display: flex; align-items: center; gap: 10px; padding: 2px 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.tile h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.tile h2 svg { width: 26px; height: 26px; }
+.tile a { color: inherit; text-decoration: none; }
+.tile :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.tile small, .tile time { display: block; font-size: 15px; font-weight: 500; }
+.tile .button, .questions > .button { align-self: flex-start; display: inline-flex; align-items: center; margin-top: 14px; }
+.none { font-size: 16px; }
+.line { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.word { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 15px; font-weight: 600; }
+.word svg { flex: none; width: 18px; height: 18px; }
+.face { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1.5px solid light-dark(transparent, var(--ink)); border-radius: 50%; font-size: 15px; font-weight: 700; }
+/* These tell people apart. They mean nothing. */
+.tint-0 { background: var(--stripe-4); color: var(--stripe-1); fill: var(--stripe-4); }
+.tint-1 { background: var(--stripe-2); color: var(--bar); fill: var(--stripe-2); }
+.tint-2 { background: var(--stripe-3); color: var(--bar); fill: var(--stripe-3); }
+.tint-3 { background: var(--bar); color: var(--stripe-1); fill: var(--bar); }
+.tint-4 { background: var(--tool); color: var(--on-tool); fill: var(--tool); }
+
+/* Questions and stuck work */
+.questions { display: flex; flex-direction: column; margin-bottom: 18px; }
+.questions ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.questions .count-1 { grid-template-columns: minmax(0, 1fr); }
+.questions .count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.question { display: flex; min-height: 164px; border-radius: var(--radius); background: var(--side); overflow: hidden; }
+.question .side { flex: none; display: grid; place-content: center; justify-items: center; gap: 10px; width: 112px; padding: 10px 8px; text-align: center; line-height: 1.2; }
+.question .side svg { width: 56px; height: 56px; stroke-width: 1.4; }
+.question.rust .side { background: var(--tool); color: var(--on-tool); }
+.question.gold .side { background: var(--stripe-2); color: var(--bar); }
+.question.clay .side { background: var(--stripe-3); color: var(--bar); }
+.question .words { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 16px 18px; }
+.question h3 { font-size: 19px; line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.question .words > a { width: fit-content; padding: 4px 0; color: var(--muted); text-underline-offset: 4px; }
+.question .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.question .actions a { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.question .answer { padding: 0 18px; }
+.question .answer:not(:only-child) { border: 2px solid var(--ink); background: transparent; color: var(--ink); }
+
+/* Project rings */
+.six { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 10px; }
+.dial { display: flex; flex-direction: column; align-items: center; text-align: center; border-radius: var(--radius); }
+.dial b { display: -webkit-box; max-width: 100%; margin-top: 5px; overflow: hidden; line-height: 1.25; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.dial:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.ring { width: 112px; height: 112px; max-width: 100%; fill: none; }
+.ring .back { fill: var(--bar); stroke: light-dark(transparent, var(--ink)); stroke-width: 1.5; }
+.ring .middle { fill: var(--tool); }
+.ring .middle.tint-0 { fill: var(--stripe-4); }
+.ring .middle.tint-1 { fill: var(--stripe-2); }
+.ring .middle.tint-2 { fill: var(--stripe-3); }
+.ring .middle.tint-3 { fill: var(--bar); stroke: var(--on-bar); }
+.ring g { color: var(--on-tool); }
+.ring text { fill: var(--on-tool); font: 800 30px var(--headline); text-anchor: middle; }
+.ring .long { font-size: 25px; }
+.ring .done { stroke: var(--stripe-2); stroke-width: 10; }
+.ring .going { stroke: var(--stripe-2); stroke-width: 5; }
+.ring .held { stroke: var(--stripe-1); stroke-width: 17; }
+.ring .rest { stroke: var(--stripe-1); stroke-width: 2; }
+.ring .ended, .mark .ended { stroke: var(--stripe-2); stroke-width: 10; }
+.ring .ended-gap, .mark .ended-gap { stroke: var(--bar); stroke-width: 5; }
+.mark rect { fill: var(--bar); stroke: light-dark(transparent, var(--ink)); }
+.mark .done { stroke: var(--stripe-2); stroke-width: 10; }
+.mark .going { stroke: var(--stripe-2); stroke-width: 5; }
+.mark .held { stroke: var(--stripe-1); stroke-width: 15; }
+.mark .rest { stroke: var(--stripe-1); stroke-width: 2; }
+
+/* What happened, newest first */
+.feed ol { position: relative; }
+.feed ol::before { content: ""; position: absolute; inset: 20px auto 20px 16px; width: 2px; background: var(--line); }
+.entry { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 11px; padding: 8px 6px 8px 0; border-radius: 10px; line-height: 1.3; }
+a.entry:hover { background: var(--bg); }
+.entry b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.entry small, .entry time { color: var(--muted); }
+.entry time { white-space: nowrap; }
+.event { --mark: var(--stripe-3); display: grid; place-items: center; width: 34px; height: 34px; border: 1.5px solid light-dark(transparent, var(--ink)); border-radius: 50%; background: var(--stripe-3); color: var(--bar); }
+.event svg { width: 19px; height: 19px; }
+.event.done { --mark: var(--stripe-2); background: var(--stripe-2); }
+.event.merged { --mark: var(--stripe-4); background: var(--stripe-4); color: var(--stripe-1); }
+.event:is(.stuck, .needs_you) { --mark: var(--bar); background: var(--bar); color: var(--on-bar); }
+.event.waiting { --mark: var(--bg); border-color: var(--ink); background: var(--bg); color: var(--ink); }
+.day { padding: 10px 0 4px 45px; font-size: 15px; font-weight: 700; }
+
+/* Who was on what */
+.patterns { position: absolute; width: 0; height: 0; }
+.patterns .gap { fill: var(--side); }
+.patterns .stroke { fill: var(--ink); }
+.lanes li { display: grid; grid-template-columns: minmax(118px, 176px) minmax(0, 1fr); gap: 14px; align-items: center; }
+.who { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; line-height: 1.2; }
+.who > span:last-child { min-width: 0; }
+.who b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who small { color: var(--muted); }
+a.who:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.lane, .clock { display: block; width: 100%; }
+.lane line { stroke: var(--line); }
+.lane .now { stroke: var(--ink); stroke-width: 4; }
+.block { fill: var(--tool); stroke: light-dark(var(--side), var(--ink)); stroke-width: 1.5; }
+.block.working { fill: var(--stripe-2); stroke: var(--ink); }
+.block.failed { fill: url(#hatch); stroke: var(--ink); stroke-width: 2; }
+.block.waiting { fill: transparent; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+.lane a:hover .block { stroke: var(--ink); stroke-width: 3; }
+.lane a:focus-visible { outline: none; }
+.lane a:focus-visible .block { stroke: var(--ink); stroke-width: 4; }
+.clock { width: calc(100% - 190px); margin-left: 190px; overflow: visible; font-size: 15px; }
+.clock text { fill: var(--muted); }
+.clock .now { fill: var(--ink); font-weight: 700; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; color: var(--muted); font-size: 15px; }
+.keys span { display: inline-flex; align-items: center; gap: 7px; }
+.swatch { width: 18px; height: 18px; border-radius: 5px; background: var(--ink); }
+
+/* What got finished, by time */
+.tile.dark { background: var(--bar); color: var(--on-bar); border: 2px solid light-dark(var(--bar), var(--line)); }
+.dark h2 svg { color: var(--stripe-2); }
+.bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.bars :is(a, div) { display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: 8px; }
+.bars a:hover { background: var(--bar-field); }
+.bars b { min-height: 22px; white-space: nowrap; }
+.bars svg { display: block; width: 100%; max-width: 44px; overflow: hidden; fill: var(--stripe-2); }
+.bars .zero svg { max-width: 22px; fill: var(--bar-field); }
+.bars .last:not(.zero) svg { fill: var(--stripe-3); }
+.bars small { color: var(--bar-hint); white-space: nowrap; }
+.bars .last small { color: var(--on-bar); font-weight: 700; }
+.dark :focus-visible { outline-color: var(--on-bar); }
+
+/* Pull requests by stage */
+.road { position: relative; flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; min-height: 180px; }
+.road::before { content: ""; position: absolute; inset: auto 0 38px; height: 10px; border-radius: 5px; background: var(--line); }
+.road :is(a, div) { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-bottom: 4px; border-radius: 12px; }
+.road a:hover { background: var(--bg); }
+.road b { font: 800 24px/1 var(--headline); }
+.stack { display: flex; flex-wrap: wrap-reverse; justify-content: center; gap: 4px; max-width: 92px; }
+.stack i { width: 18px; height: 18px; border: 1.5px solid light-dark(transparent, var(--ink)); border-radius: 5px; background: var(--tool); }
+.stack.few { flex-direction: column-reverse; flex-wrap: nowrap; }
+.stack.few i { width: 44px; border-radius: 7px; }
+.road li:last-child i { border-color: var(--ink); background: var(--stripe-2); }
+.road i.asked { background: var(--ink); }
+.stop { display: grid; place-items: center; width: 34px; height: 34px; border: 3px solid var(--ink); border-radius: 50%; background: var(--bg); }
+.stop svg { width: 19px; height: 19px; stroke-width: 2; }
+
+/* Milestones */
+.goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; margin: auto 0; }
+.tile .goal { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border: 0; border-radius: 12px; text-align: center; }
+.tile .goal:hover { background: var(--bg); }
+.tile .goal b { display: -webkit-box; margin-top: 6px; overflow: hidden; font-size: 16px; font-weight: 700; letter-spacing: 0; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.goal small { color: var(--muted); text-wrap: balance; }
+.gauge { width: 100%; max-width: 150px; fill: none; stroke-width: 14; }
+.gauge .track { stroke: var(--line); opacity: 1; }
+.gauge .arc-0 { stroke: var(--stripe-4); }
+.gauge .arc-1 { stroke: var(--stripe-3); }
+.gauge .arc-2 { stroke: var(--stripe-2); }
+.gauge text { fill: var(--ink); font: 800 20px var(--headline); text-anchor: middle; }
+
+/* The facts of a picture, written out. */
+.said > li { padding: 6px 0; line-height: 1.35; }
+.said > li + li { border-top: 1px solid var(--line); }
+.said > li > b { display: block; padding: 6px 0; }
+.said > li > span:first-child { display: inline-block; padding: 6px 0; }
+.said > li > a + span { margin-left: 10px; }
+.tile .said a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.tile .said ul a { font-weight: 500; }
+.said small { color: var(--muted); }
+
+/* A name that was cut short shows in full when a keyboard reaches it. */
+.dial b, .entry b, .tile .goal b, .who b { overflow-wrap: anywhere; }
+.dial:focus-visible b, .entry:focus-visible b, .tile .goal:focus-visible b, .who:focus-visible b { display: block; overflow: visible; -webkit-line-clamp: unset; }
+
+@media (max-width: 1180px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .columns.stacked { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .stacked > .feed, .stacked > :not(.tile) { grid-column: 1 / -1; }
+}
+@media (max-width: 1060px) {
+  .questions ul, .questions .count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .tile { grid-column: 1 / -1; padding: 16px; }
+  .questions ul, .questions .count-2 { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .question .side { width: 88px; }
+  .question .side svg { width: 46px; height: 46px; }
+  .six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ring { width: 100px; height: 100px; }
+  .lanes .face { display: none; }
+  .lanes li { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+  .clock { width: calc(100% - 112px); margin-left: 112px; }
+  .clock .mid { display: none; }
+  .bars { gap: 3px; }
+  .bars { margin: 0 -4px; }
+  .bars b { font-size: 15px; }
+  .bars.lots li:not(:nth-child(4n + 1), :last-child) small, .bars.lots li:nth-last-child(-n + 3):not(:last-child) small { visibility: hidden; }
+  .bars.lots.big li:nth-child(even) b { visibility: hidden; }
+  .stack { max-width: 66px; }
+  .goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ring { transition: transform 0.2s; }
+  .dial:hover .ring { transform: scale(1.05); }
+}
+@media (forced-colors: active) {
+  .tile, .question, .stack i { border: 1px solid; }
+}
