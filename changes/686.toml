@@ -3,6 +3,7 @@ title = "Every page in pictures"
 [[change]]
 label = "Press a picture to see what is behind it"
 issue = 686
+fixes = [684]
 text = "Projects, people, milestones and issues are drawn as pictures too. Press a person, a bar or a stage of your pull requests to open the page behind it. Full still writes out every detail."
 command = "dailies web"
 link = ["Read what each picture means", "web.md#see-what-is-done-now-and-next"]

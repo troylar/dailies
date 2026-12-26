@@ -336,7 +336,7 @@ Run `dailies web`. It opens on **Now**, the first page in the header. **Simple**
 - **Pull requests** counts open ones by stage, and the ones that merged in the time you chose.
 - **Milestones** fills an arc with the share of tasks that are done.
 
-Press anything in a picture to see what is behind it. A project, an issue, a person, a stage of the pull requests, a bar and a milestone each open a page with more pictures. The link above the title takes you back.
+Press anything in a picture to see what is behind it. A project, an issue, a person, a stage of the pull requests, a bar and a milestone each open a page with more pictures. The link above the title takes you back. **Who’s on what** and **Pull requests** write their facts out in place there too.
 
 On those pages, an issue is a strip with one block for each task. A solid rust block is done, a gold one is going now, and the key under the strips names the others. A task without news for a while says so. An issue with more than 36 tasks shares its blocks, and a failed task always keeps one.
 
