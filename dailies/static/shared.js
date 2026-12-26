@@ -157,10 +157,11 @@
       status.textContent = "Couldn’t copy. Select the text above instead.";
     }
   }
-  function openAnswer(button) {
+  // Fill is the answer somebody pressed. Next question only moves on, and keeps what was typed.
+  function openAnswer(button, fill) {
     const ask = JSON.parse(button.dataset.ask);
     const draft = [ask.key, ask.task, ask.at].join("\n");
-    if (button.dataset.fill) drafts.set(draft, button.dataset.fill);
+    if (fill) drafts.set(draft, fill);
     opener = {id: button.id, index: requests().indexOf(button)};
     const who = ask.actor || ask.user;
     const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` for ${ask.user}` : "";
@@ -212,7 +213,7 @@
     };
     if (!box.open) box.showModal();
     // Somebody who pressed Yes only has to confirm it.
-    if (button.dataset.fill) form.querySelector("[type=submit]").focus(); else field.focus();
+    if (fill) form.querySelector("[type=submit]").focus(); else field.focus();
   }
   function answered(ask, text, who) {
     // Dailies cannot wake an assistant. It can hand over the words that do.
@@ -245,7 +246,7 @@
   });
   document.addEventListener("click", ({target}) => {
     const button = target.closest("[data-ask]");
-    if (button) openAnswer(button);
+    if (button) openAnswer(button, button.dataset.fill);
   });
 
   document.addEventListener("submit", async (event) => {

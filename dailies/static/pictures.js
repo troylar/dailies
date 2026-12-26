@@ -153,9 +153,11 @@
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
       const rest = entry.kind === "working" && entry.lines.length === 1 && ++going === 4 && working
         ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="badge working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
-      return `${heading}<li><a class="entry" id="feed-${esc(entry.key)}" ${to.issue(entry.key)} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
+      // Work that no issue claims has nowhere to lead.
+      const [element, opens] = entry.key ? ["a", `id="feed-${esc(entry.key)}" ${to.issue(entry.key)}`] : ["div", 'id="feed-unlinked"'];
+      return `${heading}<li><${element} class="entry" ${opens} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
         <span class="badge ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
-        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></a></li>${rest}`;
+        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></${element}></li>${rest}`;
     }).join("");
     const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
       : more ? `<p class="none">${many(more, "earlier update")}. Choose a shorter time to see them.</p>` : "";
@@ -299,9 +301,12 @@
       const kind = {working: "working", stuck: "failed"}[task.state] || "worked";
       const drawn = task.start ? piece(kind, task.start, task.stop) + task.waits.map(([from, to]) => piece("waiting over", from, to ?? now)).join("") : "";
       const names = [...new Set([task.user, task.actor].filter(Boolean))];
+      // The bar holds everybody's time on the task, so a handoff names who had it first.
+      const before = (task.before || []).map((one) => [...new Set([one.user, one.actor].filter(Boolean))].join(" with "));
+      const who = [names.join(" with ") || "Nobody yet", ...(before.length ? [`after ${before.join(" and ")}`] : [])].join(", ");
       const facts = [task.state === "done" && task.stop ? when(task.stop) : "", task.seconds >= 60 ? (task.state === "done" ? "took " : "worked ") + span(task.seconds) : ""];
       return `<li class="step" data-focus-task="${task.id}" data-state="${task.state}" tabindex="-1"><span class="who">${names.length ? face(names[0]) : '<span class="face nobody" aria-hidden="true"></span>'}<span><b title="${esc(task.name)}">${esc(task.name)}</b><small>${
-        esc(names.join(" with ") || "Nobody yet")}</small></span></span>
+        esc(who)}</small></span></span>
         <svg class="lane" aria-hidden="true"><line x1="0" x2="100%" y1="24" y2="24"/>${drawn}</svg>
         <span class="stand">${word(task.state, task.label)}<small>${esc(facts.filter(Boolean).join(", "))}</small></span>${
         task.note || task.action ? `<div class="note">${task.note ? `<p>${esc(task.note)}</p>` : ""}${task.action || ""}</div>` : ""}</li>`;

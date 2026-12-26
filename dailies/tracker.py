@@ -110,6 +110,7 @@ class Task:
     detail: str = ""
     children: list = field(default_factory=list)
     spans: list = field(default_factory=list)
+    held: list = field(default_factory=list)  # Who had each span, as (actor, user).
     waits: list = field(default_factory=list)
     started: float | None = None
     paused_at: float | None = None
@@ -127,6 +128,7 @@ class Task:
         self.origin = event.get("origin")
         if self.status == "active":
             self.spans.append((self.since, min(t, self.since + IDLE)))
+            self.held.append((self.actor, self.user))
         if self.status == "waiting":
             self.waits[-1].update(end=t, end_origin=self.origin)
         self.answer = None

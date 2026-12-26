@@ -402,7 +402,7 @@ function simpleTasks(issue) {
     // A test can fail before anybody starts a timer, so its result says when.
     const failed = state === "stuck" && !task.started && issue.standing.text.startsWith(task.name) ? issue.standing.at : null;
     return {
-      id: task.id, name: task.name, user: task.user, actor: task.actor, state, label: stateLabels[state], start: task.started || failed, note,
+      id: task.id, name: task.name, user: task.user, actor: task.actor, before: task.before, state, label: stateLabels[state], start: task.started || failed, note,
       // Work stops when the task ends, when somebody asks and when a timer stops reporting.
       stop: task.finished || failed || waiting?.start || task.paused_at || (state === "quiet" ? task.started + task.seconds : data.now),
       waits: task.waits.map((wait) => [wait.start, wait.end]), seconds: task.seconds,

@@ -388,6 +388,113 @@ class PlacedPullRequests(DrillCase):
         )
 
 
+class SharedByEveryPage(DrillCase):
+    """The same facts as on Now: who did what, open waits, unlinked work and each pull request once."""
+
+    def handoff(self):
+        self.issue("A-1", "Shared", "Alone")
+        with patch.dict("os.environ", DAILIES_USER="Olive"):
+            self.do(3 * HOUR, "start", "A-1", "1", "--agent", "Claude")
+            self.do(2 * HOUR, "pause", "A-1", "1", "--agent", "Claude")
+        self.do(HOUR, "start", "A-1", "1", "--agent", "Codex")
+        self.do(30 * MINUTE, "done", "A-1", "1", "--agent", "Codex")
+        self.do(20 * MINUTE, "start", "A-1", "2", "--agent", "Codex")
+
+    def interleaved(self, query, step):
+        """Let a request for another project use the shared cache just before one step of a page."""
+        cache = live_board.BoardCache()
+        real = getattr(pictures, step)
+
+        def late(*args, **kwargs):
+            with self.store() as store:
+                live_board.read(store, "Riley", self.now, project="Dispatch", cache=cache)
+            return real(*args, **kwargs)
+
+        with patch.object(pictures, step, late):
+            return self.ask(query, board=cache)["pictures"]
+
+    def worked(self):
+        for key, project in (("A-1", "Portal"), ("B-1", "Dispatch")):
+            self.issue(key, "Task", project=project)
+            self.do(2 * HOUR, "start", key, "1")
+            self.do(HOUR, "done", key, "1")
+
+    def blocks(self, found):
+        return sorted(block["key"] for row in found["people"]["rows"] for block in row["blocks"])
+
+    def test_another_request_cannot_change_a_project_page(self):
+        self.worked()
+        found = self.interleaved("view=project&project=Portal", "project_page")
+        self.assertEqual([entry["key"] for entry in found["feed"]["entries"]], ["A-1"])
+        self.assertEqual(self.blocks(found), ["A-1"])
+
+    def test_another_request_cannot_change_the_hours_on_a_people_or_person_page(self):
+        self.worked()
+        for query in ("view=people", "view=person&name=Riley"):
+            with self.subTest(query):
+                self.assertEqual(self.blocks(self.interleaved(query, "shift")), ["A-1", "B-1"])
+
+    def test_a_milestone_plan_is_read_while_the_shared_cache_is_held(self):
+        self.issue("A-1", "In")
+        self.approve("Portal", ("First", {"A-1": [1]}))
+        cache = live_board.BoardCache()
+        real = cache.milestones
+        held = []
+
+        def plan(*args):
+            held.append(cache.lock.locked())
+            return real(*args)
+
+        with patch.object(cache, "milestones", plan):
+            self.ask("view=milestone&project=Portal&milestone=first", board=cache)
+        self.assertEqual(held, [True])
+
+    def test_an_issue_names_who_had_a_task_before_a_handoff(self):
+        self.handoff()
+        tasks = self.ask("view=work&issue=A-1")["issue"]["tasks"]
+        self.assertEqual(
+            {task["name"]: (task["actor"], task.get("before")) for task in tasks},
+            {"Shared": ("Codex", [dict(actor="Claude", user="Olive")]), "Alone": ("Codex", None)},
+        )
+
+    def test_somebody_working_is_on_the_people_page_while_another_task_asks(self):
+        self.issue("A-1", "Build", "Ask")
+        self.do(10 * MINUTE, "start", "A-1", "1", "--agent", "Codex")
+        self.question("A-1", 2, "Which port?", ago=5 * MINUTE)
+        for query in ("view=people", "view=person&name=Codex", "view=project&project=Portal"):
+            with self.subTest(query):
+                [row] = self.ask(query)["pictures"]["people"]["rows"]
+                self.assertEqual((row["working"], row["with"]), (True, "Codex"))
+
+    def test_an_old_wait_is_drawn_on_the_people_and_person_pages(self):
+        self.issue("A-1", "Ask")
+        self.question("A-1", 1, "Which port?", ago=20 * HOUR)
+        for query in ("view=people", "view=person&name=Riley&since=5h"):
+            with self.subTest(query):
+                found = self.ask(query)["pictures"]["people"]["rows"]
+                self.assertEqual(
+                    [(row["name"], [block["kind"] for block in row["blocks"]]) for row in found],
+                    [("Riley", ["waiting"])],
+                )
+
+    def test_an_assistant_has_only_its_own_work_with_no_issue(self):
+        self.tool("s1", "Shell", 3 * MINUTE, provider="Kiro", issue=None)
+        self.tool("s2", "Edit", 2 * MINUTE, provider="Codex", issue=None)
+        [entry] = self.ask("view=person&name=Kiro")["pictures"]["feed"]["entries"]
+        self.assertEqual((entry["key"], entry["title"]), (None, "Work not linked to an issue"))
+        self.assertEqual([who["actor"] for line in entry["lines"] for who in line["who"]], ["Kiro"])
+
+    def test_a_pull_request_on_two_issues_is_in_one_stage_and_counts_once(self):
+        for key, ago, status in (("A-1", 3 * HOUR, "review"), ("A-2", HOUR, "approved")):
+            self.issue(key, "Task")
+            self.do(ago, "pr", key, "example/portal#7", status)
+        chart = self.ask("view=project&project=Portal")["pictures"]["pulls"]
+        self.assertEqual({row["stage"]: row["count"] for row in chart if row["count"]}, {"approved": 1})
+        self.assertEqual(self.ask("view=pulls&stage=review")["count"], 0)
+        self.assertEqual(self.ask("view=pulls&stage=approved")["count"], 1)
+        self.assertEqual(self.rows("view=pulls&stage=approved").keys(), {"A-1", "A-2"})
+
+
 @unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
 class Pages(unittest.TestCase):
     def project_page(self, width):
@@ -484,6 +591,13 @@ class Pages(unittest.TestCase):
         self.assertIn('aria-current="step"><span class="stop">', html)
         here = html.split('class="here"')[1].split("</li>")[0]
         self.assertIn("<small>Changes asked for</small>", here)
+
+    def test_a_task_that_changed_hands_names_who_had_it_before(self):
+        task = dict(id=1, name="Guide", status="active", children=[], paused_at=None, waits=[], seconds=4)
+        task.update(user="Riley", actor="Codex", before=[dict(actor="Claude", user="Olive")], started=1)
+        issue = dict(key="A-1", tasks=[task])
+        html = draw(f"globalThis.data = {{now: 9, viewer: 'Riley'}}; simpleTasks({json.dumps(issue)})")
+        self.assertIn("Riley with Codex, after Olive with Claude</small>", html)
 
     def test_a_title_that_writes_its_facts_stays_a_button_on_every_page(self):
         rows = [dict(name="Priya", working=False, blocks=[])]

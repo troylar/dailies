@@ -690,6 +690,9 @@ def view(
                 )
                 detail["pickup"] = pickup(feature, detail["sessions"])
                 detail["prs"] = [dict(pictures.placed(pr), url=web_url(pr["ref"])) for pr in detail["prs"]]
+                for task in detail["tasks"]:
+                    if before := pictures.earlier(feature.tasks[task["id"]]):
+                        task["before"] = before
                 if live_revision is not None:
                     detail["live"] = live_tools.recent(store.db, now, now - 3600, "", "", key=feature.key)
                 detail["stages"] = feature.delivery.report(now)

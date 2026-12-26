@@ -12,7 +12,7 @@ from copy import copy
 from datetime import datetime, timedelta
 
 from . import live_board, pages
-from .tracker import IDLE, require
+from .tracker import IDLE, pr_key, require
 
 RINGS = 6  # Projects drawn on Now. With more, the last place says how many are left.
 MARKS = 36  # Marks that fit around one ring.
@@ -195,9 +195,7 @@ def lanes(work: pages.Workspace, pieces: dict, calls: list[dict], only: str = ""
             )
         )
     now_on = {}
-    for row in work.rows:
-        if work.status[row["key"]]["state"] != "working":
-            continue
+    for row in open_rows(work):
         for _, who, _ in live_board.workers(row, work.tools.get(row["key"], ())):
             if not only or only in who.values():
                 now_on.setdefault(
@@ -268,15 +266,25 @@ def stage(pull: dict, since: float) -> str | None:
     )
 
 
+def latest_pulls(rows: list[dict]) -> dict[str, dict]:
+    """Keep each pull request once, as it was last seen. Several issues can link it."""
+    seen = {}
+    for row in rows:
+        for pull in row["prs"]:
+            name = pr_key(pull["ref"])
+            if name not in seen or pull["updated"] > seen[name]["updated"]:
+                seen[name] = pull
+    return seen
+
+
 def pulls(work: pages.Workspace, since: float) -> list[dict]:
-    """Count pull requests by stage."""
+    """Count pull requests by stage, each one once."""
     found = Counter()
     asked = 0
-    for row in work.rows:
-        for pull in row["prs"]:
-            if place := stage(pull, since):
-                found[place] += 1
-                asked += place == "review" and changes_asked(pull)
+    for pull in latest_pulls(work.rows).values():
+        if place := stage(pull, since):
+            found[place] += 1
+            asked += place == "review" and changes_asked(pull)
     return [
         dict(stage=stage, label=label, count=found[stage], asked=asked if stage == "review" else 0)
         for stage, label in STAGES.items()
@@ -338,6 +346,41 @@ def entries(
     return found
 
 
+def newest(entry: dict) -> tuple:
+    """Order a feed, newest first."""
+    return -entry["at"], entry["key"] or ""
+
+
+def unlinked(work: pages.Workspace, since: float, name: str = "") -> list[dict]:
+    """Give the tool calls that no issue claims one entry, with a line for each assistant.
+
+    A name keeps only that assistant's calls.
+    """
+    latest = {
+        call["provider"]: call
+        for call in sorted(work.tools.get(None, ()), key=lambda call: call["at"])
+        if not name or call["provider"] == name
+    }
+    calls = sorted((call for call in latest.values() if call["at"] >= since), key=lambda call: -call["at"])
+    if not calls:
+        return []
+    lines = [
+        dict(kind="working", at=call["at"], who=[dict(actor=call["provider"], user="")], done="")
+        for call in calls
+    ]
+    return [
+        dict(
+            key=None,
+            title=live_board.UNLINKED,
+            kind="working",
+            at=calls[0]["at"],
+            text=calls[0]["text"],
+            lines=lines[:ACTORS],
+            others=max(0, len(lines) - ACTORS),
+        )
+    ]
+
+
 def only_working(entry: dict) -> bool:
     """Tell whether an entry says nothing but that somebody is on the issue."""
     return entry["kind"] == "working" and len(entry["lines"]) == 1
@@ -345,7 +388,7 @@ def only_working(entry: dict) -> bool:
 
 def feed(work: pages.Workspace, done: dict, since: float) -> dict:
     """Keep the newest entries. Work in progress must not push out what finished or got stuck."""
-    found = entries(work, done, since)
+    found = sorted(entries(work, done, since) + unlinked(work, since), key=newest)
     going = sum(map(only_working, found))
     hidden = going - WORKING if going > WORKING + 2 else 0
     rest = []
@@ -418,19 +461,26 @@ def faces(work: pages.Workspace, names: set[str]) -> dict[str, list[str]]:
     return {name: marks(states) for name, states in found.items()}
 
 
-def recent(store, work: pages.Workspace, cache, since: float) -> dict[str, list[dict]]:
-    """Replay the issues that changed since then or in the last hours, and return what they finished."""
+def recent(store, work: pages.Workspace, cache, since: float) -> tuple[dict, dict]:
+    """Replay the issues that changed since then or in the last hours, or that still have an open wait.
+
+    Return what they finished and when somebody was on them. Another request cannot change either one.
+    """
     start = min(since, work.now - live_board.SHIFT)
-    return cache.finished(
-        store, {row["key"]: work.revisions[row["key"]] for row in work.rows if row["updated"] >= start}
-    )
+    revisions = {
+        row["key"]: work.revisions[row["key"]]
+        for row in work.rows
+        if row["updated"] >= start or live_board.unanswered(row)
+    }
+    with cache.lock:
+        return cache.finished(store, revisions), cache.pieces()
 
 
-def shift(store, work: pages.Workspace, cache, only: str = "") -> dict:
+def shift(store, work: pages.Workspace, pieces: dict, only: str = "") -> dict:
     """Show who was on what in the last hours, for everybody or for one person."""
     keys = {row["key"]: row for row in work.rows}
     calls = tool_calls(store.db, keys, work.now - live_board.SHIFT, work.now)
-    return lanes(work, cache.pieces(), calls, only)
+    return lanes(work, pieces, calls, only)
 
 
 def projects_page(work: pages.Workspace, data: dict) -> None:
@@ -449,26 +499,33 @@ def people_page(store, work: pages.Workspace, data: dict, cache) -> None:
     found = faces(work, {row["name"] for row in rows})
     for row in rows:
         row["marks"] = found.get(row["name"], [])
-    recent(store, work, cache, work.now)
-    data["pictures"] = dict(people=shift(store, work, cache))
+    _, pieces = recent(store, work, cache, work.now)
+    data["pictures"] = dict(people=shift(store, work, pieces))
 
 
-def project_page(store, work: pages.Workspace, data: dict, report: dict, cache) -> None:
-    """Add a project's questions, its feed and its people. The report has already read its history."""
+def project_page(store, work: pages.Workspace, data: dict, report: dict, cache, kept: dict) -> None:
+    """Add a project's questions, its feed and its people, from the histories that its report kept."""
     since = report["period"]["since"]
     data["pictures"] = dict(
         needs_you=report["now"]["needs_you"],
         stuck=stuck(work),
         # Every question and failure, including those that the lists above leave out.
         total=report["now"]["counts"]["needs_you"] + report["now"]["counts"]["stuck"],
-        feed=feed(work, cache.items(), since),
-        people=shift(store, work, cache),
+        feed=feed(work, kept["done"], since),
+        people=shift(store, work, kept["pieces"]),
         pulls=pulls(work, since),
     )
     strips(store, work, data["groups"], cache)
 
 
 DRILLS = ("person", "pulls", "finished", "milestone")
+
+
+def earlier(task) -> list[dict]:
+    """List who worked on a task before whoever has it now, in order, each once."""
+    names = dict.fromkeys(task.held)
+    names.pop((task.actor, task.user), None)
+    return [dict(actor=actor, user=user) for actor, user in names]
 
 
 def placed(pull: dict) -> dict:
@@ -530,14 +587,15 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
         until = moment(params["to"], now) if params.get("to") else now + 1
         done = {
             key: [item for item in items if item["kind"] == "task" and since <= item["at"] < until]
-            for key, items in recent(store, work, cache, since).items()
+            for key, items in recent(store, work, cache, since)[0].items()
         }
         keys = {key for key, items in done.items() if items}
         extra = dict(
             count=sum(map(len, done.values())), since=since, until=until if params.get("to") else None
         )
     elif kind == "milestone":
-        plan = cache.milestones(store, params.get("project", ""), now)["milestones"]
+        with cache.lock:
+            plan = cache.milestones(store, params.get("project", ""), now)["milestones"]
         goal = next((goal for goal in plan if goal["id"] == params.get("milestone")), None)
         require(goal, "Unknown milestone.")
         only = defaultdict(set)
@@ -551,22 +609,25 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
     elif kind == "pulls":
         place = params.get("stage", "")
         require(place in STAGES, "Unknown stage.")
+        # An issue can hold an older sight of a pull request, so each one goes where its newest sight is.
+        there = {key for key, pull in latest_pulls(work.rows).items() if stage(pull, since) == place}
         found = {
-            row["key"]: [pull for pull in row["prs"] if stage(pull, since) == place] for row in work.rows
+            row["key"]: [pull for pull in row["prs"] if pr_key(pull["ref"]) in there] for row in work.rows
         }
         keys = {key for key, rows in found.items() if rows}
-        extra = dict(stage=place, label=STAGES[place], count=sum(map(len, found.values())))
+        extra = dict(stage=place, label=STAGES[place], count=len(there))
     else:
         require(name, "Nobody has that name.")
         kinds = pages.person_kinds(work)
         items = pages.person_items(work)
         mine = {key for key, _ in items.get(name, {}) if key}
         # Somebody whose work has ended is on nothing now, but their hours and results still lead here.
+        finished, pieces = recent(store, work, cache, since)
         done = {
             key: [item for item in found if name in (item["actor"], item["user"])]
-            for key, found in recent(store, work, cache, since).items()
+            for key, found in finished.items()
         }
-        lane = shift(store, work, cache, name)
+        lane = shift(store, work, pieces, name)
         keys = mine | {row["key"] for row in work.rows if name in row["users"]}
         keys |= {key for key, found in done.items() if found}
         keys |= {block["key"] for row in lane["rows"] for block in row["blocks"]}
@@ -577,8 +638,10 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
     if kind == "milestone":
         told, done = milestone_feed(store, work, only, cache)
     elif kind == "pulls":
-        done = recent(store, work, cache, since)
+        done, _ = recent(store, work, cache, since)
     shown = entries(told, done, since, going=kind != "finished", name=name if kind == "person" else "")
+    if kind == "person":
+        shown = sorted(shown + unlinked(work, since, name), key=newest)
     data = dict(
         pages.issue_list(work, params, priorities, unread),
         **extra,
@@ -595,18 +658,18 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
     return data
 
 
-def board(store, viewer: str, report: dict, loaded: tuple, cache) -> dict:
+def board(store, viewer: str, report: dict, loaded: tuple, kept: dict) -> dict:
     """Build every picture of the Now page from the rows that the report itself was built from."""
     now, since = report["at"], report["period"]["since"]
     work = pages.Workspace(store, viewer, now, project=report["project"] or "", loaded=loaded)
     keys = {row["key"]: row for row in work.rows}
-    done = {key: rows for key, rows in cache.items().items() if key in keys}
+    done = {key: rows for key, rows in kept["done"].items() if key in keys}
     calls = tool_calls(store.db, keys, now - live_board.SHIFT, now)
     return dict(
         stuck=stuck(work),
         projects=rings(work),
         feed=feed(work, done, since),
-        people=lanes(work, cache.pieces(), calls),
+        people=lanes(work, kept["pieces"], calls),
         finished=finished_by_time(done, since, now),
         pulls=pulls(work, since),
     )

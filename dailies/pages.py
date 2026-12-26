@@ -366,6 +366,7 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
     """Show one project: its issues, what was finished and its milestones."""
     from . import pictures  # It reads the statuses of this module.
 
+    kept: dict = {}
     report = live_board.read(
         store,
         work.viewer,
@@ -374,6 +375,7 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         project=params["project"],
         loaded=work.loaded,
         cache=board,
+        kept=kept,
     )
     data = dict(
         issue_list(work, params, priorities, unread),
@@ -386,7 +388,7 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         gaps=report["gaps"],
         **totals(work),
     )
-    pictures.project_page(store, work, data, report, board)
+    pictures.project_page(store, work, data, report, board, kept)
     return data
 
 
