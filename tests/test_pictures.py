@@ -1,11 +1,16 @@
 """The pictures on the Now page. Every expected count, time and word is written by hand here."""
 
+import json
+import re
+import shutil
+import subprocess
 import unittest
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
-from dailies import live_board, pictures
+from dailies import live_board, pictures, web
 from dailies.tracker import IDLE
 
 from .test_live_board import DAY, HOUR, MINUTE, BoardCase
@@ -37,8 +42,16 @@ class PictureCase(BoardCase):
         }
 
     def feed(self, query=""):
+        """Each entry as (badge, issue, its lines), a line as (who, what finished, minutes ago)."""
         return [
-            (entry["kind"], entry["key"], entry["done"], [who["actor"] for who in entry["who"]])
+            (
+                entry["kind"],
+                entry["key"],
+                [
+                    ([who["actor"] for who in line["who"]], line["done"], self.ago(line["at"]))
+                    for line in entry["lines"]
+                ],
+            )
             for entry in self.pictures(query)["feed"]["entries"]
         ]
 
@@ -63,7 +76,10 @@ class Rings(PictureCase):
                         name="Portal",
                         state="stuck",
                         text="1 stuck",
-                        marks=["done", "going", "held", "rest"],
+                        marks=["ended", "going", "held", "rest"],
+                        questions=0,
+                        stuck=1,
+                        tally=[["ended", 1], ["going", 1], ["held", 1], ["rest", 1]],
                     )
                 ],
             ),
@@ -81,12 +97,58 @@ class Rings(PictureCase):
             [(row["name"], row["text"]) for row in rows], [("Asks", "1 question"), ("Busy", "1 working")]
         )
 
+    def test_every_question_and_failure_is_counted_beside_one_mark_for_each_issue(self):
+        self.issue("A-1", "One", "Two", "Three", "Four", "Five")
+        self.add_test("A-1")
+        for task in "12345":
+            self.do(HOUR, "wait", "A-1", task, f"Ship sample {task}?", "--on", "Riley")
+        self.do(30 * MINUTE, "result", "A-1", "6", "fail", "Two tests fail")
+        found = self.pictures()
+        [ring] = found["projects"]["rows"]
+        self.assertEqual(
+            (ring["text"], ring["questions"], ring["stuck"], ring["marks"]),
+            ("5 questions", 5, 1, ["held"]),
+        )
+        self.assertEqual(
+            [(row["key"], row["text"], row["task"]) for row in found["stuck"]],
+            [("A-1", "Two tests fail", "Check")],
+        )
+        report = self.page()[2]["now"]["counts"]
+        self.assertEqual((report["needs_you"], report["stuck"]), (5, 1))
+
+    def test_a_failure_on_paused_work_is_not_counted(self):
+        self.issue("A-1")
+        self.add_test("A-1")
+        self.do(HOUR, "result", "A-1", "1", "fail", "Two tests fail")
+        self.do(MINUTE, "pause", "A-1")
+        found = self.pictures()
+        self.assertEqual((found["projects"]["rows"][0]["stuck"], found["stuck"]), (0, []))
+
+    def test_finished_tasks_are_not_drawn_as_delivered_work(self):
+        self.issue("OPEN", "Show the report", project="Checks")
+        self.do(HOUR, "done", "OPEN", "1")
+        self.issue("SHIPPED", "Ship it", project="Portal")
+        self.do(DAY, "stages", "SHIPPED", "Released")
+        self.do(HOUR, "done", "SHIPPED", "1")
+        self.do(HOUR, "stage", "SHIPPED", "Released")
+        found = {
+            row["name"]: (row["state"], row["text"], row["marks"])
+            for row in self.pictures()["projects"]["rows"]
+        }
+        self.assertEqual(
+            found,
+            {
+                "Checks": ("tasks_done", "All tasks finished, delivery not recorded", ["ended"]),
+                "Portal": ("done", "Done", ["done"]),
+            },
+        )
+
     def test_words(self):
         for states, text in (
             (dict(needs_you=2, stuck=1), "2 questions"),
             (dict(waiting=3, quiet=1), "3 waiting"),
             (dict(done=4), "Done"),
-            (dict(done=1, tasks_done=1), "Tasks done"),
+            (dict(done=1, tasks_done=1), "All tasks finished, delivery not recorded"),
             (dict(done=1, next=1), "Next up"),
             (dict(done=1, unplanned=1), "Next up"),
             (dict(unplanned=2), "Not started"),
@@ -238,32 +300,50 @@ class Pulls(PictureCase):
 
 
 class Feed(PictureCase):
-    def test_one_line_says_who_is_on_it_and_what_just_finished(self):
+    def person(self, name, ago, *args):
+        with patch.dict("os.environ", DAILIES_USER=name):
+            self.do(ago, *args)
+
+    def test_each_person_keeps_their_own_line_and_time(self):
+        self.issue("A-1", "Write the guide", "Review the guide")
+        self.person("Olive", 70 * MINUTE, "done", "A-1", "1")
+        self.person("Avery", 5 * MINUTE, "start", "A-1", "2")
+        self.assertEqual(
+            self.feed(), [("working", "A-1", [(["Avery"], "", 5), (["Olive"], "1 task finished", 70)])]
+        )
+
+    def test_an_issue_has_one_entry_however_far_apart_its_work_was(self):
         self.issue("A-1", "One", "Two", "Three", "Four")
         self.do(9 * HOUR, "done", "A-1", "1", "--agent", "Copilot")
         self.do(2 * HOUR, "done", "A-1", "2", "--agent", "Codex")
         self.do(HOUR, "done", "A-1", "3", "--agent", "Claude")
-        self.do(5 * MINUTE, "start", "A-1", "4", "--agent", "Codex")
+        self.do(30 * MINUTE, "done", "A-1", "4", "--agent", "Copilot")
         self.assertEqual(
             self.feed(),
             [
-                ("working", "A-1", "2 tasks finished", ["Codex"]),
-                ("done", "A-1", "1 task finished", ["Copilot"]),
+                (
+                    "done",
+                    "A-1",
+                    [
+                        (["Copilot"], "2 tasks finished", 30),
+                        (["Claude"], "1 task finished", 60),
+                        (["Codex"], "1 task finished", 120),
+                    ],
+                )
             ],
         )
 
-    def test_finished_work_keeps_its_own_line_when_the_issue_went_on_later(self):
-        self.issue("A-1", "One", "Two")
-        self.do(9 * HOUR, "done", "A-1", "1", "--agent", "Copilot")
-        self.do(5 * MINUTE, "start", "A-1", "2", "--agent", "Codex")
-        self.assertEqual(
-            [row[:3] for row in self.feed()], [("working", "A-1", ""), ("done", "A-1", "1 task finished")]
-        )
+    def test_a_crowded_entry_counts_the_people_it_does_not_name(self):
+        self.issue("A-1", *[f"Task {number}" for number in range(6)])
+        for number in range(6):
+            self.person(f"Person {number}", (6 - number) * MINUTE, "done", "A-1", str(number + 1))
+        [entry] = self.pictures()["feed"]["entries"]
+        self.assertEqual((len(entry["lines"]), entry["others"]), (pictures.ACTORS, 2))
 
     def test_merged_pull_requests_say_so(self):
         self.issue("A-1", "One")
         self.do(2 * HOUR, "pr", "A-1", "example/portal#7", "merged", "--agent", "Codex")
-        self.assertEqual(self.feed(), [("merged", "A-1", "1 pull request merged", ["Codex"])])
+        self.assertEqual(self.feed(), [("merged", "A-1", [(["Codex"], "1 pull request merged", 120)])])
 
     def test_work_in_progress_does_not_push_out_what_finished(self):
         for number in range(7):
@@ -277,6 +357,110 @@ class Feed(PictureCase):
         with patch.object(pictures, "FEED", 2):
             found = self.pictures()["feed"]
         self.assertEqual((len(found["entries"]), found["more"]), (2, 3))
+
+
+DRAW = """
+const fs = require("fs");
+globalThis.window = {matchMedia: () => ({matches: process.argv[1] === "narrow", addEventListener() {}})};
+globalThis.shapes = {};
+eval(fs.readFileSync(process.argv[2], "utf8"));
+const {pictures} = window;
+const to = {project: () => "", person: () => "", issue: () => "", pulls: () => "", projects: "", people: ""};
+const time = (at) => "t" + at;
+process.stdout.write(String(eval(process.argv[3])));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Drawing(unittest.TestCase):
+    """What the browser draws from a made-up answer of the server."""
+
+    def draw(self, expression, width="wide"):
+        script = Path(web.__file__).with_name("static") / "pictures.js"
+        return subprocess.run(
+            ["node", "-e", DRAW, width, str(script), expression],
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout
+
+    def test_the_document_follows_the_order_on_screen(self):
+        draw = 'pictures.columns("[projects]", "[people]", "[feed]")'
+        self.assertEqual(
+            re.findall(r"\[\w+\]", self.draw(draw, "narrow")), ["[projects]", "[feed]", "[people]"]
+        )
+        self.assertEqual(re.findall(r"\[\w+\]", self.draw(draw)), ["[projects]", "[people]", "[feed]"])
+
+    def test_two_people_never_share_a_short_name(self):
+        names = ["Person 00 Lantern", "Person 01 Lantern", "Robin Reyes", "Robin Sato", "Olive Tran"]
+        rows = [dict(name=name, working=False, blocks=[]) for name in names]
+        drawn = self.draw(
+            f"pictures.people({json.dumps(dict(since=0, total=5, rows=rows))}, {{to, now: 9, hour: time, time}})"
+        )
+        self.assertEqual(
+            re.findall(r"<span><b>([^<]*)</b><small>", drawn),
+            ["Person 00 Lantern", "Person 01 Lantern", "Robin R.", "Robin S.", "Olive"],
+        )
+
+    def test_a_cut_off_name_opens_on_focus(self):
+        rows = [dict(name="Person 00 Lantern", working=False, blocks=[])]
+        drawn = self.draw(
+            f"pictures.people({json.dumps(dict(since=0, total=1, rows=rows))}, {{to, now: 9, hour: time, time}})"
+        )
+        self.assertIn('<span class="who" tabindex="0"', drawn)
+        style = Path(web.__file__).with_name("static").joinpath("pictures.css").read_text()
+        opened = style.split("-webkit-line-clamp: unset")[0].rsplit("}", 1)[-1]
+        for part in (".dial", ".entry", ".goal", ".who"):
+            self.assertIn(f"{part}:focus-visible b", opened)
+
+    def words(self, name, draw):
+        """Draw a picture, press its title and draw it again."""
+        return self.draw(f"[{draw}, pictures.toggle('{name}'), {draw}].at(-1)")
+
+    def test_the_projects_title_gives_the_facts_of_the_rings(self):
+        data = dict(
+            total=7,
+            rows=[
+                dict(
+                    name="Portal",
+                    state="needs_you",
+                    text="5 questions",
+                    marks=["held", "ended"],
+                    questions=5,
+                    stuck=1,
+                    tally=[["ended", 1], ["held", 1]],
+                )
+            ],
+        )
+        drawn = self.words("projects", f"pictures.projects({json.dumps(data)}, to)")
+        self.assertNotIn('class="ring"', drawn)
+        said = " ".join(re.sub(r"<[^>]+>", " ", drawn).split())
+        self.assertIn(
+            "Portal 5 questions 1 stuck All tasks finished, delivery not recorded: 1 · Needs a look: 1",
+            said,
+        )
+        self.assertIn("6 more projects", said)
+
+    def test_the_people_title_gives_the_facts_of_the_lanes(self):
+        block = dict(key="A-1", title="Guide", text="Write it", kind="worked", start=1, end=2)
+        rows = [dict(name="Olive", working=True, blocks=[block])]
+        data = dict(since=0, total=1, rows=rows)
+        drawn = self.words(
+            "people", f"pictures.people({json.dumps(data)}, {{to, now: 9, hour: time, time}})"
+        )
+        self.assertNotIn('class="lane"', drawn)
+        said = " ".join(re.sub(r"<[^>]+>", " ", drawn).split())
+        self.assertIn("Olive working Guide: Write it, worked, t1 to t2", said)
+
+    def test_the_pull_request_title_gives_the_facts_of_the_road(self):
+        stages = [
+            dict(stage="draft", label="Draft", count=0, asked=0),
+            dict(stage="review", label="In review", count=2, asked=1),
+        ]
+        drawn = self.words("pulls", f"pictures.pulls({json.dumps(stages)}, {{to}})")
+        self.assertNotIn('class="road"', drawn)
+        said = " ".join(re.sub(r"<[^>]+>", " ", drawn).split())
+        self.assertIn("Draft: 0 pull requests In review: 2 pull requests, changes asked for on 1", said)
 
 
 class Reading(PictureCase):

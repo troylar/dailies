@@ -55,7 +55,9 @@
       const radius = kind === "held" ? 55 : 51;
       const from = index / count * 2 * Math.PI - Math.PI / 2 + gap / 2;
       const to = (index + 1) / count * 2 * Math.PI - Math.PI / 2 - gap / 2;
-      return `<path class="${kind}" d="M${spot(from, radius)}A${radius} ${radius} 0 ${to - from > Math.PI ? 1 : 0} 1 ${spot(to, radius)}"/>`;
+      const d = `M${spot(from, radius)}A${radius} ${radius} 0 ${to - from > Math.PI ? 1 : 0} 1 ${spot(to, radius)}`;
+      // Finished tasks that still await their delivery are a hollow mark.
+      return `<path class="${kind}" d="${d}"/>${kind === "ended" ? `<path class="ended-gap" d="${d}"/>` : ""}`;
     }).join("");
     const known = !text && !person && meanings.find(([words]) => words.test(name));
     const label = text || initials(name);
@@ -66,18 +68,36 @@
   }
   const mark = (state) => `<svg viewBox="0 0 20 20" aria-hidden="true">${shapes[state] || shapes.next}</svg>`;
   const word = (state, text) => `<span class="word">${state ? mark(state) : ""}<span>${esc(text)}</span></span>`;
-  // The title opens the same facts in words. Each page says where those are.
+  // The title opens the same facts in words. These write them out in place, and each page says where the others are.
+  const inPlace = ["projects", "people", "pulls"];
+  const spoken = new Set();
+  function toggle(name) {
+    if (!inPlace.includes(name)) return false;
+    if (!spoken.delete(name)) spoken.add(name);
+    return true;
+  }
   const tile = (name, title, body, extra = "", side = "") => `<section class="tile ${extra}" data-tile="${name}" aria-labelledby="tile-${name}">
-    <header><h2 id="tile-${name}"><button type="button" id="words-${name}" data-words="${name}" title="Read it in words">${title}</button></h2>${side}</header>${body}</section>`;
+    <header><h2 id="tile-${name}"><button type="button" id="words-${name}" data-words="${name}" ${
+      inPlace.includes(name) ? `aria-pressed="${spoken.has(name)}" ` : ""}title="${spoken.has(name) ? "Show the picture" : "Read it in words"}">${title}</button></h2>${side}</header>${body}</section>`;
+  const spelled = (name, rows) => `<ul class="said">${rows.join("")}</ul><button type="button" class="button" id="picture-${name}" data-words="${name}">Show the picture</button>`;
+  const counted = {done: "Delivered", ended: "All tasks finished, delivery not recorded", going: "Being worked on", held: "Needs a look", rest: "Not started"};
 
   function projects({total, rows}, to) {
+    const left = total - rows.length;
+    if (spoken.has("projects")) {
+      const lines = rows.map((row) => `<li><a id="said-ring-${esc(row.name)}" ${to.project(row.name)}>${esc(row.name || "No project")}</a><span>${esc(row.text)}</span>${
+        row.stuck && row.state !== "stuck" ? `<small>${row.stuck.toLocaleString()} stuck</small>` : ""}<small>${
+        row.tally.map(([kind, count]) => `${counted[kind]}: ${count.toLocaleString()}`).join(" · ")}</small></li>`);
+      if (left > 0) lines.push(`<li><a id="said-ring-more" ${to.projects}>${many(left, "more project")}</a></li>`);
+      return tile("projects", "Projects", spelled("projects", lines), "wide");
+    }
     const rings = rows.map((row) => `<li><a class="dial" id="ring-${esc(row.name)}" ${to.project(row.name)} title="${esc(row.name)}">${
       ring(row.marks, {name: row.name})}<b>${esc(row.name || "No project")}</b>${word(row.state, row.text)}</a></li>`);
-    const left = total - rows.length;
     if (left > 0) rings.push(`<li><a class="dial" id="ring-more" ${to.projects}>${ring([], {text: "+" + left})}<b>More projects</b>${word("", "See them all")}</a></li>`);
     return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul><p class="keys">${
-      [["done", "Issue finished"], ["going", "Being worked on"], ["held", "Needs a look"], ["rest", "Not started"]].map(([kind, text]) =>
-        `<span><svg class="mark" width="30" height="20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/></svg>${text}</span>`).join("")}</p>`, "wide");
+      Object.entries(counted).map(([kind, text]) =>
+        `<span><svg class="mark" width="30" height="20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
+          kind === "ended" ? '<path class="ended-gap" d="M6 10h18"/>' : ""}</svg>${text}</span>`).join("")}</p>`, "wide");
   }
 
   const yesNo = (question) => /^(should|can|could|is|are|do|does|did|may|shall|will|would|ok|okay)\b[^?？]*[?？]\s*$/i.test(question) && !/\bor\b/i.test(question);
@@ -112,13 +132,22 @@
     let going = 0;
     const rows = entries.slice(0, shown).map((entry) => {
       const heading = day(entry.at) !== last && (last = day(entry.at)) ? `<li class="day">${esc(last)}</li>` : "";
-      const who = [...new Set(entry.who.map((one) => one.actor || one.user))].filter(Boolean).join(" and ");
-      const doing = !who ? alone[entry.kind] || "" : said[entry.kind] ? `${who} ${who.includes(" and ") ? said[entry.kind].replace("is ", "are ").replace("asks", "ask") : said[entry.kind]}` : "";
-      const line = doing ? [doing, entry.done].filter(Boolean).join(", ") : [who, entry.done].filter(Boolean).join(": ");
-      const rest = entry.kind === "working" && ++going === 4 && working
+      const everybody = entry.lines.flatMap((part) => part.who);
+      // An assistant that worked for two people says for whom, so their lines stay apart.
+      const called = (one) => {
+        const name = one.actor || one.user;
+        return one.user && one.user !== name && everybody.some((other) => (other.actor || other.user) === name && other.user !== one.user) ? `${name} for ${one.user}` : name;
+      };
+      const lines = entry.lines.map((part) => {
+        const who = [...new Set(part.who.map(called))].filter(Boolean).join(" and ");
+        const verb = who.includes(" and ") ? said[part.kind]?.replace("is ", "are ").replace("asks", "ask") : said[part.kind];
+        const line = part.done ? [who, part.done].filter(Boolean).join(": ") : who ? `${who} ${verb}` : alone[part.kind] || "";
+        return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${esc(when(part.at))}` : ""}</small>`;
+      }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
+      const rest = entry.kind === "working" && entry.lines.length === 1 && ++going === 4 && working
         ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="event working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
-      return `${heading}<li><a class="entry" id="feed-${esc(entry.key)}-${entry.kind}-${entry.at}" ${to.issue(entry.key)} title="${esc(entry.text)}">
-        <span class="event ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b><small>${esc(line)}</small></span>
+      return `${heading}<li><a class="entry" id="feed-${esc(entry.key)}" ${to.issue(entry.key)} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
+        <span class="event ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
         <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></a></li>${rest}`;
     }).join("");
     const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
@@ -139,25 +168,35 @@
       const [first, ...rest] = name.split(" ");
       return !rest.length || firsts.filter((one) => one === first).length < 2 ? first : `${first} ${rest.at(-1)[0]}.`;
     };
-    const lanes = rows.map((row) => {
-      const doing = row.working ? row.with ? "with " + row.with : "working" : "not on now";
+    const doingOf = (row) => row.working ? row.with ? "with " + row.with : "working" : "not on now";
+    const told = (block) => `${block.title}: ${block.text}, ${kinds[block.kind]}, ${time(block.start)} to ${block.end === null ? "now" : time(block.end)}`;
+    const seeAll = all && total > rows.length ? `<a class="button" id="all-people" ${to.people}>See all ${total.toLocaleString()} people</a>` : "";
+    if (spoken.has("people")) {
+      const lines = rows.map((row) => `<li>${to.person ? `<a id="said-lane-${esc(row.name)}" ${to.person(row.name)}>${esc(row.name)}</a>` : `<b>${esc(row.name)}</b>`}<small>${esc(doingOf(row))}</small><ul>${
+        row.blocks.map((block) => `<li><a id="said-${esc(row.name)}-${esc(block.key)}-${Math.round(block.start)}-${block.kind}" ${to.issue(block.key)}>${esc(told(block))}</a></li>`).join("")}</ul></li>`);
+      return tile("people", title, spelled("people", lines) + seeAll, "wide");
+    }
+    // Two people who would be called the same are named in full.
+    const labels = rows.map((row) => short(row.name));
+    const lanes = rows.map((row, index) => {
+      const doing = doingOf(row);
+      const label = labels.indexOf(labels[index]) === labels.lastIndexOf(labels[index]) ? labels[index] : row.name;
       const blocks = row.blocks.map((block) => {
         const left = spot(block.start);
         const width = Math.max(1, spot(block.end ?? now) - left);
-        const words = `${block.title}: ${block.text}, ${kinds[block.kind]}, ${time(block.start)} to ${block.end === null ? "now" : time(block.end)}`;
+        const words = told(block);
         return `<a id="block-${esc(row.name)}-${esc(block.key)}-${Math.round(block.start)}-${block.kind}" ${to.issue(block.key)} aria-label="${esc(words)}"><title>${esc(words)}</title><rect class="block ${block.kind}" x="${
           Math.min(99, left).toFixed(2)}%" y="10" width="${width.toFixed(2)}%" height="28" rx="8"/></a>`;
       }).join("");
-      const who = `${face(row.name)}<span><b>${esc(short(row.name))}</b><small>${esc(doing)}</small></span>`;
+      const who = `${face(row.name)}<span><b>${esc(label)}</b><small>${esc(doing)}</small></span>`;
       const link = to.person?.(row.name);
-      return `<li>${link ? `<a class="who" id="lane-${esc(row.name)}" ${link} title="${esc(row.name)}">${who}</a>` : `<span class="who" title="${esc(row.name)}">${who}</span>`}
+      return `<li>${link ? `<a class="who" id="lane-${esc(row.name)}" ${link} title="${esc(row.name)}">${who}</a>` : `<span class="who" tabindex="0" title="${esc(row.name)}">${who}</span>`}
         <svg class="lane" height="48"><line x1="0" x2="100%" y1="24" y2="24"/>${blocks}<line class="now" x1="100%" x2="100%" y1="0" y2="48"/></svg></li>`;
     }).join("");
     const ticks = [0, 1, 2].map((part) => since + part * span / 3);
     const clock = `<svg class="clock" height="22" aria-hidden="true">${ticks.map((at, index) => `<text x="${spot(at).toFixed(2)}%" y="16"${index ? ' class="mid" text-anchor="middle"' : ""}>${esc(hour(at))}</text>`).join("")}
       <text class="now" x="100%" y="16" text-anchor="end">Now</text></svg>`;
-    const more = all && total > rows.length ? `<a class="button" id="all-people" ${to.people}>See all ${total.toLocaleString()} people</a>` : "";
-    return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}<p class="keys">${key("worked", "Worked")}${key("working", "Going now")}${key("failed", "Failed")}${key("waiting", "Asked and waiting")}</p>${more}`, "wide");
+    return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}<p class="keys">${key("worked", "Worked")}${key("working", "Going now")}${key("failed", "Failed")}${key("waiting", "Asked and waiting")}</p>${seeAll}`, "wide");
   }
 
   function finished({total, bins, step}, {label, hour, day, to}) {
@@ -178,6 +217,14 @@
   function pulls(stages, {to}) {
     const most = Math.max(...stages.map((stage) => stage.count));
     if (!most) return "";
+    if (spoken.has("pulls")) {
+      const lines = stages.map((stage) => {
+        const text = `${stage.label}: ${many(stage.count, "pull request")}${stage.asked ? `, changes asked for on ${stage.asked.toLocaleString()}` : ""}`;
+        const link = stage.count && to.pulls?.(stage.stage);
+        return `<li>${link ? `<a id="said-stage-${stage.stage}" ${link}>${esc(text)}</a>` : `<span>${esc(text)}</span>`}</li>`;
+      });
+      return tile("pulls", "Pull requests", spelled("pulls", lines));
+    }
     const each = most <= 12 ? 1 : Math.ceil(most / 12);
     const columns = stages.map((stage) => {
       const blocks = Math.ceil(stage.count / each);
@@ -209,5 +256,13 @@
     const button = rows.length > 3 ? `<button type="button" class="button" id="all-goals" aria-expanded="${open}">${open ? "Show fewer" : `Show ${rows.length < total ? rows.length + " of " + total : "all " + total}`}</button>` : "";
     return tile("goals", title, `<ul class="goals">${items}</ul>${button}`);
   }
-  window.pictures = {arc, face, feed, finished, goals, icon, mark, people, projects, pulls, questions, ring, tile, word};
+  // The pictures sit beside the feed, or in one stack on a narrow screen. The document is written in the order
+  // that each layout shows, so a keyboard walks it the way it reads. What just happened comes second there.
+  const narrow = window.matchMedia("(max-width: 1180px)");
+  function columns(first, rest, feed) {
+    const both = Boolean(feed && (first || rest));
+    if (both && narrow.matches) return `<div class="columns stacked">${first}${feed}${rest}</div>`;
+    return `<div class="columns${both ? "" : " one"}"><div class="tiles">${first}${rest}</div>${feed}</div>`;
+  }
+  window.pictures = {arc, columns, face, feed, finished, goals, icon, mark, narrow, people, projects, pulls, questions, ring, tile, toggle, word};
 }

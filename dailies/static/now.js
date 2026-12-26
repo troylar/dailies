@@ -208,16 +208,16 @@ function pictureSection() {
     total: report.now.counts.needs_you + report.now.counts.stuck}) : "";
   const feed = show("feed") ? pictures.feed(drawn.feed, {to, when: (at) => report.at - at < 3600 ? `${Math.max(1, Math.floor((report.at - at) / 60))} min` : time(at),
     day: dayName, shown: feedRows}) : "";
-  const parts = [
-    show("projects") && !report.project ? pictures.projects(drawn.projects, to) : "",
+  const first = show("projects") && !report.project ? pictures.projects(drawn.projects, to) : "";
+  const rest = [
     show("people") ? pictures.people(drawn.people, {to, now: report.at, hour, time, all: !sharedServer}) : "",
     show("finished") ? pictures.finished(drawn.finished, {label: periodLabel(), hour, day: (at) => new Date(at * 1000).toLocaleDateString([], {month: "short", day: "numeric"}), to}) : "",
     show("pulls") ? pictures.pulls(drawn.pulls, {to}) : "",
     show("goals") ? pictures.goals(goals, goals.length + report.next.milestones_total - report.next.milestones.length,
       {to, day, title: "Milestones", projects: !report.project, open: allGoals}) : "",
   ].join("");
-  const none = top || feed || parts ? "" : '<p class="none">Every picture is hidden. Press Choose pictures to bring them back.</p>';
-  return `${top}${none}<div class="columns${feed && parts ? "" : " one"}"><div class="tiles">${parts}</div>${feed}</div>`;
+  const none = top || feed || first || rest ? "" : '<p class="none">Every picture is hidden. Press Choose pictures to bring them back.</p>';
+  return `${top}${none}${pictures.columns(first, rest, feed)}`;
 }
 function pictureHeadline() {
   const {needs_you: needs, stuck, working} = report.now.counts;
@@ -463,7 +463,11 @@ document.addEventListener("click", ({target}) => {
     allCards = !allCards;
     draw();
   } else if (button.dataset.words) {
-    readInWords({finished: "done", goals: "next"}[button.dataset.words] || "now");
+    const name = button.dataset.words;
+    if (pictures.toggle(name)) {
+      draw();
+      document.getElementById("words-" + name).focus();
+    } else readInWords({finished: "done", goals: "next"}[name] || "now");
   } else if (button.id === "choose-pictures") {
     choosePictures();
   } else if (button.id === "done-choosing") {
@@ -484,6 +488,7 @@ document.addEventListener("visibilitychange", () => {
   readVisit();
   load();
 });
+pictures.narrow.addEventListener("change", () => { if (report) draw(); });
 readVisit();
 load();
 setInterval(() => { if (!document.hidden) load(); }, REFRESH);

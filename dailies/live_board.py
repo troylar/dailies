@@ -28,6 +28,7 @@ NOW_ITEMS = 30
 NEXT_ISSUES = 12
 MILESTONES = 20
 TEXT = 160
+UNDELIVERED = "All tasks finished, delivery not recorded"
 RANGES = {
     "5h": "in the last 5 hours",
     "overnight": "since 6 PM yesterday",
@@ -487,7 +488,7 @@ def next_step(row) -> str:
     if status == "delivery pending":
         return f"Confirm {row['delivery']['next']}"
     if status == "tasks done":
-        return "All tasks finished, delivery not recorded"
+        return UNDELIVERED
     if not row["total"]:
         return "No tasks yet"
     return plural(row["left"], "task") + " left" if row["left"] else "Workflow steps left"
@@ -521,7 +522,7 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
         key=lambda row: (
             row["due"] is None or row["due"] > soon,
             row["due"] or "",
-            row["text"] in ("Paused", "All tasks finished, delivery not recorded"),
+            row["text"] in ("Paused", UNDELIVERED),
             row["priority"] or "P9",
             row["rank"] or 10**10,
             -row["updated"],
