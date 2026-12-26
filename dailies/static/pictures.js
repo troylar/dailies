@@ -171,7 +171,7 @@
       const words = `${many(bin.count, "task")} finished, ${name}`;
       return `<li class="${last ? "last" : ""} ${bin.count ? "" : "zero"}">${link ? `<a id="bar-${bin.at}" ${link} aria-label="${esc(words)}">${inside}</a>` : `<div role="img" aria-label="${esc(words)}">${inside}</div>`}</li>`;
     }).join("");
-    return tile("finished", `${icon("moon")}${many(total, "task")} finished ${esc(label)}`, `<ul class="bars ${bins.length > 9 ? "lots" : ""} ${top > 99 ? "big" : ""}">${bars}</ul>`, "wide dark");
+    return tile("finished", `${icon("moon")}${many(total, "task")} finished ${esc(label)}`, `<ul class="bars ${bins.length > 5 ? "lots" : ""} ${top > 99 ? "big" : ""}">${bars}</ul>`, "wide dark");
   }
 
   const stops = {draft: "branch", review: "search", approved: "check", merged: "flag"};
