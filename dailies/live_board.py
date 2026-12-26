@@ -209,6 +209,11 @@ class BoardCache:
             self.done, self.leaves, self.scopes = {}, {}, {}
         self.source, self.sequence = source, sequence
 
+    def sync(self, store) -> None:
+        """Drop what a replaced or restored database left here. Call it under the lock, before reading."""
+        [source] = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()
+        self.reset(source, store.latest_sequence())
+
     def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
         """Read only issues that changed, and keep only those still in the chosen period."""
         previous = self.done
@@ -661,9 +666,8 @@ def read(
     current = reports.choose(rows, False, now, preserve_order=True)
     if project:
         current = [row for row in current if row["project"] == project]
-    source = store.db.execute("SELECT value FROM metadata WHERE key='source'").fetchone()[0]
     with cache.lock:
-        cache.reset(source, store.latest_sequence())
+        cache.sync(store)
         done = done_section(store, current, revisions, chosen["since"], now, cache)
         happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
         upcoming = next_section(store, current, busy, project, now, cache)

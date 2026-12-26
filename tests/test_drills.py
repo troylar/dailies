@@ -1,6 +1,7 @@
 """The pages behind a picture, and what the pictures add to the list pages. Expectations are written by hand."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -493,6 +494,62 @@ class SharedByEveryPage(DrillCase):
         self.assertEqual(self.ask("view=pulls&stage=review")["count"], 0)
         self.assertEqual(self.ask("view=pulls&stage=approved")["count"], 1)
         self.assertEqual(self.rows("view=pulls&stage=approved").keys(), {"A-1", "A-2"})
+
+
+class AnotherDatabase(DrillCase):
+    """A server keeps running while somebody replaces or restores the database under it."""
+
+    def history(self, task, ago):
+        self.issue("A-1", task, "Second")
+        self.do(ago + HOUR, "start", "A-1", "1")
+        self.do(ago, "done", "A-1", "1")
+        self.do(ago, "pr", "A-1", "example/portal#1", "review")
+        self.approve("Portal", ("First", {"A-1": [1]}))
+
+    def test_no_page_shows_what_a_replaced_database_said(self):
+        self.history("Old task", 3 * HOUR)
+        queries = (
+            "view=project&project=Portal",
+            "view=people",
+            "view=person&name=Riley&since=7d",
+            f"view=finished&from={round(self.now - 5 * HOUR)}",
+            "view=pulls&stage=review",
+            "view=milestone&project=Portal&milestone=first",
+        )
+        caches = {query: live_board.BoardCache() for query in queries}
+        for query, cache in caches.items():
+            self.ask(query, board=cache)
+        other = self.path.with_name("other.db")
+        with patch.object(self, "path", other), patch.dict("os.environ", DAILIES_DB=str(other)):
+            self.history("New task", 2 * HOUR)
+        os.replace(other, self.path)
+        for query, cache in caches.items():
+            with self.subTest(query):
+                self.assertEqual(self.ask(query, board=cache), self.ask(query))
+
+    def test_a_restored_backup_takes_a_milestone_back_with_it(self):
+        self.issue("A-1", "One")
+        self.approve("Portal", ("First", {"A-1": [1]}))
+        backup = self.path.read_bytes()
+        self.do(HOUR, "done", "A-1", "1")
+        cache = live_board.BoardCache()
+        query = "view=milestone&project=Portal&milestone=first"
+        self.assertEqual(self.ask(query, board=cache)["done"], 1)
+        self.path.write_bytes(backup)
+        self.assertEqual(self.ask(query, board=cache)["done"], 0)
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+    def test_a_resumed_task_that_went_quiet_ends_where_its_timer_expired(self):
+        self.issue("A-1", "Build")
+        self.do(5 * HOUR, "start", "A-1", "1")
+        self.do(4 * HOUR, "pause", "A-1", "1")
+        self.do(2 * HOUR, "start", "A-1", "1")
+        issue = self.ask("view=work&issue=A-1")["issue"]
+        html = draw(
+            f"globalThis.data = {{now: {self.now}, viewer: 'Riley'}}; simpleTasks({json.dumps(issue)})"
+        )
+        # The clock runs five hours to now. The last start was two hours ago, so it expired half an hour ago.
+        self.assertIn('<rect class="block worked" x="0.00%" y="10" width="90.00%"', html)
 
 
 @unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")

@@ -437,15 +437,18 @@ def strip(tasks: list[dict], now: float) -> list[list[str]]:
 def strips(store, work: pages.Workspace, groups: list[dict], cache, only: dict | None = None) -> None:
     """Add the blocks and the owner to every issue row that a page sends. Only names the tasks to count."""
     owners = {row["key"]: row["users"] for row in work.rows}
-    for group in groups:
-        for row in group["rows"]:
-            tasks = cache.tasks(store, row["key"], work.revisions[row["key"]])
-            if only is not None:
-                tasks = [task for task in tasks if task["id"] in only[row["key"]]]
-                row.update(total=len(tasks), done=sum(task["status"] == "done" for task in tasks))
-            row["blocks"] = strip(tasks, work.now)
-            who = row["who"][0] if row["who"] else dict(user="", actor="")
-            row["owner"] = who["user"] or (owners[row["key"]] or [who["actor"]])[0]
+    rows = [row for group in groups for row in group["rows"]]
+    with cache.lock:
+        cache.sync(store)
+        found = {row["key"]: cache.tasks(store, row["key"], work.revisions[row["key"]]) for row in rows}
+    for row in rows:
+        tasks = found[row["key"]]
+        if only is not None:
+            tasks = [task for task in tasks if task["id"] in only[row["key"]]]
+            row.update(total=len(tasks), done=sum(task["status"] == "done" for task in tasks))
+        row["blocks"] = strip(tasks, work.now)
+        who = row["who"][0] if row["who"] else dict(user="", actor="")
+        row["owner"] = who["user"] or (owners[row["key"]] or [who["actor"]])[0]
 
 
 def faces(work: pages.Workspace, names: set[str]) -> dict[str, list[str]]:
@@ -473,6 +476,7 @@ def recent(store, work: pages.Workspace, cache, since: float) -> tuple[dict, dic
         if row["updated"] >= start or live_board.unanswered(row)
     }
     with cache.lock:
+        cache.sync(store)
         return cache.finished(store, revisions), cache.pieces()
 
 
@@ -558,9 +562,14 @@ def milestone_feed(store, work: pages.Workspace, only: dict, cache) -> tuple[pag
     """Return the statuses and the finished tasks that a milestone's feed may tell."""
     told = copy(work)
     told.status, done = {}, {}
+    with cache.lock:
+        cache.sync(store)
+        found = {
+            row["key"]: cache.tasks(store, row["key"], work.revisions[row["key"]]) for row in work.rows
+        }
     for row in work.rows:
         key = row["key"]
-        tasks = [task for task in cache.tasks(store, key, work.revisions[key]) if task["id"] in only[key]]
+        tasks = [task for task in found[key] if task["id"] in only[key]]
         told.status[key] = milestone_status(row, tasks, work.viewer, work.now)
         finished = [task for task in tasks if task["status"] == "done"]
         done[key] = [
@@ -595,6 +604,7 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
         )
     elif kind == "milestone":
         with cache.lock:
+            cache.sync(store)
             plan = cache.milestones(store, params.get("project", ""), now)["milestones"]
         goal = next((goal for goal in plan if goal["id"] == params.get("milestone")), None)
         require(goal, "Unknown milestone.")

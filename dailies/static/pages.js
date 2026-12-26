@@ -404,7 +404,7 @@ function simpleTasks(issue) {
     return {
       id: task.id, name: task.name, user: task.user, actor: task.actor, before: task.before, state, label: stateLabels[state], start: task.started || failed, note,
       // Work stops when the task ends, when somebody asks and when a timer stops reporting.
-      stop: task.finished || failed || waiting?.start || task.paused_at || (state === "quiet" ? task.started + task.seconds : data.now),
+      stop: task.finished || failed || waiting?.start || task.paused_at || (state === "quiet" ? task.expires : data.now),
       waits: task.waits.map((wait) => [wait.start, wait.end]), seconds: task.seconds,
       action: state === "needs_you" ? answerFor(issue, task, "task") : "",
     };
