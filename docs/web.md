@@ -324,13 +324,13 @@ A check-in appears in the timeline with its source and timestamp. It does not ra
 
 ## See what is done, now and next
 
-Run `dailies web`. It opens on **Now**, the first page in the header. **Simple** draws your work as pictures. **Full** writes out every detail. Press the title of a picture to read it in words, and choose **Simple** to come back. This browser remembers your choice.
+Run `dailies web`. It opens on **Now**, the first page in the header. **Simple** draws your work as pictures. **Full** writes out every detail. Press the title of a picture to read it in words. **Projects**, **Who’s on what** and **Pull requests** write their facts out in place, and **Show the picture** brings it back. The other titles open the same facts under **Full**, where **Simple** takes you back. This browser remembers your choice.
 
 **Simple** has these pictures:
 
 - **Questions and stuck work** come first. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
-- **Projects** draws one ring for each project and one mark for each issue. A thick gold mark is finished, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. With more than six projects, the ones that need a look come first and the last ring opens the rest.
-- **What’s happening** lists the newest updates, one line for each issue.
+- **Projects** draws one ring for each project and one mark for each issue. A thick gold mark is delivered, a hollow gold mark has all its tasks finished with delivery not recorded, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. The words under a ring count every question, even when one issue asks several. With more than six projects, the ones that need a look come first and the last ring opens the rest.
+- **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time.
 - **Who’s on what** shows who worked on which issue in the last five hours. Tool calls less than 10 minutes apart are one block. Work that stops reporting ends after 90 minutes.
 - **What got finished** counts finished tasks by hour or by day.
 - **Pull requests** counts open ones by stage, and the ones that merged in the time you chose.

@@ -3955,6 +3955,8 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => location.reload());
+// The pictures and the feed change places on a narrow screen, so the page is written again.
+pictures.narrow.addEventListener("change", () => { if (data) render(); });
 load().then(()=>{
   const focus=route.get("task");
   if (focus && /^[0-9]+$/.test(focus) && route.get("issue")===data?.issue?.key) {

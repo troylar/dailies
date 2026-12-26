@@ -84,6 +84,8 @@ main .button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .sample .going { stroke: var(--stripe-2); stroke-width: 5; }
 .sample .held { stroke: var(--stripe-1); stroke-width: 15; }
 .sample .rest { stroke: var(--stripe-1); stroke-width: 2; }
+.ring .ended, .sample .ended { stroke: var(--stripe-2); stroke-width: 10; }
+.ring .ended-gap, .sample .ended-gap { stroke: var(--bar); stroke-width: 5; }
 
 /* What happened, newest first */
 .feed ol { position: relative; }
@@ -108,7 +110,8 @@ main .button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .lanes li { display: grid; grid-template-columns: minmax(118px, 176px) minmax(0, 1fr); gap: 14px; align-items: center; }
 .who { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; line-height: 1.2; }
 .who > span:last-child { min-width: 0; }
-.who :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who small { color: var(--muted); }
 a.who:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .lane, .clock { display: block; width: 100%; height: 48px; }
@@ -236,16 +239,24 @@ a.who:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .plate { display: grid; place-items: center; flex: none; width: 64px; height: 64px; border: 1.5px solid light-dark(transparent, var(--ink)); border-radius: 18px; }
 .plate svg { width: 36px; height: 36px; }
 
+/* The facts of a picture, written out. */
+.said > li { padding: 6px 0; line-height: 1.35; }
+.said > li + li { border-top: 1px solid var(--line); }
+.said > li > b { display: block; padding: 6px 0; }
+.said > li > span:first-child { display: inline-block; padding: 6px 0; }
+.said > li > a + span { margin-left: 10px; }
+.tile .said a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.tile .said ul a { font-weight: 500; }
+.said small { color: var(--muted); }
+
+/* A name that was cut short shows in full when a keyboard reaches it. */
+.dial b, .entry b, .tile .aim b, .who b, .strip .top b { overflow-wrap: anywhere; min-width: 0; }
+.dial:focus-visible b, .entry:focus-visible b, .tile .aim:focus-visible b, .who:focus-visible b, .strip:focus-visible .top b { display: block; overflow: visible; -webkit-line-clamp: unset; }
+
 @media (max-width: 1180px) {
   .spread { grid-template-columns: minmax(0, 1fr); }
-  /* What just happened comes before the slower pictures. */
-  .spread:not(.one), .spread:not(.one) > .tiles { display: contents; }
-  :has(> .spread:not(.one)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-  .questions, .spread:not(.one) > :is(.feed, .aside) { grid-column: 1 / -1; }
-  .questions { margin-bottom: 0; }
-  .spread .tile { order: 2; }
-  .spread .tile.feed { order: 1; }
-  .spread .tile[data-tile="projects"] { order: 0; }
+  .spread.stacked { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .stacked > :is(.feed, .aside), .stacked > :not(.tile) { grid-column: 1 / -1; }
 }
 @media (max-width: 1060px) {
   .questions ul, .questions .count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

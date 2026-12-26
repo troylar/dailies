@@ -208,13 +208,12 @@ function projectPage() {
   const goals = data.milestones;
   const note = [goals.length ? "" : "No milestones yet. Ask your assistant to propose some.",
     data.unplanned ? `${many(data.unplanned, "open task")} not in a milestone yet.` : ""].filter(Boolean).join(" ");
-  const tiles = [
-    issueStrips(),
+  const rest = [
     pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
     pictures.pulls(drawn.pulls, {to}),
     drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
   ].join("");
-  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: needs + stuck}) + beside(tiles, feedTile("What’s happening")));
+  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: needs + stuck}) + beside(issueStrips(), feedTile("What’s happening"), rest));
 }
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
@@ -278,7 +277,8 @@ function issueStrips() {
 }
 const nowPage = "/now";
 const goBack = () => projectName ? back(projectName, `href="${esc(hash({view: "portfolio", project: projectName}))}" data-project="${esc(projectName)}"`) : back("Now", `href="${nowPage}"`);
-const beside = (tiles, feed) => `<div class="spread"><div class="tiles">${tiles}</div>${feed}</div>`;
+// A narrow screen puts the feed after the first picture, in the document as well as on screen.
+const beside = (first, feed, rest = "") => pictures.columns(first, rest, feed);
 function missingPage() {
   setHeader({title: "This page isn’t here any more", crumb: goBack(), line: "It may have a new name, or its work moved"});
   return '<p class="note">Use Find to look for it.</p>';

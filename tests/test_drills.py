@@ -24,7 +24,7 @@ class DrillCase(PagesCase):
 
     def entries(self, query):
         return [
-            (entry["kind"], entry["key"], entry["done"])
+            (entry["kind"], entry["key"], [line["done"] for line in entry["lines"]])
             for entry in self.ask(query)["pictures"]["feed"]["entries"]
         ]
 
@@ -118,7 +118,7 @@ class Person(DrillCase):
         self.assertEqual(self.rows("view=person&name=Riley"), {"A-1": (1, 2, ["done", "going"])})
         self.assertEqual([row["name"] for row in page["pictures"]["people"]["rows"]], ["Riley"])
         self.assertEqual(
-            self.entries("view=person&name=Priya&since=7d"), [("done", "B-1", "1 task finished")]
+            self.entries("view=person&name=Priya&since=7d"), [("done", "B-1", ["1 task finished"])]
         )
 
     def test_an_assistant_shows_the_people_it_worked_for(self):
@@ -177,7 +177,7 @@ class Finished(DrillCase):
         page = self.ask(f"view=finished&from={start}&to={end}")
         self.assertEqual((page["count"], page["since"], page["until"]), (2, start, end))
         self.assertEqual(
-            self.entries(f"view=finished&from={start}&to={end}"), [("done", "A-1", "2 tasks finished")]
+            self.entries(f"view=finished&from={start}&to={end}"), [("done", "A-1", ["2 tasks finished"])]
         )
         page = self.ask(f"view=finished&from={start}")
         self.assertEqual((page["count"], page["until"]), (3, None))
