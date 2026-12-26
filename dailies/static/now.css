@@ -157,7 +157,6 @@ code { font: 600 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 .simple h1 { font-size: clamp(32px, 3.6vw, 46px); }
 .simple main { display: block; padding-top: 18px; }
 .simple #gaps { margin-top: 18px; }
-main .question .button { display: inline-flex; align-items: center; }
 main:focus { outline: none; }
 [hidden] { display: none !important; }
 #choose { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px 26px; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--bg); color: var(--ink); }

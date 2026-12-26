@@ -198,12 +198,13 @@ class BoardCache:
         self.source = None
         self.sequence = 0
         self.done = {}
+        self.leaves = {}
         self.scopes = {}
 
     def reset(self, source: str, sequence: int) -> None:
         """Forget everything after a restore, when event numbers can repeat."""
         if self.source != source or sequence < self.sequence:
-            self.done, self.scopes = {}, {}
+            self.done, self.leaves, self.scopes = {}, {}, {}
         self.source, self.sequence = source, sequence
 
     def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
@@ -229,6 +230,16 @@ class BoardCache:
     def pieces(self) -> dict[str, list[dict]]:
         """Return when somebody was on each kept issue."""
         return {key: rows for key, (_, _, rows) in self.done.items()}
+
+    def tasks(self, store, key: str, revision: int) -> list[dict]:
+        """Return the tasks of one issue, read again only after it changed."""
+        if self.leaves.get(key, (None,))[0] != revision:
+            leaves = [
+                dict(id=task.id, name=shorten(task.name), status=task.status, since=task.since)
+                for task in store.read(key).leaves()
+            ]
+            self.leaves[key] = revision, leaves
+        return self.leaves[key][1]
 
     def milestones(self, store, project: str, now: float) -> dict:
         scope = self.scopes.setdefault(project, ProjectScope())

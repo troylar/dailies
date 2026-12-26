@@ -12,12 +12,12 @@ try {
 }
 // Name the page on screen. One view can hold a list, or one thing in Simple or Full.
 function pageName() {
-  if (view === "portfolio") return !projectName ? "projects" : full() ? "portfolio" : "project";
+  if (view === "portfolio") return !projectName ? "projects" : full() ? "portfolio" : expanded ? "milestone" : "project";
   return view === "work" && !selected ? "issues" : view;
 }
-// A link to a milestone, a release or a tab asks for something that only Full shows.
+// A link to a milestone's task, a release or a tab asks for something that only Full shows.
 function full() {
-  return detail === "full" || (view === "work" ? tab !== "Tasks" : Boolean(expanded || roadmapScope().size));
+  return detail === "full" || (view === "work" ? tab !== "Tasks" : expanded === "unassigned" || Boolean(expanded && (taskIssue || issueAnchor)) || roadmapScope().size > 0);
 }
 function setTheme(value) {
   const theme = themes.includes(value) ? value : "system";
@@ -94,7 +94,10 @@ function tone(status) {
 const route = new URLSearchParams(location.hash.slice(1));
 const watched = new Set(protectedWorkspace ? [] : route.getAll("watch").filter(Boolean).slice(0,25));
 let tourIndex = chapters.findIndex((item) => item.id === route.get("tour"));
-const validViews = ["portfolio", "people", "more", "work", "briefing", "activity", "forecast", "team"];
+const validViews = ["portfolio", "people", "more", "work", "briefing", "activity", "forecast", "team", "person", "pulls", "finished"];
+// The pages behind a press on a picture, with the choices that their addresses keep.
+const drills = {person: ["name"], pulls: ["stage", "since"], finished: ["from", "to"]};
+const drillPages = [...Object.keys(drills), "milestone"];
 let view = validViews.includes(route.get("view")) ? route.get("view") : route.has("issue") ? "work" : "portfolio";
 const statusLabels={planning:"Planning",ready:"Ready",active:"Working",blocked:"Stuck",waiting:"Waiting",paused:"Paused",stale:"Stale","workflow-pending":"Workflow pending","delivery-pending":"Delivery pending","tasks-done":"Tasks done",delivered:"Delivered"};
 // Stored names stay the same. The screen says them in the words that the sister tools use.
@@ -207,6 +210,7 @@ function roadmapScope() {
 }
 let selected = route.get("issue") || "";
 let expanded = route.get("milestone") || "";
+let drill = Object.fromEntries((drills[view] || []).filter((name) => route.get(name)).map((name) => [name, route.get(name)]));
 let taskIssue = route.get("taskIssue") || "";
 let issueAnchor = route.get("issueAnchor") || "";
 let taskPage = /^\d{1,7}$/.test(route.get("taskPage")) ? Number(route.get("taskPage")) : 0;
@@ -745,7 +749,7 @@ function editPhoto(root,p,done) {
 function inboxBadge(report) {
   const p=report.profile;
   inboxLine=p.quiet_now ? "Quiet hours. Alerts are paused" : report.alerts ? `${report.alerts} waiting for you` : "Updates and requests for you";
-  const line=$("#more-inbox span");
+  const line=$("#more-inbox small");
   if(line) line.textContent=inboxLine;
 }
 async function getInbox(filter,page) {
@@ -844,6 +848,11 @@ function openInbox() {
   refresh();
 }
 
+// Another page starts with its long parts closed.
+function foldPage() {
+  pageOpens.clear();
+  Object.assign(unfolded, {feed: FEED_FIRST, goals: false, questions: false});
+}
 function resetMilestoneTasks() {
   issueAnchor = "";
   taskIssue = "";
@@ -862,7 +871,8 @@ function saveRoute(push = false) {
   if (planOrders.includes(order)) state.set("sort",order);
   if(view==="work" && issueStatuses.length) state.set("status",issueStatuses.join(","));
   if(view==="work" && deliveryFilter) state.set("delivery",deliveryFilter);
-  if (shown && ["issues","projects","project","people"].includes(pageName())) state.set("show",shown);
+  if (shown && ["issues","projects","project","people",...drillPages].includes(pageName())) state.set("show",shown);
+  for (const name of drills[view] || []) if (drill[name]) state.set(name, drill[name]);
   if (tourIndex >= 0) state.set("tour", chapters[tourIndex].id);
   if (view === "team") {
     if (teamProject) state.set("project",teamProject);
@@ -3036,7 +3046,7 @@ function render() {
     ? "Demo times stay at launch so the examples remain available. Run dailies web for live updates to your own work."
     : "This view reads your local Dailies database and checks for changes every two seconds.";
   const name = pageName();
-  const place = ["portfolio", "people"].includes(view) ? view : view === "forecast" || (view === "work" && selected) ? "portfolio" : "more";
+  const place = ["portfolio", "people"].includes(view) ? view : view === "person" ? "people" : drills[view] ? projectName ? "portfolio" : "" : view === "forecast" || (view === "work" && selected) ? "portfolio" : "more";
   document.querySelectorAll(".views [data-view]").forEach((button) => {
     if (button.dataset.view === place) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -3067,10 +3077,12 @@ function render() {
   if (view === "briefing" || view === "forecast") page = data.page ?? page;
   showProjects(data.projects || [], projectName);
   showControls(name);
-  const lists = {projects: projectsPage, project: projectPage, people: peoplePage, more: morePage, issues: issuesPage};
-  const scope = [name, selected, projectName].join("\n");
+  const lists = {projects: projectsPage, project: projectPage, people: peoplePage, more: morePage, issues: issuesPage,
+    person: personPage, pulls: pullsPage, finished: finishedPage, milestone: milestonePage};
+  pictures.words(["project", "milestone", "people", "work"].includes(name));
+  const scope = [name, selected, projectName, expanded, detail, JSON.stringify(drill)].join("\n");
   if (name !== "work") {
-    redraw($("#detail"), lists[name] ? lists[name]()
+    redraw($("#detail"), data.missing ? missingPage() : lists[name] ? lists[name]()
       : view === "portfolio" ? portfolioView(data.overview)
       : view === "activity" ? activityView(data.activity)
       : view === "forecast" ? forecastView(data.forecast, $("#forecast-evidence")?.open)
@@ -3183,10 +3195,12 @@ async function load(force = false) {
   const controller = new AbortController();
   request = controller;
   const name = pageName();
-  const params = new URLSearchParams({view: {issues: "issues", projects: "projects", project: "project"}[name] || view});
-  if (["issues", "projects", "project", "people"].includes(name)) {
-    if (["issues", "project"].includes(name) && projectName) params.set("project", projectName);
-    if (name !== "project" && $("#search").value) params.set("q", $("#search").value);
+  const params = new URLSearchParams({view: {issues: "issues", projects: "projects", project: "project", milestone: "milestone"}[name] || view});
+  if (["issues", "projects", "project", "people", ...drillPages].includes(name)) {
+    if (name === "milestone") params.set("milestone", expanded);
+    for (const field of drills[name] || []) if (drill[field]) params.set(field, drill[field]);
+    if (["issues", "project", ...drillPages].includes(name) && projectName) params.set("project", projectName);
+    if (["issues", "projects", "people"].includes(name) && $("#search").value) params.set("q", $("#search").value);
     if (shown) params.set(name === "people" ? "kind" : "state", shown);
     if (pageOpens.size) params.set("open", [...pageOpens].map((entry) => entry.join(":")).join(","));
   } else if (name === "work") {
@@ -3229,8 +3243,10 @@ async function load(force = false) {
     const transport = window.dailiesSnapshot || fetch;
     const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
     if (response.status !== 304) {
-      const next = await response.json();
-      if (!response.ok) throw Object.assign(new Error(next.error), {failed: response.status === 500});
+      let next = await response.json();
+      // A saved link can name somebody, or a milestone, that has a new name now.
+      if (response.status === 400 && drillPages.includes(name)) next = {...data, now: Date.now() / 1000, issue: null, missing: true, full: true, counts: {}};
+      else if (!response.ok) throw Object.assign(new Error(next.error), {failed: response.status === 500});
       const oldScope = taskViewKey();
       const reorder = followSettings(next.settings || {}, !data);
       showTools(next.settings);
@@ -3352,7 +3368,7 @@ function focusWorkHeading() {
   $("#headline").focus({preventScroll:true});
 }
 // Open another page from the menu, from More or from a link.
-async function goTo(target, project = "") {
+async function goTo(target, project = "", choice = {}) {
   if (tourIndex >= 0) visitChapter(-1);
   if (target !== view || view === "portfolio" || view === "work") $("#search").value = target === "team" ? teamSearch : "";
   resetIssueFilters();
@@ -3362,7 +3378,9 @@ async function goTo(target, project = "") {
     selected = "";
     tab = "Tasks";
   }
-  if (["portfolio", "people", "work"].includes(target)) projectName = project;
+  if (["portfolio", "people", "work"].includes(target) || drills[target]) projectName = project;
+  drill = choice;
+  foldPage();
   expanded = "";
   resetMilestoneTasks();
   view = target;
@@ -3399,7 +3417,8 @@ async function showDetail(value) {
   detail = value;
   if (value === "simple") {
     tab = "Tasks";
-    expanded = "";
+    // One milestone has a picture of its own. The unplanned tasks do not.
+    if (expanded === "unassigned") expanded = "";
     resetMilestoneTasks();
     if (!protectedWorkspace) roadmapScope().clear();
     releaseDrills.delete(projectName);
@@ -3597,10 +3616,11 @@ function openEditor(action,id) {
   form.querySelector("input")?.focus();
 }
 document.addEventListener("click", async (e) => {
-  const button = e.target.closest("button, a[data-key], a[data-project], a[data-view], a[data-open-goal]");
+  const button = e.target.closest("button, a[data-key], a[data-project], a[data-view], a[data-open-goal], a[data-drill]");
   if (!button) return;
   const d = button.dataset;
-  if (button.tagName === "A") {
+  // A link inside a drawing keeps its lower case name.
+  if (button.tagName.toLowerCase() === "a") {
     // A new tab or window follows the address. Here it changes the page in place.
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -3615,13 +3635,14 @@ document.addEventListener("click", async (e) => {
   }
   if (d.open || d.closeGroup) {
     const name = d.open || d.closeGroup;
-    const before = button.closest("section").querySelectorAll(".rows > li").length;
+    const links = () => [...$("#detail").querySelectorAll(".rows > li a[id]")];
+    const before = new Set(links().map((link) => link.id));
     if (d.open) pageOpens.set(name, (pageOpens.get(name) || 0) + 1);
     else pageOpens.delete(name);
     await load();
     // Continue at the first new row, because the button moved down or went away.
     const group = document.getElementById("group-" + name)?.closest("section");
-    if (d.open) group?.querySelectorAll(".rows > li")[before]?.querySelector("a")?.focus({preventScroll: true});
+    if (d.open) links().find((link) => !before.has(link.id))?.focus({preventScroll: true});
     else {
       document.getElementById("open-" + name)?.focus();
       group?.scrollIntoView({block: "nearest"});
@@ -3634,13 +3655,32 @@ document.addEventListener("click", async (e) => {
     $("#all-tasks")?.focus();
     return;
   }
-  if (button.id === "see-full") return showDetail("full");
+  if (button.id === "see-full" || d.words) return showDetail("full");
+  const folds = {"feed-earlier": () => { unfolded.feed += FEED_FIRST; }, "all-goals": () => { unfolded.goals = !unfolded.goals; },
+    "all-questions": () => { unfolded.questions = !unfolded.questions; }}[button.id];
+  if (folds) {
+    folds();
+    render();
+    if (!button.isConnected) document.getElementById(button.id)?.focus();
+    return;
+  }
+  if (d.drill) {
+    const {view: page, project = "", ...choice} = JSON.parse(d.drill);
+    await goTo(page, project, choice);
+    focusWorkHeading();
+    return;
+  }
   if (d.openGoal) {
     expanded = d.openGoal;
+    shown = "";
+    foldPage();
     resetMilestoneTasks();
     saveRoute(true);
     await load();
-    $("#milestone-title")?.focus();
+    window.scrollTo(0, 0);
+    const heading = $("#milestone-title");
+    if (heading) heading.focus();
+    else focusWorkHeading();
     return;
   }
   const elsewhere = {
@@ -4033,7 +4073,7 @@ async function checkUpdates(automatic) {
     if (!messages[status]) throw new Error();
     const available = status === "available";
     newsLine = available ? messages[status] : "Changes in each version";
-    if ($("#more-news span")) $("#more-news span").textContent = newsLine;
+    if ($("#more-news small")) $("#more-news small").textContent = newsLine;
     output.textContent = "Installed " + installed + " · " + messages[status] + " Checked " + stamp(checked).toLocaleString() + ".";
     if (available) {
       const instruction = document.createElement("p");

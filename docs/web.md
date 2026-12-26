@@ -78,7 +78,7 @@ Copy only `Dailies-Demo.html` and open it in a current browser. The file embeds 
 
 Select **End tour** for the full page. Open **More → Appearance** to try dark mode or follow your operating system.
 
-Open **Projects** to see every project with its status and task progress. Select **Portal**, choose **Full** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. From an issue, select the project name above its title to go back to the project. Under **Milestones · tasks in this issue**, each link counts only the current tasks from that issue. Select **Profile ready** on **API-24** to open the milestone with that issue expanded. A task outside an approved plan appears under **Unassigned**. If the project has no approved plan, use the project link to see unassigned work.
+Open **Projects** to see a ring for every project, with one mark for each issue. Select **Portal**, choose **Full** and expand **Profile ready** to see its outstanding tasks across API-24, QA-12 and WEB-14. From an issue, select the project name above its title to go back to the project. Under **Milestones · tasks in this issue**, each link counts only the current tasks from that issue. Select **Profile ready** on **API-24** to open the milestone with that issue expanded. A task outside an approved plan appears under **Unassigned**. If the project has no approved plan, use the project link to see unassigned work.
 
 Choose **All milestones** to return to the release list and **All projects** to move up another level. **Next issues** and **Previous issues** move through large milestones in groups of 12. Opening an issue from a milestone shows its full scope.
 
@@ -105,7 +105,7 @@ Add `--json` for `overall` and, when a project has work, `goals` and `forecast`.
 
 ## View a team
 
-**People** lists everyone with recent work and what they are on, people first and assistants after them. Select a name to see their issues.
+**People** draws everyone with recent work, people first and assistants after them. A ring has one mark for each issue somebody is on, and **Who’s on what** shows their last five hours. Select a name to see their issues, their hours and what got done.
 
 Open **More → Team report** in the demo to see two contributors working on the same feature. Select a person to focus on their published work. Expand **Verify session expiry** to inspect two reports that count once in the feature total. [Connect your team through a synced folder](team-dashboard.md)
 
@@ -113,7 +113,7 @@ Open **More → Team report** in the demo to see two contributors working on the
 
 [![Dailies web view showing GH-52 in full detail, with its tasks, its facts, its progress and timestamped work](images/web.png)](images/web.png)
 
-Open **Projects**, then **Dailies**, then **Publish a client update**. The bar under the title says what is happening now, or what the issue is stuck on or waiting for. Six of ten tasks are complete. **Simple** shows the tasks and the latest activity. Choose **Full** for everything else Dailies knows about the issue. Under **Task progress**, the dashed line shows how one extra task changed the total. The solid line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
+Open **Projects**, then **Dailies**, then **Publish a client update**. The bar under the title says what is happening now, or what the issue is stuck on or waiting for. Six of ten tasks are complete. **Simple** puts the tasks on a clock: who did each one, when, for how long and what stopped it. The latest activity is beside them. Choose **Full** for everything else Dailies knows about the issue. Under **Task progress**, the dashed line shows how one extra task changed the total. The solid line shows each completion. The range estimates the remaining task time from completed work. It excludes downstream review and deployment.
 
 - Press **/** or choose **Find** on any page to look for work by issue key, title, linked reference, project or contributor.
 - Expand a task group to see its children. **Delivery steps** shows workflow durations and the stages still ahead. **Pull requests** shows recorded review states.
@@ -141,7 +141,7 @@ Replace `APP-42` with your own issue key. If the list is empty, check that both 
 
 ### Review a large backlog
 
-**Projects**, one project, **Issues** and **People** group their rows by status, with **Needs you** first. A list with up to 20 rows is shown with room for detail. A longer one gives each row a single line. A group shows its first 10 rows, and **Show all** opens the rest. In a longer list, **Waiting** and **Next up** start closed, so what needs you stays near the top. The buttons at the top carry the count for each status, and choosing one shows only that group. Your place, your open groups and your scroll position stay put when new work arrives.
+**Projects**, one project, **Issues** and **People** group their rows by status, with **Needs you** first. A group shows its first rows, and a button opens the rest. In a longer list, **Waiting** and **Next up** start closed, so what needs you stays near the top. The buttons at the top carry the count for each status, and choosing one shows only that group. Your place, your open groups and your scroll position stay put when new work arrives.
 
 **Needs a look** in the daily summary and in a project’s **Full** detail shows up to 12 issues with one reason each. Higher priority alerts appear first. Within a priority, older alerts come first, with ties broken by issue key. Paused work can fill remaining places.
 
@@ -336,7 +336,11 @@ Run `dailies web`. It opens on **Now**, the first page in the header. **Simple**
 - **Pull requests** counts open ones by stage, and the ones that merged in the time you chose.
 - **Milestones** fills an arc with the share of tasks that are done.
 
-Press anything in a picture to open its project or issue. **Choose pictures** hides the ones you do not need, in this browser only.
+Press anything in a picture to see what is behind it. A project, an issue, a person, a stage of the pull requests, a bar and a milestone each open a page with more pictures. The link above the title takes you back.
+
+On those pages, an issue is a strip with one block for each task. A solid rust block is done, a gold one is going now, and the key under the strips names the others. A task without news for a while says so. An issue with more than 36 tasks shares its blocks, and a failed task always keeps one.
+
+**Choose pictures** hides the ones you do not need on **Now**, in this browser only.
 
 **Full** answers three questions for every project, or for the one you select:
 
