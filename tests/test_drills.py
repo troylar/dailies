@@ -283,7 +283,8 @@ class Words(DrillCase):
         self.issue("A-2", "Still open")
         self.issue("B-1", "Elsewhere", project="Billing")
         self.do(HOUR, "done", "B-1", "1")
-        done = self.ask("view=portfolio&project=Portal")["overview"]["done"]
+        self.assertNotIn("done", self.ask("view=portfolio&project=Portal")["overview"])
+        done = self.ask("view=portfolio&project=Portal&finished=1")["overview"]["done"]
         self.assertEqual(done["label"], live_board.period("overnight", self.now)["label"])
         self.assertEqual(
             [(row["key"], row["title"], row["text"], row["at"]) for row in done["issues"]],

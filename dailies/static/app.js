@@ -3228,6 +3228,8 @@ async function load(force = false) {
   if (name === "work" && hierarchyOffset) params.set("hierarchyOffset", hierarchyOffset);
   if (view === "forecast" && forecastHypothetical) params.set("hypothetical", "1");
   if (name === "portfolio") appendReleaseScope(params);
+  // Only a project's own page lists what it finished.
+  if (name === "portfolio" && projectName) params.set("finished", "1");
   if (name === "portfolio" && expanded && (taskIssue || issueAnchor)) {
     params.set("milestone", expanded);
     params.set("taskIssue", taskIssue || issueAnchor);

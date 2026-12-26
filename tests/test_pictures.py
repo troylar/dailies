@@ -409,7 +409,7 @@ class Drawing(unittest.TestCase):
         )
         self.assertIn('<span class="who" tabindex="0"', drawn)
         style = Path(web.__file__).with_name("static").joinpath("pictures.css").read_text()
-        opened = style.split("-webkit-line-clamp: unset")[0].rsplit("}", 1)[-1]
+        opened = re.search(r"\n(\.dial:focus-visible b[^{]*)\{[^}]*-webkit-line-clamp: unset", style)[1]
         for part in (".dial", ".entry", ".aim", ".who"):
             self.assertIn(f"{part}:focus-visible b", opened)
 

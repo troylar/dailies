@@ -78,7 +78,7 @@ def snapshot(folder):
     rows = workspace["rows"]
     projects = workspace["projects"]
     issues = {row["key"]: read(key=row["key"], history=1000)["issue"] for row in rows}
-    overview = {p: read(view="portfolio", project=p)["overview"] for p in ["", *projects]}
+    overview = {p: read(view="portfolio", project=p, finished=1)["overview"] for p in ["", *projects]}
     scopes = {}
     for project in projects:
         for group in overview[project].get("plan", {}).get("groups", []):

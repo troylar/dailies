@@ -628,7 +628,7 @@ def view(
                     delivery_filter=params.get("releaseDelivery"),
                     delivery_page=int(params.get("releasePage", 1)),
                 )
-                if project:
+                if project and params.get("finished") == "1":
                     # Full writes out what the project finished, which its picture only draws.
                     span = live_board.period("overnight", now)
                     mine = [row for row in rows if row["project"] == project]
