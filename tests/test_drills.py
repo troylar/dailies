@@ -24,7 +24,7 @@ class DrillCase(PagesCase):
 
     def entries(self, query):
         return [
-            (entry["kind"], entry["key"], entry["done"])
+            (entry["kind"], entry["key"], [line["done"] for line in entry["lines"]])
             for entry in self.ask(query)["pictures"]["feed"]["entries"]
         ]
 
@@ -84,6 +84,21 @@ class Lists(DrillCase):
             },
         )
 
+    def test_a_ring_counts_every_question_and_marks_work_that_awaits_delivery(self):
+        self.issue("A-1", "One", "Two")
+        for task in "12":
+            self.do(HOUR, "wait", "A-1", task, f"Ship part {task}?", "--on", "Riley")
+        self.issue("A-2", "Three")
+        self.do(HOUR, "done", "A-2", "1")
+        [row] = self.ask("view=projects")["groups"][0]["rows"]
+        self.assertEqual((row["marks"], row["say"]), (["ended", "held"], "2 questions"))
+        found = {
+            row["name"]: row["marks"]
+            for group in self.ask("view=people")["groups"]
+            for row in group["rows"]
+        }
+        self.assertEqual(found["Riley"], ["ended", "held"])
+
     def test_a_person_ring_has_a_mark_for_each_issue_they_are_on(self):
         self.one_of_each()
         page = self.ask("view=people")
@@ -118,7 +133,7 @@ class Person(DrillCase):
         self.assertEqual(self.rows("view=person&name=Riley"), {"A-1": (1, 2, ["done", "going"])})
         self.assertEqual([row["name"] for row in page["pictures"]["people"]["rows"]], ["Riley"])
         self.assertEqual(
-            self.entries("view=person&name=Priya&since=7d"), [("done", "B-1", "1 task finished")]
+            self.entries("view=person&name=Priya&since=7d"), [("done", "B-1", ["1 task finished"])]
         )
 
     def test_an_assistant_shows_the_people_it_worked_for(self):
@@ -126,6 +141,18 @@ class Person(DrillCase):
         self.assertEqual((page["kind"], page["on"]), ("assistant", 0))
         [lane] = page["pictures"]["people"]["rows"]
         self.assertEqual((lane["name"], [block["key"] for block in lane["blocks"]]), ("Priya", ["B-1"]))
+
+    def test_a_person_has_only_their_own_line_of_a_shared_issue(self):
+        with patch.dict("os.environ", DAILIES_USER="Priya"):
+            self.do(2 * MINUTE, "add", "A-1", "Hers too")
+            self.do(MINUTE, "done", "A-1", "3")
+        self.assertEqual(
+            self.entries("view=person&name=Priya&since=7d"),
+            [("done", "A-1", ["1 task finished"]), ("done", "B-1", ["1 task finished"])],
+        )
+        self.assertEqual(
+            self.entries("view=person&name=Riley&since=7d"), [("working", "A-1", ["", "1 task finished"])]
+        )
 
     def test_an_assistant_is_never_shown_with_another_one(self):
         self.issue("C-1", "Task")
@@ -177,7 +204,7 @@ class Finished(DrillCase):
         page = self.ask(f"view=finished&from={start}&to={end}")
         self.assertEqual((page["count"], page["since"], page["until"]), (2, start, end))
         self.assertEqual(
-            self.entries(f"view=finished&from={start}&to={end}"), [("done", "A-1", "2 tasks finished")]
+            self.entries(f"view=finished&from={start}&to={end}"), [("done", "A-1", ["2 tasks finished"])]
         )
         page = self.ask(f"view=finished&from={start}")
         self.assertEqual((page["count"], page["until"]), (3, None))

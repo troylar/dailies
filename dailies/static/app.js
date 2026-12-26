@@ -3655,6 +3655,11 @@ document.addEventListener("click", async (e) => {
     $("#all-tasks")?.focus();
     return;
   }
+  if (d.words && pictures.toggle(d.words)) {
+    render();
+    document.getElementById("words-" + d.words).focus();
+    return;
+  }
   if (button.id === "see-full" || d.words) return showDetail("full");
   const folds = {"feed-earlier": () => { unfolded.feed += FEED_FIRST; }, "all-goals": () => { unfolded.goals = !unfolded.goals; },
     "all-questions": () => { unfolded.questions = !unfolded.questions; }}[button.id];
@@ -4093,6 +4098,7 @@ function startUpdateChecks() {
   checkUpdates(true);
 }
 
+pictures.narrow.addEventListener("change", () => { if (data) render(); });
 checkButton.hidden = Boolean(window.dailiesSnapshot);
 checkButton.onclick = () => checkUpdates(false);
 readReleases();

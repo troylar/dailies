@@ -209,12 +209,11 @@ function projectPage() {
   const note = [goals.length ? "" : "No milestones yet. Ask your assistant to propose some.",
     data.unplanned ? `${many(data.unplanned, "open task")} not in a milestone yet.` : ""].filter(Boolean).join(" ");
   const tiles = [
-    issueStrips(),
     pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
     pictures.pulls(drawn.pulls, {to}),
     drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
   ].join("");
-  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: needs + stuck}) + beside(tiles, feedTile("What’s happening")));
+  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: Math.max(needs + stuck, drawn.needs_you.length + drawn.stuck.length)}) + pictures.columns(issueStrips(), tiles, feedTile("What’s happening")));
 }
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
@@ -278,7 +277,6 @@ function issueStrips() {
 }
 const nowPage = "/now";
 const goBack = () => projectName ? back(projectName, `href="${esc(hash({view: "portfolio", project: projectName}))}" data-project="${esc(projectName)}"`) : back("Now", `href="${nowPage}"`);
-const beside = (tiles, feed) => `<div class="spread"><div class="tiles">${tiles}</div>${feed}</div>`;
 function missingPage() {
   setHeader({title: "This page isn’t here any more", crumb: goBack(), line: "It may have a new name, or its work moved"});
   return '<p class="note">Use Find to look for it.</p>';
@@ -286,7 +284,7 @@ function missingPage() {
 function personPage() {
   issueChips();
   setHeader({title: data.name, crumb: back("People", to.people), line: data.on ? `On ${many(data.on, "issue")} now` : "Not on anything now", ask: `What did ${data.name} finish today?`});
-  return framed(lanesTile("The last few hours") + beside(issueStrips(), feedTile(`What ${data.kind === "person" ? data.name.split(" ")[0] : data.name} did`)));
+  return framed(lanesTile("The last few hours") + pictures.columns(issueStrips(), "", feedTile(`What ${data.kind === "person" ? data.name.split(" ")[0] : data.name} did`)));
 }
 const stageLines = {draft: "Still being written", review: "Waiting for somebody to read them", approved: "Ready to go in", merged: ""};
 function pullsPage() {
@@ -295,13 +293,13 @@ function pullsPage() {
     : `${many(data.count, "pull request")} ${data.stage === "review" ? "in review" : data.stage}`;
   setHeader({title, crumb: goBack(), line: stageLines[data.stage] || esc(data.period.label.replace(/^./, (c) => c.toUpperCase())),
     ask: "Which pull requests can go in today?"});
-  return framed(beside(issueStrips(), feedTile("What’s happening")));
+  return framed(pictures.columns(issueStrips(), "", feedTile("What’s happening")));
 }
 function finishedPage() {
   issueChips();
   const day = dayOf(data.since) || "Today";
   setHeader({title: `${many(data.count, "task")} finished`, crumb: goBack(), line: esc(`${day}, ${time(data.since)} to ${data.until ? time(data.until) : "now"}`), ask: "What did we get done today?"});
-  return framed(beside(issueStrips(), feedTile("What got finished")));
+  return framed(pictures.columns(issueStrips(), "", feedTile("What got finished")));
 }
 function milestonePage() {
   issueChips();
@@ -309,7 +307,7 @@ function milestonePage() {
   setHeader({title: data.name, crumb: goBack(), share: data.percent === null ? 0 : data.percent / 100, ask: `What’s left before ${data.name} is done?`,
     line: esc([data.total ? `${data.done} of ${many(data.total, "task")} done` : "No tasks yet", data.blocked ? `${data.blocked} stuck` : "", review ? "the plan needs a review" : ""].filter(Boolean).join(", "))});
   const goal = data.goal && data.goal !== data.name ? `<p class="lead">${esc(data.goal)}</p>` : "";
-  return framed(goal + beside(issueStrips(), feedTile("What’s happening")));
+  return framed(goal + pictures.columns(issueStrips(), "", feedTile("What’s happening")));
 }
 
 function morePage() {
@@ -419,7 +417,7 @@ function issueSimple(issue) {
   const link = (pull) => pull.url ? `<a href="${esc(pull.url)}" target="_blank" rel="noopener noreferrer">${esc(pull.title || pull.ref)}</a>` : esc(pull.title || pull.ref);
   const pulls = issue.prs.length ? pictures.tile("ways", "Pull requests", `<ul class="ways">${issue.prs.map((pull) => pictures.way(pull, link(pull))).join("")}</ul>`, "wide") : "";
   const history = pictures.tile("history", "What happened", `${simpleHistory(issue)}<p class="buttons"><button class="pill" id="see-full">See everything</button></p>`, "aside");
-  return catchup(issue) + framed(beside(pictures.tile("steps", "Who did what", simpleTasks(issue), "wide") + pulls, history));
+  return catchup(issue) + framed(pictures.columns(pictures.tile("steps", "Who did what", simpleTasks(issue), "wide") + pulls, "", history));
 }
 // A finished task lands in Done where somebody can see it. Reduced motion keeps it still.
 let finishedBefore = null;

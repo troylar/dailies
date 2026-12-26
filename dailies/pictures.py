@@ -20,12 +20,13 @@ BLOCKS = 40  # Pieces of work in one person's row.
 BREAK = 10 * 60  # Seconds. Tool calls closer than this are one piece of work.
 FEED = 60
 WORKING = 4  # Entries for work in progress before the feed only counts the rest.
-SAME = 3 * 3600  # Seconds. Finished work on one issue within this time is one entry.
+ACTORS = 4  # Lines of one entry of the feed before it only counts the rest.
 BINS = 16
 DAY = 86400
 STEPS = (1800, 3600, 2 * 3600, 3 * 3600, 6 * 3600, DAY, 2 * DAY)
 STAGES = dict(draft="Draft", review="In review", approved="Approved", merged="Merged")
-MARK = dict(done="done", tasks_done="done", working="going", stuck="held", needs_you="held")
+MARK = dict(done="done", tasks_done="ended", working="going", stuck="held", needs_you="held")
+KINDS = ("done", "ended", "going", "held", "rest")  # The marks of a ring, in the order they are drawn.
 SAID = (
     ("needs_you", "question"),
     ("stuck", "stuck"),
@@ -36,53 +37,88 @@ SAID = (
 )
 
 
-def say(states: Counter) -> str:
-    """Say what matters most about a project in two words."""
+def say(states: Counter, questions: int = 0) -> str:
+    """Say what matters most about a project in a few words. One issue can ask several questions."""
     for state, word in SAID:
         if count := states[state]:
-            return live_board.plural(count, word) if state == "needs_you" else f"{count} {word}"
+            if state == "needs_you":
+                return live_board.plural(max(questions, count), word)
+            return f"{count} {word}"
     if set(+states) == {"done"}:
         return "Done"
     if set(+states) <= {"done", "tasks_done"}:
-        return "Tasks done"
+        return live_board.UNDELIVERED
     return "Next up" if states["next"] or states["done"] or states["tasks_done"] else "Not started"
+
+
+def kinds(states: Counter) -> Counter:
+    """Count issues by the mark that stands for them."""
+    counts = Counter()
+    for state, count in states.items():
+        counts[MARK.get(state, "rest")] += count
+    return counts
 
 
 def marks(states: Counter) -> list[str]:
     """Draw one mark for each issue. A big project shares its marks out, and hides no kind of work."""
-    counts = Counter()
-    for state, count in states.items():
-        counts[MARK.get(state, "rest")] += count
+    counts = kinds(states)
     total = counts.total()
     if total > MARKS:
         counts = Counter({kind: max(1, count * MARKS // total) for kind, count in counts.items()})
-    return [kind for kind in ("done", "going", "held", "rest") for _ in range(counts[kind])]
+    return [kind for kind in KINDS for _ in range(counts[kind])]
+
+
+def standing(work: pages.Workspace, row: dict) -> str:
+    """Name an issue's status, and tell apart the ones that only await their delivery."""
+    state = work.status[row["key"]]["state"]
+    ended = state == "next" and row["total"] and row["done"] == row["total"]
+    return "tasks_done" if ended else state
 
 
 def members_of(work: pages.Workspace) -> dict[str, Counter]:
-    """Count the issues of each project by status."""
+    """Count the issues of each project by status, apart from the ones that only await their delivery."""
     members = defaultdict(Counter)
     for row in work.rows:
-        state = work.status[row["key"]]["state"]
-        # Finished tasks fill the ring, but the words never call the issue delivered.
-        ended = state == "next" and row["total"] and row["done"] == row["total"]
-        members[row["project"]]["tasks_done" if ended else state] += 1
+        members[row["project"]][standing(work, row)] += 1
     return members
+
+
+def open_rows(work: pages.Workspace) -> list[dict]:
+    return [row for row in work.rows if row["status"] not in ("delivered", "paused")]
+
+
+def reports_of(work: pages.Workspace) -> tuple[Counter, Counter]:
+    """Count each project's questions for the viewer and its issues with a failure still open.
+
+    One issue can hold several questions and a failure, but its ring has only one mark.
+    """
+    questions, failures = Counter(), Counter()
+    viewer = work.viewer.casefold()
+    for row in open_rows(work):
+        questions[row["project"]] += sum(ask["on"].casefold() == viewer for ask in row["requests"])
+        failures[row["project"]] += bool(live_board.trouble(row))
+    return questions, failures
 
 
 def rings(work: pages.Workspace) -> dict:
     """List the projects that need a look first, then those with work in progress."""
     members = members_of(work)
-    order = (*pages.LABELS, "tasks_done")
-    found = [
-        dict(
-            name=name,
-            state=min(states, key=order.index).removeprefix("tasks_"),
-            text=say(states),
-            marks=marks(states),
+    questions, failures = reports_of(work)
+    order = (*pages.STATES[:-1], "tasks_done", "done")
+    found = []
+    for name, states in members.items():
+        counts = kinds(states)
+        found.append(
+            dict(
+                name=name,
+                state=min(states, key=order.index),
+                text=say(states, questions[name]),
+                marks=marks(states),
+                questions=questions[name],
+                stuck=failures[name],
+                tally=[[kind, counts[kind]] for kind in KINDS if counts[kind]],
+            )
         )
-        for name, states in members.items()
-    ]
     found.sort(
         key=lambda row: (order.index(row["state"]), -members[row["name"]].total(), row["name"].casefold())
     )
@@ -246,56 +282,74 @@ def pulls(work: pages.Workspace, since: float) -> list[dict]:
     ]
 
 
-def entries(work: pages.Workspace, done: dict, since: float, *, going: bool = True) -> list[dict]:
-    """List what happened on each issue, newest first: what it is doing now, then what it finished."""
+def finished_lines(items: list[dict], since: float, now: float) -> list[dict]:
+    """Give each person who finished something one line, with when they last did. Items come newest first."""
+    people = defaultdict(list)
+    for item in items:
+        if since <= item["at"] <= now:
+            people[item["actor"], item["user"]].append(item)
+    lines = []
+    for mine in people.values():
+        counts = Counter(live_board.COUNTED[item["kind"]] for item in mine)
+        lines.append(
+            dict(
+                kind="merged" if counts["merged"] else "done",
+                at=mine[0]["at"],
+                who=[live_board.person(mine[0])],
+                done=live_board.done_text(counts),
+            )
+        )
+    return lines
+
+
+def entries(
+    work: pages.Workspace, done: dict, since: float, *, going: bool = True, only: str = ""
+) -> list[dict]:
+    """Give each issue one entry, newest first: what it is doing now, then what each person finished.
+
+    Every line keeps its own people and time. With a name, an entry says only what that person did.
+    """
     found = []
     for row in work.rows:
         now = work.status[row["key"]]
-        fields = dict(key=row["key"], title=row["title"])
-        current = None
-        if going and now["state"] in ("needs_you", "stuck", "working", "waiting") and now["at"] >= since:
-            current = dict(
-                fields, kind=now["state"], at=now["at"], who=now["who"][:2], text=now["text"], done=""
-            )
-            found.append(current)
-        group = []
-        for item in [*done.get(row["key"], ()), None]:
-            if group and (item is None or group[0]["at"] - item["at"] > SAME):
-                counts = Counter(live_board.COUNTED[one["kind"]] for one in group)
-                text = live_board.done_text(counts)
-                if current and not current["done"] and 0 <= current["at"] - group[0]["at"] <= SAME:
-                    # One line can say that somebody is on it and what they just finished.
-                    current["done"] = text
-                    group = [item] if item and since <= item["at"] <= work.now else []
-                    continue
-                who = {live_board.names([one]) or one["user"]: live_board.person(one) for one in group}
-                found.append(
-                    dict(
-                        fields,
-                        kind="merged" if counts["merged"] else "done",
-                        at=group[0]["at"],
-                        who=list(who.values())[:2],
-                        text="",
-                        done=text,
-                    )
+        lines = finished_lines(done.get(row["key"], ()), since, work.now)
+        kind, text = lines[0]["kind"] if lines else "", ""
+        named = not only or any(only in who.values() for who in now["who"])
+        current = now["state"] in ("needs_you", "stuck", "working", "waiting") and now["at"] >= since
+        if going and named and current:
+            kind, text = now["state"], now["text"]
+            lines.insert(0, dict(kind=kind, at=now["at"], who=now["who"][:2], done=""))
+        if lines:
+            found.append(
+                dict(
+                    key=row["key"],
+                    title=row["title"],
+                    kind=kind,
+                    at=max(line["at"] for line in lines),
+                    text=text,
+                    lines=lines[:ACTORS],
+                    others=max(0, len(lines) - ACTORS),
                 )
-                group = []
-            if item and since <= item["at"] <= work.now:
-                group.append(item)
-    found.sort(key=lambda entry: (-entry["at"], entry["key"], entry["kind"]))
+            )
+    found.sort(key=lambda entry: (-entry["at"], entry["key"]))
     return found
+
+
+def only_working(entry: dict) -> bool:
+    """Tell whether an entry says nothing but that somebody is on the issue."""
+    return entry["kind"] == "working" and len(entry["lines"]) == 1
 
 
 def feed(work: pages.Workspace, done: dict, since: float) -> dict:
     """Keep the newest entries. Work in progress must not push out what finished or got stuck."""
     found = entries(work, done, since)
-    going = sum(entry["kind"] == "working" for entry in found)
+    going = sum(map(only_working, found))
     hidden = going - WORKING if going > WORKING + 2 else 0
     rest = []
     shown = 0
     for entry in found:
-        shown += entry["kind"] == "working"
-        if not (hidden and entry["kind"] == "working" and shown > WORKING):
+        shown += only_working(entry)
+        if not (hidden and only_working(entry) and shown > WORKING):
             rest.append(entry)
     return dict(entries=rest[:FEED], working=hidden, more=max(0, len(rest) - FEED))
 
@@ -303,18 +357,13 @@ def feed(work: pages.Workspace, done: dict, since: float) -> dict:
 def stuck(work: pages.Workspace) -> list[dict]:
     """List failures that are still open, newest first, with the reason ahead of the task."""
     rows = []
-    for row in work.rows:
-        now = work.status[row["key"]]
-        if now["state"] == "stuck":
-            task, _, reason = now["text"].partition(" · ")
+    # A question comes first in an issue's status, so the failures are read on their own.
+    for row in open_rows(work):
+        if failure := live_board.trouble(row):
+            text, at = failure
+            task, _, reason = live_board.shorten(text).partition(" · ")
             rows.append(
-                dict(
-                    key=row["key"],
-                    title=row["title"],
-                    at=now["at"],
-                    text=reason or task,
-                    task=reason and task,
-                )
+                dict(key=row["key"], title=row["title"], at=at, text=reason or task, task=reason and task)
             )
     return sorted(rows, key=lambda row: (-row["at"], row["key"]))[: live_board.NOW_ITEMS]
 
@@ -362,7 +411,7 @@ def faces(work: pages.Workspace, names: set[str]) -> dict[str, list[str]]:
             *(item["actor"] for item in (*row["running"], *row["sessions"], *row["requests"])),
         }
         for name in on & names:
-            found[name][work.status[row["key"]]["state"]] += 1
+            found[name][standing(work, row)] += 1
     return {name: marks(states) for name, states in found.items()}
 
 
@@ -384,9 +433,11 @@ def shift(store, work: pages.Workspace, cache, only: str = "") -> dict:
 def projects_page(work: pages.Workspace, data: dict) -> None:
     """Add a ring to each project that the page sends."""
     members = members_of(work)
+    questions, _ = reports_of(work)
     for group in data["groups"]:
         for row in group["rows"]:
-            row.update(marks=marks(members[row["name"]]), say=say(members[row["name"]]))
+            states = members[row["name"]]
+            row.update(marks=marks(states), say=say(states, questions[row["name"]]))
 
 
 def people_page(store, work: pages.Workspace, data: dict, cache) -> None:
@@ -478,9 +529,7 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
     work = work.only(keys)
     if kind in ("milestone", "pulls"):
         done = recent(store, work, cache, since)
-    shown = entries(work, done, since, going=kind != "finished")
-    if kind == "person":
-        shown = [entry for entry in shown if any(name in who.values() for who in entry["who"])]
+    shown = entries(work, done, since, going=kind != "finished", only=name if kind == "person" else "")
     data = dict(
         pages.issue_list(work, params, priorities, unread),
         **extra,
