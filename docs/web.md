@@ -330,10 +330,10 @@ Run `dailies web`. It opens on **Now**, the first page in the header. **Simple**
 
 - **Questions and stuck work** come first. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
 - **Projects** draws one ring for each project and one mark for each issue. A thick gold mark is delivered, a hollow gold mark has all its tasks finished with delivery not recorded, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. The words under a ring count every question, even when one issue asks several. With more than six projects, the ones that need a look come first and the last ring opens the rest.
-- **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time.
+- **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time. Tool calls that no issue claims share one entry.
 - **Who’s on what** shows who worked on which issue in the last five hours. Tool calls less than 10 minutes apart are one block. Work that stops reporting ends after 90 minutes.
 - **What got finished** counts finished tasks by hour or by day.
-- **Pull requests** counts open ones by stage, and the ones that merged in the time you chose.
+- **Pull requests** counts open ones by stage, and the ones that merged in the time you chose. A pull request linked from several issues counts once.
 - **Milestones** fills an arc with the share of tasks that are done.
 
 Press anything in a picture to open its project or issue. **Choose pictures** hides the ones you do not need, in this browser only.

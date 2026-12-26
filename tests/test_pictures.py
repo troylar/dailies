@@ -254,6 +254,42 @@ class People(PictureCase):
             [(row["working"], row["with"]) for row in found["rows"][:2]], [(True, "Codex"), (False, "")]
         )
 
+    def test_a_handoff_keeps_each_persons_own_hours(self):
+        self.issue("A-1", "Task")
+        self.do(2 * HOUR, "start", "A-1", "1", "--agent", "Codex")
+        self.do(90 * MINUTE, "pause", "A-1", "1", "--agent", "Codex")
+        with patch.dict("os.environ", DAILIES_USER="Olive"):
+            self.do(HOUR, "start", "A-1", "1", "--agent", "Claude")
+            self.do(30 * MINUTE, "done", "A-1", "1", "--agent", "Claude")
+        self.assertEqual(
+            self.lanes(), {"Olive": [("A-1", "worked", 60, 30)], "Riley": [("A-1", "worked", 120, 90)]}
+        )
+
+    def test_somebody_working_is_on_now_while_another_task_asks_or_failed(self):
+        self.issue("A-1", "Build", "Ask")
+        self.do(10 * MINUTE, "start", "A-1", "1", "--agent", "Codex")
+        self.do(5 * MINUTE, "wait", "A-1", "2", "Which port?", "--on", "Riley", "--agent", "Claude")
+        self.issue("A-2", "Build")
+        self.add_test("A-2")
+        with patch.dict("os.environ", DAILIES_USER="Olive"):
+            self.do(10 * MINUTE, "start", "A-2", "1", "--agent", "Copilot")
+            self.do(5 * MINUTE, "result", "A-2", "2", "fail", "Broken", "--agent", "Copilot")
+        self.assertEqual(
+            {row["name"]: (row["working"], row["with"]) for row in self.pictures()["people"]["rows"]},
+            {"Riley": (True, "Codex"), "Olive": (True, "Copilot")},
+        )
+
+    def test_a_wait_older_than_the_hours_drawn_is_still_drawn(self):
+        self.issue("A-1", "Ask")
+        self.do(20 * HOUR, "wait", "A-1", "1", "Which port?", "--on", "Riley")
+        self.issue("A-2", "Hold")
+        with patch.dict("os.environ", DAILIES_USER="Olive"):
+            self.do(30 * HOUR, "wait", "A-2", "1", "The vendor has not replied")
+        self.assertEqual(
+            self.lanes(),
+            {"Olive": [("A-2", "waiting", 300, None)], "Riley": [("A-1", "waiting", 300, None)]},
+        )
+
 
 class Finished(PictureCase):
     def test_bars_follow_the_local_clock(self):
@@ -298,11 +334,34 @@ class Pulls(PictureCase):
         merged = self.pictures(self.since(0.5))["pulls"][-1]
         self.assertEqual((merged["label"], merged["count"]), ("Merged", 0))
 
+    def test_a_pull_request_on_two_issues_counts_once_where_it_was_last_seen(self):
+        self.issue("A-1", "Task")
+        self.issue("A-2", "Task")
+        self.do(3 * HOUR, "pr", "A-1", "example/portal#7", "review")
+        self.do(2 * HOUR, "pr", "A-2", "https://github.com/Example/portal/pull/7", "review")
+        self.do(2 * HOUR, "pr", "A-1", "example/portal#8", "changes")
+        self.do(HOUR, "pr", "A-2", "example/portal#8", "approved")
+        self.do(2 * HOUR, "pr", "A-1", "example/portal#9", "merged")
+        self.do(HOUR, "pr", "A-2", "example/portal#9", "merged")
+        found = {row["stage"]: (row["count"], row["asked"]) for row in self.pictures()["pulls"]}
+        self.assertEqual(found, dict(draft=(0, 0), review=(1, 0), approved=(1, 0), merged=(1, 0)))
+
 
 class Feed(PictureCase):
     def person(self, name, ago, *args):
         with patch.dict("os.environ", DAILIES_USER=name):
             self.do(ago, *args)
+
+    def test_work_with_no_issue_is_in_the_feed(self):
+        self.issue("A-1", "Task")
+        self.tool("s1", "Shell", 3 * MINUTE, issue=None)
+        self.tool("s2", "Edit", 2 * MINUTE, issue=None, provider="Codex")
+        self.assertEqual(
+            self.feed(),
+            [("working", None, [(["Codex"], "", 2), (["Claude Code"], "", 3)])],
+        )
+        [entry] = self.pictures()["feed"]["entries"]
+        self.assertEqual((entry["title"], entry["text"]), ("Work not linked to an issue", "Editing files"))
 
     def test_each_person_keeps_their_own_line_and_time(self):
         self.issue("A-1", "Write the guide", "Review the guide")
@@ -383,6 +442,17 @@ class Drawing(unittest.TestCase):
             check=True,
             text=True,
         ).stdout
+
+    def test_work_with_no_issue_is_listed_without_a_link(self):
+        draw = (
+            'pictures.feed({entries: [{key: null, title: "Work not linked to an issue", kind: "working", at: 9, '
+            'text: "Running commands", others: 0, lines: [{kind: "working", at: 9, done: "", who: [{actor: "Codex", user: ""}]}]}], '
+            'working: 0, more: 0}, {to: {issue: (key) => `data-issue="${key}"`, people: ""}, when: time, day: () => "Today"})'
+        )
+        drawn = self.draw(draw)
+        self.assertIn("<b>Work not linked to an issue</b><small>Codex is working</small>", drawn)
+        self.assertNotIn("data-issue", drawn)
+        self.assertNotIn("null", drawn)
 
     def test_the_document_follows_the_order_on_screen(self):
         draw = 'pictures.columns("[projects]", "[people]", "[feed]")'
@@ -494,6 +564,91 @@ class Reading(PictureCase):
             second = self.pictures(board=cache)
         self.assertEqual([call.args[0].key for call in pieces.call_args_list], ["A-1"])
         self.assertEqual((first["finished"]["total"], second["finished"]["total"]), (2, 3))
+
+    def test_another_request_cannot_change_what_the_pictures_are_built_from(self):
+        self.issue("A-1", "One")
+        self.issue("B-1", "Two", project="Dispatch")
+        self.do(HOUR, "done", "A-1", "1")
+        self.do(HOUR, "done", "B-1", "1")
+        cache = live_board.BoardCache()
+        real = pictures.board
+
+        def late(*args, **kwargs):
+            # A request for one project uses the shared cache between the report and its pictures.
+            with self.store() as store:
+                live_board.read(store, "Riley", self.now, project="Dispatch", cache=cache)
+            return real(*args, **kwargs)
+
+        with patch.object(pictures, "board", late):
+            found = self.pictures(board=cache)
+        self.assertEqual(found["finished"]["total"], 2)
+        self.assertEqual({entry["key"] for entry in found["feed"]["entries"]}, {"A-1", "B-1"})
+        blocks = [block["key"] for row in found["people"]["rows"] for block in row["blocks"]]
+        self.assertEqual(sorted(blocks), ["A-1", "B-1"])
+
+
+# Enough of a page to open the answer dialog, save one answer and ask for the next question.
+ANSWER = r"""
+const fs = require("fs");
+const listeners = [], made = {};
+let html = "", focused = "", buttons = [];
+const unescape = (text) => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+function part(selector) {
+  if (selector.startsWith("[data-") && !html.includes(selector.slice(1, -1))) return null;
+  return made[selector] ??= {
+    value: selector === "textarea" ? unescape(html.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)[1]) : "",
+    heard: {}, querySelector: part, focus() { focused = selector; }, addEventListener(type, run) { this.heard[type] = run; },
+  };
+}
+const box = {setAttribute() {}, addEventListener() {}, showModal() { this.open = true; }, close() {}, querySelector: part,
+  set innerHTML(value) { html = value; for (const name of Object.keys(made)) delete made[name]; }};
+const button = (number, label, fill) => ({id: `answer-${number}-${label}`, focus() {}, closest() { return this; },
+  dataset: {...(fill && {fill}), ask: JSON.stringify({key: `A-${number}`, task: 1, name: "Task", at: number,
+    question: `Question ${number}?`, actor: "Codex", user: "Riley", viewer: "Riley", can: true})}});
+const choices = (number) => [button(number, "yes", "Yes"), button(number, "no", "No"), button(number, "more")];
+globalThis.window = {};
+globalThis.WeakMap = WeakMap;
+globalThis.document = {createElement: () => box, body: {append() {}}, querySelectorAll: () => buttons,
+  getElementById: () => null, querySelector: () => null, addEventListener: (type, run) => listeners.push([type, run])};
+globalThis.fetch = async () => ({ok: true});
+globalThis.load = async () => { buttons = buttons.slice(3); };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const press = (target) => listeners.filter(([type]) => type === "click").forEach(([, run]) => run({target}));
+const shown = () => ({question: html.match(/<blockquote>(.*?)<\/blockquote>/)[1], text: part("textarea").value, focused});
+(async () => {
+  buttons = [...choices(1), ...choices(2)];
+  if (process.argv[2]) {
+    press(buttons[5]);
+    part("textarea").value = process.argv[2];
+    part("textarea").oninput();
+  }
+  press(buttons[0]);
+  await part("form").onsubmit({preventDefault() {}});
+  part("[data-next]").heard.click();
+  process.stdout.write(JSON.stringify(shown()));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Answering(unittest.TestCase):
+    def next_question(self, draft=""):
+        script = Path(web.__file__).with_name("static") / "shared.js"
+        run = subprocess.run(
+            ["node", "-e", ANSWER, str(script), draft], capture_output=True, check=True, text=True
+        )
+        return json.loads(run.stdout)
+
+    def test_the_next_question_opens_with_no_answer_chosen(self):
+        self.assertEqual(
+            self.next_question(), {"question": "Question 2?", "text": "", "focused": "textarea"}
+        )
+
+    def test_the_next_question_keeps_what_was_typed_for_it(self):
+        self.assertEqual(
+            self.next_question("Not before Friday"),
+            {"question": "Question 2?", "text": "Not before Friday", "focused": "textarea"},
+        )
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from . import live_board, pages
-from .tracker import IDLE
+from .tracker import IDLE, pr_key
 
 RINGS = 6  # Projects drawn on Now. With more, the last place says how many are left.
 MARKS = 36  # Marks that fit around one ring.
@@ -189,9 +189,7 @@ def lanes(work: pages.Workspace, pieces: dict, calls: list[dict]) -> dict:
             )
         )
     now_on = {}
-    for row in work.rows:
-        if work.status[row["key"]]["state"] != "working":
-            continue
+    for row in open_rows(work):
         for _, who, _ in live_board.workers(row, work.tools.get(row["key"], ())):
             now_on.setdefault(
                 owner(who), who["actor"] if who["user"] and who["user"] != who["actor"] else ""
@@ -242,20 +240,26 @@ def finished_by_time(done: dict, since: float, now: float) -> dict:
 
 
 def pulls(work: pages.Workspace, since: float) -> list[dict]:
-    """Count pull requests by stage. Merged ones count only when they merged in the chosen period."""
-    found = Counter()
-    asked = 0
+    """Count pull requests by stage. Merged ones count only when they merged in the chosen period.
+
+    Several issues can link one pull request. It counts once, as it was last seen.
+    """
+    seen = {}
     for row in work.rows:
         for pull in row["prs"]:
-            if pull["status"] == "merged":
-                found["merged"] += (pull["merged_at"] or 0) >= since
-            elif pull["status"] != "closed":
-                changes = pull["status"] == "changes" or "changes_since" in pull
-                asked += changes
-                stage = (
-                    pull["status"] if pull["status"] in ("draft", "approved") and not changes else "review"
-                )
-                found[stage] += 1
+            name = pr_key(pull["ref"])
+            if name not in seen or pull["updated"] > seen[name]["updated"]:
+                seen[name] = pull
+    found = Counter()
+    asked = 0
+    for pull in seen.values():
+        if pull["status"] == "merged":
+            found["merged"] += (pull["merged_at"] or 0) >= since
+        elif pull["status"] != "closed":
+            changes = pull["status"] == "changes" or "changes_since" in pull
+            asked += changes
+            stage = pull["status"] if pull["status"] in ("draft", "approved") and not changes else "review"
+            found[stage] += 1
     return [
         dict(stage=stage, label=label, count=found[stage], asked=asked if stage == "review" else 0)
         for stage, label in STAGES.items()
@@ -311,6 +315,31 @@ def entries(work: pages.Workspace, done: dict, since: float) -> list[dict]:
     return found
 
 
+def unlinked(work: pages.Workspace, since: float) -> list[dict]:
+    """Give the tool calls that no issue claims one entry, with a line for each assistant."""
+    newest = {
+        call["provider"]: call for call in sorted(work.tools.get(None, ()), key=lambda call: call["at"])
+    }
+    calls = sorted((call for call in newest.values() if call["at"] >= since), key=lambda call: -call["at"])
+    if not calls:
+        return []
+    lines = [
+        dict(kind="working", at=call["at"], who=[dict(actor=call["provider"], user="")], done="")
+        for call in calls
+    ]
+    return [
+        dict(
+            key=None,
+            title=live_board.UNLINKED,
+            kind="working",
+            at=calls[0]["at"],
+            text=calls[0]["text"],
+            lines=lines[:ACTORS],
+            others=max(0, len(lines) - ACTORS),
+        )
+    ]
+
+
 def only_working(entry: dict) -> bool:
     """Tell whether an entry says nothing but that somebody is on the issue."""
     return entry["kind"] == "working" and len(entry["lines"]) == 1
@@ -318,7 +347,8 @@ def only_working(entry: dict) -> bool:
 
 def feed(work: pages.Workspace, done: dict, since: float) -> dict:
     """Keep the newest entries. Work in progress must not push out what finished or got stuck."""
-    found = entries(work, done, since)
+    found = entries(work, done, since) + unlinked(work, since)
+    found.sort(key=lambda entry: (-entry["at"], entry["key"] or ""))
     going = sum(map(only_working, found))
     hidden = going - WORKING if going > WORKING + 2 else 0
     rest = []
@@ -344,18 +374,18 @@ def stuck(work: pages.Workspace) -> list[dict]:
     return sorted(rows, key=lambda row: (-row["at"], row["key"]))[: live_board.NOW_ITEMS]
 
 
-def board(store, viewer: str, report: dict, loaded: tuple, cache) -> dict:
+def board(store, viewer: str, report: dict, loaded: tuple, kept: dict) -> dict:
     """Build every picture of the Now page from the rows that the report itself was built from."""
     now, since = report["at"], report["period"]["since"]
     work = pages.Workspace(store, viewer, now, project=report["project"] or "", loaded=loaded)
     keys = {row["key"]: row for row in work.rows}
-    done = {key: rows for key, rows in cache.items().items() if key in keys}
+    done = {key: rows for key, rows in kept["done"].items() if key in keys}
     calls = tool_calls(store.db, keys, now - live_board.SHIFT, now)
     return dict(
         stuck=stuck(work),
         projects=rings(work),
         feed=feed(work, done, since),
-        people=lanes(work, cache.pieces(), calls),
+        people=lanes(work, kept["pieces"], calls),
         finished=finished_by_time(done, since, now),
         pulls=pulls(work, since),
     )

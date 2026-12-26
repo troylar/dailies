@@ -29,6 +29,7 @@ NEXT_ISSUES = 12
 MILESTONES = 20
 TEXT = 160
 UNDELIVERED = "All tasks finished, delivery not recorded"
+UNLINKED = "Work not linked to an issue"
 RANGES = {
     "5h": "in the last 5 hours",
     "overnight": "since 6 PM yesterday",
@@ -172,8 +173,8 @@ def pieces(feature) -> list[dict]:
 
     for task in feature.leaves():
         who = dict(actor=task.actor, user=task.user)
-        for start, end in task.spans:
-            add("worked", task.name, start, end, who)
+        for (start, end), (actor, user) in zip(task.spans, task.held, strict=True):
+            add("worked", task.name, start, end, dict(actor=actor, user=user))
         for wait in task.waits:
             add("waiting", task.name, wait["start"], wait["end"], wait)
         if task.status == "active":
@@ -236,11 +237,20 @@ class BoardCache:
         return Project(store, project, scope=scope).current(now)
 
 
+def unanswered(row) -> bool:
+    """Tell whether an open issue has a wait that is still running."""
+    if row["status"] in ("delivered", "paused"):
+        return False
+    return bool(row["requests"]) or any(kind == "waiting" for kind, _, _ in row["signals"])
+
+
 def done_section(store, rows, revisions, since, now, cache) -> dict:
     """Group finished work by issue. Counts cover the whole period, even when rows are left out."""
     # A report can arrive after the work, but never before it. An issue untouched since then has none.
-    # The picture of who is on what covers its own hours, even when the chosen period is shorter.
-    changed = {row["key"]: row for row in rows if row["updated"] >= min(since, now - SHIFT)}
+    # The picture of who is on what covers its own hours, even when the chosen period is shorter,
+    # and a wait that is still open reaches into them however old it is.
+    horizon = min(since, now - SHIFT)
+    changed = {row["key"]: row for row in rows if row["updated"] >= horizon or unanswered(row)}
     found = cache.finished(store, {key: revisions[key] for key in changed})
     totals = Counter(tasks=0, commits=0, merged=0, stages=0, moved=0)
     issues = []
@@ -461,7 +471,7 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
                 state="working",
                 label=LABELS["working"],
                 key=None,
-                title="Work not linked to an issue",
+                title=UNLINKED,
                 project=None,
                 text=tool["text"],
                 at=tool["at"],
@@ -609,9 +619,20 @@ def headline(done: dict, current: dict) -> str:
 
 
 def read(
-    store, viewer: str, now: float, *, since: str = "overnight", project: str = "", loaded=None, cache=None
+    store,
+    viewer: str,
+    now: float,
+    *,
+    since: str = "overnight",
+    project: str = "",
+    loaded=None,
+    cache=None,
+    kept: dict | None = None,
 ) -> dict:
-    """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions."""
+    """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions.
+
+    Kept receives the histories that the report was built from. Another request can change the cache later.
+    """
     chosen = period(since, now)
     cache = cache or BoardCache()
     rows, revisions = loaded or ({}, {})
@@ -628,6 +649,8 @@ def read(
         done = done_section(store, current, revisions, chosen["since"], now, cache)
         happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
         upcoming = next_section(store, current, busy, project, now, cache)
+        if kept is not None:
+            kept.update(done=cache.items(), pieces=cache.pieces())
     missing = gaps(store.db, names, project, chosen["since"], now)
     return dict(
         schema=SCHEMA,
@@ -682,11 +705,13 @@ def page(
         rows, revisions = {}, {}
         store.refresh(rows, revisions=revisions)
         loaded = rows, revisions
-    cache = cache or BoardCache()
+    kept: dict = {}
     try:
-        report = read(store, viewer, now, since=since, project=project, loaded=loaded, cache=cache)
+        report = read(
+            store, viewer, now, since=since, project=project, loaded=loaded, cache=cache, kept=kept
+        )
         if not report["empty"]:
-            report["pictures"] = pictures.board(store, viewer, report, loaded, cache)
+            report["pictures"] = pictures.board(store, viewer, report, loaded, kept)
     except Error as exc:
         return 400, "", dict(error=str(exc))
     return 200, tag, report

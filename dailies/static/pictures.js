@@ -146,9 +146,11 @@
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
       const rest = entry.kind === "working" && entry.lines.length === 1 && ++going === 4 && working
         ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="event working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
-      return `${heading}<li><a class="entry" id="feed-${esc(entry.key)}" ${to.issue(entry.key)} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
+      // Work that no issue claims has nowhere to lead.
+      const [element, opens] = entry.key ? ["a", `id="feed-${esc(entry.key)}" ${to.issue(entry.key)}`] : ["div", 'id="feed-unlinked"'];
+      return `${heading}<li><${element} class="entry" ${opens} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
         <span class="event ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
-        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></a></li>${rest}`;
+        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></${element}></li>${rest}`;
     }).join("");
     const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
       : more ? `<p class="none">${many(more, "earlier update")}. Choose a shorter time to see them.</p>` : "";
