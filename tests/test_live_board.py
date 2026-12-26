@@ -129,6 +129,7 @@ class BoardCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(page.pop("demo"))
         page.pop("settings")  # Only a browser needs these.
+        self.pictures = page.pop("pictures", None)
         self.assertEqual(page, shown)
         return shown
 

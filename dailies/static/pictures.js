@@ -1,0 +1,213 @@
+"use strict";
+// The pictures of every page: rings, a feed, people's hours, pull requests and arcs. The server counts and
+// decides every status, and this file only draws them. Sizes are attributes and classes, because the
+// content security policy blocks inline styles.
+{
+  const esc = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+  const many = (count, noun) => `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
+  // 24 by 24 outlines. Each one stands beside its word.
+  const icons = {
+    chat: '<path d="M4 5h16v11H11l-4.500 4v-4H4zM8 9h8M8 12.500h5"/>',
+    alert: '<path d="M12 3.500 21 20H3zM12 9.500v5M12 17v.3"/>',
+    branch: '<circle cx="7" cy="5.500" r="2.500"/><circle cx="7" cy="18.500" r="2.500"/><circle cx="17" cy="8.500" r="2.500"/><path d="M7 8v8M17 11c0 3.500-6 3-9.500 5.500"/>',
+    search: '<circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5.500 5.500"/>',
+    check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+    flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
+    moon: '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4 7 7 0 0 0 20 14.500z" fill="currentColor"/>',
+    cart: '<path d="M3 4h2.500l2.500 11h10l2-8H6.500"/><circle cx="9.500" cy="19" r="1.500"/><circle cx="16.500" cy="19" r="1.500"/>',
+    key: '<circle cx="8" cy="15.500" r="4"/><path d="M11 12.500 19.500 4M16 7.500l3 3M13.500 10l2 2"/>',
+    card: '<rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="M3 10h18M6.500 15h4"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    chart: '<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>',
+    page: '<path d="M6 3h8.500L19 7.500V21H6zM14 3v5h5M9 12.500h7M9 16.500h5"/>',
+    globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
+    gear: '<circle cx="12" cy="12" r="3.500"/><path d="M12 3v3.500M12 17.500V21M3 12h3.500M17.500 12H21M5.600 5.600l2.500 2.500M15.900 15.900l2.500 2.500M5.600 18.400l2.500-2.500M15.900 8.100l2.500-2.500"/>',
+    people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.500 3.500 5.500"/>',
+    box: '<path d="M12 3l8.500 4.500v9L12 21l-8.500-4.500v-9zM3.500 7.500 12 12l8.500-4.500M12 12v9"/>',
+    mail: '<rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="M3.500 7l8.500 6.500L20.500 7"/>',
+    clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.500h4"/>',
+  };
+  // A project's name often says what it is. Otherwise its ring shows its first letters.
+  const meanings = [
+    [/\b(check-?out|cart|shop|store|orders?)\b/i, "cart"], [/\b(sign-?in|sign-?up|log-?in|auth\w*|passkeys?|security|access)\b/i, "key"],
+    [/\b(pay\w*|billing|invoic\w*|cards?|refunds?)\b/i, "card"], [/\b(mobile|ios|android|phone)\b/i, "phone"],
+    [/\b(search|find\w*)\b/i, "search"], [/\b(status|reports?|reporting|analytics|dashboards?|metrics|data)\b/i, "chart"],
+    [/\b(docs?|documentation|guides?|content|blog|handbook)\b/i, "page"], [/\b(web\s?site|web|portal|site|landing)\b/i, "globe"],
+    [/\b(infra\w*|platform|ops|tools?|tooling|api|build|deploy\w*)\b/i, "gear"], [/\b(team|people|hr|onboarding|customers?|crm)\b/i, "people"],
+    [/\b(email|mail|newsletter)\b/i, "mail"], [/\b(notif\w*|chat|support|help|messages?)\b/i, "chat"], [/\b(inventory|warehouse|shipping|packag\w*|release)\b/i, "box"],
+  ];
+  const icon = (name, extra = "") => `<svg viewBox="0 0 24 24" class="line ${extra}" aria-hidden="true">${icons[name]}</svg>`;
+  const initials = (name) => {
+    const parts = String(name).split(/[\s._-]+/).filter(Boolean);
+    return (parts.length > 1 ? [...parts[0]][0] + [...parts.at(-1)][0] : [...(parts[0] || "?")].slice(0, 2).join("")).toUpperCase();
+  };
+  const tint = (name) => "tint-" + [...String(name)].reduce((sum, c) => sum + c.codePointAt(0), 0) % 5;
+  const face = (name) => `<span class="face ${tint(name)}" title="${esc(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
+
+  // One mark around the ring for each issue or task. A held one is wider, so it shows without color.
+  function ring(marks, {name = "", text = "", person = false} = {}) {
+    const count = Math.max(1, marks.length);
+    const gap = count === 1 ? 0.02 : count > 20 ? 0.05 : 0.09;
+    const spot = (turn, radius) => `${(64 + radius * Math.cos(turn)).toFixed(1)} ${(64 + radius * Math.sin(turn)).toFixed(1)}`;
+    const arcs = Array.from({length: count}, (_, index) => {
+      const kind = marks[index] || "rest";
+      const radius = kind === "held" ? 55 : 51;
+      const from = index / count * 2 * Math.PI - Math.PI / 2 + gap / 2;
+      const to = (index + 1) / count * 2 * Math.PI - Math.PI / 2 - gap / 2;
+      return `<path class="${kind}" d="M${spot(from, radius)}A${radius} ${radius} 0 ${to - from > Math.PI ? 1 : 0} 1 ${spot(to, radius)}"/>`;
+    }).join("");
+    const known = !text && !person && meanings.find(([words]) => words.test(name));
+    const label = text || initials(name);
+    const middle = known ? `<g transform="translate(43 43) scale(1.75)" class="line">${icons[known[1]]}</g>`
+      : `<text x="64" y="${label.length > 3 ? 73 : 75}" class="${label.length > 3 ? "long" : ""}">${esc(label)}</text>`;
+    return `<svg class="ring" viewBox="0 0 128 128" aria-hidden="true"><circle class="back" cx="64" cy="64" r="63"/>${arcs}<circle class="middle ${
+      person ? tint(name) : ""}" cx="64" cy="64" r="39"/>${middle}</svg>`;
+  }
+  const mark = (state) => `<svg viewBox="0 0 20 20" aria-hidden="true">${shapes[state] || shapes.next}</svg>`;
+  const word = (state, text) => `<span class="word">${state ? mark(state) : ""}<span>${esc(text)}</span></span>`;
+  // The title opens the same facts in words. Each page says where those are.
+  const tile = (name, title, body, extra = "", side = "") => `<section class="tile ${extra}" data-tile="${name}" aria-labelledby="tile-${name}">
+    <header><h2 id="tile-${name}"><button type="button" id="words-${name}" data-words="${name}" title="Read it in words">${title}</button></h2>${side}</header>${body}</section>`;
+
+  function projects({total, rows}, to) {
+    const rings = rows.map((row) => `<li><a class="dial" id="ring-${esc(row.name)}" ${to.project(row.name)} title="${esc(row.name)}">${
+      ring(row.marks, {name: row.name})}<b>${esc(row.name || "No project")}</b>${word(row.state, row.text)}</a></li>`);
+    const left = total - rows.length;
+    if (left > 0) rings.push(`<li><a class="dial" id="ring-more" ${to.projects}>${ring([], {text: "+" + left})}<b>More projects</b>${word("", "See them all")}</a></li>`);
+    return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul><p class="keys">${
+      [["done", "Issue finished"], ["going", "Being worked on"], ["held", "Needs a look"], ["rest", "Not started"]].map(([kind, text]) =>
+        `<span><svg class="mark" width="30" height="20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/></svg>${text}</span>`).join("")}</p>`, "wide");
+  }
+
+  const yesNo = (question) => /^(should|can|could|is|are|do|does|did|may|shall|will|would|ok|okay)\b[^?？]*[?？]\s*$/i.test(question) && !/\bor\b/i.test(question);
+  // Questions for the viewer, then stuck work. A press on Yes only fills in the answer, so nothing is sent by mistake.
+  function questions(needs, stuck, {to, ask, open, total}) {
+    const all = [...needs.map((row) => ({...row, needs: true})), ...stuck];
+    if (!all.length) return "";
+    const shown = open || all.length <= 4 ? all : all.slice(0, 3);
+    const cards = shown.map((row, index) => {
+      const who = row.needs ? row.who[0]?.actor || row.who[0]?.user || "Somebody" : "";
+      const id = row.needs ? `${row.key}-${row.task}-${row.at}` : row.key;
+      const actions = !row.needs ? `<a class="button" id="see-${esc(id)}" ${to.issue(row.key)}>See where</a>`
+        : ask ? yesNo(row.question) ? `${ask(row, "yes-" + id, "Yes", "Yes")}${ask(row, "no-" + id, "No", "No")}${ask(row, "say-" + id, "Say more")}`
+          : ask(row, "say-" + id, "Answer") : "";
+      return `<li class="question ${row.needs ? index % 2 ? "gold" : "rust" : "clay"}"><div class="side">${icon(row.needs ? "chat" : "alert")}<b>${
+        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}` : "Stuck"}</b></div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
+        <a id="about-${esc(id)}" ${to.issue(row.key)}>${esc(row.title)}</a><p class="actions">${actions}</p></div></li>`;
+    }).join("");
+    const left = total - shown.length;
+    const button = all.length > 4 ? `<button type="button" class="button" id="all-questions" aria-expanded="${open}">${
+      open ? "Show fewer" : `${left.toLocaleString()} more to look at`}</button>` : "";
+    const rest = open && total > all.length ? `<p>${total - all.length} more in Issues.</p>` : "";
+    return `<section class="questions" data-tile="questions" aria-label="Questions and stuck work"><ul class="count-${Math.min(3, shown.length)}">${cards}</ul>${rest}${button}</section>`;
+  }
+
+  const said = {needs_you: "asks you", stuck: "got stuck", working: "is working", waiting: "is waiting", done: "", merged: ""};
+  const alone = {needs_you: "Needs an answer", stuck: "Stuck", working: "Being worked on", waiting: "Waiting"};
+  const markOf = {done: "done", merged: "done"};
+  function feed({entries, working, more}, {to, when, day, shown = 12, title = "What’s happening"}) {
+    if (!entries.length) return tile("feed", title, '<p class="none">Nothing was reported in this time.</p>', "feed");
+    let last = "";
+    let going = 0;
+    const rows = entries.slice(0, shown).map((entry) => {
+      const heading = day(entry.at) !== last && (last = day(entry.at)) ? `<li class="day">${esc(last)}</li>` : "";
+      const who = [...new Set(entry.who.map((one) => one.actor || one.user))].filter(Boolean).join(" and ");
+      const doing = !who ? alone[entry.kind] || "" : said[entry.kind] ? `${who} ${who.includes(" and ") ? said[entry.kind].replace("is ", "are ").replace("asks", "ask") : said[entry.kind]}` : "";
+      const line = doing ? [doing, entry.done].filter(Boolean).join(", ") : [who, entry.done].filter(Boolean).join(": ");
+      const rest = entry.kind === "working" && ++going === 4 && working
+        ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="event working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
+      return `${heading}<li><a class="entry" id="feed-${esc(entry.key)}-${entry.kind}-${entry.at}" ${to.issue(entry.key)} title="${esc(entry.text)}">
+        <span class="event ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b><small>${esc(line)}</small></span>
+        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></a></li>${rest}`;
+    }).join("");
+    const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
+      : more ? `<p class="none">${many(more, "earlier update")}. Choose a shorter time to see them.</p>` : "";
+    return tile("feed", title, `<ol>${rows}</ol>${earlier}`, "feed");
+  }
+
+  const pattern = '<svg class="patterns" aria-hidden="true"><defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="gap" width="8" height="8"/><rect class="stroke" width="3.500" height="8"/></pattern></defs></svg>';
+  const key = (kind, text) => `<span><svg width="24" height="15" aria-hidden="true"><rect class="block ${kind}" x="1" y="1" width="22" height="13" rx="5"/></svg>${text}</span>`;
+  const kinds = {worked: "worked", working: "working now", failed: "failed", waiting: "waiting for an answer"};
+  // Each person's hours on one clock, with Now on the right.
+  function people({since, total, rows}, {to, now, hour, time, title = "Who’s on what", all = true}) {
+    if (!rows.length) return "";
+    const span = now - since;
+    const spot = (at) => 100 * Math.min(1, Math.max(0, (at - since) / span));
+    const firsts = rows.map((row) => row.name.split(" ")[0]);
+    const short = (name) => {
+      const [first, ...rest] = name.split(" ");
+      return !rest.length || firsts.filter((one) => one === first).length < 2 ? first : `${first} ${rest.at(-1)[0]}.`;
+    };
+    const lanes = rows.map((row) => {
+      const doing = row.working ? row.with ? "with " + row.with : "working" : "not on now";
+      const blocks = row.blocks.map((block) => {
+        const left = spot(block.start);
+        const width = Math.max(1, spot(block.end ?? now) - left);
+        const words = `${block.title}: ${block.text}, ${kinds[block.kind]}, ${time(block.start)} to ${block.end === null ? "now" : time(block.end)}`;
+        return `<a id="block-${esc(row.name)}-${esc(block.key)}-${Math.round(block.start)}-${block.kind}" ${to.issue(block.key)} aria-label="${esc(words)}"><title>${esc(words)}</title><rect class="block ${block.kind}" x="${
+          Math.min(99, left).toFixed(2)}%" y="10" width="${width.toFixed(2)}%" height="28" rx="8"/></a>`;
+      }).join("");
+      const who = `${face(row.name)}<span><b>${esc(short(row.name))}</b><small>${esc(doing)}</small></span>`;
+      const link = to.person?.(row.name);
+      return `<li>${link ? `<a class="who" id="lane-${esc(row.name)}" ${link} title="${esc(row.name)}">${who}</a>` : `<span class="who" title="${esc(row.name)}">${who}</span>`}
+        <svg class="lane" height="48"><line x1="0" x2="100%" y1="24" y2="24"/>${blocks}<line class="now" x1="100%" x2="100%" y1="0" y2="48"/></svg></li>`;
+    }).join("");
+    const ticks = [0, 1, 2].map((part) => since + part * span / 3);
+    const clock = `<svg class="clock" height="22" aria-hidden="true">${ticks.map((at, index) => `<text x="${spot(at).toFixed(2)}%" y="16"${index ? ' class="mid" text-anchor="middle"' : ""}>${esc(hour(at))}</text>`).join("")}
+      <text class="now" x="100%" y="16" text-anchor="end">Now</text></svg>`;
+    const more = all && total > rows.length ? `<a class="button" id="all-people" ${to.people}>See all ${total.toLocaleString()} people</a>` : "";
+    return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}<p class="keys">${key("worked", "Worked")}${key("working", "Going now")}${key("failed", "Failed")}${key("waiting", "Asked and waiting")}</p>${more}`, "wide");
+  }
+
+  function finished({total, bins, step}, {label, hour, day, to}) {
+    const top = Math.max(3, ...bins.map((bin) => bin.count));
+    const bars = bins.map((bin, index) => {
+      const last = index === bins.length - 1;
+      const name = last ? step >= 86400 ? "Today" : "Now" : step >= 86400 ? day(bin.at) : hour(bin.at);
+      const height = bin.count ? Math.max(9, 100 * bin.count / top) : 4;
+      const inside = `<b>${bin.count ? bin.count.toLocaleString() : ""}</b><svg height="100" aria-hidden="true"><rect y="${(100 - height).toFixed(1)}" width="100%" height="${(height + 8).toFixed(1)}" rx="7"/></svg><small>${esc(name)}</small>`;
+      const link = bin.count && to.finished?.(bin.at, last ? null : bin.at + step, name);
+      const words = `${many(bin.count, "task")} finished, ${name}`;
+      return `<li class="${last ? "last" : ""} ${bin.count ? "" : "zero"}">${link ? `<a id="bar-${bin.at}" ${link} aria-label="${esc(words)}">${inside}</a>` : `<div role="img" aria-label="${esc(words)}">${inside}</div>`}</li>`;
+    }).join("");
+    return tile("finished", `${icon("moon")}${many(total, "task")} finished ${esc(label)}`, `<ul class="bars ${bins.length > 9 ? "lots" : ""} ${top > 99 ? "big" : ""}">${bars}</ul>`, "wide dark");
+  }
+
+  const stops = {draft: "branch", review: "search", approved: "check", merged: "flag"};
+  function pulls(stages, {to}) {
+    const most = Math.max(...stages.map((stage) => stage.count));
+    if (!most) return "";
+    const each = most <= 12 ? 1 : Math.ceil(most / 12);
+    const columns = stages.map((stage) => {
+      const blocks = Math.ceil(stage.count / each);
+      const asked = Math.min(blocks, Math.ceil(stage.asked / each));
+      const inside = `<b>${stage.count.toLocaleString()}</b><span class="stack ${most <= 6 ? "few" : ""}">${
+        Array.from({length: blocks}, (_, index) => `<i class="${index < asked ? "asked" : ""}"></i>`).join("")}</span><span class="stop">${icon(stops[stage.stage])}</span><small>${esc(stage.label)}</small>`;
+      const link = stage.count && to.pulls?.(stage.stage);
+      return `<li>${link ? `<a id="stage-${stage.stage}" ${link}>${inside}</a>` : `<div>${inside}</div>`}</li>`;
+    }).join("");
+    const asked = stages.some((stage) => stage.asked);
+    const keys = each > 1 || asked ? `<p class="keys">${each > 1 ? `<span>One block is about ${each}</span>` : ""}${asked ? '<span><i class="swatch"></i>Changes asked for</span>' : ""}</p>` : "";
+    return tile("pulls", "Pull requests", `<ul class="road">${columns}</ul>${keys}`);
+  }
+
+  const arc = (percent, text) => `<svg class="gauge" viewBox="0 0 150 80" aria-hidden="true">${[66, 50, 34].map((radius, index) => {
+    const path = `d="M${75 - radius} 76a${radius} ${radius} 0 0 1 ${2 * radius} 0" pathLength="100"`;
+    return `<path class="track" ${path}/>${percent ? `<path class="arc-${index}" ${path} stroke-dasharray="${percent} 200"/>` : ""}`;
+  }).join("")}<text x="75" y="76">${esc(text)}</text></svg>`;
+  function goals(rows, total, {to, day, title, projects: named = true, open = false}) {
+    if (!rows.length) return "";
+    const shown = open ? rows : rows.slice(0, 3);
+    const items = shown.map((goal) => {
+      const review = goal.percent === null && goal.total;
+      const text = goal.percent === null ? goal.total ? "Review" : "0%" : goal.percent + "%";
+      const second = [named ? goal.project : "", !goal.total ? "no tasks yet" : review ? "the plan needs a review" : goal.blocked ? `${goal.blocked} stuck` : goal.left ? many(goal.left, "task") + " left" : "all tasks done",
+        goal.due ? "due " + day(goal.due) : ""].filter(Boolean).join(", ");
+      return `<li><a class="goal" id="goal-${esc(goal.project)}-${esc(goal.id)}" ${to.goal(goal.project, goal.id)} title="${esc(goal.name)}">${arc(goal.percent || 0, text)}<b>${esc(goal.name)}</b><small>${esc(second)}</small></a></li>`;
+    }).join("");
+    const button = rows.length > 3 ? `<button type="button" class="button" id="all-goals" aria-expanded="${open}">${open ? "Show fewer" : `Show ${rows.length < total ? rows.length + " of " + total : "all " + total}`}</button>` : "";
+    return tile("goals", title, `<ul class="goals">${items}</ul>${button}`);
+  }
+  window.pictures = {arc, face, feed, finished, goals, icon, mark, people, projects, pulls, questions, ring, tile, word};
+}
