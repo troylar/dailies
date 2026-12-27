@@ -190,8 +190,9 @@ Every page has the same parts in the same order. Only the work in the middle dif
   each decision.
 - **A quiet row button** is a small button inside a list row, neither solid nor outlined. In Sightline, the button that
   removes a row shows its outline only under the pointer or the keyboard.
-- **Top-bar actions and tabs** are neither solid nor outlined. The current page has an underline. Two differ today:
-  Flightdeck's Search has a thin outline, and Sightline fills the picked tab on Boards.
+- **Top-bar actions and tabs** are neither solid nor outlined. The current page has an underline. Some differ today:
+  Flightdeck's small top-bar buttons, such as Search, have a thin outline. The tour button in the Dailies demo has
+  an outline too. Sightline fills the picked tab on Boards.
 - **Detail:** a page that can show a lot has a Simple / Full switch in the top block and opens on Simple.
 
 ### On a phone
