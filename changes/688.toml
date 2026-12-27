@@ -1,0 +1,3 @@
+internal = true
+issues = [688]
+reason = "Only the shared design document changes. No screen or command is different."
