@@ -89,7 +89,7 @@ monospace
 
 | Text | Font | Size, line height and weight |
 | --- | --- | --- |
-| Headline | Fraunces Headline | `clamp(34px, 4.4vw, 56px)`, 1.05, 800 |
+| Headline | Fraunces Headline | `clamp(34px, 4.4vw, 56px)`, 1.05, 800. Flightdeck: `clamp(30px, 3.4vw, 40px)`, 1.08 |
 | Headline that would take three lines | Fraunces Headline | 46px or less, 1.08, 800 |
 | Headline on a full page | Fraunces Headline | 32px, 1.05, 800 |
 | Tool name | Fraunces Headline | 24px, 1.4, 800 |
@@ -111,9 +111,9 @@ licenses, so it works offline. Never load a font or anything else from another s
 | Height of anything you can press | 44px or more, and 36px for switcher squares |
 | Keyboard focus | 3px solid outline, 2px away, in the text color |
 | Stripes | four, 5px each |
-| Arcs | 210 by 105px, or half that on a full page |
+| Arcs, in Sightline and Dailies | 210 by 105px, or half that on a full page |
 | Columns in a row of work | 128px status, name, up to 200px owner, 104px date or number, 18px apart |
-| Gap inside the page | 24px under the top block |
+| Gap inside the page | 24px under the top block or top bar |
 
 ### Names in each tool
 
@@ -137,8 +137,8 @@ licenses, so it works offline. Never load a font or anything else from another s
 
 | Part | Example page | Dailies, in `dailies/static/` | Sightline, in `src/sightline.template.html` | Flightdeck, in `src/ui/` |
 | --- | --- | --- | --- | --- |
-| Top block | `.slab` | `.slab` in `index.html`, `setHeader` in `pages.js` | `ezSlab` | `V.slab` in `views/common.js` |
-| Arcs | `.arcs` | `#arcs` | `ezArcs` | `.slab::after` in `src/page.html` |
+| Top block | `.slab` | `.slab` in `index.html`, `setHeader` in `pages.js` | `ezSlab` | none; `V.slab` in `views/common.js` is the plain head |
+| Arcs | `.arcs` | `#arcs` | `ezArcs` | none |
 | Switcher | `.tools` | `#tools` in `shared.js` | `#otherTools` | `switcher` in `views/common.js` |
 | Status | `.status` | `stateMark` in `pages.js` | `ezStatusEl`, `ezIcon` | its own step and run marks |
 | Needs you | `.needs` | `.row.needs` | `ezNeedBar` | `.big1` and `.needs` in `views/home.js` |
@@ -169,6 +169,9 @@ Every page has the same parts in the same order. Only the work in the middle dif
    headline, and neither runs under the arcs. A page about one thing has a way back above its headline.
    Sightline's Boards have no top block. Their stripes sit under the top bar, and the first picture says how things stand.
    The plan in Sightline and Dailies' picture pages keep the big colored top block.
+   Flightdeck's pages have no top block and no arcs: the headline sits plain on the page, under the gold top bar and its
+   stripes, because the tool is for one step with little decoration. Its work screens, such as a run or the editor, have
+   one compact gold row with stripes in place of the top bar.
 3. **Needs you.** What waits on the person reading. It's the one solid bar on the page, `--ink` with `--ink-inverse`
    text. Say what to do, then give one button that starts with a verb. Only a message about something that went wrong may
    look the same. Flightdeck's Home has no such bar. It shows the next step as its [gold part](#flightdecks-gold-and-phases),
@@ -193,13 +196,13 @@ Every page has the same parts in the same order. Only the work in the middle dif
 - **Top-bar actions and tabs** are neither solid nor outlined. The current page has an underline. Some differ today:
   Flightdeck's small top-bar buttons, such as Search, have a thin outline. The tour button in the Dailies demo has
   an outline too. Sightline fills the picked tab on Boards.
-- **Detail:** a page that can show a lot has a Simple / Full switch in the top block and opens on Simple.
+- **Detail:** a page that can show a lot has a Simple / Full switch by the headline and opens on Simple.
 
 ### On a phone
 
 - The first row is the mark, name and switcher. The second row is the menu. The tool's own actions move into More.
 - In a row of work the name comes first, over its status and its date or number. The owner is left out.
-- The arcs are half size. On a full page they are gone, to make room for Find.
+- Arcs, where a tool has them, are half size. On a full page they are gone, to make room for Find.
 - Nothing scrolls sideways.
 
 ## Pictures
@@ -242,7 +245,8 @@ A picture replaces words. It never sits beside them saying the same thing, and i
 ## Color
 
 - The tool's color goes in the top block, the switcher, the Ask button, pictures, and progress bars and charts. Nowhere else.
-  Flightdeck also puts its gold on the one thing to do now, and outlines its Ask button instead.
+  Flightdeck has no top block, so its gold is on the top bar and its work screens' header row. It also puts its gold on the
+  one thing to do now, and outlines its Ask button instead.
 - Color never means good, bad, late or urgent. There is no red for errors and no green for done.
 - A status is always a shape in the text color and a word.
 - A link to another tool uses that tool's color and mark.
@@ -252,7 +256,7 @@ A picture replaces words. It never sits beside them saying the same thing, and i
   gradients, shadows, glows or tints. Use one set on a page, at the top, and never behind text.
 - The arcs can carry one number, such as the share of tasks done in Dailies. Then say the number in words beside them.
 - The stripes and arcs use cream, then the palette without the tool's own color. Dailies: cream, gold, terracotta, olive.
-  Sightline: cream, gold, terracotta, rust. Flightdeck: cream, terracotta, rust, olive.
+  Sightline: cream, gold, terracotta, rust. Flightdeck's stripes: cream, terracotta, rust, olive.
 - Gold is never text or a thin line on cream. It's too pale to read (1.6 to 1).
 - Text needs contrast of 4.5 to 1 or more. The text pairs above all pass. The one exception is large text on terracotta:
   `--on-flightdeck` on it is 4.03 to 1, so use it only for text 20px bold or larger.
@@ -287,7 +291,7 @@ A picture replaces words. It never sits beside them saying the same thing, and i
 
 - Every screen ships in both. Follow the system setting, and let people choose Light or Dark in More.
 - With the names above, dark needs no extra work. A typed color is what breaks it.
-- The top block, stripes, arcs and Ask bar are the same in both. The page, text and lines swap.
+- The top block, Flightdeck's gold top bar, stripes, arcs and Ask bar are the same in both. The page, text and lines swap.
 - Olive and rust are hard to see on the dark page (2 to 1). Give progress bars, charts and blocks a 2px `--ink` outline.
 - The dark page is dark green. Don't use black or gray.
 - The Needs you bar swaps too, so it is cream in dark mode and still stands out most.
@@ -368,7 +372,7 @@ never moves.
 | --- | --- |
 | Up to 8 | Cards, or rows with a second line |
 | 9 to 20 | Rows with a second line |
-| 21 or more | One-line rows in groups, with Find above them, a 32px headline and half-size arcs |
+| 21 or more | One-line rows in groups, with Find above them, a 32px headline and, where a tool has arcs, half-size ones |
 | A home page of any size | Eight cards, a count for each status, then “Show all 80” |
 
 - A page of projects groups them by what the tool is for, because one project holds work in many states. Sightline uses
@@ -386,22 +390,24 @@ never moves.
 
 ## Movement
 
-- The arcs rise once when a page opens, and a finished item gets one small bounce. Nothing else moves by itself.
+- Arcs rise once when a page opens, and a finished item gets one small bounce. Nothing else moves by itself.
 - Movement never makes anyone wait, and none of it runs under `prefers-reduced-motion: reduce`.
 
 ## Check your screen
 
 1. `python3 tools/design.py` passes.
-2. The top bar, headline and Ask bar are there, in that order. The menu has four items or fewer.
+2. The top bar, headline and Ask bar are there, in that order. The menu has four items or fewer. Flightdeck's work screens
+   have their gold header row in place of the top bar.
 3. The headline makes sense if you read nothing else.
 4. You looked at it in light and dark, at 1366px and 375px wide. Nothing is cut off or hard to read.
 5. It works with only a keyboard, and focus is easy to see.
 6. It works with 60 projects, 300 issues and a very long name.
 7. Every status is a shape and a word from the table.
 8. The tool's color is only in the top block, the switcher, the Ask button, pictures, and progress and charts. Flightdeck
-   also has it on the one thing to do now.
+   has it on its top bar, its work screens' header row and the one thing to do now.
 9. Every picture still gives its answer with the color taken away.
-10. Put it beside `tools/design-example.html`. Only the color and the work should differ.
+10. Put it beside `tools/design-example.html`. Only the color and the work should differ, and
+   Flightdeck's top as [Headline](#what-goes-where) says.
 
 ## When the check fails
 
