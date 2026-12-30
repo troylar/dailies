@@ -476,6 +476,22 @@ def check_arcs_rise_once(browser, root):
     page.close()
 
 
+def check_failed_page(browser, root):
+    """A server that answered with a failure is never reported as out of reach."""
+    page = browser.new_page()
+    cause = "Dailies is running, but this page failed (KeyError, pages.py line 1). Your work is safe."
+    page.route("**/api/work?*", lambda route: route.fulfill(status=500, json={"error": cause}))
+    page.goto(root + "#view=portfolio")
+    expect(page.locator("#error")).to_contain_text(cause, timeout=15000)
+    expect(page.locator("#connection")).to_have_text("Updates paused")
+    expect(page.locator("#headline")).to_have_text("Can’t read your work")
+    expect(page.locator("#detail")).not_to_contain_text("Loading")
+    page.unroute("**/api/work?*")
+    expect(page.locator("#connection")).to_have_text("Up to date", timeout=15000)
+    expect(page.locator("#headline")).not_to_have_text("Can’t read your work")
+    page.close()
+
+
 def check_steady_pages(browser, url, cli):
     """Never show an empty page before a drawn one, and never rebuild what a refresh did not change."""
     root = url.partition("#")[0]
@@ -533,6 +549,7 @@ def check_steady_pages(browser, url, cli):
     page.close()
 
     check_arcs_rise_once(browser, root)
+    check_failed_page(browser, root)
 
     # A slow server gets an honest loading page instead of a blank one.
     page = browser.new_page(viewport={"width": 375, "height": 850})
