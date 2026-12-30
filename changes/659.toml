@@ -1,0 +1,8 @@
+title = "Open lists stay open and the arcs rise once"
+
+[[change]]
+label = "No more flicker"
+issue = 659
+text = "Linked tracker references and reported uncovered lines now stay open while an issue refreshes. On Now, the header arcs rise once for each tab, even when the server is slow to answer."
+command = "dailies web"
+link = ["Follow an issue", "web.md#follow-an-issue"]
