@@ -137,7 +137,7 @@ The browser opens automatically. Keep the terminal running. The page checks for 
 dailies note APP-42 "Review ready"
 ```
 
-Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If the schema differs, [check the upgrade instructions](recovery.md#before-an-upgrade). The viewer opens existing databases read-only by default.
+Replace `APP-42` with your own issue key. If the list is empty, check that both terminals use the same `DAILIES_DB`. A missing database stays empty until you [create your first plan](start.md#track-a-real-change). If a page asks you to upgrade your data, [follow those steps](recovery.md#if-dailies-asks-you-to-upgrade). The viewer opens existing databases read-only by default.
 
 ### Review a large backlog
 

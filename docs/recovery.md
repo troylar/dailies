@@ -6,6 +6,20 @@ Use a client that supports your database for `dailies backup` and `dailies resto
 
 Projects, linked repositories, stored issue IDs and [received updates](updates.md) also use schema 6. An earlier schema 6 client still opens the database and keeps them. It reports a different `issue_id` for issues created after the upgrade, so a handoff pin for one of those issues does not match there. Its `vault-import` stops at the tables it does not know. Use the newer client for both.
 
+## If Dailies asks you to upgrade
+
+Data last saved by Dailies 0.2 or 0.3 stays closed to newer versions until you upgrade it. Nothing upgrades it when you look at it: the web pages, `dailies list`, `dailies show` and `dailies info` leave it as it is. They give these steps instead.
+
+1. Close anything that still uses an older Dailies.
+2. With the new version, back up your data: `dailies backup ~/dailies-before-upgrade.db`
+3. With the new version, upgrade your data: `dailies watch --once`
+
+An open web page shows your work by itself after the upgrade. Older versions can't open the upgraded data, so keep the backup.
+
+A command that records work, such as `dailies add` or an assistant hook running the new version, also upgrades older data, and it takes no backup. Back up first.
+
+If you use several computers or work in a team, each person upgrades their own data. Dailies 0.2 and 0.3 have no sync.
+
 ## Before an upgrade
 
 Keep the backup file separate from your working database. Inspect a disposable copy. Before 0.5.1.dev93, even [milestone checks](milestones.md#inspect-a-milestone-plan) could change a backup’s journal mode and checksum.

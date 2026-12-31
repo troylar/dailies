@@ -1,0 +1,8 @@
+title = "Older data shows how to upgrade it"
+
+[[change]]
+label = "Upgrade older data"
+issue = 654
+text = "When your data was last saved by Dailies 0.2 or 0.3, every page and command now says that nothing is lost and gives the backup and upgrade commands, instead of saying that the database cannot be read."
+command = "dailies backup --help"
+link = ["Upgrade your data", "recovery.md#if-dailies-asks-you-to-upgrade"]

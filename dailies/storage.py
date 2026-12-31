@@ -21,6 +21,7 @@ from . import (
     roadmap,
     rollouts,
     status_updates,
+    upgrade,
     vault,
     withdrawals,
     workflow,
@@ -92,8 +93,11 @@ class Store:
             mode = "ro" if read_only else "rw"
             uri = Path(path).expanduser().resolve().as_uri() + "?mode=" + mode
             self.db = sqlite3.connect(uri, uri=True, timeout=2 if read_only else existing_timeout)
-            if self.db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            schema = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if schema != SCHEMA_VERSION:
                 self.db.close()
+                if 0 < schema < SCHEMA_VERSION:
+                    raise upgrade.Outdated(schema)
                 raise Error("Database version differs. Run dailies info and check the upgrade guide.")
             return
         if path != ":memory:":

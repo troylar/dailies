@@ -294,3 +294,56 @@
     }
   });
 }
+
+// Data an earlier release saved. The server sends the words, the same ones the terminal prints.
+function showUpgrade(guide, host) {
+  const key = JSON.stringify(guide);
+  if (!document.body.classList.contains("needs-upgrade")) document.body.dataset.title = document.title;
+  document.body.classList.add("needs-upgrade");
+  document.querySelector("#headline").textContent = guide.title;
+  document.title = "Dailies · " + guide.title;
+  // Rebuilding on every retry would lose the focus and the copy message.
+  if (document.querySelector("#upgrade")?.dataset.guide === key) return;
+  document.querySelector("#upgrade")?.remove();
+  const add = (parent, tag, text = "") => {
+    const node = parent.appendChild(document.createElement(tag));
+    node.textContent = text;
+    return node;
+  };
+  const section = document.createElement("section");
+  section.id = "upgrade";
+  section.className = "upgrade";
+  section.dataset.guide = key;
+  add(section, "p", guide.problem).setAttribute("role", "alert");
+  add(section, "p", guide.safe).className = "safe";
+  add(section, "p", guide.before);
+  const list = add(section, "ol");
+  for (const step of guide.steps) {
+    const item = add(list, "li");
+    add(item, "span", step.text);
+    const code = add(add(item, "pre"), "code", step.command);
+    const button = add(item, "button", "Copy");
+    button.type = "button";
+    button.setAttribute("aria-label", "Copy " + step.command);
+    const status = add(item, "span");
+    status.setAttribute("role", "status");
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(step.command);
+        status.textContent = "Copied.";
+      } catch (_) {
+        getSelection().selectAllChildren(code);
+        status.textContent = "Couldn’t copy. Select the command above instead.";
+      }
+    });
+  }
+  for (const note of guide.notes) add(section, "p", note);
+  add(section, "p", guide.after);
+  host.prepend(section);
+}
+function hideUpgrade() {
+  if (!document.body.classList.contains("needs-upgrade")) return;
+  document.body.classList.remove("needs-upgrade");
+  document.querySelector("#upgrade")?.remove();
+  document.title = document.body.dataset.title;
+}

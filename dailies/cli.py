@@ -52,6 +52,7 @@ from . import (
     subscriptions,
     sync,
     sync_background,
+    upgrade,
     vault,
     web_overview,
     workflow,
@@ -1213,6 +1214,9 @@ def database_info(path, as_json):
     print("Database", path)
     if schema is None:
         print("In memory" if path == ":memory:" else "No database yet. Try dailies demo or dailies plan.")
+    elif 0 < schema < SCHEMA_VERSION:
+        print(f"Schema {schema} · older data")
+        print(upgrade.words(schema))
     elif schema < SCHEMA_VERSION:
         print(f"Schema {schema} · Back up this file and update all local clients before opening it.")
     elif schema > SCHEMA_VERSION:
