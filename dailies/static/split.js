@@ -92,9 +92,9 @@
     const who = (row) => row.who[0]?.actor || row.who[0]?.user || "Somebody";
     const about = (row) => `${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}, on
       <a id="about-${esc(id(row))}" ${to.issue(row.key)}>${esc(row.title)}</a>, ${past(row.at, now)} ago`;
-    const shown = open ? rest : rest.slice(0, 2);
+    const shown = open || needs.length <= 4 ? rest : rest.slice(0, 2);
     const list = shown.map((row) => `<li><span><b>${esc(row.question)}</b><small>${about(row)}</small></span><div>${actions(row, id(row), ask)}</div></li>`).join("");
-    const fold = rest.length > 2 ? `<button type="button" class="button fold" id="all-questions" aria-expanded="${open}">${
+    const fold = needs.length > 4 ? `<button type="button" class="button fold" id="all-questions" aria-expanded="${open}">${
       open ? "Show fewer" : total > needs.length ? `Show ${needs.length} of ${total}` : `Show all ${needs.length}`}</button>` : "";
     return `<section class="lead" aria-label="Needs you"><div class="card-now"><h2>${esc(first.question)}</h2><p>${about(first)}</p>
       <div class="acts">${actions(first, id(first), ask)}</div>${list ? `<ul>${list}</ul>` : ""}${fold}</div></section>`;
@@ -178,7 +178,8 @@
   function day(found, options) {
     const {counts, groups, more} = found;
     const led = options.led && !found.who;
-    const asks = led ? [] : found.asks;
+    // Up to four that need you are shown. With five or more, three are, and a button shows the rest.
+    const asks = led ? [] : found.who !== "needs" && counts.needs > 4 ? found.asks.slice(0, 3) : found.asks;
     const filters = [["", "Everyone", counts.everyone], ...(options.led ? [] : [["needs", "Needs you", counts.needs]]), ["quiet", "Quiet", counts.quiet], ["agents", "Agents", counts.agents]]
       .map(([value, label, count]) => `<button type="button" id="who-${value || "all"}" data-who="${value}" aria-pressed="${found.who === value}">${label} ${count.toLocaleString()}</button>`).join("");
     const bar = `<div class="r filters"><div class="p"><h2>${esc(options.label || "Today")}</h2><span class="flt" role="group" aria-label="Show">${filters}</span></div>
@@ -242,6 +243,8 @@
       const working = list.querySelectorAll(".ln.working").length;
       button.closest(".r").querySelector(".gs").textContent = closed ? many(list.children.length, "lane") + (working ? `, ${working} working` : "") : "";
     } else if (who !== undefined || lanes !== undefined) {
+      // This button goes away with the reload, so focus moves to the filter that now says the same.
+      if (button.id === "more-needs") document.getElementById("who-needs")?.focus({preventScroll: true});
       if (who !== undefined) Object.assign(view, {who, lanes: 50});
       else view.lanes = Number(lanes);
       document.dispatchEvent(new CustomEvent("split:reload"));
