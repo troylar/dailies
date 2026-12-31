@@ -121,8 +121,8 @@ body[data-look="split"] :is(.today, .sides) { position: relative; background: li
 
 /* The line and its time tag. */
 body[data-look="split"]:has(.today) .slab { position: relative; }
-body[data-look="split"] .today::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); pointer-events: none; }
-body[data-look="split"]:has(.today) .slab::before { content: ""; position: absolute; top: 56px; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); pointer-events: none; }
+body[data-look="split"] .today::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: -1px 0 light-dark(var(--on-now), transparent), 1px 0 light-dark(var(--on-now), transparent); pointer-events: none; }
+body[data-look="split"]:has(.today) .slab::before { content: ""; position: absolute; top: 56px; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: -1px 0 light-dark(var(--on-now), transparent), 1px 0 light-dark(var(--on-now), transparent); pointer-events: none; }
 .today .hours { position: relative; border-bottom: 1px solid var(--dailies-past-line); }
 .today .nowtag { position: absolute; z-index: 3; top: -2px; left: 68%; transform: translateX(-50%); padding: 2px 9px; border-radius: 4px; background: var(--now); color: var(--on-now); font-style: normal; font-weight: 800; white-space: nowrap; }
 body.stale .today .nowtag, .today.broke .nowtag { background: var(--dailies-page); color: var(--dailies-ink); box-shadow: inset 0 0 0 2px light-dark(var(--dailies-ink), var(--now)); }
@@ -226,6 +226,9 @@ body[data-look="split"] .sk { display: grid; grid-template-columns: 68fr 32fr; }
 
 /* Below the lanes: what happened on the color side, what's to come on the blank side. */
 body[data-look="split"] .sides > .r { align-items: start; grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); }
+body[data-look="split"] .sides.solo { background: var(--dailies-past); }
+body[data-look="split"] .sides.solo > .r { grid-template-columns: minmax(0, 1fr); }
+body[data-look="split"] #unread { max-width: var(--wide); margin: 0 auto; padding: 10px 22px; font-weight: 700; }
 .sides > .r > .p { padding-bottom: 26px; color: var(--dailies-past-ink); }
 .sides > .r > .f { padding-bottom: 26px; color: var(--dailies-ink); }
 /* The same parts on each side, with the colors of that side and no boxes. */
@@ -269,7 +272,7 @@ body[data-look="split"] .issues .blocks i.going { background: var(--dailies-hot)
 /* What needs you, leading Now. The yellow card crosses the line. */
 .lead { padding: 12px 0 16px; }
 body[data-look="split"] .lead { position: relative; background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); }
-body[data-look="split"] .lead::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); }
+body[data-look="split"] .lead::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: -1px 0 light-dark(var(--on-now), transparent), 1px 0 light-dark(var(--on-now), transparent); }
 .lead .card-now { position: relative; z-index: 1; width: calc(min(100%, var(--wide)) * 0.9); margin: 0 auto; padding: 22px 34px 24px; border-radius: 8px; background: var(--now); color: var(--on-now); overflow-wrap: anywhere; }
 .lead h2 { margin: 0; font-size: clamp(32px, 4.6vw, 60px); font-weight: 800; line-height: 1.02; letter-spacing: -0.035em !important; text-wrap: balance; }
 .lead p { margin: 10px 0 14px; font-size: 17px; }
@@ -358,6 +361,7 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
   .today .f .eta { display: none; }
   .today .short { display: inline; }
   .today .gb { flex-wrap: wrap; gap: 0 10px; }
+  .today .gb b { flex: 1 1 0; text-align: left; }
   .today .gb small { flex-basis: 100%; padding-left: 16px; }
   .today .ln.needs > .r:first-child { grid-template-columns: minmax(0, 1fr); }
   .today .ln.needs > .r:first-child > .p { width: 68%; }
@@ -387,3 +391,5 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
   .today .seg.gap { opacity: 0.4; }
   .today .fq, .lead .card-now { border: 2px solid CanvasText; }
 }
+body[data-look="split"] #crumb { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; }
+body[data-look="split"] #crumb a { min-height: 44px; display: inline-flex; align-items: center; color: inherit; font-weight: 700; }

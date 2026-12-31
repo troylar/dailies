@@ -322,6 +322,19 @@ class Access:
                 if key is None or project.id in key.projects
             ]
 
+    def answerers(self, caller: Caller) -> dict[str, frozenset[str]]:
+        """Return the emails of everyone who may answer on each project. Only for matching waits to
+        people. The result is never sent to anybody."""
+        with self._request(caller, "project.list", write=False):
+            self._person(caller)
+            owners = {person.email.casefold() for person in self.store.owners()}
+            answers = [role for role in Role if Action.CHANGE in allowed(False, role)]
+            found = self.store.emails_with(answers)
+            return {
+                project.id: frozenset(owners.union(email.casefold() for email in found.get(project.id, ())))
+                for project in self.store.projects()
+            }
+
     def projects(self, caller: Caller) -> list[Project]:
         with self._request(caller, "project.list", write=False):
             person = self._human(caller, fresh=False)
@@ -505,6 +518,12 @@ class Access:
         with self._request(caller, "client.share"):
             place = self._permit(caller, Action.APPROVE, project)
             self._record(caller, "client.share", project=place.id, detail=detail)
+
+    def note_answer(self, caller: Caller, project: str, detail: str) -> None:
+        """Record who answered which task. The answer itself stays in the project."""
+        with self._request(caller, "task.answer"):
+            place = self._permit(caller, Action.CHANGE, project)
+            self._record(caller, "task.answer", project=place.id, detail=detail)
 
     def note_backup(self, detail: str, *, done: bool) -> None:
         with self.store.transaction():

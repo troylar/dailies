@@ -52,7 +52,7 @@ Set `passkeys.post_quantum` to `require` to refuse ordinary ones. Each start the
 
 Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
 
-**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
+**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. A hundred people with the page open behind one address can reach the limit at the same moment. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
 
 Do not put a proxy that ends TLS in front of the server. Browsers would get the proxy's protection instead of this one, and all visitors would share one limit for sign-in tries.
 
@@ -136,6 +136,22 @@ Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) no
 Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also refuses a server without a post-quantum key exchange. Before that, only the server decides, so keep `security.level` at `standard`. The live activity that [assistant hooks](assistants.md#native-hooks) record stays on your computer. Changes made with a key show the key's name and your address.
 
 `--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
+
+## Follow your team's work in a browser
+
+Sign in and open **Now**. It covers every project you can read, and a filter narrows it to one. This browser remembers your choice. Press a project's name, or open it under **Projects**, to see its own page with today's lanes, its issues and its newest updates. **Milestone plan** there leads to the milestones.
+
+- **Nothing needs you** appears only when that is true in every project shown. If a project cannot be read, the page names it and does not count it as nothing.
+- Where two projects use the same issue key, the page adds the project's name to it.
+- A wait names whoever it is waiting for. When it names your email address, it is yours. When it names nobody who may answer on that project, such as a first name, everyone who may answer sees it as **For someone on the team**. Dailies does not guess who a name means.
+
+### Answer a question
+
+Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer** under a question. The answer is saved under your name, and the waiting assistant finds it the next time it reads the issue. Clients and assistant keys cannot answer from the web page. An owner confirms with a passkey first if it has been a while.
+
+The first answer stands. Somebody who answers the same question later is told who answered and what, and nothing of theirs is saved. The [activity log](#read-the-activity-log) records who answered which task, not what they wrote. Each person can send `limits.assistant_calls` answers a minute.
+
+A connected computer on version 0.7.1 or earlier receives answers too. Its assistant tools and `dailies show KEY --json` include them, but its plain `dailies show KEY` does not print them.
 
 ## Show a client their progress
 

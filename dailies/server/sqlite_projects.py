@@ -5,6 +5,7 @@ whether this caller may do this on this project right now, and only then learns 
 A missed filter therefore cannot show another project's work: it is not in the file.
 """
 
+import json
 import sqlite3
 import tempfile
 import threading
@@ -14,13 +15,23 @@ from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from .. import live_board, mcp, milestones, server_link, status_updates, sync_publish, sync_receive
+from .. import (
+    day,
+    live_board,
+    mcp,
+    milestones,
+    pages,
+    server_link,
+    status_updates,
+    sync_publish,
+    sync_receive,
+)
 from .. import projects as registry
 from ..reports import choose
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
-from . import client_view, commits, sqlite_clients, sqlite_receipts
+from . import client_view, commits, everywhere, sqlite_clients, sqlite_receipts
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -38,6 +49,7 @@ TOOLS = {
 }
 COMMIT = "record_commit"  # Sent by the Git hook on somebody's own computer.
 RECEIPT_DAYS = 90
+REPORTS = 400  # Project reports kept at most. Each is one project seen with one filter.
 
 
 @contextmanager
@@ -49,12 +61,45 @@ def plain_errors() -> Iterator[None]:
         raise StoreError("This project's data is busy or damaged. Nothing was changed.") from exc
 
 
+def _stamp(path: Path, now: float) -> tuple:
+    """Change whenever a project's report could: its file, its log of recent writes, or the time."""
+    found = path.stat()
+    try:
+        log = Path(f"{path}-wal").stat()
+    except FileNotFoundError:
+        log = None
+    written = (log.st_mtime_ns, log.st_size) if log and log.st_size else None
+    return int(now // 30), found.st_ino, found.st_mtime_ns, found.st_size, written
+
+
 class Caches:
     """Keeps what was read of the projects used last, so that a request reads only what changed."""
 
     def __init__(self, most: int = 20):
         self.most, self.lock = most, threading.Lock()
         self.kept: OrderedDict[str, live_board.BoardCache] = OrderedDict()
+        # One report for each project and question asked of it, shared by everyone it reads the same for.
+        self.reports: OrderedDict[tuple, everywhere.Part] = OrderedDict()
+        self.building: dict[tuple, threading.Lock] = {}
+
+    def turn(self, key: tuple) -> threading.Lock:
+        """Let one request build a report while others that want the same one wait for it."""
+        with self.lock:
+            return self.building.setdefault(key, threading.Lock())
+
+    def held(self, key: tuple) -> "everywhere.Part | None":
+        with self.lock:
+            if found := self.reports.pop(key, None):
+                self.reports[key] = found
+            return found
+
+    def keep(self, key: tuple, part: "everywhere.Part") -> None:
+        with self.lock:
+            self.reports.pop(key, None)
+            self.reports[key] = part
+            while len(self.reports) > REPORTS:
+                self.building.pop(next(iter(self.reports)), None)
+                self.reports.popitem(last=False)
 
     def of(self, path: str) -> live_board.BoardCache:
         """Each project's file has its own cache, so nothing can cross from one to another."""
@@ -225,15 +270,155 @@ class Projects:
             )
             return status_updates.apply(store, document, entry.user)
 
-    def now(self, caller: Caller, name: str, params: dict, etag: str | None = None) -> tuple:
-        """Answer the Now page for one project: a status, a tag and a report."""
+    def overview(self, caller: Caller, params: dict, etag: str | None = None) -> tuple:
+        """Answer Now across every project the caller can read, or the one they chose.
+
+        Access is checked here on every request, before anything is read, counted or tagged.
+        """
+        only = params.get("project", "")
+        rights = self.access.rights(caller)
+        readable = [(project, can) for project, can in rights if Action.READ in can]
+        if only and only not in {project.name for project, _ in readable}:
+            self.access.permit(caller, Action.READ, only)  # Refuses and records it.
+        if not readable:
+            return 200, "", dict(projects=[], client=bool(rights))
+        asked = {name: params[name] for name in ("since", "who", "lanes") if params.get(name)}
+        # Refuse a bad filter once, so it is never mistaken for a project that cannot be read.
+        live_board.period(asked.get("since", "overnight"), self.access.clock())
+        day.limits(asked)
+        email = self.access.describe(caller)[0].email
+        people = self.access.answerers(caller)
+        parts: list[everywhere.Part] = []
+        unread: list[str] = []
+        for project, can in readable:
+            if only and project.name != only:
+                continue
+            may = people.get(project.id, frozenset()) if Action.CHANGE in can else None
+            try:
+                if part := self._part(project, email, may, asked):
+                    parts.append(part)
+            except Exception as error:  # A damaged project must not take the others with it.
+                print(f"dailies-server: {type(error).__name__} while reading a project", flush=True)
+                unread.append(project.name)
+        names = [project.name for project, _ in readable]
+        answering = [project.name for project, can in readable if Action.CHANGE in can]
+        state = [email, only, asked, names, answering, unread, [part.tag for part in parts]]
+        tag = '"' + sha256(json.dumps(state, sort_keys=True).encode()) + '"'
+        if tag == etag:
+            return 304, tag, None
+        report = everywhere.merge(parts, int(asked.get("lanes", day.LANES)), self.access.clock())
+        report.update(
+            projects=names,
+            project=only or None,
+            viewer=email,
+            canAnswer=bool(answering),
+            answering=answering,
+            unread=unread,
+        )
+        return 200, tag, report
+
+    def _part(
+        self, project: Project, email: str, may: frozenset[str] | None, asked: dict
+    ) -> "everywhere.Part | None":
+        """Return one project's report as this person sees it. None while the project is empty."""
+        found = self._built(project, "" if may is not None else email, may, asked)
+        # Only somebody a wait names sees it differently from everyone else.
+        if found and may is not None and email.casefold() in found.named:
+            return self._built(project, email, may, asked)
+        return found
+
+    def _built(
+        self, project: Project, email: str, may: frozenset[str] | None, asked: dict
+    ) -> "everywhere.Part | None":
+        path = self._path(project)
+        require(path.exists(), f"The data for {project.name} is missing. Restore a backup.")
+        check_private(path)
+        key = (project.id, email, may, *(asked.get(name) for name in ("since", "who", "lanes")))
+        # Taken before reading, so that a change made while this reads is seen next time.
+        stamp = _stamp(path, self.access.clock())
+        if (held := self.caches.held(key)) and held.stamp == stamp:
+            return held  # Nothing was written and no time step passed, so the file stays closed.
+        entry = mcp.Caller(str(path), email, email, project.name, shared=True)
+        with self.caches.turn(key), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            if not store.db.execute("SELECT 1 FROM summaries LIMIT 1").fetchone():
+                return None
+            held = self.caches.held(key)
+            viewer = email if may is None else live_board.Viewer(email, may)
+            status, tag, report = live_board.page(
+                store,
+                asked | dict(project=project.name, view="now"),
+                viewer,
+                store.clock(),
+                held.tag if held else None,
+                None,
+                self.caches.of(str(path)),
+                sorted(may) if may is not None else None,
+            )
+            if status == 304:
+                part = replace(held, stamp=stamp)
+                self.caches.keep(key, part)
+                return part
+            require(status == 200, report.get("error", "This project cannot be read."))
+            part = everywhere.Part(
+                project.name,
+                tag,
+                report,
+                frozenset(getattr(viewer, "named", ())),
+                frozenset(getattr(viewer, "keys", ())),
+                stamp,
+            )
+            self.caches.keep(key, part)
+            return part
+
+    def page(self, caller: Caller, name: str, params: dict, etag: str | None = None) -> tuple:
+        """Answer one project's own page: a status, a tag and its data."""
         entry = self._enter(caller, Action.READ, name)
+        _, can = next(row for row in self.access.rights(caller) if row[0].name == name)
+        project = self.access.permit(caller, Action.READ, name)
+        may = self.access.answerers(caller).get(project.id, frozenset()) if Action.CHANGE in can else None
+        viewer = entry.user if may is None else live_board.Viewer(entry.user, may)
         with self._open(entry) as store:
             store.db.execute("BEGIN")
             if not store.db.execute("SELECT 1 FROM summaries LIMIT 1").fetchone():
-                return 200, "", dict(empty=True, at=store.clock())
-            cache = self.caches.of(entry.path)
-            return live_board.page(store, params, entry.user, store.clock(), etag, None, cache)
+                return 200, "", dict(empty=True, name=name, canAnswer=may is not None, viewer=entry.user)
+            status, tag, data = pages.page(
+                store,
+                params | dict(view="project", project=name),
+                viewer,
+                store.clock(),
+                etag,
+                None,
+                self.caches.of(entry.path),
+                priorities={},
+                root=None,
+                chosen=sorted(may) if may is not None else None,
+            )
+            if status == 200:
+                data["canAnswer"] = may is not None
+            return status, tag, data
+
+    def answer(self, caller: Caller, name: str, issue: str, task: int, asked: float, words: str) -> None:
+        """End a wait with a person's answer, saved under their email address.
+
+        The first answer stands. The activity log says who answered, never what.
+        """
+        entry = self._enter(caller, Action.CHANGE, name)
+        project = self.access.permit(caller, Action.CHANGE, name)
+        may = self.access.answerers(caller).get(project.id, frozenset())
+        with self._open(entry, write=True) as store:
+            # The text box takes several lines. An answer is one paragraph, like the question.
+            store.write(
+                issue,
+                "answer",
+                entry.user,
+                user=entry.user,
+                id=task,
+                asked=asked,
+                detail=" ".join(words.split()),
+                others=may,
+            )
+        self.access.note_answer(caller, name, f"{issue} #{task}")
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:
         """Read the approved milestones, their history, or the newest draft compared with them."""

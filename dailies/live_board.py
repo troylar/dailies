@@ -91,6 +91,31 @@ def clock(at: float, now: float) -> str:
     )
 
 
+class Viewer(str):
+    """Somebody reading a shared project. A wait that names nobody who may answer is for all of them.
+
+    People holds the emails of everyone who may answer there. Named and keys collect, while a page is
+    built, whom its open waits name and which issues it holds.
+    """
+
+    people: frozenset[str]
+
+    def __new__(cls, email: str, people: frozenset[str]):
+        self = super().__new__(cls, email)
+        self.people, self.named, self.keys = people, set(), set()
+        return self
+
+
+def for_team(on: str, viewer: str) -> bool:
+    """Tell whether a wait names somebody, but nobody who may answer it."""
+    return isinstance(viewer, Viewer) and bool(on) and on.casefold() not in viewer.people
+
+
+def is_for(on: str, viewer: str) -> bool:
+    """Tell whether this viewer is asked. Nobody guesses who a name means."""
+    return on.casefold() == viewer.casefold() or for_team(on, viewer)
+
+
 def shorten(text: str) -> str:
     return text if len(text) <= TEXT else text[: TEXT - 1].rstrip() + "…"
 
@@ -400,11 +425,10 @@ def trouble(row) -> tuple[str, float] | None:
 
 def waiting(row, viewer: str) -> tuple[str, float] | None:
     """Return what an issue waits for when that is not the viewer."""
-    mine = viewer.casefold()
     found = [
         (ask["start"], f"Waiting for {ask['on']}: {ask['reason']}")
         for ask in row["requests"]
-        if ask["on"].casefold() != mine
+        if not is_for(ask["on"], viewer)
     ]
     asked = {ask["start"] for ask in row["requests"]}
     found += [
@@ -496,10 +520,12 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
         if row["status"] in ("delivered", "paused"):
             continue
         for ask in row["requests"]:
-            if ask["on"].casefold() == viewer.casefold():
+            if is_for(ask["on"], viewer):
+                team = dict(team=True, on=ask["on"]) if for_team(ask["on"], viewer) else {}
                 needs.append(
                     dict(
                         entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]),
+                        **team,
                         task=ask["task"],
                         task_name=ask["name"],
                         question=ask["reason"],
@@ -546,6 +572,19 @@ def next_step(row) -> str:
     return plural(row["left"], "task") + " left" if row["left"] else "Workflow steps left"
 
 
+def next_order(row: dict, soon: str) -> tuple:
+    """Order open issues nobody is on: due soon first, then by priority and rank."""
+    return (
+        row["due"] is None or row["due"] > soon,
+        row["due"] or "",
+        row["text"] in ("Paused", UNDELIVERED),
+        row["priority"] or "P9",
+        row["rank"] or 10**10,
+        -row["updated"],
+        row["key"],
+    )
+
+
 def next_section(store, rows, busy, project, now, cache) -> dict:
     """List milestones, then open issues nobody is on, with the nearest due date first."""
     today = datetime.fromtimestamp(now).date()
@@ -570,17 +609,7 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
                 updated=reports.last_change(row),
             )
         )
-    issues.sort(
-        key=lambda row: (
-            row["due"] is None or row["due"] > soon,
-            row["due"] or "",
-            row["text"] in ("Paused", UNDELIVERED),
-            row["priority"] or "P9",
-            row["rank"] or 10**10,
-            -row["updated"],
-            row["key"],
-        )
-    )
+    issues.sort(key=lambda row: next_order(row, soon))
     planned = [
         name
         for (name,) in store.db.execute(
@@ -754,6 +783,11 @@ def page(
         rows, revisions = {}, {}
         store.refresh(rows, revisions=revisions)
         loaded = rows, revisions
+    if isinstance(viewer, Viewer):
+        viewer.keys.update(loaded[0])
+        viewer.named.update(
+            ask["on"].casefold() for row in loaded[0].values() for ask in row.get("requests", ())
+        )
     kept: dict = {}
     try:
         report = read(

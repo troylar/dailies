@@ -685,7 +685,7 @@ class Work(Web):
         found = mia.get("/api/issue", project="Alpha", issue="A-1").json()
         self.assertEqual([n["text"] for n in found["recent"]].count("Looks good"), 1)
         report = mia.get("/api/work").json()
-        self.assertEqual((report["project"], report["projects"]), ("Alpha", ["Alpha"]))
+        self.assertEqual((report["project"], report["projects"]), (None, ["Alpha"]))
         self.assertNotIn("Beta", json.dumps(report))
         tag = mia.get("/api/work").headers["etag"]
         self.assertEqual(mia.request("GET", "/api/work", headers={"If-None-Match": tag}).status_code, 304)
@@ -735,8 +735,10 @@ class Work(Web):
         self.olive.confirm(self.device)
         self.olive.post("/api/projects", dict(name="Aardvark"))
         report = self.olive.get("/api/work").json()
-        self.assertEqual((report["empty"], report["project"]), (True, "Aardvark"))
+        self.assertEqual((report["empty"], report["project"]), (False, None))
         self.assertEqual(report["projects"], ["Aardvark", "Alpha", "Beta"])
+        chosen = self.olive.get("/api/work", project="Aardvark").json()
+        self.assertEqual((chosen["empty"], chosen["project"]), (True, "Aardvark"))
 
     def test_a_client_sees_no_work_yet(self):
         for path in ("/api/projects", "/api/work"):

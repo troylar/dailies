@@ -11,6 +11,8 @@
   const open = new Set(); // Lanes somebody opened.
   const shut = new Set(); // Issues somebody folded.
   const view = {who: "", lanes: 50};
+  const CROWDED = 10; // With more issues than this, those where everyone is quiet or done are folded.
+  let calmOpen = false;
   const stamp = (at) => new Date(at * 1000);
   const time = (at) => stamp(at).toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
   const minutes = (seconds) => Math.max(1, Math.ceil(seconds / 60));
@@ -83,7 +85,7 @@
   }
   function question(row, options) {
     const id = `${row.key}-${row.ask.task}-${row.ask.at}-${row.actor}`;
-    const request = {key: row.key, task: row.ask.task, task_name: row.ask.name, at: row.ask.at, question: row.ask.question,
+    const request = {key: row.key, project: row.project, task: row.ask.task, task_name: row.ask.name, at: row.ask.at, question: row.ask.question,
       who: [{actor: row.actor, user: row.user}]};
     return `<div class="fq"><p><b>${esc(row.ask.question)}</b></p><span>${actions(request, id, options.ask)}</span></div>`;
   }
@@ -93,7 +95,8 @@
     const [first, ...rest] = needs;
     const id = (row) => `${row.key}-${row.task}-${row.at}`;
     const who = (row) => row.who[0]?.actor || row.who[0]?.user || "Somebody";
-    const about = (row) => `${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}, on
+    // A wait that names nobody who may answer is shown to everyone who may, with the name it used.
+    const about = (row) => `${row.team ? "For someone on the team. " : ""}${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(row.on) : ""}, on
       <a id="about-${esc(id(row))}" ${to.issue(row.key)}>${esc(row.title)}</a>, ${past(row.at, now)} ago`;
     const shown = open || needs.length <= 4 ? rest : rest.slice(0, 2);
     const list = shown.map((row) => `<li><span><b>${esc(row.question)}</b><small>${about(row)}</small></span><div>${actions(row, id(row), ask)}</div></li>`).join("");
@@ -108,7 +111,7 @@
     const shown = open.has(id);
     const name = `lane-${id}`;
     const asking = row.state === "needs";
-    const second = asking ? `${row.title}, ${past(row.ask.at, day.until)}` : row.text;
+    const second = asking ? `${row.ask.team ? `For the team, asked ${row.ask.on}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : row.text;
     // The shape says the state on sight. The word is there for a screen reader and in the open row.
     const state = asking ? "" : `<span class="sr">${words[row.state]}: </span>`;
     const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${row.user}` : "";
@@ -170,7 +173,7 @@
     const line = (row, state, text, actions) => `<li class="ln ${state}"><div class="r"><div class="p"><div class="nm">${shape(state)}<b>${esc(row.title)}</b></div></div>
       <div class="f">${actions}</div></div></li>`;
     const questions = asked.map((row) => {
-      const mine = {key: row.key, title: row.title, actor: row.who[0]?.actor || "", user: row.who[0]?.user || "",
+      const mine = {key: row.key, project: row.project, title: row.title, actor: row.who[0]?.actor || "", user: row.who[0]?.user || "",
         ask: {task: row.task, name: row.task_name, at: row.at, question: row.question}};
       return line(row, "needs", row.question, question(mine, options));
     }).join("");
@@ -208,10 +211,10 @@
     const bar = `<div class="r filters"><div class="p"><h2>${esc(options.label || "Today")}</h2><span class="flt" role="group" aria-label="Show">${filters}</span></div>
       <div class="f"></div></div>`;
     if (!counts.everyone) return `<section class="today" aria-label="${esc(options.label || "Today")}">${quiet(found, options)}</section>`;
-    const waiting = asks.length ? `<li class="gr pin"><div class="r"><div class="p"><h3>Waiting for you</h3></div><div class="f"></div></div></li>
+    const waiting = asks.length ? `<li class="gr pin"><div class="r"><div class="p"><h3>${asks.some((row) => row.ask.team) ? "Waiting for you or your team" : "Waiting for you"}</h3></div><div class="f"></div></div></li>
       ${asks.map((row) => lane(row, found, options)).join("")}
       ${counts.needs > asks.length ? `<li class="gr"><div class="r"><div class="p"><button type="button" class="link" id="more-needs" data-who="needs">Show all ${counts.needs} that need you</button></div><div class="f"></div></div></li>` : ""}` : "";
-    const rows = groups.map((group) => {
+    const draw = (group) => {
       const closed = shut.has(group.key);
       const working = group.lanes.filter((row) => row.state === "working").length;
       return `<li class="gr" data-group-row="${esc(group.key)}"><div class="r"><div class="p">
@@ -219,7 +222,14 @@
           <b>${esc(group.title)}</b><small>${group.done} of ${many(group.total, "task")}${options.projects ? esc(" · " + (group.project || "No project")) : ""}</small></button></div>
         <div class="f"><small class="gs">${closed ? many(group.count, "lane") + (working ? `, ${working} working` : "") : ""}</small></div></div>
         <ul data-group-lanes="${esc(group.key)}"${closed ? " hidden" : ""}>${group.lanes.map((row) => lane(row, found, options)).join("")}</ul></li>`;
-    }).join("");
+    };
+    // Lanes are ordered most urgent first, so the first one says whether anybody in the group needs a look.
+    const calm = !found.who && groups.length > CROWDED ? groups.filter((group) => ["quiet", "done"].includes(group.lanes[0].state)) : [];
+    const folded = calm.length ? `<li class="gr calm"><div class="r"><div class="p">
+        <button type="button" class="gb" id="calm" data-calm aria-expanded="${calmOpen}"><b>${many(calm.length, "quiet or done issue")} folded</b><small>${
+        many(calm.reduce((sum, group) => sum + group.count, 0), "lane")}</small></button></div><div class="f"></div></div>
+        <ul data-calm-list${calmOpen ? "" : " hidden"}>${calm.map(draw).join("")}</ul></li>` : "";
+    const rows = groups.filter((group) => !calm.includes(group)).map(draw).join("") + folded;
     const rest = more.lanes ? `<div class="r end"><div class="p"><b>${many(more.issues, "more issue")}</b> <span>${many(more.lanes, "more person or assistant", "more people and assistants")}</span>
       <button type="button" class="bt line" id="more-lanes" data-lanes="${more.shown + 50}">Show 50 more</button></div><div class="f"></div></div>` : "";
     const extra = others(found, led ? [] : options.needs || [], options.stuck || [], options);
@@ -255,6 +265,12 @@
     const button = target.closest("button");
     if (!button) return;
     if (button.dataset.reload !== undefined) return location.reload();
+    if (button.dataset.calm !== undefined) {
+      calmOpen = !calmOpen;
+      button.setAttribute("aria-expanded", calmOpen);
+      button.closest("li").querySelector("[data-calm-list]").hidden = !calmOpen;
+      return;
+    }
     const {lane: id, fold, who, lanes} = button.dataset;
     if (id !== undefined) {
       const shown = !open.delete(id) && Boolean(open.add(id));
@@ -281,7 +297,10 @@
     if (view.lanes > 50) into.set("lanes", view.lanes);
     return into;
   }
-  const reset = () => Object.assign(view, {who: "", lanes: 50});
+  const reset = () => {
+    calmOpen = false;
+    Object.assign(view, {who: "", lanes: 50});
+  };
 
   window.split = {day, lead, skeleton, stale, stopped, params, reset, time};
 }

@@ -233,7 +233,7 @@ function issueLanes() {
   return `<section class="today issues" aria-labelledby="tile-issues"><div class="r filters"><div class="p"><h2 id="tile-issues">Issues</h2>
     <span class="flt" role="group" aria-label="Show issues">${filters}</span></div><div class="f"></div></div>
     ${rows ? `<ul>${rows}</ul>` : nothing}${buttons ? `<div class="r end"><div class="p buttons">${buttons}</div><div class="f"></div></div>` : ""}
-    <div class="key"><div class="p">${pictures.stripKeys}</div><div class="f"></div></div></section>`;
+    <div class="key"><div class="p">${pictures.stripKeys(shownRows())}</div><div class="f"></div></div></section>`;
 }
 // What happened stands on the color side, what is to come on the blank one.
 const sides = (past, ahead) => `<div class="sides"><div class="r"><div class="p">${past}</div><div class="f">${ahead}</div></div></div>`;
@@ -298,7 +298,7 @@ const groupButtons = () => data.groups.map((group) => {
 function issueStrips() {
   const rows = shownRows().map(issueStrip).join("");
   const buttons = groupButtons();
-  return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys}`;
+  return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys(shownRows())}`;
 }
 const nowPage = "/now";
 const goBack = () => projectName ? back(projectName, `href="${esc(hash({view: "portfolio", project: projectName}))}" data-project="${esc(projectName)}"`) : back("Now", `href="${nowPage}"`);

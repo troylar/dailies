@@ -120,7 +120,8 @@
         : ask ? yesNo(row.question) ? `${ask(row, "yes-" + id, "Yes", "Yes")}${ask(row, "no-" + id, "No", "No")}${ask(row, "say-" + id, "Say more")}`
           : ask(row, "say-" + id, "Answer") : "";
       return `<li class="question ${row.needs ? index % 2 ? "gold" : "rust" : "clay"}"><div class="side">${icon(row.needs ? "chat" : "alert")}<b>${
-        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}` : "Stuck"}</b></div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
+        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(row.on) : ""}` : "Stuck"}</b>${
+        row.team ? "<small>For someone on the team</small>" : ""}</div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
         <a id="about-${esc(id)}" ${to.issue(row.key)}>${esc(row.title)}</a><p class="actions">${actions}</p></div></li>`;
     }).join("");
     const left = total - shown.length;
@@ -147,7 +148,8 @@
       };
       const lines = entry.lines.map((part) => {
         const who = [...new Set(part.who.map(called))].filter(Boolean).join(" and ");
-        const verb = who.includes(" and ") ? said[part.kind]?.replace("is ", "are ").replace("asks", "ask") : said[part.kind];
+        const asked = part.team ? "asks the team" : said[part.kind];
+        const verb = who.includes(" and ") ? asked?.replace("is ", "are ").replace("asks", "ask") : asked;
         const line = part.done ? [who, part.done].filter(Boolean).join(": ") : who ? `${who} ${verb}` : alone[part.kind] || "";
         return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${esc(when(part.at))}` : ""}</small>`;
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
@@ -299,8 +301,13 @@
       <span class="blocks did" aria-hidden="true">${blocks(done)}</span></span>
       <span class="f"><span class="blocks" role="img" aria-label="${left ? many(left, "task") + " left" : "Nothing left"}">${blocks(row.blocks.filter(([kind]) => kind !== "done"))}</span></span></a></li>`;
   }
-  const stripKeys = `<p class="keys blocks">${[["done", "Task done"], ["going", "Going now"], ["held", "Failed"], ["asked", "Asked and waiting"], ["quiet", "No news"], ["rest", "Not started"]]
-    .map(([kind, text]) => `<span><i class="${kind}"></i>${text}</span>`).join("")}</p>`;
+  // The key names only the marks that the issues beside it use, like the key of the rings.
+  function stripKeys(rows) {
+    const used = new Set(rows.flatMap((row) => row.blocks.map(([kind]) => kind)));
+    const keys = Object.entries(blockNames).filter(([kind]) => used.has(kind));
+    return keys.length ? `<p class="keys blocks">${keys.map(([kind, text]) =>
+      `<span><i class="${kind}"></i>${kind === "done" ? "Task done" : text[0].toUpperCase() + text.slice(1)}</span>`).join("")}</p>` : "";
+  }
 
   // One issue on a clock: who did each task, when, for how long and what stopped it.
   function steps(tasks, now, {span, when}) {

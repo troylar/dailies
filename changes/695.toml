@@ -1,0 +1,15 @@
+title = "The team server's Now page"
+
+[[change]]
+label = "Team server Now"
+issue = 695
+text = "On a team server, Now covers every project you can read, members and managers answer questions from the page, and each project has its own page."
+command = "dailies-server --help"
+link = ["Follow your team's work in a browser", "server.md#follow-your-teams-work-in-a-browser"]
+
+[[change]]
+label = "Today's lanes"
+issue = 695
+text = "With more than ten issues, those where everyone is quiet or done fold into one row, and a connected computer's show command prints answers."
+command = "dailies web --help"
+link = ["Read today's lanes", "web.md#read-todays-lanes"]

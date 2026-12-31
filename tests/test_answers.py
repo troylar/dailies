@@ -174,7 +174,9 @@ class AnswerOnThePage(AnswerCase):
         self.assertEqual(self.task()["answer"]["text"], "Rust and gold")
         self.assertEqual(self.events()[-1]["origin"], "Web")
         status, reply = self.call("POST", "/api/answer", body)
-        self.assertEqual((status, reply["error"]), (409, "Sam already answered this. Nothing was saved."))
+        self.assertEqual(
+            (status, reply["error"]), (409, "Sam already answered this: “Rust and gold” Nothing was saved.")
+        )
         # Everything else still needs --edit.
         self.assertEqual(self.call("POST", "/api/task", body)[0], 404)
         entry = self.call("GET", "/api/work?key=WEB-5")[1]["issue"]

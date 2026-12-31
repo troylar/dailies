@@ -1,5 +1,8 @@
 """Today's lanes: what is drawn solid, what fades and what waits. Expected results are written by hand."""
 
+import unittest
+from types import SimpleNamespace
+
 from dailies import day, projects, status_updates, web
 from tests.test_live_board import HOUR, MINUTE, PORTAL, BoardCase
 
@@ -55,6 +58,26 @@ class Segments(BoardCase):
 
     def test_no_estimate_without_a_task_or_history(self):
         self.assertIsNone(day.estimate(dict(tasks={}, history=[]), piece(0), NOON))
+
+
+class Edges(unittest.TestCase):
+    def test_a_report_that_names_nobody_makes_no_lane(self):
+        feature = SimpleNamespace(
+            events=[dict(kind="note", at=1.0)], tasks={}, leaves=lambda: [], paused=False
+        )
+        self.assertEqual(day.facts(feature)["lanes"], {})
+
+    def test_a_paused_issue_and_an_old_wait_leave_nothing_to_draw(self):
+        mine = day.lane()
+        mine["work"].append(piece(100))
+        mine["waits"].append(dict(start=10, end=20, on="CI", reason="", name="Task", task=1))
+        self.assertIsNone(day.draw(dict(paused=True), ("Riley", "Ada"), mine, "Riley", 3 * 86400))
+
+    def test_a_wait_that_ended_today_with_no_work_is_not_a_lane(self):
+        mine = day.lane()
+        now = 3 * 86400 + NOON
+        mine["waits"].append(dict(start=now - 60, end=now - 30, on="CI", reason="", name="Task", task=1))
+        self.assertIsNone(day.draw(dict(paused=False), ("Riley", "Ada"), mine, "Riley", now))
 
 
 class Today(BoardCase):
@@ -132,6 +155,16 @@ class Today(BoardCase):
         self.assertEqual(len(self.lanes(self.read("&who=agents"))), 6)
         self.assertEqual(self.read("&who=nobody", status=400)["error"], "Unknown filter.")
         self.assertEqual(self.read("&lanes=many", status=400)["error"], "Invalid page.")
+
+    def test_time_ahead_comes_from_finished_tasks_on_the_issue(self):
+        self.issue("A-1", "One", "Two", "Three", "Four", "Five")
+        for number in range(1, 5):
+            self.do((6 - number) * HOUR, "start", "A-1", str(number), "--agent", "Ada")
+            self.do((6 - number) * HOUR - 10 * MINUTE, "done", "A-1", str(number), "--agent", "Ada")
+        self.do(MINUTE, "start", "A-1", "5", "--agent", "Ada")
+        low, high = self.lanes(self.read())["A-1", "Ada"]["eta"]
+        self.assertLessEqual(low, high)
+        self.assertGreater(high, 0)
 
     def test_more_lanes_than_a_page_are_counted_and_sent_on_request(self):
         for number in range(day.LANES + 5):

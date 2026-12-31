@@ -96,7 +96,9 @@ class Work(Base):
                     who, project, "add_tasks", dict(issue=key, tasks=["Sent"]), f"s-{who.person}"
                 ),
             ),
-            "now": (Action.READ, lambda who: self.work.now(who, project, {})),
+            "overview": (Action.READ, lambda who: self.work.overview(who, dict(project=project))),
+            "page": (Action.READ, lambda who: self.work.page(who, project, {})),
+            "answer": (Action.CHANGE, lambda who: self.work.answer(who, project, key, 1, 0.0, "Yes")),
             "plan": (Action.READ, lambda who: self.work.plan(who, project)),
             "draft_plan": (Action.CHANGE, lambda who: self.work.draft_plan(who, project, PLAN)),
             "approve_plan": (Action.APPROVE, lambda who: self.work.approve_plan(who, project, "v1")),
@@ -163,7 +165,7 @@ class Work(Base):
                         except Refused:
                             self.fail("refused")
                         except Error:
-                            self.assertIn(name, ("draft_plan", "approve_plan"))
+                            self.assertIn(name, ("draft_plan", "approve_plan", "answer"))
                     else:
                         self.assertRaises(Refused, run, who)
 
@@ -214,9 +216,9 @@ class Work(Base):
             self.work.plan(self.dana, "Portal", "apply")
 
     def test_the_now_page_repeats_nothing(self):
-        status, tag, report = self.work.now(self.dana, "Portal", {})
+        status, tag, report = self.work.overview(self.dana, {})
         self.assertEqual((status, report["projects"]), (200, ["Portal"]))
-        self.assertEqual(self.work.now(self.dana, "Portal", {}, tag)[0], 304)
+        self.assertEqual(self.work.overview(self.dana, {}, tag)[0], 304)
 
     def test_only_listed_tools_run(self):
         self.assertLess(set(TOOLS), set(mcp.TOOLS))
@@ -227,20 +229,26 @@ class Work(Base):
 
     def test_missing_open_or_damaged_data_is_refused_plainly(self):
         path = self.file("Portal")
+
+        def unread():
+            with redirect_stdout(StringIO()) as said:
+                report = self.work.overview(self.dana, {})[2]
+            self.assertNotIn("Portal", said.getvalue())
+            return report["unread"]
+
         path.chmod(0o644)
+        self.assertEqual(unread(), ["Portal"])
         with self.assertRaisesRegex(StoreError, "Only your account"):
-            self.work.now(self.dana, "Portal", {})
+            self.work.call(self.dana, "Portal", "find_issues", {})
         path.chmod(0o600)
         path.write_bytes(b"broken" * 2000)
-        for run in (
-            lambda: self.work.now(self.dana, "Portal", {}),
-            lambda: self.work.call(self.dana, "Portal", "find_issues", {}),
-        ):
-            with self.assertRaisesRegex(StoreError, "busy or damaged"):
-                run()
+        self.assertEqual(unread(), ["Portal"])
+        with self.assertRaisesRegex(StoreError, "busy or damaged"):
+            self.work.call(self.dana, "Portal", "find_issues", {})
         path.unlink()
+        self.assertEqual(unread(), ["Portal"])
         with self.assertRaisesRegex(Error, "is missing"):
-            self.work.now(self.dana, "Portal", {})
+            self.work.call(self.dana, "Portal", "find_issues", {})
 
     def test_a_project_without_a_file_is_not_added(self):
         with patch("dailies.server.sqlite_projects.registry.ensure_tables", side_effect=sqlite3.Error):

@@ -107,7 +107,7 @@
     const [{projects: rows, client}, me] = await Promise.all([get("/api/projects"), get("/api/session")]);
     if (client && !rows.length) return showClient(new URLSearchParams());
     return ["Projects",
-      list(rows.map(({name, can}) => row(h("a", {href: can.includes("read") ? "/now#" + new URLSearchParams({project: name}) : to({view: "portfolio"})}, name), null,
+      list(rows.map(({name, can}) => row(h("a", {href: can.includes("read") ? "/project#" + new URLSearchParams({project: name}) : to({view: "portfolio"})}, name), null,
         can.includes("read") ? [h("a", {href: to({view: "work", project: name})}, "Issues"), h("a", {href: to({view: "portfolio", project: name})}, "Milestones"), can.includes("client-view") ? h("a", {href: to({view: "client", project: name})}, "Client view") : null] : [])),
       me.owner ? "No projects yet." : "You are not on a project yet. Ask a manager to add you."),
       client ? h("p", {}, h("a", {href: to({view: "client"})}, "What is shared with you as a client")) : null,

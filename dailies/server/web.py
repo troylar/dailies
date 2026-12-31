@@ -31,6 +31,7 @@ SESSION, FLOW = "__Host-dailies", "__Host-dailies-step"
 STATIC = Path(__file__).parent.parent / "static"
 FILES = {
     "/": ("server.html", "text/html"),
+    "/project": ("project.html", "text/html"),
     "/now": ("now.html", "text/html"),
     "/sign-in": ("sign-in.html", "text/html"),
     "/invite": ("sign-in.html", "text/html"),
@@ -178,6 +179,19 @@ def change_task(desk: Desk, body: dict) -> dict:
     fields = {name: text(body, name) for name in ("issue", "task", "action")}
     fields |= {name: text(body, name) for name in ("text", "waiting_on") if body.get(name)}
     return desk.projects.call(desk.me(), text(body, "project"), "change_task", fields)
+
+
+def add_answer(desk: Desk, body: dict) -> dict:
+    """Answer what needs somebody. Only a signed-in person reaches this, never an assistant key."""
+    task, asked = body.get("task"), body.get("asked")
+    require(
+        type(task) is int and task > 0 and type(asked) in (int, float),
+        "Send the task and when it was asked.",
+    )
+    desk.projects.answer(
+        desk.me(), text(body, "project"), text(body, "key"), task, asked, text(body, "text")
+    )
+    return dict(answered=True)
 
 
 def add_note(desk: Desk, body: dict) -> dict:
@@ -380,6 +394,7 @@ CHANGES = {
     "/api/projects": add_project,
     "/api/task": change_task,
     "/api/note": add_note,
+    "/api/answer": add_answer,
     "/api/plan/approve": approve_plan,
     "/api/client/preview": preview_client_view,
     "/api/client/share": share_client_view,
@@ -416,6 +431,7 @@ class Site:
         routes += [Route(path, self.change, methods=["POST"]) for path in CHANGES]
         routes += [
             Route("/api/work", self.work, methods=["GET"]),
+            Route("/api/project", self.project, methods=["GET"]),
             Route("/api/assistant", self.assistant, methods=["GET", "POST"]),
             Route("/api/sign-in", self.start, methods=["GET", "POST"]),
             Route("/api/sign-out", self.leave, methods=["POST"]),
@@ -427,7 +443,8 @@ class Site:
     def _page(name: str) -> bytes:
         body = (STATIC / name).read_bytes()
         # The shared Now page draws the server's own menu when it finds this mark.
-        return body.replace(b"<html ", b"<html data-server ", 1) if name == "now.html" else body
+        shared = name in ("now.html", "project.html")
+        return body.replace(b"<html ", b"<html data-server ", 1) if shared else body
 
     async def __call__(self, scope, receive, send) -> None:
         """Check the host and add the security headers to every answer, including errors."""
@@ -506,6 +523,10 @@ class Site:
             self.failures.check(request.state.who)
             if not entering:
                 desk.me()
+            if request.scope["path"] == "/api/answer":
+                # Answers share the allowance that each assistant key has, counted here for each person.
+                self.calls.check(desk.me().person)
+                self.calls.add(desk.me().person)
             return work(desk)
 
     def _stranger(self, request: Request, message: str, detail: str) -> BadKey:
@@ -635,27 +656,42 @@ class Site:
         return JSONResponse(dict(error="Nothing here."), 404)
 
     async def work(self, request: Request) -> Response:
-        """Answer the Now page with one project at a time."""
+        """Answer the Now page across the person's projects."""
 
         def report(desk: Desk) -> Response:
-            rights = desk.access.rights(desk.me())
-            names = [project.name for project, can in rights if Action.READ in can]
-            if not names:
-                return JSONResponse(dict(projects=[], client=bool(rights)))
             asked = {
                 k: v for k, v in request.query_params.items() if k in ("project", "since", "who", "lanes")
             }
-            asked["project"] = asked.get("project") or names[0]
+            rights = desk.access.rights(desk.me())
+            if not any(Action.READ in can for _, can in rights):
+                # A client has no work page, whatever they ask of it.
+                return JSONResponse(dict(projects=[], client=bool(rights)))
             tag = request.headers.get("if-none-match")
-            status, new, found = desk.projects.now(desk.me(), asked["project"], asked, tag)
-            headers = {"ETag": new} if new else {}
-            if found is None:
-                return Response(status_code=304, headers=headers)
-            if status == 200:
-                found.update(projects=names, project=asked["project"])
-            return JSONResponse(found, status, headers)
+            return self._tagged(*desk.projects.overview(desk.me(), asked, tag))
 
         return await self._answer(request, report)
+
+    async def project(self, request: Request) -> Response:
+        """Answer one project's own page."""
+
+        def report(desk: Desk) -> Response:
+            asked = {
+                k: v
+                for k, v in request.query_params.items()
+                if k in ("since", "who", "lanes", "state", "open")
+            }
+            name = request.query_params.get("project", "")
+            tag = request.headers.get("if-none-match")
+            return self._tagged(*desk.projects.page(desk.me(), name, asked, tag))
+
+        return await self._answer(request, report)
+
+    @staticmethod
+    def _tagged(status: int, tag: str, found: dict | None) -> Response:
+        headers = {"ETag": tag} if tag else {}
+        if found is None:
+            return Response(status_code=304, headers=headers)
+        return JSONResponse(found, status, headers)
 
     # Signing in
 

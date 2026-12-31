@@ -209,7 +209,7 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
         elif failed and piece["start"] >= failed["end"]:
             failed = None
     open_waits = [wait for wait in mine["waits"] if wait["end"] is None]
-    asked = [wait for wait in open_waits if wait["on"].casefold() == viewer.casefold()]
+    asked = [wait for wait in open_waits if live_board.is_for(wait["on"], viewer)]
     for wait in mine["waits"]:
         end = wait["end"] if wait["end"] is not None else now
         if end >= day:
@@ -230,6 +230,8 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
         wait = min(asked, key=lambda item: item["start"])
         row.update(state="needs", text=wait["reason"], at=wait["start"])
         row["ask"] = dict(task=wait["task"], name=wait["name"], at=wait["start"], question=wait["reason"])
+        if live_board.for_team(wait["on"], viewer):
+            row["ask"].update(team=True, on=wait["on"])
     elif live:
         piece = max(live, key=lambda item: item["start"])
         row.update(state="working", text=piece["name"], at=piece["start"], eta=estimate(found, piece, now))
@@ -283,17 +285,22 @@ def tool_work(store, rows: dict, lanes: dict, now: float) -> None:
         )
 
 
+def limits(params: dict) -> tuple[str, int]:
+    """Check who to show and how many lanes."""
+    who = params.get("who", "")
+    require(who in FILTERS, "Unknown filter.")
+    limit = params.get("lanes", str(LANES))
+    require(limit.isascii() and limit.isdigit() and len(limit) <= 5, "Invalid page.")
+    return who, min(MOST, max(LANES, int(limit)))
+
+
 def read(store, work: pages.Workspace, cache, params: dict) -> dict:
     """Page through today's lanes, those that need the viewer first and the rest by issue.
 
     Only issues with work today, an open wait or open work are replayed, and each only when it changed.
     """
     now, day = work.now, midnight(work.now)
-    who = params.get("who", "")
-    require(who in FILTERS, "Unknown filter.")
-    limit = params.get("lanes", str(LANES))
-    require(limit.isascii() and limit.isdigit() and len(limit) <= 5, "Invalid page.")
-    limit = min(MOST, max(LANES, int(limit)))
+    who, limit = limits(params)
     rows = {row["key"]: row for row in work.rows}
     wanted = {
         key: row
