@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from dailies import upgrade
+
 
 @contextmanager
 def dashboard(root, env, *options):
@@ -492,6 +494,34 @@ def check_failed_page(browser, root):
     page.close()
 
 
+def check_upgrade_steps(browser, root):
+    """Older data shows its upgrade steps in place of the page, and the page comes back by itself."""
+    guide = upgrade.guide(5)
+    for path in ("now", "#view=portfolio"):
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.add_init_script("navigator.clipboard.writeText = () => Promise.reject(new Error());")
+        page.route(
+            "**/api/work?*",
+            lambda route: route.fulfill(status=503, json={"error": "old", "upgrade": guide}),
+        )
+        page.goto(root + path)
+        expect(page.locator("#headline")).to_have_text(guide["title"], timeout=15000)
+        expect(page.locator("#upgrade code")).to_have_text([step["command"] for step in guide["steps"]])
+        expect(page.locator("#ask")).to_be_hidden()
+        copy = page.get_by_role("button", name="Copy " + guide["steps"][0]["command"])
+        copy.press("Enter")
+        expect(page.locator("#upgrade li").first).to_contain_text("Couldn’t copy.")
+        page.wait_for_timeout(6000)  # Retries must keep the focus and the message.
+        expect(copy).to_be_focused()
+        expect(page.locator("#upgrade li").first).to_contain_text("Couldn’t copy.")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), path
+        page.unroute("**/api/work?*")
+        expect(page.locator("#upgrade")).to_have_count(0, timeout=15000)
+        expect(page.locator("#headline")).not_to_have_text(guide["title"])
+        expect(page.locator("#ask")).to_be_visible()
+        page.close()
+
+
 def check_steady_pages(browser, url, cli):
     """Never show an empty page before a drawn one, and never rebuild what a refresh did not change."""
     root = url.partition("#")[0]
@@ -550,6 +580,7 @@ def check_steady_pages(browser, url, cli):
 
     check_arcs_rise_once(browser, root)
     check_failed_page(browser, root)
+    check_upgrade_steps(browser, root)
 
     # A slow server gets an honest loading page instead of a blank one.
     page = browser.new_page(viewport={"width": 375, "height": 850})

@@ -44,6 +44,7 @@ from . import (
     status_updates,
     team,
     team_view,
+    upgrade,
     vault,
     web_activity,
     web_forecast,
@@ -1066,6 +1067,8 @@ class Handler(BaseHTTPRequestHandler):
                     sample_time=self.server.sample_time,
                     board=self.server.board,
                 )
+            except upgrade.Outdated as exc:
+                status, result = 503, {"error": str(exc), "upgrade": exc.guide}
             except (ValueError, sqlite3.Error, vault.driver().Error, OSError):
                 status, result = 503, {"error": "Cannot read the database. Check dailies info and retry."}
             except Exception as exc:

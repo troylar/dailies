@@ -410,10 +410,18 @@ async function load() {
         choose("project", "");
         return;
       }
+      if (response.status === 503 && next.upgrade) {
+        tag = null;
+        report = null;
+        showUpgrade(next.upgrade, $("#work"));
+        showPage();
+        return;
+      }
       if (!response.ok) {
         problem = next.error || "";
         throw new Error(problem);
       }
+      hideUpgrade();
       tag = response.headers.get("ETag");
       report = next;
       followAppearance(next.settings?.appearance);

@@ -315,7 +315,7 @@ class WebTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA user_version=4")
-        with self.assertRaisesRegex(Error, "dailies info"):
+        with self.assertRaisesRegex(Error, "dailies backup"):
             web.view(self.path, "", None, False)
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)

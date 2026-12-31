@@ -90,7 +90,7 @@ class HierarchyTests(unittest.TestCase):
         with self.store.db:
             self.store.db.execute("DROP INDEX by_parent")
             self.store.db.execute("PRAGMA user_version=5")
-        with self.assertRaisesRegex(Error, "Database version differs"):
+        with self.assertRaisesRegex(Error, "format Dailies 0.3 used"):
             Store(self.path, read_only=True)
         with closing(Store(self.path).db) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 6)

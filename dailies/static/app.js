@@ -3249,6 +3249,13 @@ async function load(force = false) {
     answered = true;
     if (response.status !== 304) {
       let next = await response.json();
+      if (response.status === 503 && next.upgrade) {
+        cachedTag = null;
+        $("#error").hidden = true;
+        showUpgrade(next.upgrade, $("#detail").parentElement);
+        return;
+      }
+      hideUpgrade();
       // A saved link can name somebody, or a milestone, that has a new name now.
       if (response.status === 400 && drillPages.includes(name)) next = {...data, now: Date.now() / 1000, issue: null, missing: true, full: true, counts: {}};
       else if (!response.ok) throw Object.assign(new Error(next.error), {failed: response.status === 500});
