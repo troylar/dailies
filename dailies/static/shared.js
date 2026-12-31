@@ -22,7 +22,10 @@
       if (!old.isEqualNode(next) || (old !== document.activeElement && chosen(old) !== chosen(next))) old.replaceWith(next);
       return;
     }
-    for (const {name} of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+    // Whether a list is open belongs to the person who opened it, not to the new drawing.
+    for (const {name} of [...old.attributes]) {
+      if (!next.hasAttribute(name) && !(name === "open" && old.localName === "details")) old.removeAttribute(name);
+    }
     for (const {name, value} of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     // Another function draws what is inside this one.
     if (!next.hasAttribute("data-own")) children(old, next);

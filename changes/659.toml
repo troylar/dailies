@@ -1,0 +1,15 @@
+title = "Open lists stay open, and a failed page says Dailies is running"
+
+[[change]]
+label = "No more flicker"
+issue = 659
+text = "Linked tracker references and reported uncovered lines now stay open while an issue refreshes. On Now, the header arcs rise once for each tab, even when the server is slow to answer."
+command = "dailies web"
+link = ["Follow an issue", "web.md#follow-an-issue"]
+
+[[change]]
+label = "Older work on the Now page"
+issue = 654
+text = "When Projects, People or Issues cannot be shown but Dailies is running, the header now says that updates are paused instead of Not connected."
+command = "dailies web"
+link = ["Find a page that fails", "web.md#if-a-page-fails"]

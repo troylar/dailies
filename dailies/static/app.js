@@ -3242,9 +3242,11 @@ async function load(force = false) {
   const headers = { "X-Dailies": "1" };
   if (!force && query === lastQuery && cachedTag && performance.now() <= timerRefresh)
     headers["If-None-Match"] = cachedTag;
+  let answered = false;
   try {
     const transport = window.dailiesSnapshot || fetch;
     const response = await transport("/api/work?" + query, { headers, signal: controller.signal });
+    answered = true;
     if (response.status !== 304) {
       let next = await response.json();
       // A saved link can name somebody, or a milestone, that has a new name now.
@@ -3314,8 +3316,13 @@ async function load(force = false) {
       location.replace("/locked.html");
       return;
     }
-    $("#connection").textContent = "Not connected";
+    // A server that answered is running, so never say that it is out of reach.
+    $("#connection").textContent = answered ? "Updates paused" : "Not connected";
     $("#connection").className = "connection";
+    if (answered && !data) {
+      $("#headline").textContent = "Can’t read your work";
+      $("#detail").replaceChildren();
+    }
 
     $("#error").textContent = error.failed ? error.message + " Trying again."
       : "Updates paused. Check the server and run dailies info to check the database. Retrying automatically.";

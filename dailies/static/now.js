@@ -268,14 +268,22 @@ function drawShare({done, total, percent}) {
   setText($("#share-words"), `${done.toLocaleString()} of ${total.toLocaleString()} milestone task${total === 1 ? "" : "s"} done${
     percent === null ? ". A plan needs review." : ""}`);
   setText($("#share text"), percent === null ? "" : percent + "%");
+  const arcs = document.querySelectorAll(".fill");
   const fill = () => {
-    for (const arc of document.querySelectorAll(".fill")) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
+    for (const arc of arcs) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
   };
-  if (document.documentElement.matches(".starting.opened")) {
-    // This tab has seen them rise, so they are full from the first frame.
+  if (!filled && document.documentElement.classList.contains("opened")) {
+    // This tab has seen them rise, so they arrive full however long the answer took. Later changes move.
+    for (const arc of arcs) arc.style.transition = "none";
     fill();
+    for (const arc of arcs) {
+      getComputedStyle(arc).getPropertyValue("stroke-dasharray"); // Settle the value before motion returns.
+      arc.style.transition = "";
+    }
   } else requestAnimationFrame(() => requestAnimationFrame(fill)); // The first frame draws them empty, so they rise when the page opens.
+  filled = true;
 }
+let filled = false; // Whether this page has drawn its arcs yet.
 let finished = null; // What this page has already shown as done, and for which choices.
 function celebrate() {
   const view = `${report.project || ""} ${since}`;

@@ -450,6 +450,48 @@ def check_answers(page, url, cli):
     assert [task["answer"]["text"] for task in cli("show")["tasks"]] == ["The shared one", "Go ahead"]
 
 
+def check_arcs_rise_once(browser, root):
+    """Raise the arcs on a tab's first page only, even when a later one is slow to answer."""
+    page = browser.new_page()
+    show_full_detail(page)
+    page.add_init_script("""
+        window.risen = 0;
+        document.addEventListener("transitionrun", (e) => { if (e.target.closest?.("#share")) risen++; }, true);
+    """)
+
+    def slow(route):
+        answer = route.fetch()
+        report = answer.json()
+        report["next"].update(done=1, total=2, percent=50)  # Arcs show only with a milestone.
+        time.sleep(0.7)  # Longer than start.js waits before it shows the page as it is.
+        route.fulfill(response=answer, json=report)
+
+    page.route("**/api/work?view=now*", slow)
+    for first in (True, False):
+        page.goto(root + "now")
+        expect(page.locator("#share text")).to_have_text("50%", timeout=15000)
+        page.wait_for_timeout(500)
+        assert bool(page.evaluate("risen")) is first, ("arcs", first, page.evaluate("risen"))
+        page.goto("about:blank")
+    page.close()
+
+
+def check_failed_page(browser, root):
+    """A server that answered with a failure is never reported as out of reach."""
+    page = browser.new_page()
+    cause = "Dailies is running, but this page failed (KeyError, pages.py line 1). Your work is safe."
+    page.route("**/api/work?*", lambda route: route.fulfill(status=500, json={"error": cause}))
+    page.goto(root + "#view=portfolio")
+    expect(page.locator("#error")).to_contain_text(cause, timeout=15000)
+    expect(page.locator("#connection")).to_have_text("Updates paused")
+    expect(page.locator("#headline")).to_have_text("Can’t read your work")
+    expect(page.locator("#detail")).not_to_contain_text("Loading")
+    page.unroute("**/api/work?*")
+    expect(page.locator("#connection")).to_have_text("Up to date", timeout=15000)
+    expect(page.locator("#headline")).not_to_have_text("Can’t read your work")
+    page.close()
+
+
 def check_steady_pages(browser, url, cli):
     """Never show an empty page before a drawn one, and never rebuild what a refresh did not change."""
     root = url.partition("#")[0]
@@ -494,7 +536,20 @@ def check_steady_pages(browser, url, cli):
     expect(page.locator("#detail")).to_contain_text("The refresh keeps every task in place", timeout=15000)
     assert page.evaluate("keptNodes.length > 5")
     assert not page.evaluate("keptNodes.filter(node => !node.isConnected).length")
+
+    # A list that somebody opened stays open through a change.
+    cli("link", "https://example.invalid/tracker/1")
+    page.locator('[data-tab="Hierarchy"]').click()
+    refs = page.locator("#panel details", has_text="Linked tracker references")
+    refs.locator("summary").click()
+    expect(refs).to_have_attribute("open", "")
+    cli("note", "The refresh leaves an open list open")
+    expect(page.locator("#detail")).to_contain_text("leaves an open list open", timeout=15000)
+    expect(refs).to_have_attribute("open", "")
     page.close()
+
+    check_arcs_rise_once(browser, root)
+    check_failed_page(browser, root)
 
     # A slow server gets an honest loading page instead of a blank one.
     page = browser.new_page(viewport={"width": 375, "height": 850})
