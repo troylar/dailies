@@ -25,11 +25,15 @@ Object.assign(globalThis, {
   esc: (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
   stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
   answerButton: () => "",
+  document: {addEventListener() {}},
 });
 const load = (name) => vm.runInThisContext(fs.readFileSync(path.join(folder, name), "utf8"));
 load("pictures.js");
 globalThis.pictures = window.pictures;
+load("split.js");
+globalThis.split = window.split;
 load("pages.js");
+globalThis.fill = () => {};
 globalThis.setHeader = () => {};
 globalThis.issueChips = () => {};
 process.stdout.write(String(vm.runInThisContext(expression)));
@@ -41,6 +45,26 @@ def draw(expression, width="wide"):
     return subprocess.run(
         ["node", "-e", PAGE, width, str(folder), expression], capture_output=True, check=True, text=True
     ).stdout
+
+
+def asking(number):
+    """One lane that waits for an answer, as the server sends it."""
+    return dict(
+        key=f"A-{number}",
+        title="Guide",
+        actor="Codex",
+        user="Riley",
+        kind="assistant",
+        state="needs",
+        text="Ship it?",
+        at=number,
+        heard=number,
+        eta=None,
+        ask=dict(task=1, name="Write it", at=number, question="Ship it?"),
+        bars=[],
+        marks=[],
+        said=[],
+    )
 
 
 class DrillCase(PagesCase):
@@ -595,22 +619,35 @@ class Pages(unittest.TestCase):
             milestones=[],
             milestones_total=0,
             states=dict(needs_you=3),
+            counts=dict(working=1),
+            chosen="",
             groups=[dict(id="working", label="Working", count=1, rows=[row])],
             pictures=drawn,
+            day=dict(
+                since=0,
+                until=10,
+                who="",
+                counts=dict(everyone=7, needs=7, quiet=0, agents=7, working=0),
+                asks=[asking(number) for number in range(3)],
+                groups=[],
+                more=dict(issues=0, lanes=0, shown=50),
+                heard=5,
+            ),
         )
         return draw(f"globalThis.data = {json.dumps(page)}; projectPage()", width)
 
     def order(self, html):
-        return re.findall(r'id="(strip)-|data-tile="(feed|pulls|people)"', html)
+        return re.findall(r'class="(today)"|id="(strip)-|data-tile="(feed|pulls|people)"', html)
 
     def test_a_project_page_says_how_many_questions_are_hidden(self):
-        self.assertIn("4 more to look at", self.project_page("wide"))
+        self.assertIn("Show all 7 that need you", self.project_page("wide"))
 
     def test_the_document_follows_the_order_on_screen(self):
         wide = ["".join(found) for found in self.order(self.project_page("wide"))]
         narrow = ["".join(found) for found in self.order(self.project_page("narrow"))]
-        self.assertEqual(wide, ["strip", "pulls", "people", "feed"])
-        self.assertEqual(narrow, ["strip", "feed", "pulls", "people"])
+        # Today's lanes lead, then what happened, then what is to come. A phone stacks them the same way.
+        self.assertEqual(wide, ["today", "feed", "strip", "pulls"])
+        self.assertEqual(narrow, wide)
 
     def test_a_finished_list_gives_each_issue_its_time_count_and_link(self):
         finished = dict(

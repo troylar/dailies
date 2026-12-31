@@ -82,6 +82,9 @@ ASSETS = {
     "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
     "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
+    "/split.css": ("split.css", "text/css"),
+    "/split.js": ("split.js", "text/javascript"),
+    "/schibsted-grotesk.woff2": ("schibsted-grotesk.woff2", "font/woff2"),
 }
 PAGE_SIZE = 60
 

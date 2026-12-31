@@ -1,0 +1,8 @@
+title = "A new look for Now and each project"
+
+[[change]]
+label = "Today's lanes"
+issue = 694
+text = "Now and each project lead with what needs you, then show every person and assistant in a lane of their own, with silence, waiting and worked-out ends drawn apart from work."
+command = "dailies web --help"
+link = ["Read today's lanes", "web.md#read-todays-lanes"]

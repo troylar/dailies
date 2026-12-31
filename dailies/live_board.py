@@ -202,11 +202,12 @@ class BoardCache:
         self.done = {}
         self.leaves = {}
         self.scopes = {}
+        self.dayed = {}
 
     def reset(self, source: str, sequence: int) -> None:
         """Forget everything after a restore, when event numbers can repeat."""
         if self.source != source or sequence < self.sequence:
-            self.done, self.leaves, self.scopes = {}, {}, {}
+            self.done, self.leaves, self.scopes, self.dayed = {}, {}, {}, {}
         self.source, self.sequence = source, sequence
 
     def sync(self, store) -> None:
@@ -216,10 +217,14 @@ class BoardCache:
 
     def finished(self, store, revisions: dict[str, int]) -> dict[str, list[dict]]:
         """Read only issues that changed, and keep only those still in the chosen period."""
+        from . import day  # It reads the constants of this module.
+
         previous = self.done
 
         def replay(key, revision):
             feature = store.read(key)
+            # Today's lanes come from the same events, so one read serves both.
+            self.dayed[key] = revision, day.facts(feature)
             return revision, finished(feature), pieces(feature)
 
         self.done = {
@@ -229,6 +234,20 @@ class BoardCache:
             for key, revision in revisions.items()
         }
         return self.items()
+
+    def days(self, store, revisions: dict[str, int], replay) -> dict:
+        """Return what replay makes of each issue, reading only those that changed."""
+        with self.lock:
+            self.sync(store)
+            found = {}
+            for key, revision in revisions.items():
+                held = self.dayed.get(key)
+                if not held or held[0] != revision:
+                    held = revision, replay(store.read(key))
+                found[key] = held
+            # A page of one project must not forget what another page read.
+            self.dayed.update(found)
+            return {key: value for key, (_, value) in found.items()}
 
     def items(self) -> dict[str, list[dict]]:
         """Return what each kept issue finished."""
@@ -714,10 +733,18 @@ def page(
     store, params: dict, viewer: str, now: float, etag: str | None, daily, cache, chosen=None
 ) -> tuple:
     """Answer one request from the Now page, or 304 when nothing changed."""
-    from . import pictures  # It reads the statuses of the list pages, which read this module.
+    from . import day, pages, pictures  # These read the statuses of the list pages, which read this module.
 
     since, project = params.get("since", "overnight"), params.get("project", "")
-    state = [revision(store.db, now), since, project, viewer, chosen]
+    state = [
+        revision(store.db, now),
+        since,
+        project,
+        viewer,
+        chosen,
+        params.get("who"),
+        params.get("lanes"),
+    ]
     tag = '"' + sha256(json.dumps(state).encode()).hexdigest() + '"'
     if tag == etag:
         return 304, tag, None
@@ -734,6 +761,8 @@ def page(
         )
         if not report["empty"]:
             report["pictures"] = pictures.board(store, viewer, report, loaded, kept)
+            work = pages.Workspace(store, viewer, now, project=report["project"] or "", loaded=loaded)
+            report["day"] = day.read(store, work, cache or BoardCache(), params)
     except Error as exc:
         return 400, "", dict(error=str(exc))
     return 200, tag, report

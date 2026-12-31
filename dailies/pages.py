@@ -364,7 +364,7 @@ def people_list(work: Workspace, params: dict) -> dict:
 
 def project_page(store, work: Workspace, params: dict, priorities: dict, unread, board) -> dict:
     """Show one project: its issues, what was finished and its milestones."""
-    from . import pictures  # It reads the statuses of this module.
+    from . import day, pictures  # They read the statuses of this module.
 
     kept: dict = {}
     report = live_board.read(
@@ -389,6 +389,7 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         **totals(work),
     )
     pictures.project_page(store, work, data, report, board, kept)
+    data["day"] = day.read(store, work, board, params)
     return data
 
 

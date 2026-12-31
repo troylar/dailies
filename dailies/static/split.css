@@ -1,0 +1,360 @@
+/* The Split look, from DESIGN.md. A solid berry side behind a yellow line, a blank page ahead.
+   Left is what happened, right is what's next. Pages that are restyled say data-look="split" on the body.
+   It loads after the page's own stylesheet and gives the older names new values. */
+:root {
+  --now: #ffd21f;
+  --on-now: #1a1400;
+  --white: #fffefb;
+  --dailies-past: light-dark(#f5c4ce, #5d1127);
+  --dailies-past-ink: light-dark(#3d0716, #fff1f3);
+  --dailies-past-muted: light-dark(#74293c, #f2c0ca);
+  --dailies-past-line: light-dark(#d98fa0, #8a3a50);
+  --dailies-hover: light-dark(#efb0bd, #74203a);
+  --dailies-lp: light-dark(#e4718a, #e4718a);
+  --dailies-bar: light-dark(#a8405b, #d8788f);
+  --dailies-hot: light-dark(#730d2a, #ffd0d9);
+  --dailies-page: light-dark(#fffafa, #130b0d);
+  --dailies-ink: light-dark(#2c0a12, #fdeef0);
+  --dailies-muted: light-dark(#74434e, #cfa3ac);
+  --dailies-outline: light-dark(#b04a60, #d4647d);
+  --dailies-rule: light-dark(#f6e3e6, #33191f);
+  --dailies-ask: #5d1127;
+  --dailies-ask-field: #74203a;
+  --dailies-ask-hint: #f2c0ca;
+}
+body[data-look="split"] {
+  --split: 68%;
+  --wide: 1320px;
+  /* Where the line is, on anything as wide as the window. */
+  --line-x: calc(max(0px, (100% - var(--wide)) / 2) + min(100%, var(--wide)) * 0.68);
+  --edge: max(22px, calc((100% - var(--wide)) / 2 + 22px));
+  --bg: var(--dailies-page);
+  --ink: var(--dailies-ink);
+  --ink-inverse: var(--dailies-page);
+  --muted: var(--dailies-muted);
+  --line: var(--dailies-rule);
+  --side: transparent;
+  --tool: var(--dailies-bar);
+  --on-tool: var(--dailies-page);
+  --bar: var(--dailies-ask);
+  --on-bar: var(--white);
+  --bar-field: var(--dailies-ask-field);
+  --bar-hint: var(--dailies-ask-hint);
+  --stripe-1: var(--dailies-hot);
+  --stripe-2: var(--dailies-bar);
+  --stripe-3: var(--dailies-lp);
+  --stripe-4: var(--dailies-outline);
+  --radius: 8px;
+  --radius-control: 6px;
+  --font: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  --headline: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  background: var(--dailies-page);
+  color: var(--dailies-ink);
+  font-family: var(--font);
+  font-size: 15px;
+}
+body[data-look="split"] :is(h1, h2, .brand) { letter-spacing: -0.025em; }
+body[data-look="split"] :focus-visible { outline: 2.5px solid var(--dailies-ink); outline-offset: 2px; }
+
+/* The header. The past color runs to the line, or right across a page with no line. */
+body[data-look="split"] .slab { padding: 8px var(--edge) 6px; background: var(--dailies-past); color: var(--dailies-past-ink); }
+body[data-look="split"]:has(.today) .slab { background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); }
+body[data-look="split"] .slab::after { content: none; }
+body[data-look="split"] :is(#arcs, #share svg) { display: none; }
+body[data-look="split"] .slab :focus-visible { outline-color: var(--dailies-past-ink); }
+body[data-look="split"] .brand { font-size: 19px; font-weight: 800; }
+body[data-look="split"] .brand svg { width: 22px; height: 22px; }
+body[data-look="split"] .views :is(a, button) { min-height: 44px; font-family: var(--font); font-size: 15px; }
+body[data-look="split"] .views [aria-current] { text-decoration-thickness: 2.5px; }
+/* Find and the switcher stand on the blank side, so they take its colors. */
+body[data-look="split"]:has(.today) .slab :is(.find, #global-find, #connection, #workspace, #tour-toggle, #tools) { color: var(--dailies-ink); }
+body[data-look="split"]:has(.today) .slab :is(.find, #global-find, #tools, #tour-toggle) :focus-visible,
+body[data-look="split"]:has(.today) .slab :is(.find, #global-find, #tour-toggle):focus-visible { outline-color: var(--dailies-ink); }
+body[data-look="split"] #tools :is(a, button, span) { width: 44px; height: 44px; border-radius: 6px; border-color: currentColor; }
+body[data-look="split"] :is(#global-find, .find) { min-height: 44px; border: 0; background: none; font-weight: 600; }
+body[data-look="split"] h1 { max-width: 62%; margin: 0; padding: 12px 0 4px; font-size: 27px; line-height: 1.1; font-weight: 800; text-wrap: balance; }
+body[data-look="split"] :is(#subline, #line) { max-width: 62%; margin: 0 0 4px; color: var(--dailies-past-muted); font-size: 15px; }
+body[data-look="split"] :is(#crumb a, #subline) { color: var(--dailies-past-muted); font-size: 14px; }
+body[data-look="split"] #crumb a { display: inline-flex; align-items: center; min-height: 32px; }
+body[data-look="split"] .intro { display: block; }
+body[data-look="split"] #share { justify-content: flex-start; max-width: 62%; margin: 0; text-align: left; font-weight: 500; }
+body[data-look="split"] #share span { max-width: none; padding: 0 0 6px; }
+
+/* Switches, menus and buttons. */
+body[data-look="split"] .controls { max-width: 66%; margin: 6px 0 0; gap: 6px 18px; font-size: 14px; }
+body[data-look="split"] .controls select, body[data-look="split"] .controls .field { min-height: 44px; padding: 0 10px; border: 1.5px solid var(--dailies-outline); border-radius: 6px; background: transparent; color: inherit; }
+body[data-look="split"] :is(#detail-switch, .controls fieldset) label { min-height: 44px; padding: 0 14px; border: 1.5px solid var(--dailies-outline); border-radius: 0; background: transparent; color: inherit; font-weight: 600; }
+body[data-look="split"] :is(#detail-switch, .controls fieldset) label:first-of-type { border-radius: 6px 0 0 6px; }
+body[data-look="split"] :is(#detail-switch, .controls fieldset) label:last-of-type { border-left: 0; border-radius: 0 6px 6px 0; }
+body[data-look="split"] :is(#detail-switch, .controls fieldset) label:has(:checked) { background: var(--dailies-past-ink); color: var(--dailies-past); }
+body[data-look="split"] :is(#detail-switch, .controls fieldset) label:has(:focus-visible) { outline: 2.5px solid var(--dailies-past-ink); }
+body[data-look="split"] :is(.pill, .button, .today button.bt, .today a.bt) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1.5px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: 700 15px/1.2 var(--font); text-decoration: none; cursor: pointer; }
+body[data-look="split"] .pill[aria-pressed="true"] { border-color: var(--dailies-ink); background: var(--dailies-ink); color: var(--dailies-page); }
+body[data-look="split"] .slab .pill[aria-pressed="true"] { border-color: var(--dailies-past-ink); background: var(--dailies-past-ink); color: var(--dailies-past); }
+body[data-look="split"] .answer { min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; font: 750 15px/1.2 var(--font); }
+body[data-look="split"] :is(.bt, .button, .pill, .answer):hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The Ask bar. */
+body[data-look="split"] #ask { padding: 8px var(--edge); border-top: 0; background: var(--bar); }
+body[data-look="split"] #ask label { font-size: 15px; }
+body[data-look="split"] #ask input { border-radius: 6px; }
+body[data-look="split"] #ask button { border-radius: 6px; background: var(--white); color: var(--dailies-ask); }
+body[data-look="split"] #ask :focus-visible { outline-color: var(--white); }
+
+/* Two sides. Each row is what happened beside what's next, and the page behind them says the same. */
+body[data-look="split"] :is(.today, .sides) { position: relative; background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); }
+.today .r, .sides .r { display: grid; grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); max-width: var(--wide); margin: 0 auto; }
+.today :is(.p, .f), .sides :is(.p, .f) { min-width: 0; padding: 0 22px; overflow-wrap: anywhere; }
+.today .p { color: var(--dailies-past-ink); }
+.today .f { color: var(--dailies-ink); }
+.today .p :is(small, .src) { color: var(--dailies-past-muted); }
+.today .f :is(small, .src, p) { color: var(--dailies-muted); }
+.today .p :focus-visible { outline-color: var(--dailies-past-ink); }
+.today h2 { margin: 0; font-size: 27px; font-weight: 800; line-height: 1.1; }
+.today h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.today :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.today p { margin: 0; }
+.today button { font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.today .link { min-height: 44px; padding: 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.today .defs { position: absolute; }
+
+/* The line and its time tag. */
+body[data-look="split"]:has(.today) .slab { position: relative; }
+body[data-look="split"] .today::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); pointer-events: none; }
+body[data-look="split"]:has(.today) .slab::before { content: ""; position: absolute; top: 56px; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); pointer-events: none; }
+.today .hours { position: relative; border-bottom: 1px solid var(--dailies-past-line); }
+.today .nowtag { position: absolute; z-index: 3; top: -2px; left: 68%; transform: translateX(-50%); padding: 2px 9px; border-radius: 4px; background: var(--now); color: var(--on-now); font-style: normal; font-weight: 800; white-space: nowrap; }
+body.stale .today .nowtag, .today.broke .nowtag { background: var(--dailies-page); color: var(--dailies-ink); box-shadow: inset 0 0 0 2px light-dark(var(--dailies-ink), var(--now)); }
+body.stale .today::before, body.stale .slab::before, body[data-look="split"] .today.broke::before { background: repeating-linear-gradient(light-dark(var(--dailies-ink), var(--now)) 0 7px, transparent 7px 13px) !important; box-shadow: none !important; }
+
+.today .filters { padding-top: 14px; }
+.today .filters .p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.today .flt { display: flex; flex-wrap: wrap; gap: 4px; }
+.today .flt button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 5px; background: none; color: var(--dailies-past-muted); }
+.today .flt button[aria-pressed="true"] { background: var(--dailies-past-ink); color: var(--dailies-past); font-weight: 700; }
+.today .flt button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* A lane: its name, then its bars, which end at now. */
+.today { --names: 320px; }
+.today .hours .p, .today .ln > .r:first-child > .p { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; padding-right: 0; }
+.today .ax { display: block; width: 100%; height: 22px; }
+.sk svg { width: 100%; height: 100px; }
+.today .ax text, .today .eta text { fill: currentColor; font: 500 14px var(--font); }
+.today .f .ax text { fill: var(--dailies-muted); }
+.today .gr { padding-top: 6px; }
+.today .gr > .r { align-items: center; }
+.today .gb { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; line-height: 1.3; align-items: center; }
+.today .gb::before { content: ""; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.today .gb[aria-expanded="false"]::before { transform: rotate(-45deg); }
+.today .gb b { font-size: 16px; }
+.today .gb:hover b { text-decoration: underline; }
+.today .gs { display: block; }
+.today .pin h3 { padding: 10px 0 4px; }
+.today .ln > .r:first-child { align-items: stretch; min-height: 44px; }
+.today .ln > .r:first-child > .f { display: flex; align-items: center; }
+.today .ln > .r:first-child:hover > .p { background: var(--dailies-hover); }
+.today .ln > .r:first-child:hover > .f:not(:has(.fq)) { background: var(--dailies-rule); }
+.today .nm { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; white-space: nowrap; }
+.today .nm b { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.today .nm small { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.today .shape { flex: none; width: 15px; height: 15px; }
+.today .shape .cut { stroke: var(--dailies-past); }
+.today .tk { display: block; width: 100%; height: 28px; overflow: visible; }
+.today .seg.work { fill: var(--dailies-bar); }
+.today .seg.now { fill: var(--dailies-hot); }
+.today .seg.ask { fill: var(--now); stroke: light-dark(var(--on-now), var(--now)); stroke-width: 1.5; }
+.today .seg.gap { fill: url(#split-fade); }
+.today .seg.wait { fill: url(#split-wait); stroke: var(--dailies-bar); stroke-width: 1; }
+.today .hatch { fill: var(--dailies-bar); }
+.today .from { stop-color: var(--dailies-bar); stop-opacity: 1; }
+.today .to { stop-color: var(--dailies-bar); stop-opacity: 0.08; }
+.today .commit { fill: var(--dailies-past-ink); }
+.today .pull { fill: none; stroke: var(--dailies-past-ink); stroke-width: 2; }
+.today .f .eta { display: block; overflow: visible; margin-left: -22px; width: calc(100% + 22px); height: 28px; }
+.today .sure { fill: var(--dailies-outline); }
+.today .may-hatch { fill: var(--dailies-outline); }
+.today .say { color: var(--dailies-muted); font-size: 14px; }
+.today .short { display: none; }
+
+/* What needs you: the only yellow besides now. */
+.today .ln.needs { margin-bottom: 3px; }
+.today .ln > .r:first-child > .f:has(.fq) { padding: 0; }
+.today .fq { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; align-self: stretch; gap: 8px 14px; width: 100%; padding: 10px 18px 10px 22px; background: var(--now); }
+.today .fq :is(p, b) { color: var(--on-now); font-size: 17px; font-weight: 800; line-height: 1.25; }
+.today .ln.needs:first-of-type .fq b, .today .pin + .ln .fq b { font-size: 22px; }
+.today .fq .answer, .today .fq .button { min-height: 44px; margin: 0 6px 0 0; padding: 0 16px; border: 1.5px solid var(--on-now); border-radius: 6px; background: transparent; color: var(--on-now); }
+.today .fq .answer:first-child { background: var(--on-now); color: var(--white); }
+body[data-look="split"] .today .fq :focus-visible { outline-color: var(--on-now); }
+
+.today .op > div { padding-top: 6px; padding-bottom: 14px; }
+.today .op .p { padding-left: 46px; }
+.today .op li { display: flex; gap: 14px; padding: 2px 0; }
+.today .op li small { flex: none; width: 66px; }
+.today .op .f { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.today .src { font-size: 13px; padding-top: 4px; }
+.today .end { padding: 8px 0; }
+.today .end .p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.today .em { padding: 32px 0 26px; }
+.today .em h2 { margin-bottom: 8px; }
+.today .em .bt { margin-top: 12px; }
+.today .key { display: grid; grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); max-width: var(--wide); margin: 0 auto; padding: 10px 0 16px; font-size: 13px; }
+.today .key > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.today .key span { display: inline-flex; align-items: center; gap: 7px; }
+.today .key .p span { color: var(--dailies-past-muted); }
+.today .key .f span { color: var(--dailies-muted); }
+.today .k { display: inline-block; width: 22px; height: 11px; }
+.k.work { background: var(--dailies-bar); }
+.k.now { background: var(--dailies-hot); }
+.k.gap { background: linear-gradient(90deg, var(--dailies-bar), transparent); }
+.k.wait { background: repeating-linear-gradient(135deg, var(--dailies-bar) 0 2px, transparent 2px 5px); }
+.today .k.commit { width: 7px; height: 7px; border-radius: 50%; background: var(--dailies-past-ink); }
+.today .k.pull { width: 9px; height: 9px; border: 2px solid var(--dailies-past-ink); border-radius: 50%; }
+.k.sure { background: var(--dailies-outline); }
+.k.may { background: repeating-linear-gradient(90deg, var(--dailies-outline) 0 2px, transparent 2px 5px); }
+
+/* Loading. */
+.sk { padding: 30px 0 40px; }
+body[data-look="split"] .sk { display: grid; grid-template-columns: 68fr 32fr; }
+.sk > div { padding: 0 22px; }
+.sk .p rect { fill: var(--dailies-hover); }
+.sk .f rect { fill: var(--dailies-rule); }
+
+/* Below the lanes: what happened on the color side, what's to come on the blank side. */
+body[data-look="split"] .sides > .r { align-items: start; grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); }
+.sides > .r > .p { padding-bottom: 26px; color: var(--dailies-past-ink); }
+.sides > .r > .f { padding-bottom: 26px; color: var(--dailies-ink); }
+/* The same parts on each side, with the colors of that side and no boxes. */
+body[data-look="split"] .sides > .r > .p {
+  --ink: var(--dailies-past-ink); --ink-inverse: var(--dailies-past); --muted: var(--dailies-past-muted); --line: var(--dailies-past-line); --bg: var(--dailies-past);
+}
+body[data-look="split"] .sides .tile { margin: 0 0 8px; padding: 16px 0 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); }
+body[data-look="split"] .sides .tile header h2, body[data-look="split"] .sides h2 { margin: 0 0 8px; font-size: 27px; font-weight: 800; line-height: 1.1; }
+body[data-look="split"] .sides .tile header button { min-height: 44px; }
+body[data-look="split"] .sides > .r > .f .tile header h2 { font-size: 21px; }
+body[data-look="split"] .sides > .r > .p :focus-visible { outline-color: var(--dailies-past-ink); }
+body[data-look="split"] .sides > .r > .f .pictures, body[data-look="split"] .sides .pictures { display: block; padding: 0; }
+body[data-look="split"] .sides .rows.strips { display: block; }
+body[data-look="split"] .sides .rows.strips > li { margin: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+body[data-look="split"] .sides .six { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+body[data-look="split"] .sides .list { margin: 0; }
+.sides .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+body[data-look="split"] .sides .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* What needs you, leading Now. The yellow card crosses the line. */
+.lead { padding: 12px 0 16px; }
+body[data-look="split"] .lead { position: relative; background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); }
+body[data-look="split"] .lead::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: 0 0 0 1px light-dark(var(--on-now), transparent); }
+.lead .card-now { position: relative; z-index: 1; width: calc(min(100%, var(--wide)) * 0.9); margin: 0 auto; padding: 22px 34px 24px; border-radius: 8px; background: var(--now); color: var(--on-now); overflow-wrap: anywhere; }
+.lead h2 { margin: 0; font-size: clamp(32px, 4.6vw, 60px); font-weight: 800; line-height: 1.02; letter-spacing: -0.035em !important; text-wrap: balance; }
+.lead p { margin: 10px 0 14px; font-size: 17px; }
+.lead a { color: inherit; font-weight: 700; }
+.lead .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+body[data-look="split"] .lead :is(.answer, .button) { min-height: 44px; padding: 0 20px; border: 1.5px solid var(--on-now); border-radius: 6px; background: transparent; color: var(--on-now); font-size: 16px; }
+body[data-look="split"] .lead .acts > :first-child { background: var(--on-now); color: var(--white); }
+body[data-look="split"] .lead :focus-visible { outline: 2.5px solid var(--on-now); }
+.lead ul { margin: 16px 0 0; padding: 0; list-style: none; }
+.lead li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--on-now); }
+.lead li b { display: block; font-size: 18px; }
+.lead li > span { flex: 1 1 320px; min-width: 0; }
+.lead li > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead .fold { margin-top: 8px; }
+
+/* The two-side section's pictures, in this look's colors. */
+body[data-look="split"] :is(.today, .lead, .sides) { margin: 0; }
+body[data-look="split"] .sides .ring .back { fill: transparent; stroke: var(--line); stroke-width: 1.5; }
+body[data-look="split"] .sides .ring .ended-gap { stroke: var(--dailies-page); }
+body[data-look="split"] .sides .ring g { color: var(--dailies-page); }
+body[data-look="split"] .sides .ring text { fill: var(--dailies-page); }
+body[data-look="split"] .sides .bars :is(small, b) { color: var(--ink); }
+body[data-look="split"] .sides .bars svg { fill: var(--dailies-bar); }
+body[data-look="split"] .sides .bars .zero svg { visibility: hidden; }
+body[data-look="split"] .sides .bars .last:not(.zero) svg { fill: var(--dailies-hot); }
+body[data-look="split"] .sides .bars a:hover { background: var(--dailies-hover); }
+
+/* A page that is out of date says nothing about what is ahead. */
+body.stale .today .hours .f svg { visibility: hidden; }
+body.stale[data-look="split"] .lead::before { background: repeating-linear-gradient(light-dark(var(--dailies-ink), var(--now)) 0 7px, transparent 7px 13px); box-shadow: none; }
+/* The stopped block says why, so the message above it is not shown twice. It is still read aloud. */
+body[data-look="split"]:has(.today.broke) :is(#connection, #error) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.today .bt { white-space: nowrap; }
+
+body[data-look="split"] .face.face { background: var(--dailies-bar); color: var(--dailies-page); }
+
+body[data-look="split"] #answer-box::backdrop { background: color-mix(in srgb, var(--dailies-ask) 60%, transparent); }
+
+/* The project page. */
+body[data-look="split"] main { max-width: none; margin: 0; padding: 0; }
+body[data-look="split"][data-page="portfolio"] main { padding: 20px var(--edge); }
+body[data-look="split"]:not([data-page]):not(.simple) main { padding: 24px var(--edge) 40px; }
+body[data-look="split"] #pictures { max-width: none; margin: 0; padding: 0; }
+body[data-look="split"] #detail { max-width: none; margin: 0; padding: 0; }
+body[data-look="split"] #build-info { max-width: var(--wide); margin: 0 auto; padding: 12px 22px; }
+body[data-look="split"] :is(#error, #sharing-pause) { margin: 0 var(--edge); }
+body[data-look="split"][data-page="project"] #chips { display: none; }
+body[data-look="split"][data-page="portfolio"] :is(.milestones, .forecast, .panel, .card) { border-radius: 8px; box-shadow: none; }
+body[data-look="split"] progress { accent-color: var(--dailies-bar); }
+
+/* The upgrade steps take the page. */
+body[data-look="split"].needs-upgrade .upgrade { padding: 24px 22px; }
+body[data-look="split"].needs-upgrade .upgrade pre { border-radius: 8px; background: var(--dailies-ask); color: var(--white); }
+body[data-look="split"] .upgrade button { border-radius: 6px; }
+body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
+
+@media (max-width: 1000px) {
+  .today { --names: 200px; }
+  .today .nm small { display: none; }
+  .today .ln.needs .nm small { display: block; }
+}
+@media (max-width: 700px) {
+  body[data-look="split"] { --edge: 14px; --line-x: 68%; }
+  body[data-look="split"] .slab { padding-bottom: 8px; }
+  body[data-look="split"]:has(.today) .slab, body[data-look="split"] .slab { background: var(--dailies-past); }
+  body[data-look="split"]:has(.today) .slab :is(.find, #global-find, #connection, #workspace, #tour-toggle, #tools) { color: var(--dailies-past-ink); }
+  body[data-look="split"]:has(.today) .slab::before { content: none; }
+  body[data-look="split"] :is(h1, #subline, #line, .controls, #share) { max-width: 100%; }
+  .today { --names: 1fr; }
+  .today :is(.p, .f), .sides :is(.p, .f) { padding: 0 12px; }
+  .today .hours .p { grid-template-columns: minmax(0, 1fr); }
+  .today .hours .p > span:first-child { display: none; }
+  .today .hours .f svg { display: none; }
+  .today .filters { position: relative; z-index: 1; background: var(--dailies-past); }
+  .today .filters .p { grid-column: 1 / -1; }
+  .today .flt { gap: 2px; }
+  .today .flt button { padding: 0 7px; font-size: 14px; }
+  .today .fq { position: relative; z-index: 1; }
+  .today .key { grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); }
+  .today h2 { font-size: 21px; }
+  .today .ln > .r:first-child > .p { display: block; padding: 4px 0 4px 12px; }
+  .today .nm { flex-wrap: wrap; gap: 0 8px; width: 100%; white-space: normal; }
+  .today .nm b { max-width: calc(100% - 26px); white-space: normal; }
+  .today .nm small, .today .ln.needs .nm small { display: block; flex: 0 0 100%; padding-left: 23px; white-space: normal; }
+  .today .tk { height: 24px; }
+  .today .f .eta { display: none; }
+  .today .short { display: inline; }
+  .today .gb { flex-wrap: wrap; gap: 0 10px; }
+  .today .gb small { flex-basis: 100%; padding-left: 16px; }
+  .today .ln.needs > .r:first-child { grid-template-columns: minmax(0, 1fr); }
+  .today .ln.needs > .r:first-child > .p { width: 68%; }
+  .today .fq { padding: 10px 12px; }
+  .today .fq p, .today .pin + .ln .fq b { font-size: 17px; }
+  .today .op { grid-template-columns: minmax(0, 1fr); }
+  .today .op .p { padding-left: 14px; }
+  .today .op .f { position: relative; padding-top: 10px; background: var(--dailies-page); }
+  .today .key .f { padding-left: 12px; }
+  body[data-look="split"] .sides { background: var(--dailies-past); }
+  body[data-look="split"] .sides > .r { grid-template-columns: minmax(0, 1fr); }
+  body[data-look="split"] .sides > .r > .f { background: var(--dailies-page); position: relative; }
+  .lead .card-now { width: 100%; margin: 0; padding: 20px 16px 22px; border-radius: 0; }
+  .lead { padding: 0; }
+  .lead h2 { font-size: 30px; }
+  .sk { grid-template-columns: 68fr 32fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sk rect { animation: split-pulse 1.3s ease-in-out infinite alternate; }
+  @keyframes split-pulse { to { opacity: 0.45; } }
+}
+@media (forced-colors: active) {
+  .today .seg { fill: CanvasText; }
+  .today .seg.gap { opacity: 0.4; }
+  .today .fq, .lead .card-now { border: 2px solid CanvasText; }
+}

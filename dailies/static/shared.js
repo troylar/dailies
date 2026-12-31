@@ -299,6 +299,7 @@
 function showUpgrade(guide, host) {
   const key = JSON.stringify(guide);
   if (!document.body.classList.contains("needs-upgrade")) document.body.dataset.title = document.title;
+  if (document.body.dataset.look !== "split") document.body.dataset.borrowed = document.body.dataset.look = "split";
   document.body.classList.add("needs-upgrade");
   document.querySelector("#headline").textContent = guide.title;
   document.title = "Dailies · " + guide.title;
@@ -344,6 +345,10 @@ function showUpgrade(guide, host) {
 function hideUpgrade() {
   if (!document.body.classList.contains("needs-upgrade")) return;
   document.body.classList.remove("needs-upgrade");
+  if (document.body.dataset.borrowed) {
+    delete document.body.dataset.borrowed;
+    delete document.body.dataset.look;
+  }
   document.querySelector("#upgrade")?.remove();
   document.title = document.body.dataset.title;
 }

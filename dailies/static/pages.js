@@ -67,9 +67,10 @@ function setHeader({title, line = "", crumb = "", callout = "", share = null, co
 const back = (label, attributes) => `<a id="back" ${attributes}>← ${esc(label)}</a>`;
 const backToMore = () => back("More", `href="${hash({view: "more"})}" data-view="more"`);
 
+const chipButtons = (rows, chosen) => rows.map(([value, label, count]) => `<button class="pill" id="show-${value || "all"}" data-show="${value}"
+    aria-pressed="${value === chosen}">${esc(label)} <b>${count}</b></button>`).join("");
 function chips(rows, chosen) {
-  fill("chips", rows.map(([value, label, count]) => `<button class="pill" id="show-${value || "all"}" data-show="${value}"
-    aria-pressed="${value === chosen}">${esc(label)} <b>${count}</b></button>`).join(""));
+  fill("chips", chipButtons(rows, chosen));
 }
 const countAll = (counts, skip = "") => Object.entries(counts).reduce((sum, [name, count]) => sum + (name === skip ? 0 : count), 0);
 
@@ -165,10 +166,10 @@ function issueRow(row, index) {
     <span class="count">${[due, tasksDone(row)].filter(Boolean).join(" · ")}</span></li>`;
 }
 const stateLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
+const statusChoices = () => [["", "Open", countAll(data.counts, "done")], ...Object.entries(stateLabels).filter(([name]) => data.counts[name] || data.chosen === name)
+  .map(([name, label]) => [name, label, data.counts[name] || 0])];
 function issueChips() {
-  const open = countAll(data.counts, "done");
-  chips([["", "Open", open], ...Object.entries(stateLabels).filter(([name]) => data.counts[name] || data.chosen === name)
-    .map(([name, label]) => [name, label, data.counts[name] || 0])], data.chosen || "");
+  chips(statusChoices(), data.chosen || "");
 }
 function urgentLine(states) {
   const [count, words] = states.needs_you ? [states.needs_you, "need you"] : states.stuck ? [states.stuck, "are stuck"] : [0, ""];
@@ -206,22 +207,26 @@ function projectHeader(done, total) {
     share: total ? done / total : 0, ask: `What’s left before ${projectName} is done?`,
   });
 }
+// One project: who is on what today, then what happened on the color side and what is to come beside it.
 function projectPage() {
   projectHeader(data.done, data.total);
-  issueChips();
+  fill("chips", "");
   const drawn = data.pictures;
   const ask = window.dailiesSnapshot ? null : (row, id, label, fill = "") => answerButton(id, {key: row.key, task: row.task, name: row.task_name, at: row.at,
     question: row.question, ...row.who[0], viewer: data.viewer, can: Boolean(data.canAnswer)}, label, fill);
   const goals = data.milestones;
   const note = [goals.length ? "" : "No milestones yet. Ask your assistant to propose some.",
     data.unplanned ? `${many(data.unplanned, "open task")} not in a milestone yet.` : ""].filter(Boolean).join(" ");
-  const rest = [
+  const next = [
     pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
     pictures.pulls(drawn.pulls, {to}),
-    drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
   ].join("");
-  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: drawn.total}) + beside(issueStrips(), feedTile("What’s happening"), rest));
+  const issues = `<section class="tile" aria-labelledby="tile-issues"><header><h2 id="tile-issues">Issues</h2></header>
+    <div class="choices">${chipButtons(statusChoices(), data.chosen || "")}</div>${issueStrips()}</section>`;
+  return split.day(data.day, {to, ask, label: "Today", needs: drawn.needs_you, stuck: drawn.stuck}) + sides(framed(feedTile("What happened")), framed(issues + next));
 }
+// What happened stands on the color side, what is to come on the blank one.
+const sides = (past, ahead) => `<div class="sides"><div class="r"><div class="p">${past}</div><div class="f">${ahead}</div></div></div>`;
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
   return `<li class="row ${item.state === "needs_you" ? "needs" : ""}">${stateMark(item.state, item.label)}

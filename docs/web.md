@@ -324,19 +324,19 @@ A check-in appears in the timeline with its source and timestamp. It does not ra
 
 ## See what is done, now and next
 
-Run `dailies web`. It opens on **Now**, the first page in the header. **Simple** draws your work as pictures. **Full** writes out every detail. Press the title of a picture to read it in words. **Projects**, **Who’s on what** and **Pull requests** write their facts out in place, and **Show the picture** brings it back. The other titles open the same facts under **Full**, where **Simple** takes you back. This browser remembers your choice.
+Run `dailies web`. It opens on **Now**, the first page in the header. **Simple** shows today's lanes and draws the rest of your work as pictures. **Full** writes out every detail. Press the title of a picture to read it in words. **Projects** and **Pull requests** write their facts out in place, and **Show the picture** brings it back. The other titles open the same facts under **Full**, where **Simple** takes you back. This browser remembers your choice.
 
 **Simple** has these pictures:
 
-- **Questions and stuck work** come first. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
+- **Questions for you** come first, the oldest one largest. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
 - **Projects** draws one ring for each project and one mark for each issue. A thick gold mark is delivered, a hollow gold mark has all its tasks finished with delivery not recorded, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. The words under a ring count every question, even when one issue asks several. With more than six projects, the ones that need a look come first and the last ring opens the rest.
 - **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time. Tool calls that no issue claims share one entry.
-- **Who’s on what** shows who worked on which issue in the last five hours. Tool calls less than 10 minutes apart are one block. Work that stops reporting ends after 90 minutes.
+- **Today** shows each person and assistant in [a lane of their own](#read-todays-lanes).
 - **What got finished** counts finished tasks by hour or by day.
 - **Pull requests** counts open ones by stage, and the ones that merged in the time you chose. A pull request linked from several issues counts once.
 - **Milestones** fills an arc with the share of tasks that are done.
 
-Press anything in a picture to see what is behind it. A project, an issue, a person, a stage of the pull requests, a bar and a milestone each open a page with more pictures. The link above the title takes you back. **Who’s on what** and **Pull requests** write their facts out in place there too.
+Press anything in a picture to see what is behind it. A project, an issue, a person, a stage of the pull requests, a bar and a milestone each open a page with more pictures. The link above the title takes you back. **Who’s on what** and **Pull requests** write their facts out in place there too, where a page has them.
 
 On those pages, an issue is a strip with one block for each task. A solid rust block is done, a gold one is going now, and the key under the strips names the others. A task without news for a while says so. An issue with more than 36 tasks shares its blocks, and a failed task always keeps one.
 
@@ -346,7 +346,7 @@ On those pages, an issue is a strip with one block for each task. A solid rust b
 
 - **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Working** has a running task, workflow step, session or assistant tool. **Waiting** depends on someone else, a delivery step or a pull request. **Quiet** was started, but nothing has been reported for a while.
 - **Done** lists finished tasks, commits, merged pull requests, confirmed delivery steps and Jira or GitHub status changes, grouped by issue. A task that was reopened is left out. A commit counts when it was made, even if it was reported later.
-- **Next** shows each approved milestone with its progress, then open issues nobody is on. The arcs at the top fill with the share of milestone tasks that are done, across all approved milestones. If a plan lost or split tasks after its approval, they stay empty and say that it needs a review. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
+- **Next** shows each approved milestone with its progress, then open issues nobody is on. The line under the title counts the milestone tasks that are done, across all approved milestones. If a plan lost or split tasks after its approval, it says that it needs a review. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
 
 Choose **Since 6 PM yesterday**, **Last 5 hours**, **Today** or **Last 7 days**. **Since your last visit** appears after the page has been closed for 30 minutes. **Full** has issue keys, who reported each update and every listed change. Open or close one issue with its update count without changing the rest.
 
@@ -363,6 +363,18 @@ dailies now --since 2026-01-15T18:00 --json
 ```
 
 Long lists are shortened, but their totals cover everything. To choose which project a commit belongs to, see [Automatic updates](updates.md).
+
+### Read today's lanes
+
+**Now** and each project show today as lanes, one for each person or assistant on each issue. What needs you comes first, then the rest grouped by issue. The yellow line is now. Left of it is what happened, and right of it is what's next.
+
+- A solid bar is work Dailies heard about. Where nothing was heard for longer than the step's allowance, or 90 minutes for a task, the bar fades. No bar reaches now when a lane has been silent for 10 minutes, unless a timed step is still inside its allowance.
+- An end that was worked out, such as when somebody else closed the task, fades too.
+- Waiting has its own stripes and never counts as work.
+- A dot is a commit, at the time it was made. A ring is a pull request, at the time Dailies was told about it, marked **reported**.
+- Time ahead is a range from finished tasks on the same issue. Without enough of them it says **No estimate**.
+
+Press a name to see what was written down and when. Press an issue to fold its lanes. **Everyone**, **Needs you**, **Quiet** and **Agents** filter them. A long day starts with 50 lanes, and a button shows more. When Dailies stops answering, the line turns dashed and the tag says how old the page is.
 
 ### If a page fails
 

@@ -4,17 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Dailies · Now</title>
+    <link rel="preload" href="/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/rethink-sans.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fraunces-headline.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/shared.css" />
     <script src="/start.js"></script>
     <link rel="stylesheet" href="/now.css" />
     <link rel="stylesheet" href="/pictures.css" />
+    <link rel="stylesheet" href="/split.css" />
     <script defer src="/shared.js"></script>
     <script defer src="/pictures.js"></script>
+    <script defer src="/split.js"></script>
     <script defer src="/now.js"></script>
   </head>
-  <body>
+  <body data-look="split">
     <a class="skip" href="#work">Skip to the work</a>
     <header class="slab">
       <div class="bar">
@@ -78,6 +81,12 @@
     </header>
     <p id="connection" role="status"></p>
     <main id="work" tabindex="-1">
+      <div id="loading">
+        <div class="r sk" role="status" aria-label="Loading your work">
+          <div class="p"><svg width="100%" height="100"><rect width="70%" height="13" /><rect y="25" width="56%" height="13" /><rect y="50" width="43%" height="13" /><rect y="75" width="57%" height="13" /></svg></div>
+          <div class="f"><svg width="100%" height="100"><rect width="70%" height="13" /><rect y="25" width="52%" height="13" /><rect y="50" width="34%" height="13" /><rect y="75" width="54%" height="13" /></svg></div>
+        </div>
+      </div>
       <div id="pictures" class="pictures" hidden></div>
       <section id="done" aria-label="Done"></section>
       <section id="next" aria-label="Next"></section>

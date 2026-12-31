@@ -211,20 +211,28 @@ function pictureSection() {
   const drawn = report.pictures;
   const show = (name) => !hiddenPictures.has(name);
   const goals = report.next.milestones.filter((goal) => goal.left || !goal.total);
-  const top = show("questions") ? pictures.questions(report.now.needs_you, drawn.stuck, {to, ask: sharedServer ? null : askButton, open: allNeeds,
-    total: report.now.counts.needs_you + report.now.counts.stuck}) : "";
+  const ask = sharedServer ? null : askButton;
+  const needs = show("questions") ? report.now.needs_you : [];
+  const stuck = show("questions") ? drawn.stuck : [];
+  const top = split.lead(needs, report.now.counts.needs_you, {to, ask, open: allNeeds, now: report.at});
+  const today = !report.day ? "" : show("people")
+    ? split.day(report.day, {to, ask, projects: !report.project, led: needs.length > 0, stuck, label: "Today"})
+    : pictures.questions([], stuck, {to, total: stuck.length});
+  const finished = show("finished") && drawn.finished.total ? pictures.finished(drawn.finished, {label: periodLabel(), hour, day: (at) => new Date(at * 1000).toLocaleDateString([], {month: "short", day: "numeric"}), to}) : "";
   const feed = show("feed") ? pictures.feed(drawn.feed, {to, when: (at) => report.at - at < 3600 ? `${Math.max(1, Math.floor((report.at - at) / 60))} min` : time(at),
     day: dayName, shown: feedRows}) : "";
   const first = show("projects") && !report.project ? pictures.projects(drawn.projects, to) : "";
-  const rest = [
-    show("people") ? pictures.people(drawn.people, {to, now: report.at, hour, time, all: !sharedServer}) : "",
-    show("finished") ? pictures.finished(drawn.finished, {label: periodLabel(), hour, day: (at) => new Date(at * 1000).toLocaleDateString([], {month: "short", day: "numeric"}), to}) : "",
+  const ahead = [
+    first,
     show("pulls") ? pictures.pulls(drawn.pulls, {to}) : "",
     show("goals") ? pictures.goals(goals, goals.length + report.next.milestones_total - report.next.milestones.length,
       {to, day, title: "Milestones", projects: !report.project, open: allGoals}) : "",
   ].join("");
-  const none = top || feed || first || rest ? "" : '<p class="none">Every picture is hidden. Press Choose pictures to bring them back.</p>';
-  return `${top}${none}${pictures.columns(first, rest, feed)}`;
+  const behind = finished + feed;
+  const none = top || today || behind || ahead ? "" : '<p class="none">Every picture is hidden. Press Choose pictures to bring them back.</p>';
+  // What happened stands on the color side, what is to come on the blank one.
+  const sides = behind || ahead ? `<div class="sides"><div class="r"><div class="p">${behind}</div><div class="f">${ahead}</div></div></div>` : "";
+  return `${top}${today}${none}${sides}`;
 }
 function pictureHeadline() {
   const {needs_you: needs, stuck, working} = report.now.counts;
@@ -378,6 +386,7 @@ async function load() {
   const params = new URLSearchParams({
     view: "now", project, since: since === "visit" ? new Date(lastVisit * 1000).toISOString() : since,
   });
+  split.params(params);
   let answered = false;
   let problem = "";
   try {
@@ -413,6 +422,7 @@ async function load() {
       if (response.status === 503 && next.upgrade) {
         tag = null;
         report = null;
+        $("#loading").hidden = true;
         showUpgrade(next.upgrade, $("#work"));
         showPage();
         return;
@@ -428,6 +438,8 @@ async function load() {
       showTools(next.settings);
       draw();
     }
+    split.stale(null);
+    $("#loading").hidden = true;
     setText($("#connection"), "");
     if (!document.hidden) remember("seen", Date.now() / 1000);
   } catch (_) {
@@ -445,12 +457,16 @@ async function load() {
     const cause = answered
       ? problem || "Dailies is running, but this page could not be drawn. Your work is safe."
       : "Can’t reach Dailies." + (report ? "" : " " + (sharedServer ? "Check your connection." : "Check that dailies web is running."));
+    $("#loading").hidden = true;
+    if (report) split.stale(report.at);
+    else $("#done").innerHTML = split.stopped(Date.now() / 1000, cause);
     setText($("#connection"), `${cause}${report ? ` This is from ${clock(report.at)}.` : ""} Trying again.`);
   }
   showPage();
 }
 function choose(name, value) {
   if (value) route.set(name, value); else route.delete(name);
+  if (name === "project") split.reset();
   // Browser history keeps addresses, so a protected project name stays out of them.
   if (!protectedWorkspace) history.replaceState(null, "", "#" + route);
   tag = null;
@@ -479,7 +495,8 @@ document.addEventListener("change", ({target}) => {
 document.addEventListener("click", ({target}) => {
   const button = target.closest("button");
   if (!button) return;
-  if (button.dataset.key) {
+  if (button.id === "retry") load();
+  else if (button.dataset.key) {
     if (!toggled.delete(button.dataset.key)) toggled.add(button.dataset.key);
     draw();
   } else if (button.id === "all-cards") {
@@ -511,6 +528,7 @@ document.addEventListener("visibilitychange", () => {
   readVisit();
   load();
 });
+document.addEventListener("split:reload", () => { tag = null; load(); });
 pictures.narrow.addEventListener("change", () => { if (report) draw(); });
 readVisit();
 load();
