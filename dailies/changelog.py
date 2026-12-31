@@ -13,6 +13,47 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.8.0",
+        date="2026-12-31",
+        status="Released",
+        title="Your work in pictures, and help upgrading older data",
+        issues={
+            "Upgrade older data": 654,
+            "Older work on the Now page": 654,
+            "No more flicker": 659,
+            "See your work at a glance": 684,
+            "Press a picture to see what is behind it": 686,
+        },
+        fixes={"Press a picture to see what is behind it": [684]},
+        changes=[
+            (
+                "Upgrade older data",
+                "When your data was last saved by Dailies 0.2 or 0.3, every page and command now says that nothing is lost and gives the backup and upgrade commands, instead of saying that the database cannot be read.",
+                "dailies backup --help",
+            ),
+            (
+                "Older work on the Now page",
+                "When Projects, People or Issues cannot be shown but Dailies is running, the header now says that updates are paused instead of Not connected.",
+                "dailies web",
+            ),
+            (
+                "No more flicker",
+                "Linked tracker references and reported uncovered lines now stay open while an issue refreshes. On Now, the header arcs rise once for each tab, even when the server is slow to answer.",
+                "dailies web",
+            ),
+            (
+                "See your work at a glance",
+                "Now draws your work: questions you can answer on the spot, a ring for each project, what is happening, who is on what and what got finished. Full still writes out every detail.",
+                "dailies web",
+            ),
+            (
+                "Press a picture to see what is behind it",
+                "Projects, people, milestones and issues are drawn as pictures too. Press a person, a bar or a stage of your pull requests to open the page behind it. Full still writes out every detail.",
+                "dailies web",
+            ),
+        ],
+    ),
+    dict(
         version="0.7.1",
         date="2026-12-24",
         status="Released",
