@@ -21,7 +21,7 @@ ASKS = 30  # Questions for the viewer that are sent. The count always says how m
 SAID = 4  # Lines of what happened behind one lane.
 TAIL = 15 * 60  # Seconds. The longest a fade runs past the last word on work that is still open.
 AGO = 3 * 3600  # Seconds. The least a day shows behind now.
-ORDER = ("needs", "working", "stuck", "waiting", "quiet", "done")
+ORDER = ("needs", "stuck", "working", "waiting", "quiet", "done")
 FILTERS = ("", "needs", "quiet", "agents")
 
 

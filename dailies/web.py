@@ -1104,6 +1104,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class LoopbackServer(ThreadingHTTPServer):
+    # A browser asks for every file of a page at once. The default queue of 5 resets the rest.
+    request_queue_size = 128
+
     def server_bind(self):
         # HTTPServer normally resolves the bound address with getfqdn.
         # Local dashboards use the numeric loopback address exclusively.

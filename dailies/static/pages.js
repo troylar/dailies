@@ -151,7 +151,7 @@ function projectsPage() {
   chips([["", "All", total], ...[["look", "Needs a look"], ["moving", "Moving"], ["calm", "Quiet"], ["done", "Done"]]
     .filter(([name]) => counts[name] || data.chosen === name).map(([name, label]) => [name, label, counts[name] || 0])], data.chosen || "");
   if (!simple()) return groupList(data, projectRow, "project", noMatch("projects"));
-  return framed(groupList(data, (row) => pictures.dial(row, to.project(row.name)), "project", noMatch("projects"), "dials") + pictures.ringKeys);
+  return framed(groupList(data, (row) => pictures.dial(row, to.project(row.name)), "project", noMatch("projects"), "dials") + pictures.ringKeys(shownRows()));
 }
 
 const placeNames = {pinned: "Pinned", deprioritized: "Later"};
@@ -221,9 +221,19 @@ function projectPage() {
     pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
     pictures.pulls(drawn.pulls, {to}),
   ].join("");
-  const issues = `<section class="tile" aria-labelledby="tile-issues"><header><h2 id="tile-issues">Issues</h2></header>
-    <div class="choices">${chipButtons(statusChoices(), data.chosen || "")}</div>${issueStrips()}</section>`;
-  return split.day(data.day, {to, ask, label: "Today", needs: drawn.needs_you, stuck: drawn.stuck}) + sides(framed(feedTile("What happened")), framed(issues + next));
+  return split.day(data.day, {to, ask, label: "Today", needs: drawn.needs_you, stuck: drawn.stuck}) + issueLanes() + sides(framed(feedTile("What happened")), framed(next));
+}
+// The project's issues, one row each, with the same quiet switch as the lanes above.
+function issueLanes() {
+  const filters = statusChoices().map(([value, label, count]) => `<button type="button" id="show-${value || "all"}" data-show="${value}"
+    aria-pressed="${value === (data.chosen || "")}">${esc(label)} ${count.toLocaleString()}</button>`).join("");
+  const rows = shownRows().map(laneRow).join("");
+  const buttons = groupButtons();
+  const nothing = rows || buttons ? "" : `<div class="r"><div class="p">${noMatch("issues")}</div><div class="f"></div></div>`;
+  return `<section class="today issues" aria-labelledby="tile-issues"><div class="r filters"><div class="p"><h2 id="tile-issues">Issues</h2>
+    <span class="flt" role="group" aria-label="Show issues">${filters}</span></div><div class="f"></div></div>
+    ${rows ? `<ul>${rows}</ul>` : nothing}${buttons ? `<div class="r end"><div class="p buttons">${buttons}</div><div class="f"></div></div>` : ""}
+    <div class="key"><div class="p">${pictures.stripKeys}</div><div class="f"></div></div></section>`;
 }
 // What happened stands on the color side, what is to come on the blank one.
 const sides = (past, ahead) => `<div class="sides"><div class="r"><div class="p">${past}</div><div class="f">${ahead}</div></div></div>`;
@@ -263,7 +273,7 @@ function peoplePage() {
   const named = (html) => html.replaceAll("persons", "people");
   if (!simple()) return named(groupList(data, personRow, "person", noMatch("people")));
   const hours = searching() ? "" : lanesTile("The last few hours");
-  return framed(hours + named(groupList(data, personDial, "person", noMatch("people"), "dials")) + pictures.ringKeys);
+  return framed(hours + named(groupList(data, personDial, "person", noMatch("people"), "dials")) + pictures.ringKeys(shownRows()));
 }
 function personDial(row) {
   const {name, state, total} = row;
@@ -275,16 +285,19 @@ function personDial(row) {
 const tagsOf = (row) => [row.unread && !demoSeen.has(row.key) ? "New" : "", placeNames[row.place], row.due ? `Due ${date(new Date(row.due + "T00:00") / 1000)}` : ""]
   .filter(Boolean).map((tag) => `<b class="tag">${tag}</b>`).join("");
 const issueStrip = (row) => pictures.strip(row, to.issue(row.key), {tags: tagsOf(row), facts: row.pulls || []});
+const laneRow = (row) => pictures.issueRow(row, to.issue(row.key), {tags: tagsOf(row), facts: row.pulls || []});
+const shownRows = () => data.groups.flatMap((group) => group.rows);
 // Every strip says its own status, so all of them share one grid, urgent first. Each cut group keeps its button.
-function issueStrips() {
-  const rows = data.groups.flatMap((group) => group.rows.map(issueStrip)).join("");
-  const buttons = data.groups.map((group) => {
+const groupButtons = () => data.groups.map((group) => {
     const presses = pageOpens.get(group.id) || 0;
     const label = group.label.toLowerCase();
     const hidden = group.count > group.rows.length;
     return `${hidden ? `<button class="pill" id="open-${group.id}" data-open="${group.id}">${group.rows.length ? `More of ${group.count}` : `Show ${group.count}`} ${label}</button>` : ""}${
       presses ? `<button class="pill" id="close-${group.id}" data-close-group="${group.id}">Show fewer ${label}</button>` : ""}`;
   }).join("");
+function issueStrips() {
+  const rows = shownRows().map(issueStrip).join("");
+  const buttons = groupButtons();
   return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys}`;
 }
 const nowPage = "/now";

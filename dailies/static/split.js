@@ -51,7 +51,10 @@
   // The same bars in words, for a screen reader and for anybody who opens the lane.
   const spoken = (row) => row.bars.slice(-6).map(([start, end, kind]) => `${kinds[kind]}, ${time(start)} to ${time(end)}`).join(". ");
 
-  function ahead(row, day) {
+  // Stuck work says where to look, one press away.
+  const see = (row, id, to) => `<a class="link" id="${esc(id)}" ${to.issue(row.key)}>See where</a>`;
+  function ahead(row, day, to) {
+    if (row.state === "stuck") return `<span class="say"><b>Stuck</b> ${see(row, "see-" + laneId(row), to)}</span>`;
     if (row.state === "working" && row.eta) {
       const [low, high] = row.eta.map(minutes);
       const label = high <= low ? `About ${high} min` : row.eta[0] <= 0 ? `Up to ${high} min` : `${low} to ${high} min`;
@@ -63,7 +66,7 @@
         <rect class="may" x="${x(sure)}" y="7" width="${wide(sure, high)}" height="14" fill="url(#split-may)"/>
         <text x="${x(high)}" dx="8" y="19">${esc(label)}</text></svg>`;
     }
-    const text = row.state === "working" || row.state === "stuck" ? "No estimate"
+    const text = row.state === "working" ? "No estimate"
       : row.state === "quiet" ? `Last heard ${time(row.heard)}`
       : row.state === "waiting" ? row.on ? `Waiting for ${row.on}` : "Waiting"
       : row.state === "done" ? "Done" : "";
@@ -104,8 +107,10 @@
     const id = laneId(row);
     const shown = open.has(id);
     const name = `lane-${id}`;
-    const second = row.state === "needs" ? `${row.title}, ${past(row.ask.at, day.until)}`
-      : `${words[row.state]}: ${row.text}`;
+    const asking = row.state === "needs";
+    const second = asking ? `${row.title}, ${past(row.ask.at, day.until)}` : row.text;
+    // The shape says the state on sight. The word is there for a screen reader and in the open row.
+    const state = asking ? "" : `<span class="sr">${words[row.state]}: </span>`;
     const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${row.user}` : "";
     const said = row.said.map(([at, text]) => `<li><small>${esc(time(at))}</small><span>${esc(text)}</span></li>`).join("");
     const basis = row.state === "needs" ? "Nothing more happens on this until you answer."
@@ -114,12 +119,12 @@
       : row.state === "working" ? "Not enough finished tasks on this issue to say how long." : "";
     return `<li class="ln ${row.state}" data-lane-row="${esc(id)}">
       <div class="r">
-        <div class="p"><button type="button" class="nm" id="${esc(name)}" data-lane="${esc(id)}" aria-expanded="${shown}" title="${esc(`${row.actor}${behalf}: ${second}`)}">
-          ${shape(row.state)}<b>${esc(row.actor)}</b><small>${esc(second)}</small></button>${track(row, day)}</div>
-        <div class="f">${row.ask ? question(row, options) : ahead(row, day)}</div>
+        <div class="p"><button type="button" class="nm" id="${esc(name)}" data-lane="${esc(id)}" aria-expanded="${shown}" title="${esc(`${row.actor}${behalf}: ${asking ? "" : words[row.state] + ". "}${second}`)}">
+          ${shape(row.state)}<b>${esc(row.actor)}</b><small>${state}${esc(second)}</small></button>${track(row, day)}</div>
+        <div class="f">${row.ask ? question(row, options) : ahead(row, day, options.to)}</div>
       </div>
       <div class="r op" data-op="${esc(id)}"${shown ? "" : " hidden"}>
-        <div class="p">${said ? `<ol>${said}</ol>` : "<p>Nothing was written down for this.</p>"}
+        <div class="p"><p class="st"><b>${words[row.state]}</b> ${esc(row.text)}</p>${said ? `<ol>${said}</ol>` : "<p>Nothing was written down for this.</p>"}
           <p class="src">${esc(spoken(row))}</p></div>
         <div class="f">${basis ? `<p>${esc(basis)}</p>` : ""}
           <p class="src">${esc(row.kind === "assistant" ? "Assistant" : "Person")}${esc(behalf)}. Times come from Dailies on this computer. Pull request times are when Dailies was told.</p>
@@ -170,12 +175,30 @@
       return line(row, "needs", row.question, question(mine, options));
     }).join("");
     const stuckRows = failed.map((row) => line(row, "stuck", row.text,
-      `<span class="say"><b>Stuck</b> ${esc(row.text)} <a class="link" id="see-${esc(row.key)}" ${options.to.issue(row.key)}>See where</a></span>`)).join("");
-    return questions || stuckRows ? `<ul class="lns also">${questions}${stuckRows}</ul>` : "";
+      `<span class="say"><b>Stuck</b> ${esc(row.text)} ${see(row, "see-" + row.key, options.to)}</span>`)).join("");
+    return {questions, stuck: stuckRows};
+  }
+
+  const styled = () => getComputedStyle(document.documentElement).getPropertyValue("--split-ready").trim() === "1";
+  let retried = false;
+  function retry() {
+    if (retried) return;
+    retried = true;
+    const sheet = document.createElement("link");
+    Object.assign(sheet, {rel: "stylesheet", href: "/split.css?again",
+      onload: () => document.dispatchEvent(new CustomEvent("split:reload"))});
+    document.head.append(sheet);
+  }
+  // What needs you still shows, as plain words and buttons.
+  function unstyled(found, options) {
+    retry();
+    return `<section class="today" aria-label="${esc(options.label || "Today")}"><p role="alert">Part of this page did not load. <button type="button" data-reload>Reload the page</button></p></section>${
+      options.led ? "" : lead(options.needs || [], found.counts.needs, {to: options.to, ask: options.ask, open: false, now: found.until})}`;
   }
 
   // Today's lanes. Options: {to, ask, label, extra, projects, filters}.
   function day(found, options) {
+    if (!styled()) return unstyled(found, options);
     const {counts, groups, more} = found;
     const led = options.led && !found.who;
     // Up to four that need you are shown. With five or more, three are, and a button shows the rest.
@@ -199,9 +222,10 @@
     }).join("");
     const rest = more.lanes ? `<div class="r end"><div class="p"><b>${many(more.issues, "more issue")}</b> <span>${many(more.lanes, "more person or assistant", "more people and assistants")}</span>
       <button type="button" class="bt line" id="more-lanes" data-lanes="${more.shown + 50}">Show 50 more</button></div><div class="f"></div></div>` : "";
-    const none = waiting || rows ? "" : `<li class="gr"><div class="r"><div class="p"><p>${found.who ? "Nobody matches this." : "Nobody is working."}</p></div><div class="f"></div></div></li>`;
+    const extra = others(found, led ? [] : options.needs || [], options.stuck || [], options);
+    const none = waiting || rows || extra.questions || extra.stuck ? "" : `<li class="gr"><div class="r"><div class="p"><p>${found.who ? "Nobody matches this." : "Nobody is working."}</p></div><div class="f"></div></div></li>`;
     return `<section class="today" aria-label="${esc(options.label || "Today")}">${patterns}${bar}${axis(found, found.until)}
-      ${others(found, led ? [] : options.needs || [], options.stuck || [], options)}<ul class="lns">${waiting}${rows}${none}</ul>${rest}${options.extra || ""}${key}</section>`;
+      <ul class="lns">${extra.questions}${waiting}${extra.stuck}${rows}${none}</ul>${rest}${options.extra || ""}${key}</section>`;
   }
   // Nothing today: say when the last word came, and that new work shows up by itself.
   function quiet(found, options) {
@@ -230,6 +254,7 @@
   document.addEventListener("click", ({target}) => {
     const button = target.closest("button");
     if (!button) return;
+    if (button.dataset.reload !== undefined) return location.reload();
     const {lane: id, fold, who, lanes} = button.dataset;
     if (id !== undefined) {
       const shown = !open.delete(id) && Boolean(open.add(id));

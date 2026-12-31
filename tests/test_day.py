@@ -114,6 +114,10 @@ class Today(BoardCase):
         self.assertEqual(lanes["D-1", "Di"]["text"], "Tests failed")
         self.assertEqual(lanes["F-1", "Fy"]["text"], "Finished One")
 
+    def test_stuck_work_comes_before_work_that_goes_on(self):
+        self.work()
+        self.assertEqual([group["key"] for group in self.read()["groups"]][:2], ["D-1", "B-1"])
+
     def test_silent_work_fades_and_stops_short_of_now(self):
         self.work()
         quiet = self.lanes(self.read())["E-1", "Ed"]

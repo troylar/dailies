@@ -642,7 +642,9 @@ class Site:
             names = [project.name for project, can in rights if Action.READ in can]
             if not names:
                 return JSONResponse(dict(projects=[], client=bool(rights)))
-            asked = {k: v for k, v in request.query_params.items() if k in ("project", "since")}
+            asked = {
+                k: v for k, v in request.query_params.items() if k in ("project", "since", "who", "lanes")
+            }
             asked["project"] = asked.get("project") or names[0]
             tag = request.headers.get("if-none-match")
             status, new, found = desk.projects.now(desk.me(), asked["project"], asked, tag)

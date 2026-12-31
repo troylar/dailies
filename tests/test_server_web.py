@@ -691,6 +691,13 @@ class Work(Web):
         self.assertEqual(mia.request("GET", "/api/work", headers={"If-None-Match": tag}).status_code, 304)
         self.assertEqual(mia.get("/api/work", since="nonsense").status_code, 400)
 
+    def test_the_lanes_on_the_now_page_can_be_filtered_and_paged(self):
+        self.mia.post("/api/task", dict(project="Alpha", issue="A-1", task="1", action="start"))
+        for who in ("quiet", "agents", ""):
+            self.assertEqual(self.mia.get("/api/work", who=who).json()["day"]["who"], who)
+        self.assertEqual(self.mia.get("/api/work", lanes="100").json()["day"]["more"]["shown"], 100)
+        self.assertEqual(self.mia.get("/api/work", who="nobody").status_code, 400)
+
     def test_issues_can_be_filtered_by_status(self):
         self.projects.call(self.terminal, "Alpha", "create_issue", dict(key="A-2", title="Over"))
         self.mia.post("/api/task", dict(project="Alpha", issue="A-1", task="1", action="start"))

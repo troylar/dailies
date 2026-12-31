@@ -2,6 +2,7 @@
    Left is what happened, right is what's next. Pages that are restyled say data-look="split" on the body.
    It loads after the page's own stylesheet and gives the older names new values. */
 :root {
+  --split-ready: 1; /* split.js draws no lanes until this arrives. */
   --now: #ffd21f;
   --on-now: #1a1400;
   --white: #fffefb;
@@ -146,7 +147,8 @@ body.stale .today::before, body.stale .slab::before, body[data-look="split"] .to
 .today .gb { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; line-height: 1.3; align-items: center; }
 .today .gb::before { content: ""; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .today .gb[aria-expanded="false"]::before { transform: rotate(-45deg); }
-.today .gb b { font-size: 16px; }
+.today .gb b { min-width: 0; font-size: 16px; }
+.today .gb small { flex: none; }
 .today .gb:hover b { text-decoration: underline; }
 .today .gs { display: block; }
 .today .pin h3 { padding: 10px 0 4px; }
@@ -154,9 +156,12 @@ body.stale .today::before, body.stale .slab::before, body[data-look="split"] .to
 .today .ln > .r:first-child > .f { display: flex; align-items: center; }
 .today .ln > .r:first-child:hover > .p { background: var(--dailies-hover); }
 .today .ln > .r:first-child:hover > .f:not(:has(.fq)) { background: var(--dailies-rule); }
-.today .nm { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; white-space: nowrap; }
+.today .nm { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; white-space: nowrap; }
 .today .nm b { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
-.today .nm small { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.today .nm small { flex: 1 1 0; display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; white-space: normal; }
+.today .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.today .st { padding-bottom: 6px; }
+.today a.link { display: inline-flex; align-items: center; color: inherit; }
 .today .shape { flex: none; width: 15px; height: 15px; }
 .today .shape .cut { stroke: var(--dailies-past); }
 .today .tk { display: block; width: 100%; height: 28px; overflow: visible; }
@@ -237,8 +242,29 @@ body[data-look="split"] .sides .rows.strips { display: block; }
 body[data-look="split"] .sides .rows.strips > li { margin: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
 body[data-look="split"] .sides .six { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 body[data-look="split"] .sides .list { margin: 0; }
-.sides .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 body[data-look="split"] .sides .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* One issue across the line: done tasks end at it, what is left starts from it. */
+.today.issues { padding-top: 8px; }
+.issues .issue { min-height: 60px; border-top: 1px solid var(--dailies-past-line); color: inherit; text-decoration: none; }
+.issues .issue > .p { --ink: var(--dailies-past-ink); --muted: var(--dailies-past-muted); --side: var(--dailies-past); display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; gap: 12px; padding-block: 8px; padding-right: 7px; }
+.issues .issue > .f { --ink: var(--dailies-ink); --muted: var(--dailies-muted); --side: var(--dailies-page); display: flex; align-items: center; padding-left: 7px; }
+.issues .issue:hover > .p { background: var(--dailies-hover); }
+.issues .issue:hover > .f { background: var(--dailies-rule); }
+.issues .what { display: block; min-width: 0; }
+.issues .what b { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.issues .what small { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 13px; }
+body[data-look="split"] .issues .what .word { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: inherit; }
+.issues .what .word svg { width: 13px; height: 13px; }
+.issues .issue .blocks { display: flex; flex: 1 1 0; min-width: 0; gap: 3px; height: 20px; margin: 0; border: 0; }
+.issues .issue .did { justify-content: flex-end; }
+body[data-look="split"] .issues .issue .blocks i { flex: 0 1 22px; height: 20px; border-radius: 4px; }
+.issues .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.issues .key { padding-top: 6px; }
+.issues .filters .p { column-gap: 8px; }
+.issues .key .keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; }
+/* Going now is the same color as in the lanes, so it differs from a finished task. */
+body[data-look="split"] .issues .blocks i.going { background: var(--dailies-hot); }
 
 /* What needs you, leading Now. The yellow card crosses the line. */
 .lead { padding: 12px 0 16px; }
@@ -302,8 +328,8 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
 
 @media (max-width: 1000px) {
   .today { --names: 200px; }
-  .today .nm small { display: none; }
-  .today .ln.needs .nm small { display: block; }
+  .today .nm small { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .today .ln.needs .nm small { position: static; width: auto; height: auto; clip-path: none; }
 }
 @media (max-width: 700px) {
   body[data-look="split"] { --edge: 14px; --line-x: 68%; }
@@ -327,7 +353,7 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
   .today .ln > .r:first-child > .p { display: block; padding: 4px 0 4px 12px; }
   .today .nm { flex-wrap: wrap; gap: 0 8px; width: 100%; white-space: normal; }
   .today .nm b { max-width: calc(100% - 26px); white-space: normal; }
-  .today .nm small, .today .ln.needs .nm small { display: block; flex: 0 0 100%; padding-left: 23px; white-space: normal; }
+  .today .nm small, .today .ln.needs .nm small { position: static; display: block; flex: 0 0 100%; width: auto; height: auto; padding-left: 23px; clip-path: none; white-space: normal; }
   .today .tk { height: 24px; }
   .today .f .eta { display: none; }
   .today .short { display: inline; }
@@ -341,6 +367,9 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
   .today .op .p { padding-left: 14px; }
   .today .op .f { position: relative; padding-top: 10px; background: var(--dailies-page); }
   .today .key .f { padding-left: 12px; }
+  .issues .issue > .p { display: block; }
+  .issues .issue > .p .blocks.did { margin-top: 6px; }
+  .issues .issue > .f { align-items: flex-end; padding-bottom: 8px; }
   body[data-look="split"] .sides { background: var(--dailies-past); }
   body[data-look="split"] .sides > .r { grid-template-columns: minmax(0, 1fr); }
   body[data-look="split"] .sides > .r > .f { background: var(--dailies-page); position: relative; }

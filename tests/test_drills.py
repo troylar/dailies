@@ -26,6 +26,7 @@ Object.assign(globalThis, {
   stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
   answerButton: () => "",
   document: {addEventListener() {}},
+  getComputedStyle: () => ({getPropertyValue: () => "1"}),
 });
 const load = (name) => vm.runInThisContext(fs.readFileSync(path.join(folder, name), "utf8"));
 load("pictures.js");
@@ -576,6 +577,68 @@ class AnotherDatabase(DrillCase):
         self.assertIn('<rect class="block worked" x="0.00%" y="10" width="90.00%"', html)
 
 
+def today(lanes, styled=True):
+    """Today's lanes on a project page, from the lanes of one issue."""
+    group = dict(key="A-1", title="Guide", project="Portal", done=0, total=1, lanes=lanes, count=len(lanes))
+    found = dict(
+        since=0,
+        until=7200,
+        who="",
+        counts=dict(everyone=len(lanes), needs=0, quiet=0, agents=0, working=0),
+        asks=[],
+        groups=[group],
+        more=dict(issues=0, lanes=0, shown=50),
+        heard=5,
+    )
+    needs = [dict(key="A-2", title="Plan", task=1, at=5, question="Ship it?", who=[])]
+    sheet = "" if styled else "globalThis.getComputedStyle = () => ({getPropertyValue: () => ''}); "
+    sheet += "document.createElement = () => ({}); document.head = {append() {}}; "
+    options = f'{{to: {{issue: (key) => `href="#${{key}}"`}}, needs: {json.dumps(needs)}, stuck: []}}'
+    return draw(f"{sheet}split.day({json.dumps(found)}, {options})")
+
+
+def lane(state, text):
+    row = dict(key="A-1", actor="Codex", user="Riley", kind="assistant", state=state, text=text)
+    row.update(at=5, heard=5, eta=None, ask=None, bars=[], marks=[], said=[])
+    return row
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Lanes(unittest.TestCase):
+    def test_a_lane_keeps_the_state_word_out_of_sight_and_in_its_open_row(self):
+        html = today([lane("working", "Check contrast")])
+        self.assertIn('<small><span class="sr">Working: </span>Check contrast</small>', html)
+        self.assertIn('<p class="st"><b>Working</b> Check contrast</p>', html)
+
+    def test_stuck_work_says_where_to_look(self):
+        html = today([lane("stuck", "Tests failed")])
+        self.assertRegex(html, r'<b>Stuck</b> <a class="link" id="see-[^"]+" href="#A-1">See where</a>')
+
+    def test_a_page_without_its_stylesheet_says_so_and_keeps_the_questions(self):
+        html = today([lane("working", "Check contrast")], styled=False)
+        self.assertIn("Part of this page did not load.", html)
+        self.assertIn("data-reload>Reload the page</button>", html)
+        self.assertIn("Ship it?", html)
+        self.assertNotIn("Check contrast", html)
+
+    def test_the_finished_chart_starts_at_the_first_hour_with_work(self):
+        bins = [dict(at=0, count=0), dict(at=1, count=0), dict(at=2, count=3), dict(at=3, count=0)]
+        done = dict(total=3, bins=bins, step=3600)
+        html = draw(
+            f"pictures.finished({json.dumps(done)}, "
+            "{label: 'since 6 PM yesterday', hour: (at) => 'h' + at, day: String, to: {}})"
+        )
+        self.assertIn("3 tasks finished since 6 PM yesterday", html)
+        self.assertEqual(re.findall(r"<small>([^<]*)</small>", html), ["h2", "Now"])
+
+    def test_the_ring_key_names_only_what_the_rings_show(self):
+        waiting = dict(name="Docs", text="Next up", marks=["rest"], state="next")
+        html = draw(f"pictures.ringKeys({json.dumps([waiting])})")
+        self.assertIn("Not started", html)
+        for unused in ("Delivered", "Being worked on", "Needs a look", "All tasks finished"):
+            self.assertNotIn(unused, html)
+
+
 @unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
 class Pages(unittest.TestCase):
     def project_page(self, width):
@@ -637,7 +700,7 @@ class Pages(unittest.TestCase):
         return draw(f"globalThis.data = {json.dumps(page)}; projectPage()", width)
 
     def order(self, html):
-        return re.findall(r'class="(today)"|id="(strip)-|data-tile="(feed|pulls|people)"', html)
+        return re.findall(r'class="(today)(?: issues)?"|id="(strip)-|data-tile="(feed|pulls|people)"', html)
 
     def test_a_project_page_says_how_many_questions_are_hidden(self):
         self.assertIn("Show all 7 that need you", self.project_page("wide"))
@@ -645,9 +708,29 @@ class Pages(unittest.TestCase):
     def test_the_document_follows_the_order_on_screen(self):
         wide = ["".join(found) for found in self.order(self.project_page("wide"))]
         narrow = ["".join(found) for found in self.order(self.project_page("narrow"))]
-        # Today's lanes lead, then what happened, then what is to come. A phone stacks them the same way.
-        self.assertEqual(wide, ["today", "feed", "strip", "pulls"])
+        # Today's lanes lead, then the issues, what happened and what is to come. A phone keeps that order.
+        self.assertEqual(wide, ["today", "today", "strip", "feed", "pulls"])
         self.assertEqual(narrow, wide)
+
+    def test_an_issue_row_puts_done_tasks_before_the_line_and_the_rest_after_it(self):
+        row = dict(
+            key="A-1", title="Guide", text="Write it", state="working", label="Working", owner="Priya"
+        )
+        row.update(done=1, total=3, blocks=[["done", "Plan"], ["going", "Write it"], ["rest", "Ship"]])
+        html = draw(f"pictures.issueRow({json.dumps(row)}, '')")
+        before, after = html.split('<span class="f">')
+        self.assertIn('<i class="done"', before)
+        self.assertNotIn('class="going"', before)
+        self.assertIn('aria-label="2 tasks left"><i class="going"', after)
+        self.assertNotIn('class="done"', after)
+        for part in ("Guide", "Working", "Priya · 1 of 3 tasks"):
+            self.assertIn(part, before)
+
+    def test_the_issue_filters_are_one_quiet_switch(self):
+        html = self.project_page("wide")
+        switch = html.split('aria-label="Show issues">')[1].split("</span>")[0]
+        self.assertIn('data-show="" \n    aria-pressed="true">Open 1</button>'.replace(" \n", "\n"), switch)
+        self.assertNotIn('class="pill"', switch)
 
     def test_a_finished_list_gives_each_issue_its_time_count_and_link(self):
         finished = dict(
