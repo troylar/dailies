@@ -4,6 +4,50 @@ Open **What’s new** in the dashboard or run `dailies changelog --latest` for t
 
 **Before upgrading** · Check `dailies info` and [back up your database](docs/recovery.md#before-an-upgrade). The first command that opens an older store can upgrade it.
 
+## 0.8.0 · Released
+
+**Your work in pictures, and help upgrading older data** · 2026-12-31
+
+### Upgrade older data
+
+When your data was last saved by Dailies 0.2 or 0.3, every page and command now says that nothing is lost and gives the backup and upgrade commands, instead of saying that the database cannot be read.
+
+`dailies backup --help`
+
+[Upgrade your data](docs/recovery.md#if-dailies-asks-you-to-upgrade) · [#654](https://github.com/troylar/dailies/issues/654)
+
+### Older work on the Now page
+
+When Projects, People or Issues cannot be shown but Dailies is running, the header now says that updates are paused instead of Not connected.
+
+`dailies web`
+
+[Find a page that fails](docs/web.md#if-a-page-fails) · [#654](https://github.com/troylar/dailies/issues/654)
+
+### No more flicker
+
+Linked tracker references and reported uncovered lines now stay open while an issue refreshes. On Now, the header arcs rise once for each tab, even when the server is slow to answer.
+
+`dailies web`
+
+[Follow an issue](docs/web.md#follow-an-issue) · [#659](https://github.com/troylar/dailies/issues/659)
+
+### See your work at a glance
+
+Now draws your work: questions you can answer on the spot, a ring for each project, what is happening, who is on what and what got finished. Full still writes out every detail.
+
+`dailies web`
+
+[Read what each picture means](docs/web.md#see-what-is-done-now-and-next) · [#684](https://github.com/troylar/dailies/issues/684)
+
+### Press a picture to see what is behind it
+
+Projects, people, milestones and issues are drawn as pictures too. Press a person, a bar or a stage of your pull requests to open the page behind it. Full still writes out every detail.
+
+`dailies web`
+
+[Read what each picture means](docs/web.md#see-what-is-done-now-and-next) · [#686](https://github.com/troylar/dailies/issues/686) · [#684](https://github.com/troylar/dailies/issues/684)
+
 ## 0.7.1 · Released
 
 **The changes in 0.7.0, ready to install** · 2026-12-24

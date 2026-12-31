@@ -15,6 +15,15 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Upgrade older data": ("Upgrade your data", "recovery.md#if-dailies-asks-you-to-upgrade"),
+        "See your work at a glance": (
+            "Read what each picture means",
+            "web.md#see-what-is-done-now-and-next",
+        ),
+        "Press a picture to see what is behind it": (
+            "Read what each picture means",
+            "web.md#see-what-is-done-now-and-next",
+        ),
         "Done, now and next": ("See what is done, now and next", "web.md#see-what-is-done-now-and-next"),
         "New tasks count in milestones": (
             "Count tasks added later",
