@@ -89,6 +89,10 @@ def file_name(key: bytes, made: int, incomplete: bool = False) -> str:
     return f"dailies-{stamp}-{salt}-{signature(key, stamp, salt, incomplete)}{end}.backup"
 
 
+# Named here because Backups has a method called list, which hides the built-in inside the class.
+LeftOut = list[dict]
+
+
 class StorageError(Error):
     """The storage did not answer or refused. This says nothing about the backups in it."""
 
@@ -315,7 +319,7 @@ class Backups:
         made = datetime.strptime(match[1], STAMP).replace(tzinfo=timezone.utc)
         return Backup(name, int(made.timestamp()), incomplete)
 
-    def _seal(self, work: Path, made: int) -> tuple[Path, list[dict]]:
+    def _seal(self, work: Path, made: int) -> tuple[Path, LeftOut]:
         names, left_out = sqlite_backups.copy(self.settings.folder, work / "data")
         facts = dict(made=made, version=__version__, files=names)
         about = json.dumps(facts | (dict(left_out=left_out) if left_out else {})).encode()
