@@ -62,7 +62,11 @@ def parser() -> argparse.ArgumentParser:
     command(chosen, "list", settings_list, "List every setting with its default and range")
 
     command(areas, "serve", serve, "Start the server")
-    command(areas, "health", health, "Check that the running server answers")
+    c = command(areas, "health", health, "Check that the server answers and can read its data")
+    c.add_argument(
+        "--serving", action="store_true", help="check only what a restart can fix, as a container does"
+    )
+    c.add_argument("--strict", action="store_true", help="fail on warnings too, for monitoring")
     c = command(areas, "tls", tls_check, "Try each kind of connection and show what the server accepts")
     c.add_argument("--certificate", metavar="FILE", help="trust this certificate for the check")
 
@@ -438,10 +442,17 @@ def serve(args: argparse.Namespace) -> None:
 
 def health(args: argparse.Namespace) -> None:
     def ask() -> None:
-        from .serve import healthy
+        from .health import report
 
-        require(healthy(settings(args)), "The server does not answer.")
-        shown(args, {"healthy": True}, "The server answers.")
+        found = report(settings(args), full=not args.serving)
+        wrong = found["failures"] + (found["warnings"] if args.strict else [])
+        lines = [] if found["failures"] else ["The server answers."]
+        lines += [f"Failed: {each}" for each in found["failures"]]
+        lines += [f"Warning: {each}" for each in found["warnings"]]
+        lines += [f"{name}: {value}" for name, value in found["facts"].items()]
+        data = dict(healthy=not wrong, failures=found["failures"], warnings=found["warnings"])
+        shown(args, data | found["facts"], "\n".join(lines))
+        require(not wrong, " ".join(wrong))
 
     with_server(ask)
 
@@ -493,6 +504,11 @@ def backup_make(args: argparse.Namespace) -> None:
         made = backups.make()
         tried = " It was fetched again and can be opened." if backups.settings["backups.check"] else ""
         shown(args, asdict(made), f"Made {made.name}.{tried}")
+        require(
+            not made.left_out,
+            f"This backup is incomplete. Could not copy {', '.join(made.left_out)}."
+            " Complete backups from before are kept. Run dailies-server health.",
+        )
 
     with_backups(args, make)
 
@@ -500,14 +516,21 @@ def backup_make(args: argparse.Namespace) -> None:
 def backup_list(args: argparse.Namespace) -> None:
     def show(backups) -> None:
         found = backups.list()
-        lines = "\n".join(f"{moment(each.made)}  {each.name}" for each in found)
+        lines = "\n".join(
+            f"{moment(each.made)}  {each.name}" + ("  incomplete" if each.incomplete else "")
+            for each in found
+        )
         shown(args, [asdict(each) for each in found], lines or "No backups yet.")
 
     with_backups(args, show)
 
 
 def described(name: str, contents) -> str:
-    return f"{name}, from {moment(contents.made)}, with {len(contents.names) - 1} projects"
+    text = f"{name}, from {moment(contents.made)}, with {len(contents.names) - 1} projects"
+    if contents.left_out:
+        lacking = ", ".join(f"{row['name']} ({row['id']})" for row in contents.left_out)
+        text += f". It is incomplete and lacks {lacking}"
+    return text
 
 
 def backup_check(args: argparse.Namespace) -> None:
@@ -526,11 +549,13 @@ def backup_status(args: argparse.Namespace) -> None:
     def check(backups) -> None:
         found = backups.list()
         require(found, "There are no backups yet.")
-        late = backups.clock() - found[-1].made > 2 * 3600 * backups.settings["backups.every_hours"]
+        see = "See dailies-server log show --refused."
         require(
-            not late,
-            f"The newest backup is from {moment(found[-1].made)}. See dailies-server log show --refused.",
+            not found[-1].incomplete,
+            f"The newest backup, from {moment(found[-1].made)}, is incomplete. {see}",
         )
+        late = backups.clock() - found[-1].made > 2 * 3600 * backups.settings["backups.every_hours"]
+        require(not late, f"The newest backup is from {moment(found[-1].made)}. {see}")
         shown(args, asdict(found[-1]), f"The newest backup is from {moment(found[-1].made)}.")
 
     with_backups(args, check)
@@ -539,11 +564,17 @@ def backup_status(args: argparse.Namespace) -> None:
 def backup_restore(args: argparse.Namespace) -> None:
     def restore(backups) -> None:
         name, contents = backups.restore(args.name, keep_keys=args.keep_keys)
+        newer = [each for each in backups.list() if each.incomplete and each.made > contents.made]
         keys = "still work" if args.keep_keys else "were canceled"
         text = (
             f"Restored {described(name, contents)}.\nEveryone must sign in again. Assistant keys {keys}."
             "\nRoles, removals and passkeys are as they were then. Check dailies-server person list before you start the server."
         )
+        if newer and not args.name:
+            text += (
+                f"\nA newer but incomplete backup was not used: {newer[-1].name}."
+                " To use it instead, restore it by name into an empty folder."
+            )
         shown(args, dict(name=name) | asdict(contents), text)
 
     with_backups(args, restore)

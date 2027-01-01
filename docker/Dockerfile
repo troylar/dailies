@@ -21,6 +21,6 @@ RUN mkdir -m 0700 /dailies && chown 10001:10001 /dailies
 WORKDIR /dailies
 USER 10001:10001
 EXPOSE 8443
-HEALTHCHECK --interval=30s --timeout=10s --start-period=15s CMD ["dailies-server", "health"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s CMD ["dailies-server", "health", "--serving"]
 ENTRYPOINT ["dailies-server"]
 CMD ["serve"]

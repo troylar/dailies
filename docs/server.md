@@ -30,6 +30,22 @@ DAILIES_UID=$(id -u) DAILIES_GID=$(id -g) docker compose up
 
 This builds the image, because none is published yet. Run any command below inside it, such as `docker compose exec dailies dailies-server person list`.
 
+## Check that the server is well
+
+```sh
+dailies-server --settings settings.toml health
+```
+
+| It fails when | It only warns when |
+| --- | --- |
+| The server does not answer | There is no complete backup, the newest is incomplete, or it is more than two backup periods old |
+| The access file cannot be read | Little disk space is left |
+| A project's file is missing, damaged or in another format | A certificate ends in less than 14 days, or cannot be read |
+
+It also prints the age of the newest complete backup, the free disk space and the days left on each certificate. Warnings do not change the exit status. Add `--strict` to make them fail, and run that from a scheduler that sends you a message. Nothing of this is shown to anyone who visits the server.
+
+`health --serving` checks only that the server answers and can read its access file. The Docker image uses it, so a late backup or one damaged project never restarts a container that still serves the others.
+
 ## Invite people
 
 Add someone to a project on the People page, then choose **Invite link** and send it to them yourself. On the server, use `dailies-server person invite EMAIL`.
@@ -51,6 +67,8 @@ Set `passkeys.post_quantum` to `require` to refuse ordinary ones. Each start the
 **Not post-quantum yet:** the certificate that browsers check, ordinary passkeys, and sign-in with Google and GitHub use today's signatures. An attacker would have to break those at the time of the attack. Recorded traffic would not help.
 
 Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
+
+**Renew the certificate, then restart the server.** The server reads the certificate once, when it starts. A renewed file on disk is not used until then, and browsers and computers are refused once the old one ends. Put the restart in the same job that renews it, for example a renewal hook that runs `docker compose restart dailies`. [The health check](#check-that-the-server-is-well) warns 14 days before the end.
 
 **Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. A hundred people with the page open behind one address can reach the limit at the same moment. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
 
@@ -189,7 +207,9 @@ dailies-server --settings settings.toml backup key secrets/backup-key
 - **How:** each backup is encrypted with AES-256 before it leaves the server. AES-256 is expected to stay safe from quantum computers. The storage sees only the size, time and number of backups.
 - **Checked:** the server fetches each new backup again and opens it. `backups.check` turns that off.
 
-A failed backup is recorded in the activity log and tried again an hour later. `dailies-server backup status` fails when the newest one is too old, so your monitoring can watch it.
+A failed backup is recorded in the activity log and tried again an hour later. `dailies-server backup status` fails when the newest complete one is too old, so your monitoring can watch it.
+
+**A damaged or missing project does not stop the backup of the others.** That backup is marked incomplete, and the activity log names the project. `backup make` and `backup status` then fail, so somebody notices. Incomplete backups are counted apart: they never push out a complete one, and `backups.keep` applies to each kind, so there can be twice as many files for a while. To repair one project, restore a complete backup into another `storage.folder` and copy that project's file from its `projects` folder over the damaged one, with the server stopped. The message names the file.
 
 Someone who takes over the server can also delete the backups it can reach. Turn on versions or object lock in your storage, or use an access key that cannot delete and set `backups.keep` to 0.
 
@@ -203,6 +223,8 @@ dailies-server --settings settings.toml backup restore
 ```
 
 Only backups made with this key are listed, kept to the chosen number or deleted. Files that somebody else puts there are ignored.
+
+Without a name, `restore` takes the newest complete backup, and says if a newer incomplete one exists. Name that one to restore it instead. It lacks the projects it names.
 
 A restore never replaces existing data, and refuses a backup that is damaged, changed or made with another key. Everyone signs in again, and assistant keys are canceled so that none you removed since comes back. `--keep-keys` keeps them.
 
@@ -219,7 +241,7 @@ Try a restore now and then with another `storage.folder`.
 
 ## Upgrade the server
 
-Your settings file and stored data stay as they are.
+Your settings file stays as it is. If a new version stores project data in a newer format, the server copies each project file into `before-upgrade` in its data folder and upgrades it when it starts. It does not start if one cannot be upgraded, and says which. Keep free disk space for those copies, and remove them once you are sure you will not go back.
 
 1. Make a backup with `dailies-server --settings settings.toml backup make`. If you have not [set up backups](#back-up-the-server), do that first.
 2. Stop the server.
@@ -234,6 +256,17 @@ Your settings file and stored data stay as they are.
 4. Start the server as before, with the same `DAILIES_UID` and `DAILIES_GID`.
 
 Computers connected with 0.7.1 keep working.
+
+### Go back to the old version
+
+1. Stop the server.
+2. Install the version you had, for example `pip install 'dailies-tracker[server]==0.9.0'`. With Docker, check out that release and run `docker compose build`.
+3. If the new version did not change the data format, start the server. You are done.
+4. If it did, the old version cannot read the upgraded files. Restore the backup you made before upgrading, with an empty `storage.folder`, and follow [Restore](#restore). Everyone signs in again, assistant keys are canceled unless you add `--keep-keys`, and you check people and keys before starting.
+
+Work saved after the upgrade is not in that backup. The copies in `before-upgrade` hold each file as it was when the server first started on the new version. To use them, copy `access.db` and the files in `projects` over the ones in the data folder, and delete any file beside them that ends in `-wal` or `-shm`.
+
+The copy of `access.db` holds no sign-ins or invites, and its keys are canceled, so that putting it back never brings back access you ended since. Everyone signs in again and assistants need new keys. People and roles are as they were that day, so check them with `dailies-server person list` before starting.
 
 ## Remove access
 
