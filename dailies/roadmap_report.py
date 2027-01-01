@@ -5,26 +5,16 @@ from html import escape
 from pathlib import Path
 
 from . import privacy, sharing
+from .export_style import PAGE
 from .milestones import Project, roadmap
 from .rollouts import private_file
 from .tracker import require
 
-_STYLE = """
-:root{color-scheme:light dark;--accent:#076553;--rule:#cddcda;--muted:#415957;
-background:#f7faf9;color:#182d30;font:16px/1.5 system-ui,sans-serif}
-@media(prefers-color-scheme:dark){
-:root{background:#14232d;color:#ebf3f5;--accent:#98efd0;--rule:#39525e;--muted:#b6cbd3}}
-body{margin:0 auto;max-width:56rem;padding:clamp(1rem,5vw,4rem);overflow-wrap:anywhere}
-h1,.rate{font:normal clamp(2rem,6vw,3.6rem)/1.1 Georgia,serif;letter-spacing:-.035em}
-h1{margin:.35em 0}p{margin:.35em 0;color:var(--muted)}
-.rate{font-size:clamp(3.5rem,10vw,6rem);color:var(--accent)}
-header,li,footer{padding:1.25rem 0;border-top:1px solid var(--rule)}
-header{margin-top:2rem}ul{padding:0;margin:0;list-style:none}
-li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem 1rem;align-items:center}
-b,strong{font-variant-numeric:tabular-nums}strong{color:var(--accent);white-space:nowrap}
-progress{display:block;width:100%;grid-column:1/-1;accent-color:var(--accent);height:.8rem}
-footer{font-size:.925rem}li,header{break-inside:avoid}
-"""
+_STYLE = PAGE + (
+    ".rate{font-size:clamp(48px,10vw,88px);font-weight:800;line-height:1;letter-spacing:-.05em;margin-top:24px}"
+    "li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center}"
+    "progress,li>span{grid-column:1/-1}strong{white-space:nowrap}"
+)
 
 
 def _row(group: dict) -> str:
@@ -34,7 +24,7 @@ def _row(group: dict) -> str:
     progress = (
         f'<progress aria-label="{name}" value="{done}" max="{total}"></progress>'
         if total
-        else '<span style="grid-column:1/-1">No tasks</span>'
+        else "<span>No tasks</span>"
     )
     return (
         f"<li><b>{name}</b><strong>{done} / {total}</strong>{progress}"
@@ -53,11 +43,11 @@ def render(report: dict, summary: dict, captured: str) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Release roadmap · Dailies</title><style>{_STYLE}</style></head>
-<body><main><p>Dailies · Release roadmap · {escape(report["approved"])}</p>
-<h1>{escape(report["project"])}</h1><p>Snapshot · {captured}</p>
-<header><div class="rate">{rate}</div>
+<body><header><p>Dailies · Release roadmap · {escape(report["approved"])}</p>
+<h1>{escape(report["project"])}</h1><p>Snapshot · {captured}</p></header>
+<main><div class="rate">{rate}</div>
 <b>{summary["done"]} of {summary["total"]} tasks done</b>
-<p>{summary["left"]} left · {summary["blocked"]} blocked</p></header>
+<p>{summary["left"]} left · {summary["blocked"]} blocked</p>
 <ul aria-label="Selected milestones">{rows}</ul>
 <footer>Only selected milestones count. Task completion does not confirm delivery.</footer>
 </main></body></html>"""

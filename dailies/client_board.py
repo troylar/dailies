@@ -13,6 +13,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import artifacts, discussions, file_limits, policy, privacy, rollouts
+from .export_style import PAGE
 from .publishing import write_snapshot
 from .tracker import require
 
@@ -324,13 +325,11 @@ def review_html(board: dict, items: list, images: dict) -> str:
         'content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" '
         'content="default-src &apos;none&apos;; img-src data:; style-src &apos;unsafe-inline&apos;">'
         "<title>Client feedback · Dailies</title>"
-        "<style>:root{color-scheme:light dark}body{max-width:760px;margin:auto;padding:5vw;"
-        "font:16px/1.55 system-ui}h1{font:clamp(2rem,5vw,4rem) Georgia,serif}"
-        "article{border-top:1px solid gray;padding-bottom:1rem}p{white-space:pre-wrap;"
-        "overflow-wrap:anywhere}img{max-width:100%;height:auto;border:1px solid gray}</style>"
-        f"<main><h1>{escape(board['name'])}</h1><p>Client feedback · Revision {board['revision']}</p>"
+        f"<style>{PAGE}article{{border-top:1px solid var(--rule);padding-bottom:16px}}"
+        "p{white-space:pre-wrap}img{max-width:100%;height:auto;border:1px solid var(--outline);border-radius:8px}</style>"
+        f"<body><header><h1>{escape(board['name'])}</h1><p>Client feedback · Revision {board['revision']}</p></header><main>"
         + "".join(rows)
-        + "</main></html>"
+        + "</main></body></html>"
     )
 
 

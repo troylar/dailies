@@ -12,6 +12,7 @@ from pathlib import Path
 from statistics import median
 
 from . import dashboards, privacy, rollup, sharing
+from .export_style import PAGE
 from .tracker import Feature, band, require, task_sample
 
 MAX_EVENTS = 100000
@@ -145,18 +146,12 @@ def render(report, web):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>Dailies · """
             + title
-            + """</title><style>
-:root{color-scheme:light dark}body{font:16px/1.55 system-ui;max-width:820px;margin:auto;padding:5vw;overflow-wrap:anywhere;background:light-dark(#f7faf9,#14232d);color:light-dark(#152931,#e9f5f4)}
-h1{font:clamp(36px,6vw,64px)/1.1 Georgia;margin:.5em 0}h2{font-size:20px;border-top:1px solid #7899;padding-top:1em}
-ul{padding-left:1.2em}li{padding:.25em 0}li::marker{color:#399580}
-footer{border-top:1px solid #7899;margin-top:32px;padding-top:16px}
-small{font:13px/1.55 system-ui;color:light-dark(#435965,#b4cbd4)}footer small{font-family:monospace}b{color:light-dark(#076456,#91ebcb)}
-.summary{display:flex;gap:2em;align-items:center;flex-wrap:wrap;margin-top:28px}
-.summary b{font:clamp(48px,8vw,86px) Georgia;letter-spacing:-.05em}
-progress{width:min(100%,440px);display:block;accent-color:#319679}
-@media print{section{break-inside:avoid}}
-</style><main><b>/// Dailies</b>""",
-            f"<h1>{title}</h1><small>Layout v{report['revision']} · {when}</small>",
+            + """</title><style>"""
+            + PAGE
+            + """.summary{display:flex;gap:16px 32px;align-items:center;flex-wrap:wrap;margin:20px 0}
+.summary b{font-size:clamp(48px,8vw,80px);line-height:1;letter-spacing:-.05em}
+.summary div{flex:1 1 260px}</style><body><header><b>Dailies</b>""",
+            f"<h1>{title}</h1><small>Layout v{report['revision']} · {when}</small></header><main>",
             f"""<div class="summary"><b>{rate}</b><div>Tasks done · {counts["done"]} of {counts["total"]}<progress aria-label="Tasks complete" value="{counts["done"]}" max="{counts["total"] or 1}"></progress></div></div>""",
         ]
     else:
@@ -168,7 +163,7 @@ progress{width:min(100%,440px);display:block;accent-color:#319679}
         lines.append("</ul></section>" if web else "")
     if web:
         lines.append(
-            f"<footer><small>Snapshot ID<br>{safe(report['capture_id'])}</small></footer></main></html>"
+            f"<footer><small>Snapshot ID<br>{safe(report['capture_id'])}</small></footer></main></body></html>"
         )
     return "\n".join(lines) + "\n"
 

@@ -2399,6 +2399,11 @@ function portfolioView(overview) {
     <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>${finishedList(overview.done)}`;
 }
 
+// On screen a count of zero says nothing. The copied standup keeps every count.
+function movedSince(counts) {
+  return [[counts.added, "added"], [counts.removed, "removed from open work"], [counts.reopened, "reopened"]]
+    .filter(([count]) => count).map(([count, what]) => `${count} ${what}`).join(" · ");
+}
 function dayChange(counts) {
   return `${counts.finished} finished · ${counts.added} added · ${counts.removed} removed from open work · ${counts.reopened} reopened`;
 }
@@ -2533,7 +2538,7 @@ function briefingView(brief) {
   ].join("\n");
   const recap = `<section class="brief-lead">
       <p class="brief-headline">${esc(standing)}</p>
-      <p>${esc(dayChange(counts))}</p>
+      ${movedSince(counts) ? `<p>${esc(movedSince(counts))}</p>` : ""}
       <p class="quiet">${baseline}</p>
       <div class="brief-actions">
         <button class="solid-action" id="copy-brief">Copy standup</button>
@@ -2548,7 +2553,7 @@ function briefingView(brief) {
         ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
             <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
-              <small>${esc(dayChange(item.counts))}</small></span>
+              <small>${esc([`${item.counts.finished} finished`, movedSince(item.counts)].filter(Boolean).join(" · "))}</small></span>
             <span class="quiet">${multiDay ? instant(item.updated) : esc(time(item.updated))}</span>
           </button>`).join("")}</div>` : '<p class="quiet">No substantive issue updates in this window.</p>'}
       </section>
@@ -2556,7 +2561,7 @@ function briefingView(brief) {
   const progress = progressView(brief);
   header(`${teamCount(counts.finished, "task")} finished${multiDay ? "" : " today"}`, `${scope} · ${span} · Updated ${time(brief.at)}`);
   return `<div class="overview-heading"><label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
-    ${multiDay ? recap + progress : progress + recap}${watchPicker()}`;
+    ${recap}${progress}${watchPicker()}`;
 }
 
 

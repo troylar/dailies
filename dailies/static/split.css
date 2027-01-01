@@ -275,6 +275,7 @@ body[data-look="split"] main { max-width: none; margin: 0; padding: 0; }
 body[data-look="split"] main:not(:has(.today, .sides, .lead)) { padding: 20px var(--edge) 40px; }
 body[data-look="split"] #callout { max-width: var(--wide); margin-top: 8px; }
 /* Grouped facts sit on the page itself, with a line under each group and no box. */
+body[data-look="split"] #watch-picker { margin-bottom: 24px; }
 body[data-look="split"] :is(.milestone-ledger, .brief-lead, .activity-ledger, .forecast-summary, .team-total, .catchup, .resume-brief) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding-inline: 0; }
 body[data-look="split"] main:not(:has(.today, .sides, .lead)) > :is(#detail, #view) { max-width: var(--wide); margin: 0 auto; }
 body[data-look="split"] #pictures { max-width: none; margin: 0; padding: 0; }

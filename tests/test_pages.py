@@ -375,9 +375,7 @@ class Page(PagesCase):
     def test_every_control_that_the_script_needs_is_on_the_page(self):
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         known = set(re.findall(r'id="([\w-]+)"', page))
-        self.assertLessEqual(
-            {"callout", "chips", "controls", "crumb", "headline", "subline"}, known
-        )
+        self.assertLessEqual({"callout", "chips", "controls", "crumb", "headline", "subline"}, known)
         self.assertEqual(len(re.findall(r' id="', page)), len(known))
 
     def test_ten_times_the_work_stays_small(self):
