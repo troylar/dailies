@@ -134,3 +134,9 @@ main .upgrade p { margin: 0; color: var(--ink); }
 .upgrade pre { margin: 6px 0; padding: 14px 16px; border-radius: var(--radius); background: var(--ink); color: var(--ink-inverse); white-space: pre-wrap; }
 .upgrade code { font: 600 15px/1.5 ui-monospace, Menlo, Consolas, monospace; color: inherit; background: none; }
 .upgrade button { min-height: 44px; margin-right: 10px; padding: 0 18px; border: 2px solid currentColor; border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+/* Paper drops backgrounds, so a printed page always uses the light colors. */
+@media print {
+  :root, :root[data-theme="dark"] { color-scheme: light; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #ask { display: none; }
+}

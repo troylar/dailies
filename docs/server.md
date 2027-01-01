@@ -145,9 +145,11 @@ Sign in and open **Now**. It covers every project you can read, and a filter nar
 - Where two projects use the same issue key, the page adds the project's name to it.
 - A wait names whoever it is waiting for. When it names your email address, it is yours. When it names nobody who may answer on that project, such as a first name, everyone who may answer sees it as **For someone on the team**. Dailies does not guess who a name means. Only owners see that a wait which names an owner is that owner's, unless the owner is also a member or manager of the project. Everyone else sees it as **For someone on the team** and may answer it.
 
+Pages show people by the name in their account. Where two people share a name, the email address follows it. **People** shows both, and elsewhere the address appears when you point at a name. Only an owner sees an owner's name unless the owner also has a role on the project. Client views show no people.
+
 ### Answer a question
 
-Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer** under a question. The answer is saved under your name, and the waiting assistant finds it the next time it reads the issue. Clients and assistant keys cannot answer from the web page. An owner confirms with a passkey first if it has been a while.
+Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer** under a question on **Now** or a project, and **Answer** at the top of an issue. The answer is saved under your name, and the waiting assistant finds it the next time it reads the issue. Clients and assistant keys cannot answer from the web page. An owner confirms with a passkey first if it has been a while.
 
 The first answer stands. Somebody who answers the same question later is told who answered and what, and nothing of theirs is saved. The [activity log](#read-the-activity-log) records who answered which task, not what they wrote. Each person can send `limits.assistant_calls` answers a minute.
 

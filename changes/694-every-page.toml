@@ -1,0 +1,15 @@
+title = "One look on every page"
+
+[[change]]
+label = "One look"
+issue = 694
+text = "Every page of Dailies now matches Now, including dialogs, errors, printed pages, exported reports and the team server. The old fonts, stripes and arcs are gone."
+command = "dailies web --help"
+link = ["See the web pages", "web.md"]
+
+[[change]]
+label = "Team server answers and names"
+issue = 694
+text = "On a team server you can answer a question from the issue page, and people are shown by the name in their account."
+command = "dailies-server --help"
+link = ["Answer a question on a team server", "server.md#answer-a-question"]

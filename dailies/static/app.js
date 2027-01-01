@@ -2904,7 +2904,7 @@ function teamWorkspace(board) {
     "Open a shared folder with dailies web --team-folder DIR.";
   setHeader({
     title: "Team report", crumb: backToMore(), ask: "What is the team stuck on?",
-    line: `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck`,
+    line: board.count ? `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck` : "Nothing is shared yet",
   });
   redraw($("#detail"), `<section class="team-board">
     <div class="overview-heading">

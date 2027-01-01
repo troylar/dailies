@@ -89,7 +89,7 @@ Expand **API-24** to see its milestone tasks and their parent groups in place. O
 Open **More → Daily summary** for all projects or use the project selector to narrow it. The opening
 count uses local midnight for existing issues and the initial plan for issues created
 during the selected window. The summary reports completed, added, reopened and removed
-open tasks. When you return after time away, choose **Last 3 calendar days** or
+open tasks. The page leaves out a count of zero, and the copied standup keeps every count. What needs a look comes first, with overall progress under it. When you return after time away, choose **Last 3 calendar days** or
 **Last 7 calendar days**. Both include today, show work by its last substantive update and
 keep current blockers in **Needs a look**. Routine check-ins stay in the issue's
 timeline. The overall progress and milestone cards continue to show current totals.
