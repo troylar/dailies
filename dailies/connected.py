@@ -316,13 +316,19 @@ def translate(action: str, key: str, opts: dict) -> tuple[str, dict]:
         tool = "add_tasks"
     elif action == "show":
         known, tool = COMMON, "show_issue"
+    elif action == "link":
+        known = COMMON - {"id"} | {"refs"}
+        tool = "link_issue"
     else:
         raise Error(
             f"{key} is on a server, where dailies {action} is not available yet. Nothing changed."
-            " Use show, plan, add, start, done, wait, pause, drop, reopen, result, note or post."
+            " Use show, plan, add, link, start, done, wait, pause, drop, reopen, result, note or post."
         )
     extra = ", ".join("--" + name.replace("_", "-") for name in sorted(used - known))
     require(not extra, f"{extra} is not available for an issue on a server yet. Nothing changed.")
+    if tool == "link_issue":
+        require(opts.get("refs"), "Supply the address of a pull request, Jira item or GitHub issue.")
+        fields["refs"] = status_updates.addresses(opts["refs"])
     return tool, fields
 
 
@@ -338,11 +344,12 @@ def issue_command(path: str, action: str, key: str | None, opts: dict, as_json: 
             )
             if row is None:
                 return None
-            extra = [name for name in ("config", "team", "refs") if opts[name]]
+            extra = [name for name in ("config", "team") if opts[name]]
             require(not extra, f"--{'/'.join(extra)} is not available for an issue on a server yet.")
             require(opts["title"], "Give the issue a title.")
             fields = dict(key=key, title=opts["title"])
             fields |= dict(description=opts["description"]) if opts["description"] else {}
+            fields |= dict(refs=status_updates.addresses(opts["refs"])) if opts["refs"] else {}
             return desk.change(row, "create_issue", fields)
         if action == "list":
             names = opts["project"] or []
@@ -656,6 +663,7 @@ def about(change: Change) -> str:
     fields = change.arguments
     named = fields.get("issue") or fields.get("issue_key") or fields.get("key") or fields.get("commit", "")
     what = [fields.get("action"), fields.get("task"), *fields.get("tasks", []), fields.get("title")]
+    what += fields.get("refs", [])
     return " · ".join([named[:200], *(str(each)[:200] for each in what if each)])
 
 
