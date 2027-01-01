@@ -114,13 +114,13 @@
     if (!all.length) return "";
     const shown = open || all.length <= 4 ? all : all.slice(0, 3);
     const cards = shown.map((row, index) => {
-      const who = row.needs ? row.who[0]?.actor || row.who[0]?.user || "Somebody" : "";
+      const who = row.needs ? nameOf(row.who[0]?.actor || row.who[0]?.user) || "Somebody" : "";
       const id = row.needs ? `${row.key}-${row.task}-${row.at}` : row.key;
       const actions = !row.needs ? `<a class="button" id="see-${esc(id)}" ${to.issue(row.key)}>See where</a>`
         : ask ? yesNo(row.question) ? `${ask(row, "yes-" + id, "Yes", "Yes")}${ask(row, "no-" + id, "No", "No")}${ask(row, "say-" + id, "Say more")}`
           : ask(row, "say-" + id, "Answer") : "";
       return `<li class="question ${row.needs ? index % 2 ? "gold" : "rust" : "clay"}"><div class="side">${icon(row.needs ? "chat" : "alert")}<b>${
-        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(row.on) : ""}` : "Stuck"}</b>${
+        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(nameOf(row.on)) : ""}` : "Stuck"}</b>${
         row.team ? "<small>For someone on the team</small>" : ""}</div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
         <a id="about-${esc(id)}" ${to.issue(row.key)}>${esc(row.title)}</a><p class="actions">${actions}</p></div></li>`;
     }).join("");
@@ -144,7 +144,7 @@
       // An assistant that worked for two people says for whom, so their lines stay apart.
       const called = (one) => {
         const name = one.actor || one.user;
-        return one.user && one.user !== name && everybody.some((other) => (other.actor || other.user) === name && other.user !== one.user) ? `${name} for ${one.user}` : name;
+        return one.user && one.user !== name && everybody.some((other) => (other.actor || other.user) === name && other.user !== one.user) ? `${nameOf(name)} for ${nameOf(one.user)}` : nameOf(name);
       };
       const lines = entry.lines.map((part) => {
         const who = [...new Set(part.who.map(called))].filter(Boolean).join(" and ");
@@ -175,7 +175,7 @@
     if (!rows.length) return "";
     const span = now - since;
     const spot = (at) => 100 * Math.min(1, Math.max(0, (at - since) / span));
-    const firsts = rows.map((row) => row.name.split(" ")[0]);
+    const firsts = rows.map((row) => nameOf(row.name).split(" ")[0]);
     const short = (name) => {
       const [first, ...rest] = name.split(" ");
       return !rest.length || firsts.filter((one) => one === first).length < 2 ? first : `${first} ${rest.at(-1)[0]}.`;
@@ -184,15 +184,15 @@
     const told = (block) => `${block.title}: ${block.text}, ${kinds[block.kind]}, ${time(block.start)} to ${block.end === null ? "now" : time(block.end)}`;
     const seeAll = all && total > rows.length ? `<a class="button" id="all-people" ${to.people}>See all ${total.toLocaleString()} people</a>` : "";
     if (spoken.has("people")) {
-      const lines = rows.map((row) => `<li>${to.person ? `<a id="said-lane-${esc(row.name)}" ${to.person(row.name)}>${esc(row.name)}</a>` : `<b>${esc(row.name)}</b>`}<small>${esc(doingOf(row))}</small><ul>${
+      const lines = rows.map((row) => `<li>${to.person ? `<a id="said-lane-${esc(row.name)}" ${to.person(row.name)}>${esc(nameOf(row.name))}</a>` : `<b>${esc(nameOf(row.name))}</b>`}<small>${esc(doingOf(row))}</small><ul>${
         row.blocks.map((block) => `<li><a id="said-${esc(row.name)}-${esc(block.key)}-${Math.round(block.start)}-${block.kind}" ${to.issue(block.key)}>${esc(told(block))}</a></li>`).join("")}</ul></li>`);
       return tile("people", title, spelled("people", lines) + seeAll, "wide");
     }
     // Two people who would be called the same are named in full.
-    const labels = rows.map((row) => short(row.name));
+    const labels = rows.map((row) => short(nameOf(row.name)));
     const lanes = rows.map((row, index) => {
       const doing = doingOf(row);
-      const label = labels.indexOf(labels[index]) === labels.lastIndexOf(labels[index]) ? labels[index] : row.name;
+      const label = labels.indexOf(labels[index]) === labels.lastIndexOf(labels[index]) ? labels[index] : nameOf(row.name);
       const blocks = row.blocks.map((block) => {
         const left = spot(block.start);
         const width = Math.max(1, spot(block.end ?? now) - left);
@@ -200,7 +200,7 @@
         return `<a id="block-${esc(row.name)}-${esc(block.key)}-${Math.round(block.start)}-${block.kind}" ${to.issue(block.key)} aria-label="${esc(words)}"><title>${esc(words)}</title><rect class="block ${block.kind}" x="${
           Math.min(99, left).toFixed(2)}%" y="10" width="${width.toFixed(2)}%" height="28" rx="8"/></a>`;
       }).join("");
-      const who = `${face(row.name)}<span><b>${esc(label)}</b><small>${esc(doing)}</small></span>`;
+      const who = `${face(nameOf(row.name))}<span><b>${esc(label)}</b><small>${esc(doing)}</small></span>`;
       const link = to.person?.(row.name);
       return `<li>${link ? `<a class="who" id="lane-${esc(row.name)}" ${link} title="${esc(row.name)}">${who}</a>` : `<span class="who" tabindex="0" title="${esc(row.name)}">${who}</span>`}
         <svg class="lane"><line x1="0" x2="100%" y1="24" y2="24"/>${blocks}<line class="present" x1="100%" x2="100%" y1="0" y2="48"/></svg></li>`;
@@ -295,7 +295,7 @@
     const blocks = (kinds) => kinds.map(([kind, name]) => `<i class="${kind}"${name ? ` title="${esc(`${name}, ${blockNames[kind]}`)}"` : ""}></i>`).join("");
     const done = row.blocks.filter(([kind]) => kind === "done");
     const left = row.total - row.done;
-    const facted = [row.owner, row.total ? `${row.done} of ${many(row.total, "task")}` : "No tasks yet", ...facts].filter(Boolean);
+    const facted = [nameOf(row.owner), row.total ? `${row.done} of ${many(row.total, "task")}` : "No tasks yet", ...facts].filter(Boolean);
     return `<li><a class="r issue" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}">
       <span class="p"><span class="what"><b>${esc(row.title)}</b><small>${word(row.state, row.label)}${tags}<span>${esc(facted.join(" · "))}</span></small></span>
       <span class="blocks did" aria-hidden="true">${blocks(done)}</span></span>
@@ -324,9 +324,9 @@
     const rows = tasks.map((task) => {
       const kind = {working: "working", stuck: "failed"}[task.state] || "worked";
       const drawn = task.start ? piece(kind, task.start, task.stop) + task.waits.map(([from, to]) => piece("waiting over", from, to ?? now)).join("") : "";
-      const names = [...new Set([task.user, task.actor].filter(Boolean))];
+      const names = [...new Set([task.user, task.actor].filter(Boolean).map(nameOf))];
       // The bar holds everybody's time on the task, so a handoff names who had it first.
-      const before = (task.before || []).map((one) => [...new Set([one.user, one.actor].filter(Boolean))].join(" with "));
+      const before = (task.before || []).map((one) => [...new Set([one.user, one.actor].filter(Boolean).map(nameOf))].join(" with "));
       const who = [names.join(" with ") || "Nobody yet", ...(before.length ? [`after ${before.join(" and ")}`] : [])].join(", ");
       const facts = [task.state === "done" && task.stop ? when(task.stop) : "", task.seconds >= 60 ? (task.state === "done" ? "took " : "worked ") + span(task.seconds) : ""];
       return `<li class="step" data-focus-task="${task.id}" data-state="${task.state}" tabindex="-1"><span class="who">${names.length ? face(names[0]) : '<span class="face nobody" aria-hidden="true"></span>'}<span><b title="${esc(task.name)}">${esc(task.name)}</b><small>${

@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -340,6 +341,29 @@ class Access:
                 project.id: frozenset(owners.union(email.casefold() for email in found.get(project.id, ())))
                 for project in self.store.projects()
             }
+
+    def names(self, caller: Caller) -> dict[str, str]:
+        """Map the emails of people on the caller's projects to the names their accounts hold.
+
+        A name that two of them share keeps the email beside it. Somebody who only has client views
+        gets nothing. Only an owner gets an owner who has no role on a project, so that the names
+        cannot tell anybody else who owns the server.
+        """
+        readable = {project.id for project, can in self.rights(caller) if Action.READ in can}
+        if not readable:
+            return {}
+        with self._request(caller, "project.list", write=False):
+            me = self._person(caller)
+            known = {me.email: me.name}
+            for row in self.store.memberships(None):
+                if (row.project and row.project.id in readable) or (me.owner and row.person.owner):
+                    known[row.person.email] = row.person.name
+        shared = Counter(name.casefold() for name in known.values())
+        return {
+            email.casefold(): f"{name} ({email})" if shared[name.casefold()] > 1 else name
+            for email, name in known.items()
+            if name.casefold() != email.casefold()
+        }
 
     def projects(self, caller: Caller) -> list[Project]:
         with self._request(caller, "project.list", write=False):

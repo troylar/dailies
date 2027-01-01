@@ -99,6 +99,7 @@ class Work(Base):
             "overview": (Action.READ, lambda who: self.work.overview(who, dict(project=project))),
             "page": (Action.READ, lambda who: self.work.page(who, project, {})),
             "answer": (Action.CHANGE, lambda who: self.work.answer(who, project, key, 1, 0.0, "Yes")),
+            "asks": (Action.READ, lambda who: self.work.asks(who, project, key)),
             "plan": (Action.READ, lambda who: self.work.plan(who, project)),
             "draft_plan": (Action.CHANGE, lambda who: self.work.draft_plan(who, project, PLAN)),
             "approve_plan": (Action.APPROVE, lambda who: self.work.approve_plan(who, project, "v1")),
