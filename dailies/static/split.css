@@ -1,27 +1,7 @@
-/* The Split look, from DESIGN.md. A solid berry side behind a yellow line, a blank page ahead.
-   Left is what happened, right is what's next. Pages that are restyled say data-look="split" on the body.
-   It loads after the page's own stylesheet and gives the older names new values. */
+/* The parts of the Split look in DESIGN.md: a berry side behind a yellow line, a blank page ahead.
+   Left is what happened, right is what's next. It loads after the page's own stylesheet. */
 :root {
   --split-ready: 1; /* split.js draws no lanes until this arrives. */
-  --now: #ffd21f;
-  --on-now: #1a1400;
-  --white: #fffefb;
-  --dailies-past: light-dark(#f5c4ce, #5d1127);
-  --dailies-past-ink: light-dark(#3d0716, #fff1f3);
-  --dailies-past-muted: light-dark(#74293c, #f2c0ca);
-  --dailies-past-line: light-dark(#d98fa0, #8a3a50);
-  --dailies-hover: light-dark(#efb0bd, #74203a);
-  --dailies-lp: light-dark(#e4718a, #e4718a);
-  --dailies-bar: light-dark(#a8405b, #d8788f);
-  --dailies-hot: light-dark(#730d2a, #ffd0d9);
-  --dailies-page: light-dark(#fffafa, #130b0d);
-  --dailies-ink: light-dark(#2c0a12, #fdeef0);
-  --dailies-muted: light-dark(#74434e, #cfa3ac);
-  --dailies-outline: light-dark(#b04a60, #d4647d);
-  --dailies-rule: light-dark(#f6e3e6, #33191f);
-  --dailies-ask: #5d1127;
-  --dailies-ask-field: #74203a;
-  --dailies-ask-hint: #f2c0ca;
 }
 body[data-look="split"] {
   --split: 68%;
@@ -29,26 +9,6 @@ body[data-look="split"] {
   /* Where the line is, on anything as wide as the window. */
   --line-x: calc(max(0px, (100% - var(--wide)) / 2) + min(100%, var(--wide)) * 0.68);
   --edge: max(22px, calc((100% - var(--wide)) / 2 + 22px));
-  --bg: var(--dailies-page);
-  --ink: var(--dailies-ink);
-  --ink-inverse: var(--dailies-page);
-  --muted: var(--dailies-muted);
-  --line: var(--dailies-rule);
-  --side: transparent;
-  --tool: var(--dailies-bar);
-  --on-tool: var(--dailies-page);
-  --bar: var(--dailies-ask);
-  --on-bar: var(--white);
-  --bar-field: var(--dailies-ask-field);
-  --bar-hint: var(--dailies-ask-hint);
-  --stripe-1: var(--dailies-hot);
-  --stripe-2: var(--dailies-bar);
-  --stripe-3: var(--dailies-lp);
-  --stripe-4: var(--dailies-outline);
-  --radius: 8px;
-  --radius-control: 6px;
-  --font: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
-  --headline: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
   background: var(--dailies-page);
   color: var(--dailies-ink);
   font-family: var(--font);
@@ -60,8 +20,6 @@ body[data-look="split"] :focus-visible { outline: 2.5px solid var(--dailies-ink)
 /* The header. The past color runs to the line, or right across a page with no line. */
 body[data-look="split"] .slab { padding: 8px var(--edge) 6px; background: var(--dailies-past); color: var(--dailies-past-ink); }
 body[data-look="split"]:has(.today) .slab { background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); }
-body[data-look="split"] .slab::after { content: none; }
-body[data-look="split"] :is(#arcs, #share svg) { display: none; }
 body[data-look="split"] .slab :focus-visible { outline-color: var(--dailies-past-ink); }
 body[data-look="split"] .brand { font-size: 19px; font-weight: 800; }
 body[data-look="split"] .brand svg { width: 22px; height: 22px; }
@@ -313,8 +271,12 @@ body[data-look="split"] #answer-box::backdrop { background: color-mix(in srgb, v
 
 /* The project page. */
 body[data-look="split"] main { max-width: none; margin: 0; padding: 0; }
-body[data-look="split"][data-page="portfolio"] main { padding: 20px var(--edge); }
-body[data-look="split"]:not([data-page]):not(.simple) main { padding: 24px var(--edge) 40px; }
+/* A page with no two sides keeps a margin, and its rows start under the title. */
+body[data-look="split"] main:not(:has(.today, .sides, .lead)) { padding: 20px var(--edge) 40px; }
+body[data-look="split"] #callout { max-width: var(--wide); margin-top: 8px; }
+/* Grouped facts sit on the page itself, with a line under each group and no box. */
+body[data-look="split"] :is(.milestone-ledger, .brief-lead, .activity-ledger, .forecast-summary, .team-total, .catchup, .resume-brief) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding-inline: 0; }
+body[data-look="split"] main:not(:has(.today, .sides, .lead)) > :is(#detail, #view) { max-width: var(--wide); margin: 0 auto; }
 body[data-look="split"] #pictures { max-width: none; margin: 0; padding: 0; }
 body[data-look="split"] #detail { max-width: none; margin: 0; padding: 0; }
 body[data-look="split"] #build-info { max-width: var(--wide); margin: 0 auto; padding: 12px 22px; }
@@ -337,6 +299,8 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
 @media (max-width: 700px) {
   body[data-look="split"] { --edge: 14px; --line-x: 68%; }
   body[data-look="split"] .slab { padding-bottom: 8px; }
+  /* Every choice shows on a phone, with nothing cut off at the side. */
+  body[data-look="split"] .chips { flex-wrap: wrap; width: auto; margin: 0; padding: 0; overflow: visible; }
   body[data-look="split"]:has(.today) .slab, body[data-look="split"] .slab { background: var(--dailies-past); }
   body[data-look="split"]:has(.today) .slab :is(.find, #global-find, #connection, #workspace, #tour-toggle, #tools) { color: var(--dailies-past-ink); }
   body[data-look="split"]:has(.today) .slab::before { content: none; }

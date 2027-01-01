@@ -286,7 +286,7 @@
   const blockNames = {done: "done", going: "going now", held: "failed", asked: "asked and waiting", quiet: "no news", rest: "not started"};
   function strip(row, link, {tags = "", facts = []} = {}) {
     const blocks = row.blocks.map(([kind, name]) => `<i class="${kind}"${name ? ` title="${esc(`${name}, ${blockNames[kind]}`)}"` : ""}></i>`).join("");
-    return `<li><a class="strip" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}"><span class="top">${row.owner ? face(row.owner) : ""}<b>${esc(row.title)}</b></span>
+    return `<li${row.state === "needs_you" ? ' class="needs"' : ""}><a class="strip" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}"><span class="top">${row.owner ? face(row.owner) : ""}<b>${esc(row.title)}</b></span>
       <span class="blocks" role="img" aria-label="${row.total ? `${row.done} of ${many(row.total, "task")} done` : "No tasks yet"}">${blocks}</span>
       <span class="stand">${word(row.state, row.label)}${tags}<small>${esc([...facts, row.total ? `${row.done} of ${row.total}` : "No tasks yet"].join(", "))}</small></span></a></li>`;
   }
@@ -350,8 +350,8 @@
   }
 
   // Doors to the other pages: a picture, a name and one line.
-  const doors = (rows) => `<ul class="doors">${rows.map(({id, picture, title, line, attributes = ""}, index) =>
-    `<li><button type="button" id="${id}" ${attributes}><span class="plate tint-${index % 5}">${icon(picture)}</span><span><b>${title}</b><small>${line}</small></span></button></li>`).join("")}</ul>`;
+  const doors = (rows) => `<ul class="doors">${rows.map(({id, picture, title, line, attributes = ""}) =>
+    `<li><button type="button" id="${id}" ${attributes}><span class="plate">${icon(picture)}</span><span><b>${title}</b><small>${line}</small></span></button></li>`).join("")}</ul>`;
 
   // The pictures sit beside the feed, or in one stack on a narrow screen. The document is written in the order
   // that each layout shows, so a keyboard walks it the way it reads. What just happened comes second there.

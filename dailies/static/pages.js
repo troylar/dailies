@@ -46,7 +46,7 @@ function fill(id, html) {
   redraw(box, html);
   if (focused) document.getElementById(focused)?.focus({preventScroll: true});
 }
-function setHeader({title, line = "", crumb = "", callout = "", share = null, compact = false, ask = ""}) {
+function setHeader({title, line = "", crumb = "", callout = "", compact = false, ask = ""}) {
   fill("crumb", crumb);
   fill("subline", line);
   fill("callout", callout);
@@ -57,11 +57,6 @@ function setHeader({title, line = "", crumb = "", callout = "", share = null, co
   const slab = $("#slab");
   slab.classList.toggle("compact", compact);
   slab.classList.toggle("called", Boolean(callout));
-  const percent = share === null ? 100 : Math.floor(100 * share);
-  // The number always stands beside the arcs in words, so the drawing adds no fact of its own.
-  const arcs = $("#arcs");
-  arcs.style.setProperty("--share", percent);
-  arcs.classList.toggle("whole", share === 1);
   $("#question").placeholder = ask || "What’s done, what’s happening now and what’s next?";
 }
 const back = (label, attributes) => `<a id="back" ${attributes}>← ${esc(label)}</a>`;
@@ -204,7 +199,7 @@ function projectHeader(done, total) {
   setHeader({
     title: projectName, crumb: back("All projects", `href="${hash({view: "portfolio"})}" data-project=""`),
     line: esc(total ? `${done} of ${many(total, "task")} done.${projectNeeds(data.waiting)}` : "No tasks yet"),
-    share: total ? done / total : 0, ask: `What’s left before ${projectName} is done?`,
+    ask: `What’s left before ${projectName} is done?`,
   });
 }
 // One project: who is on what today, then what happened on the color side and what is to come beside it.
@@ -331,9 +326,9 @@ function finishedPage() {
 function milestonePage() {
   issueChips();
   const review = data.percent === null && data.total;
-  setHeader({title: data.name, crumb: goBack(), share: data.percent === null ? 0 : data.percent / 100, ask: `What’s left before ${data.name} is done?`,
+  setHeader({title: data.name, crumb: goBack(), ask: `What’s left before ${data.name} is done?`,
     line: esc([data.total ? `${data.done} of ${many(data.total, "task")} done` : "No tasks yet", data.blocked ? `${data.blocked} stuck` : "", review ? "the plan needs a review" : ""].filter(Boolean).join(", "))});
-  const goal = data.goal && data.goal !== data.name ? `<p class="lead">${esc(data.goal)}</p>` : "";
+  const goal = data.goal && data.goal !== data.name ? `<p class="aim-line">${esc(data.goal)}</p>` : "";
   return framed(goal + beside(issueStrips(), feedTile("What’s happening")));
 }
 
@@ -395,8 +390,8 @@ function issueHeader(issue, full) {
     title: issue.title, line,
     crumb: back(issue.project || "Issues", issue.project ? `href="${esc(hash({view: "portfolio", project: issue.project}))}" data-project="${esc(issue.project)}"`
       : `href="${hash({view: "work"})}" data-view="work"`),
-    share: issue.total ? issue.done / issue.total : 0, compact: issue.tasks.length > COMPACT || issue.title.length > 60,
-    callout: `<div class="card row ${state === "needs_you" ? "needs" : ""}">${stateMark(state, label)}<div class="what"><p class="lead">${esc(lead)}</p>
+    compact: issue.tasks.length > COMPACT || issue.title.length > 60,
+    callout: `<div class="card row ${state === "needs_you" ? "needs" : ""}">${stateMark(state, label)}<div class="what"><p class="now-is">${esc(lead)}</p>
       ${reason.length ? `<p>While working on: ${esc(task)}</p>` : ""}</div><span class="count">${state === "quiet" ? "Last update " : ""}${ago(at)}</span>${asked ? answerFor(issue, asked, "top") : ""}</div>`,
     ask: `What’s left on ${issue.title}?`,
   });
