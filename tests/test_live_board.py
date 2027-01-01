@@ -291,8 +291,8 @@ class Now(BoardCase):
             self.states(report),
             [
                 ("stuck", "FAIL", "Second · 3 tests fail"),
-                ("working", "GO", "First"),
                 ("waiting", "WAIT", "Waiting for Priya: Copy review"),
+                ("working", "GO", "First"),
                 ("quiet", "OLD", "First"),
             ],
         )

@@ -37,7 +37,7 @@ RANGES = {
     "7d": "in the last 7 days",
 }
 # What each state means is fixed here, so the page and the terminal cannot disagree.
-STATES = ("stuck", "working", "waiting", "quiet")
+STATES = ("stuck", "waiting", "working", "quiet")
 LABELS = dict(needs_you="Needs you", stuck="Stuck", working="Working", waiting="Waiting", quiet="Quiet")
 TOOLS = {
     "Tests": "Running tests",
@@ -493,10 +493,10 @@ def standing(row, running, tools, viewer) -> tuple[str, str, float, list[dict]] 
     who = list({who["actor"]: who for _, who, _ in reversed(active)}.values())[::-1]
     if failure := trouble(row):
         return ("stuck", *failure, who)
-    if active:
-        return "working", active[0][2], active[0][0], who
     if blocked := waiting(row, viewer):
         return ("waiting", *blocked, [])
+    if active:
+        return "working", active[0][2], active[0][0], who
     if quiet := silent(row, running):
         return ("quiet", *quiet)
     return None
@@ -536,6 +536,8 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
                         question=ask["reason"],
                     )
                 )
+        if any(is_for(ask["on"], viewer) for ask in row["requests"]):
+            continue
         if found := standing(row, originals[row["key"]]["running"], tools.get(row["key"], ()), viewer):
             items.append(entry(row, *found))
     for tool in tools.get(None, ()):

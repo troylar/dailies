@@ -18,8 +18,8 @@ from .tracker import Error, require
 LABELS = dict(
     needs_you="Needs you",
     stuck="Stuck",
-    working="Working",
     waiting="Waiting",
+    working="Working",
     quiet="Quiet",
     next="Next up",
     todo="Not started",
@@ -35,7 +35,9 @@ MORE = 50  # Rows added by each press of a button.
 CALM = 7 * 86400  # Seconds without a change before a project is quiet.
 RECENT = 30 * 86400  # Seconds a person stays listed after their last issue changed.
 PROJECT_GROUPS = dict(look="Needs a look", moving="Moving", calm="Quiet", done="Done")
-PEOPLE_GROUPS = dict(needs_you="Needs you", stuck="Stuck", working="Working", idle="Nothing running now")
+PEOPLE_GROUPS = dict(
+    needs_you="Needs you", stuck="Has stuck work", working="Working", idle="Nothing running now"
+)
 KINDS = dict(person="People", assistant="Assistants")
 ASSISTANTS = {name.casefold() for key, item in PROVIDERS.items() for name in (key, item.name)}
 PERSON_ITEMS = 5
@@ -287,9 +289,14 @@ def person_items(work: Workspace) -> dict[str, dict[tuple, dict]]:
     """Collect what each person and assistant is on, once for each issue and state."""
     found = defaultdict(dict)
 
-    def add(name, row, state, text, at):
+    def add(name, row, doing, text, at, state=None):
+        """Keep one entry for each issue. It shows the issue's state and remembers what this name does."""
+        mine = found[name].get(row["key"])
+        if mine and STATES.index(mine["doing"]) <= STATES.index(doing):
+            return
+        state = state or doing
         entry = dict(state=state, label=LABELS[state], key=row["key"], title=row["title"])
-        found[name].setdefault((row["key"], state), dict(entry, text=shorten(text), at=at))
+        found[name][row["key"]] = dict(entry, text=shorten(text), at=at, doing=doing)
 
     unlinked = dict(key=None, title="Work not linked to an issue")
     for tool in work.tools.get(None, ()):
@@ -299,6 +306,8 @@ def person_items(work: Workspace) -> dict[str, dict[tuple, dict]]:
         now = work.status[row["key"]]
         if now["state"] in ("done", "paused"):
             continue
+        # What outranks working is said of everybody on the issue, as every other page says it.
+        over = now["state"] if now["state"] in ("needs_you", "stuck", "waiting") else None
         for ask in row["requests"]:
             if live_board.is_for(ask["on"], work.viewer):
                 add(ask["actor"], row, "needs_you", ask["reason"], ask["start"])
@@ -309,9 +318,9 @@ def person_items(work: Workspace) -> dict[str, dict[tuple, dict]]:
                 add(name, row, "stuck", now["text"], now["at"])
         for at, who, text in live_board.workers(row, work.tools.get(row["key"], ())):
             helped = who["user"] and who["user"] != who["actor"]
-            add(who["actor"], row, "working", f"{text}, for {who['user']}" if helped else text, at)
+            add(who["actor"], row, "working", f"{text}, for {who['user']}" if helped else text, at, over)
             if helped:
-                add(who["user"], row, "working", f"{who['actor']}: {text}", at)
+                add(who["user"], row, "working", f"{who['actor']}: {text}", at, over)
     return found
 
 
@@ -329,7 +338,7 @@ def people_list(work: Workspace, params: dict) -> dict:
     require(not kind or kind in KINDS, "Unknown kind.")
     entries, tally = [], Counter()
     for name in sorted({*heard, *items}, key=lambda name: (name.casefold(), name)):
-        mine = sorted(items.get(name, {}).values(), key=lambda i: (STATES.index(i["state"]), -i["at"]))
+        mine = sorted(items.get(name, {}).values(), key=lambda i: (STATES.index(i["doing"]), -i["at"]))
         if not mine and work.now - heard[name] > RECENT:
             continue
         said = " ".join((name, *(f"{item['key']} {item['title']}" for item in mine)))
@@ -342,10 +351,10 @@ def people_list(work: Workspace, params: dict) -> dict:
             dict(
                 name=name,
                 kind=what,
-                state=mine[0]["state"] if mine else "idle",
-                states=sorted({item["state"] for item in mine}),
+                state=mine[0]["doing"] if mine else "idle",
+                states=sorted({item["doing"] for item in mine}),
                 at=mine[0]["at"] if mine else heard[name],
-                items=mine[:PERSON_ITEMS],
+                items=[{k: v for k, v in item.items() if k != "doing"} for item in mine[:PERSON_ITEMS]],
                 total=len(mine),
             )
         )

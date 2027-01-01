@@ -243,7 +243,7 @@ dailies-server key list
 dailies-server key remove KEY-ID
 ```
 
-Access is checked again on every request, so a removal works on the next one. Keys that person made lose the project too, and do not get it back if the person returns.
+On the web page, **People** has **Remove from** the project and, for an owner, **Remove from everything**. Both ask first, naming the person. Access is checked again on every request, so a removal works on the next one. Keys that person made lose the project too, and do not get it back if the person returns.
 
 ## Read the activity log
 

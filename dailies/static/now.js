@@ -12,7 +12,7 @@ const sharedServer = document.documentElement.hasAttribute("data-server");
 const projectView = location.pathname === "/project";
 // A project's page has no full view, so no picture there offers to be read in words.
 if (projectView) pictures.words(false);
-const stateLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
+const stateLabels = {needs_you: "Needs you", stuck: "Stuck", waiting: "Waiting", working: "Working", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
 let chosenState = "";
 const opens = new Map(); // How often somebody pressed a group's button on a project.
 const shapes = {
@@ -220,6 +220,19 @@ function dayName(at) {
 }
 const periodLabel = () => since === "visit" ? "since your last visit" : report.period.label;
 // On the shared server only people who may change a project can answer in it.
+// An owner adds projects themselves, so they are never told to ask a manager.
+let owner = null;
+function noProjects() {
+  if (owner === null) {
+    owner = false;
+    fetch("/api/session").then((reply) => reply.ok ? reply.json() : null).then((me) => {
+      owner = Boolean(me?.owner);
+      if (owner) put("now", `<p class="plain">${noProjects()}</p>`);
+    }).catch(() => { owner = null; });
+  }
+  return owner ? 'You have no projects yet. <a href="/#view=portfolio">Add your first project</a>.'
+    : "You are not on a project yet. Ask a manager to add you.";
+}
 const answers = (row) => !sharedServer || Boolean(report.answering?.includes(row.project));
 function askButton(row, id, label, fill = "") {
   if (!answers(row)) return "";
@@ -403,8 +416,7 @@ function draw() {
       $("#controls").hidden = !report.projects.length;
       $("#unread").hidden = true;
       drawPicker();
-      const none = report.projects.length ? "Work shows up here when somebody adds it." : "You are not on a project yet. Ask a manager to add you.";
-      put("now", `<p class="plain">${none}</p>`);
+      put("now", `<p class="plain">${report.projects.length ? "Work shows up here when somebody adds it." : noProjects()}</p>`);
       for (const id of ["done", "next", "gaps"]) put(id, "");
       simplePage(false);
       return;
