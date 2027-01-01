@@ -1,7 +1,0 @@
-title = "Connect tells you when a folder will not use the server"
-[[change]]
-label = "Connect from your clone"
-issue = 699
-text = "dailies server connect now stops, and saves nothing, in a folder without a usable origin remote, because a new issue or commit from there would stay on your computer. Run it inside a clone of the project, or add --no-repository and name the project when you start an issue. Replacing the key of a connection you already have works from any folder."
-command = "dailies server connect https://dailies.example.com --project Portal"
-link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]

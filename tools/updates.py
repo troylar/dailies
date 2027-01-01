@@ -15,6 +15,22 @@ def updates(handbook):
         "",
     ]
     links = {
+        "Same look everywhere": ("Words on each page", "web.md#words-on-each-page"),
+        "Team server answers and names": (
+            "Answer a question on a team server",
+            "server.md#answer-a-question",
+        ),
+        "Upgrading from 0.7.1": ("Upgrade from 0.7", "recovery.md#upgrade-from-07"),
+        "Upgrade a team server": ("Upgrade the server", "server.md#upgrade-the-server"),
+        "Today's lanes": ("Read today's lanes", "web.md#read-todays-lanes"),
+        "Team server Now": (
+            "Follow your team's work in a browser",
+            "server.md#follow-your-teams-work-in-a-browser",
+        ),
+        "Connect from your clone": (
+            "Use a server project",
+            "server.md#use-a-server-project-from-your-computer",
+        ),
         "Upgrade older data": ("Upgrade your data", "recovery.md#if-dailies-asks-you-to-upgrade"),
         "See your work at a glance": (
             "Read what each picture means",
