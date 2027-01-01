@@ -1,0 +1,22 @@
+title = "Safer removals and one state for each issue"
+
+[[change]]
+label = "Removing somebody asks first"
+issue = 708
+text = "On the team server, removing a person, taking someone off a project, removing an assistant's key and stopping a client share ask in the same dialog as Answer, and a double-click cannot confirm them. The buttons say Remove from the project and Remove from everything."
+command = "dailies-server serve"
+link = ["Remove access", "server.md#remove-access"]
+
+[[change]]
+label = "One state for each issue"
+issue = 708
+text = "Every page counts an issue under one state, the most urgent first: Needs you, Stuck, Waiting, Working. An issue that needs you is no longer also counted as stuck. On People, the Stuck group is called Has stuck work."
+command = "dailies web"
+link = ["Find recent work", "web.md#find-recent-work"]
+
+[[change]]
+label = "Readable rings, Reply and a first project"
+issue = 708
+text = "Project and people rings can be read in light mode. Where an assistant is blocked and asked nothing, the button says Reply. An owner with no projects is pointed to adding one."
+command = "dailies web"
+link = ["Answer a request", "web.md#answer-a-request"]

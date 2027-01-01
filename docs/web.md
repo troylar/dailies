@@ -200,7 +200,7 @@ On **Issues**, choose **All projects** beside the search box to narrow the list.
 
 **Find** searches the whole workspace from any page. The search box on a list narrows that list in place. **More → Inbox** shows notifications. **Needs you** counts issues needing your response. Select **Normal order**, **Pinned** or **Later** on an issue to change its position in supported orders.
 
-Within each status, issues start with **Recent changes** across all projects. Each issue shows its project. A routine check-in or heartbeat leaves its position alone. Opening an issue never changes its position. An issue has one status at a time. If a task runs while another waits for you, the issue shows **Needs you**.
+Within each status, issues start with **Recent changes** across all projects. Each issue shows its project. A routine check-in or heartbeat leaves its position alone. Opening an issue never changes its position. An issue has one status at a time, and every page counts it under that one. The most urgent wins, in this order: **Needs you**, **Stuck**, **Waiting**, **Working**. If a task runs while another waits for you, the issue shows **Needs you**. On **People**, **Has stuck work** lists those with a failure on an issue that is stuck.
 
 Choose **Oldest first** to look for quiet work, or **By project** for alphabetical project groups with recent updates first in each. The browser remembers your choice when local storage is available. Search, project and status filters still apply.
 
@@ -344,7 +344,7 @@ A project's own page lists each issue on one row, with its name, person and stat
 
 **Full** answers three questions for every project, or for the one you select:
 
-- **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Working** has a running task, workflow step, session or assistant tool. **Waiting** depends on someone else, a delivery step or a pull request. **Quiet** was started, but nothing has been reported for a while.
+- **Now** gives each issue with current activity a word and a shape. **Needs you** is a request that waits for you, and it always comes first. **Stuck** has a failed task or workflow step. **Waiting** depends on someone else, a delivery step or a pull request. **Working** has a running task, workflow step, session or assistant tool. **Quiet** was started, but nothing has been reported for a while.
 - **Done** lists finished tasks, commits, merged pull requests, confirmed delivery steps and Jira or GitHub status changes, grouped by issue. A task that was reopened is left out. A commit counts when it was made, even if it was reported later.
 - **Next** shows each approved milestone with its progress, then open issues nobody is on. The line under the title counts the milestone tasks that are done, across all approved milestones. If a plan lost or split tasks after its approval, it says that it needs a review. Overdue issues and issues due within 14 days come first. Milestones have no dates yet, so each one says **No date set**.
 

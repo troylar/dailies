@@ -31,8 +31,8 @@ KINDS = ("done", "ended", "going", "held", "rest")  # The marks of a ring, in th
 SAID = (
     ("needs_you", "question"),
     ("stuck", "stuck"),
-    ("working", "working"),
     ("waiting", "waiting"),
+    ("working", "working"),
     ("quiet", "quiet"),
     ("paused", "paused"),
 )
@@ -98,7 +98,8 @@ def reports_of(work: pages.Workspace) -> tuple[Counter, Counter]:
         questions[row["project"]] += sum(
             live_board.is_for(ask["on"], work.viewer) for ask in row["requests"]
         )
-        failures[row["project"]] += bool(live_board.trouble(row))
+        asked = work.status[row["key"]]["state"] == "needs_you"
+        failures[row["project"]] += not asked and bool(live_board.trouble(row))
     return questions, failures
 
 
@@ -421,9 +422,9 @@ def feed(work: pages.Workspace, done: dict, since: float) -> dict:
 def stuck(work: pages.Workspace) -> list[dict]:
     """List failures that are still open, newest first, with the reason ahead of the task."""
     rows = []
-    # A question comes first in an issue's status, so the failures are read on their own.
     for row in open_rows(work):
-        if failure := live_board.trouble(row):
+        # An issue that needs the viewer is listed once, with its question.
+        if work.status[row["key"]]["state"] != "needs_you" and (failure := live_board.trouble(row)):
             text, at = failure
             task, _, reason = live_board.shorten(text).partition(" · ")
             rows.append(
@@ -569,7 +570,7 @@ def milestone_status(row: dict, tasks: list[dict], viewer: str, now: float) -> d
     going = [task for task in tasks if task["status"] == "active" and now - task["since"] <= IDLE]
     failed = [task for task in tasks if task["status"] == "failed"]
     waiting = [task for task in tasks if task["status"] == "waiting"]
-    for state, found in (("stuck", failed), ("working", going), ("waiting", waiting)):
+    for state, found in (("stuck", failed), ("waiting", waiting), ("working", going)):
         if found:
             latest = max(found, key=lambda task: task["since"])
             people = [] if state == "waiting" else [live_board.person(task) for task in found]
@@ -649,7 +650,7 @@ def drill(store, work: pages.Workspace, params: dict, priorities: dict, unread, 
         require(name, "Nobody has that name.")
         kinds = pages.person_kinds(work)
         items = pages.person_items(work)
-        mine = {key for key, _ in items.get(name, {}) if key}
+        mine = {key for key in items.get(name, {}) if key}
         # Somebody whose work has ended is on nothing now, but their hours and results still lead here.
         finished, pieces = recent(store, work, cache, since)
         done = {

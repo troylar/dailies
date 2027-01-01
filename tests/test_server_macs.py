@@ -487,6 +487,141 @@ class Commands(Computer):
         self.assertEqual([e["text"] for e in self.events()].count("To the server"), 1)
 
 
+class Links(Computer):
+    """A server issue carries the pull request, Jira and GitHub addresses of its work."""
+
+    jira = "https://jira.example.com/browse/WEB-7"
+    pull = "https://github.com/example/portal/pull/7"
+
+    def setUp(self):
+        super().setUp()
+        self.connect()
+
+    def shown(self, issue="P-9"):
+        return self.work.call(self.olive, "Portal", "show_issue", dict(issue=issue))
+
+    def test_a_piece_of_work_from_start_to_finish(self):
+        self.json("plan", "P-9", "Invite a person", "--project", "Portal", "--ref", self.jira)
+        self.assertIn("Linked · P-9 · Portal on the server", self.run_cli("link", "P-9", self.pull))
+        self.json("add", "P-9", "Write it")
+        self.json("start", "P-9", 1)
+        update = dict(version=1, kind="status", issue_key="P-9", actor="priya")
+        updates = [
+            dict(update, id=f"s{n}", source=source, happened_at=f"2026-01-05T0{n}:00:00Z", data=data)
+            for n, (source, data) in enumerate(
+                [
+                    ("jira", dict(link=self.jira, status="In review")),
+                    ("github", dict(link=self.pull, status="Merged")),
+                ],
+                1,
+            )
+        ]
+        posted = self.json("post", given=json.dumps(updates))["updates"]
+        self.assertEqual([row["result"] for row in posted], ["recorded", "recorded"])
+        self.json("note", "P-9", "Ready for review")
+        self.json("done", "P-9", 1, "Merged")
+        found = self.shown()
+        self.assertEqual(found["links"], [self.jira, self.pull])
+        self.assertEqual([item["status"] for item in found["jira_and_github"]], ["In review", "Merged"])
+        self.assertEqual((found["tasks"]["done"], found["tasks"]["total"]), (1, 1))
+
+    def test_each_kind_of_address(self):
+        accepted = (
+            self.jira,
+            self.pull,
+            "https://github.com/example/portal/issues/8",
+            "example/portal#9",
+            "https://github.example.com/team/app/pull/3",
+            "https://bitbucket.org/team/app/pull-requests/4",
+            "https://git.example.com/projects/P/repos/app/pull-requests/5/overview",
+        )
+        self.json("link", "P-1", *accepted, accepted[0])
+        self.assertEqual(self.shown("P-1")["links"], list(accepted))
+
+    def test_anything_else_changes_nothing(self):
+        for wrong in (
+            "WEB-7",
+            "https://example.com/page",
+            "ftp://github.com/example/portal/pull/7",
+            "https://user:pass@github.com/example/portal/pull/7",
+            "https://github.com/example/portal/pull/7 x",
+        ):
+            with self.subTest(wrong):
+                self.refuses("pull request, a Jira item", "link", "P-1", wrong)
+                self.refuses(
+                    "pull request, a Jira item", "plan", "P-8", "x", "--project", "Portal", "--ref", wrong
+                )
+        self.refuses("1 to 20", "link", "P-1", *[f"example/portal#{n}" for n in range(1, 22)])
+        self.refuses("Supply the address", "link", "P-1")
+        for option in (("--current-branch",), ("--kind", "pr"), ("--label", "x"), ("--task", "1")):
+            with self.subTest(option[0]):
+                self.refuses("not available", "link", "P-1", self.pull, *option)
+        self.assertEqual(self.shown("P-1")["links"], [])
+        self.assertEqual(self.status()["waiting"], 0)
+        self.assertNotIn("P-8", self.run_cli("list", "--project", "Portal"))
+
+    def test_the_server_checks_for_itself(self):
+        dana = self.access.act_as(DANA)
+        for wrong in (
+            dict(issue="P-1"),
+            dict(issue="P-1", refs=self.pull),
+            dict(issue="P-1", refs=[]),
+            dict(issue="P-1", refs=[7]),
+            dict(issue="P-1", refs=["https://example.com/"]),
+            dict(issue=1, refs=[self.pull]),
+            dict(issue="P-1", refs=[self.pull], label="x"),
+            dict(issue="S-1", refs=[self.pull]),
+        ):
+            with self.subTest(wrong), self.assertRaises(Error):
+                self.work.send(dana, "Portal", "link_issue", wrong, "one")
+        with self.assertRaisesRegex(Error, "pull request"):
+            self.work.send(dana, "Portal", "create_issue", dict(key="P-8", title="x", refs=["nope"]), "two")
+        with self.assertRaises(Error):
+            self.work.call(self.olive, "Portal", "show_issue", dict(issue="P-8"))
+        answer, failed = self.tool("create_issue", "Portal", key="P-8", title="x", refs=[self.pull])
+        self.assertTrue(failed, answer)
+
+    def test_who_may_not_change_the_issue_cannot_link(self):
+        fields = dict(issue="P-1", refs=[self.pull])
+        self.access.set_role(self.olive, DANA, "Portal", Role.CLIENT)
+        for project, issue in (("Portal", "P-1"), ("Secret", "S-1")):
+            with self.subTest(project), self.assertRaises(Error):
+                self.work.send(
+                    self.access.act_as(DANA), project, "link_issue", fields | dict(issue=issue), "one"
+                )
+        self.refuses("", "link", "P-1", self.pull)
+        self.assertEqual(self.shown("P-1")["links"], [])
+
+    def test_sending_again_adds_nothing(self):
+        dana, fields = self.access.act_as(DANA), dict(issue="P-1", refs=[self.pull])
+        first = self.work.send(dana, "Portal", "link_issue", fields, "one")
+        self.assertEqual(self.work.send(dana, "Portal", "link_issue", fields, "one"), first)
+        self.assertEqual(self.json("link", "P-1", self.pull)["result"], "already linked")
+        self.assertEqual([event["kind"] for event in self.shown("P-1")["recent"]].count("link"), 1)
+        planned = ("plan", "P-8", "x", "--project", "Portal")
+        self.json(*planned)
+        self.assertEqual(self.json(*planned, "--ref", self.jira)["result"], "already created")
+        self.json(*planned, "--ref", self.jira)
+        self.assertEqual(self.shown("P-8")["links"], [self.jira])
+
+    def test_a_link_waits_for_the_server(self):
+        self.json("show", "P-1")
+        self.fault = "down"
+        self.assertEqual(self.json("link", "P-1", self.pull)["result"], "saved here")
+        self.fault = None
+        self.run_cli("server", "send")
+        self.assertEqual(self.shown("P-1")["links"], [self.pull])
+
+    def test_a_refused_link_says_which_address(self):
+        self.json("show", "P-1")
+        self.fault = "down"
+        self.json("link", "P-1", self.pull)
+        self.fault = None
+        self.access.set_role(self.olive, DANA, "Portal", Role.CLIENT)
+        self.run_cli("server", "send", code=1)
+        self.assertIn(self.pull, json.dumps(self.status()))
+
+
 class ConnectingFromAFolder(Computer):
     """Connect says it worked only where later commands will use the server."""
 

@@ -64,28 +64,29 @@ main .button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .dial b { display: -webkit-box; max-width: 100%; margin-top: 5px; overflow: hidden; line-height: 1.25; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .dial:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .ring { width: 112px; height: 112px; max-width: 100%; fill: none; }
-.ring .back { fill: var(--bar); stroke: light-dark(transparent, var(--ink)); stroke-width: 1.5; }
+.ring .back { fill: transparent; stroke: var(--line); stroke-width: 1.5; }
 .ring .middle { fill: var(--tool); }
 .ring .middle.tint-0 { fill: var(--shade-4); }
 .ring .middle.tint-1 { fill: var(--shade-2); }
-.ring .middle.tint-2 { fill: var(--shade-3); }
+.ring .middle.tint-2 { fill: var(--shade-3); stroke: var(--shade-4); stroke-width: 2; }
 .ring .middle.tint-3 { fill: var(--bar); stroke: var(--on-bar); }
-.ring g { color: var(--on-tool); }
-.ring text { fill: var(--on-tool); font: 800 30px var(--headline); text-anchor: middle; }
-.ring :is(.tint-1, .tint-2) ~ text { fill: var(--bar); }
+.ring g { color: var(--dailies-page); }
+.ring text { fill: var(--dailies-page); font: 800 30px var(--headline); text-anchor: middle; }
+.ring .tint-2 ~ text { fill: var(--bar); }
+.ring .tint-3 ~ text { fill: var(--on-bar); }
 .ring .long { font-size: 25px; }
 .ring .done { stroke: var(--shade-2); stroke-width: 10; }
 .ring .going { stroke: var(--shade-2); stroke-width: 5; }
 .ring .held { stroke: var(--shade-1); stroke-width: 15; }
 .ring .rest { stroke: var(--shade-1); stroke-width: 2; }
 .sample { width: 30px; height: 20px; }
-.sample rect { fill: var(--bar); stroke: light-dark(transparent, var(--ink)); }
+.sample rect { fill: transparent; stroke: var(--line); }
 .sample .done { stroke: var(--shade-2); stroke-width: 10; }
 .sample .going { stroke: var(--shade-2); stroke-width: 5; }
 .sample .held { stroke: var(--shade-1); stroke-width: 15; }
 .sample .rest { stroke: var(--shade-1); stroke-width: 2; }
 .ring .ended, .sample .ended { stroke: var(--shade-2); stroke-width: 10; }
-.ring .ended-gap, .sample .ended-gap { stroke: var(--bar); stroke-width: 5; }
+.ring .ended-gap, .sample .ended-gap { stroke: var(--dailies-page); stroke-width: 5; }
 
 /* What happened, newest first */
 .feed ol { position: relative; }

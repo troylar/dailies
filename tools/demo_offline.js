@@ -104,7 +104,7 @@
     };
   }
 
-  const issueLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet",
+  const issueLabels = {needs_you: "Needs you", stuck: "Stuck", waiting: "Waiting", working: "Working", quiet: "Quiet",
     next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
   const projectLabels = {look: "Needs a look", moving: "Moving", calm: "Quiet", done: "Done"};
   const kindLabels = {person: "People", assistant: "Assistants"};

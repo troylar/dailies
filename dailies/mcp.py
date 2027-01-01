@@ -369,6 +369,7 @@ def create_issue(
     new_project: bool = False,
     description: str | None = None,
     tasks: list[str] | None = None,
+    refs: list[str] | None = None,  # Only a shared server sends these, after checking them.
 ) -> dict:
     key, title = line(key, "key"), line(title, "title")
     names = [line(name, "each task") for name in tasks or []]
@@ -396,8 +397,19 @@ def create_issue(
             twins = [row for row in twins if row[1].casefold() == title.casefold()]
             require(not twins, "This project already has this issue. Nothing changed: " + candidates(twins))
             details = dict(description=description) if description else {}
+            details |= dict(refs=refs) if refs else {}
             store.write(key, "plan", caller.actor, user=caller.user, title=title, project=name, **details)
+        if refs:
+            link_addresses(store, caller, key, refs)
         return caller.keep(db, dict(result=result, **added(store, caller, key, names)))
+
+
+def link_addresses(store: Store, caller: Caller, key: str, refs: list[str]) -> bool:
+    """Link the addresses that are missing, so a retry adds nothing twice."""
+    known = store.read(key).refs
+    if missing := [ref for ref in refs if ref not in known]:
+        store.write(key, "link", caller.actor, user=caller.user, refs=missing)
+    return bool(missing)
 
 
 def added(store: Store, caller: Caller, key: str, names: list[str], **options) -> dict:

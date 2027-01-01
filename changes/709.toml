@@ -1,0 +1,8 @@
+title = "A server that says when something is wrong"
+
+[[change]]
+label = "Server health"
+issue = 709
+text = "dailies-server health now checks the access file and every project, and reports backup age, free disk and certificate days. A damaged project no longer stops the backup of the others, and project files from an older format upgrade when the server starts."
+command = "dailies-server health --help"
+link = ["Check a server", "server.md#check-that-the-server-is-well"]

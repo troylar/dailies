@@ -89,7 +89,7 @@
     const yesNo = /^(should|can|could|is|are|do|does|did|may|shall|will|would|ok|okay)\b[^?？]*[?？]\s*$/i.test(request.question)
       && !/\bor\b/i.test(request.question);
     return yesNo ? ask(request, "yes-" + id, "Yes", "Yes") + ask(request, "no-" + id, "No", "No") + ask(request, "say-" + id, "Say more")
-      : ask(request, "say-" + id, "Answer");
+      : ask(request, "say-" + id);
   }
   function question(row, options) {
     const id = `${row.key}-${row.ask.task}-${row.ask.at}-${row.actor}`;

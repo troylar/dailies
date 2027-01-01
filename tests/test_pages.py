@@ -57,8 +57,8 @@ class Statuses(PagesCase):
             [
                 ("needs_you", "Needs you", [("ASK", "Which format?")]),
                 ("stuck", "Stuck", [("STUCK", "Check · Two tests fail")]),
-                ("working", "Working", [("WORK", "Draft")]),
                 ("waiting", "Waiting", [("HOLD", "Waiting for Priya: Vendor reply")]),
+                ("working", "Working", [("WORK", "Draft")]),
                 ("quiet", "Quiet", [("CALM", "Look")]),
                 ("next", "Next up", [("NEXT", "1 task left")]),
                 ("todo", "Not started", [("TODO", "1 task left")]),
@@ -70,6 +70,47 @@ class Statuses(PagesCase):
         self.assertEqual(report["states"], dict.fromkeys(pages.STATES, 1))
         self.assertEqual((report["waiting"], report["viewer"]), (1, "Riley"))
         self.assertEqual(report["projects"], ["Billing", "Portal"])
+
+    def test_now_issues_projects_and_people_count_the_same_state(self):
+        self.issue("BOTH", "Pick", project="Billing")
+        self.do(3 * DAY, "add", "BOTH", "Check", "--test")
+        self.do(3 * HOUR, "wait", "BOTH", "1", "Which format?", "--on", "Riley", "--agent", "Codex")
+        self.do(HOUR, "result", "BOTH", "2", "fail", "Two tests fail")
+        self.do(MINUTE, "begin", "BOTH", "Unit tests", "--agent", "Copilot")
+        self.issue("HELD", "Send", "Draft")
+        self.do(HOUR, "wait", "HELD", "1", "Vendor reply", "--on", "Priya")
+        self.do(MINUTE, "start", "HELD", "2")
+
+        def states(view):
+            return {r["key"]: r["state"] for g in self.ask(view)["groups"] for r in g["rows"]}
+
+        self.assertEqual(states("view=issues"), dict(BOTH="needs_you", HELD="waiting"))
+        with self.store() as store:
+            now = live_board.read(store, "Riley", self.now)["now"]
+        counts = now["counts"]
+        self.assertEqual((counts["needs_you"], counts["stuck"], counts["waiting"]), (1, 0, 1))
+        self.assertEqual([(row["key"], row["state"]) for row in now["items"]], [("HELD", "waiting")])
+        projects = {r["name"]: r["state"] for g in self.ask("view=projects")["groups"] for r in g["rows"]}
+        self.assertEqual(projects, dict(Billing="needs_you", Portal="waiting"))
+        found = {r["name"]: r for g in self.ask("view=people")["groups"] for r in g["rows"]}
+        # Somebody else on the issue is shown its state, and stays grouped by what they do.
+        self.assertEqual(
+            (found["Copilot"]["state"], found["Copilot"]["items"][0]["state"]), ("working", "needs_you")
+        )
+        self.assertEqual(
+            (found["Riley"]["state"], found["Riley"]["items"][0]["state"]), ("working", "waiting")
+        )
+        self.assertNotIn("doing", found["Riley"]["items"][0])
+
+    def test_a_person_with_a_failure_has_stuck_work(self):
+        self.issue("FAIL", project="Billing")
+        self.do(3 * DAY, "add", "FAIL", "Check", "--test")
+        self.do(HOUR, "result", "FAIL", "1", "fail", "Two tests fail")
+        for number in range(pages.SHORT + 1):
+            self.issue(f"GO-{number:02}", "Task")
+            self.do(MINUTE, "start", f"GO-{number:02}", "1", "--user", f"Person {number:02}")
+        groups = {g["id"]: g["label"] for g in self.ask("view=people")["groups"]}
+        self.assertEqual(groups["stuck"], "Has stuck work")
 
     def test_a_list_agrees_with_now_and_with_the_page_of_the_issue(self):
         self.one_of_each()
