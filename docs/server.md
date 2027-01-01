@@ -216,6 +216,24 @@ A restore brings back people, roles and passkeys as they were when the backup wa
 
 Try a restore now and then with another `storage.folder`.
 
+## Upgrade the server
+
+Your settings file and stored data stay as they are.
+
+1. Make a backup with `dailies-server --settings settings.toml backup make`. If you have not [set up backups](#back-up-the-server), do that first.
+2. Stop the server.
+3. Install the new version with `pip install --upgrade 'dailies-tracker[server]'`.
+4. Start the server.
+
+**With Docker,** run these where your `compose.yaml` is:
+
+1. Make the backup inside the running server with `docker compose exec dailies dailies-server backup make`.
+2. Run `docker compose stop`.
+3. Update your copy of the source in place, for example by checking out the new release, and run `docker compose build`. If you get the source into a new folder instead, first move your `dailies` folder beside the new `compose.yaml`. It holds your settings and data.
+4. Start the server as before, with the same `DAILIES_UID` and `DAILIES_GID`.
+
+Computers connected with 0.7.1 keep working.
+
 ## Remove access
 
 ```sh
