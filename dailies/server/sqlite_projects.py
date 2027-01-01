@@ -28,7 +28,7 @@ from .. import (
     sync_receive,
 )
 from .. import projects as registry
-from ..reports import choose
+from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
@@ -448,7 +448,10 @@ class Projects:
         with self._open(entry) as store:
             store.db.execute("BEGIN")
             feature = store.read(mcp.one_issue(store.db, issue, project.name))
-            tasks = issue_report.detail(store, feature, entry.user, store.clock())["tasks"]
+            now = store.clock()
+            if live_board.closed(overview(feature, now)):
+                return []
+            tasks = issue_report.detail(store, feature, entry.user, now)["tasks"]
         waits = [(task, task["waits"][-1]) for task in tasks if task["status"] == "waiting"]
         return sorted(
             (
