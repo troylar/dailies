@@ -1,11 +1,14 @@
 """Who may end a question that is open for a person, by every route that changes a task."""
 
+import io
+import json
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 
 from dailies.storage import Store
 
 try:
+    from dailies.server import cli
     from dailies.server.access import Refused
     from dailies.server.roles import Role
     from dailies.server.sqlite_projects import Projects
@@ -77,6 +80,7 @@ class Questions(Web):
                     self.assertEqual(reply.status_code, 403, reply.text)
                     error = reply.json()["error"]
                     self.assertIn(f"A key cannot close it: {ASKED} answers it on the server's page", error)
+                    self.assertIn("a manager closes it with dailies-server call change_task", error)
                     caller = self.access.use_key(self.keys[email])
                     with self.assertRaisesRegex(Refused, "A key cannot close it"):
                         self.change(caller, task, action, **self.fields(action))
@@ -89,6 +93,7 @@ class Questions(Web):
                 reply = self.post(self.mel, task, action)
                 self.assertEqual(reply.status_code, 403, reply.text)
                 self.assertIn("Only they or a manager", reply.json()["error"])
+                self.assertIn("dailies-server call change_task", reply.json()["error"])
                 self.assertEqual(self.status(task), "waiting")
             for who, browser in ((ASKED, self.pat), (MANAGER, self.max)):
                 with self.subTest(action=action, who=who):
@@ -104,6 +109,24 @@ class Questions(Web):
                 self.change(self.access.use_key(self.keys[ASKED]), task, action, **self.fields(action))
         self.assertEqual(self.post(self.mel, task, "pass").status_code, 403)
         self.assertEqual(self.post(self.pat, task, "pass").status_code, 200)
+
+    def command(self, email, task, action):
+        fields = json.dumps(dict(issue="A-1", task=task, action=action, **self.fields(action)))
+        settings = str(self.server.home / "settings.toml")
+        words = ["--settings", settings, "--as", email, "call", "change_task", "--project", "Portal"]
+        with redirect_stdout(io.StringIO()):
+            cli.main([*words, "--with", fields])
+
+    def test_a_manager_closes_it_with_the_server_command_the_guide_names(self):
+        for action in CLOSING:
+            task = self.question()
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(Refused, "Only they or a manager"):
+                    self.command(OTHER, task, action)
+                self.assertEqual(self.status(task), "waiting")
+                self.command(MANAGER, task, action)
+                expected = dict(start="active", done="done", wait="waiting", pause="todo", drop="dropped")
+                self.assertEqual(self.status(task), expected[action])
 
     def events(self):
         store = Store(self.file, read_only=True, existing=True)

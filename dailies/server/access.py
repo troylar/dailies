@@ -561,12 +561,14 @@ class Access:
             if caller.key:
                 message = (
                     f"{subject} has an open question for {on}. A key cannot close it: {on} answers it"
-                    " on the server's page. Nothing changed."
+                    " on the server's page, or a manager closes it with dailies-server call change_task"
+                    " on the server. Nothing changed."
                 )
                 raise Refused(message, "a key cannot close a question", project=project.id, subject=subject)
             message = (
                 f"This question is for {on}, who answers it on the server's page. Only they or a"
-                " manager can close it. Nothing changed."
+                " manager can close it; a manager uses dailies-server call change_task on the server."
+                " Nothing changed."
             )
             raise Refused(message, "the question is for somebody else", project=project.id, subject=subject)
 
