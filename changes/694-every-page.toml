@@ -5,7 +5,7 @@ label = "Same look everywhere"
 issue = 694
 text = "Every page of Dailies now matches Now, including dialogs, errors, printed pages, exported reports and the team server. The old fonts, stripes and arcs are gone."
 command = "dailies web --help"
-link = ["See the web pages", "web.md"]
+link = ["Words on each page", "web.md#words-on-each-page"]
 
 [[change]]
 label = "Team server answers and names"
