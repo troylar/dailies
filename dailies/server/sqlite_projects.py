@@ -16,8 +16,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from .. import (
-    issue_report,
     day,
+    issue_report,
     live_board,
     mcp,
     milestones,
