@@ -1,0 +1,8 @@
+title = "Links on server issues"
+
+[[change]]
+label = "Server issue links"
+issue = 704
+text = "Link a pull request, Jira or GitHub address to an issue on a team server, with dailies link or plan --ref. Status updates then work on it, and the assistant instructions say which commands work for a server project."
+command = "dailies link KEY ADDRESS"
+link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]

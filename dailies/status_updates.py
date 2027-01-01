@@ -11,6 +11,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import policy, privacy, projects, sources
 from .repository_evidence import is_commit
@@ -22,6 +23,8 @@ MAX_INPUT = 256 * 1024
 MAX_BATCH = 100
 MAX_SUBJECT = 300
 MAX_STATUS = 100
+MAX_ADDRESSES = 20
+MERGE_PATH = re.compile(r".*/pull-requests/[1-9][0-9]*(?:/overview)?/?")  # Bitbucket
 CLOCK_SKEW = 5 * 60
 KINDS = ("note", "commit", "commit_replaced", "status", "source_check")
 ISSUE_FIELDS = ("issue_key", "issue_id", "issue_link")
@@ -80,6 +83,21 @@ def seconds(moment: str) -> float:
 
 def short(value, limit: int) -> bool:
     return policy.label(value) and len(value) <= limit
+
+
+def addresses(values) -> list[str]:
+    """Check the addresses that an issue on a server may carry, and drop repeats."""
+    require(
+        isinstance(values, list) and 1 <= len(values) <= MAX_ADDRESSES,
+        f"Send 1 to {MAX_ADDRESSES} addresses. Nothing changed.",
+    )
+    for value in values:
+        url = web_url(value) if short(value, 4096) else None
+        require(
+            url and (sources.item(value) or MERGE_PATH.fullmatch(urlsplit(url).path)),
+            "Use the address of a pull request, a Jira item or a GitHub issue. Nothing changed.",
+        )
+    return list(dict.fromkeys(values))
 
 
 def validate_data(kind: str, data) -> None:
