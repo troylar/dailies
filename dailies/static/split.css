@@ -16,6 +16,7 @@ body[data-look="split"] {
 }
 body[data-look="split"] :is(h1, h2, .brand) { letter-spacing: -0.025em; }
 body[data-look="split"] :focus-visible { outline: 2.5px solid var(--dailies-ink); outline-offset: 2px; }
+body[data-look="split"] .search input:focus-visible { outline: 0; }
 
 /* The header. The past color runs to the line, or right across a page with no line. */
 body[data-look="split"] .slab { padding: 8px var(--edge) 6px; background: var(--dailies-past); color: var(--dailies-past-ink); }
