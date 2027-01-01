@@ -239,9 +239,10 @@ Use these words and shapes, on every screen, always together.
 | Stuck | Outlined triangle with “!” | Can't go on until something is fixed | Blocked, Failed |
 | Done | Solid circle with a check | Finished | Complete, Closed |
 | Not started | Empty circle | Nobody has begun | To do, Backlog |
+| Quiet | Dashed circle | No word for a while, not known to be finished | Idle, Stale |
 
 ```html
-<!-- The six shapes, 20 by 20px. Set --mark to the color behind the shape. -->
+<!-- The seven shapes, 20 by 20px. Set --mark to the color behind the shape. -->
 <svg viewBox="0 0 20 20" aria-hidden="true"> one of these </svg>
 
 needs you    <path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--mark)" stroke-width="2.2"/>
@@ -250,6 +251,7 @@ waiting      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" str
 stuck        <path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>
 done         <circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.3l2.9 2.9 5.6-6" fill="none" stroke="var(--mark)" stroke-width="2.2"/>
 not started  <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
+quiet        <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/>
 ```
 
 The tools' own marks are 24 by 24, in one solid color:

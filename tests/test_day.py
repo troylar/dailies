@@ -230,6 +230,22 @@ class Today(BoardCase):
         self.do(30 * MINUTE, "pause", "A-1", "--agent", "Ada")
         self.assertEqual(self.lanes(self.read())["A-1", "Ada"]["state"], "done")
 
+    def test_a_pause_is_not_drawn_as_work_on_a_step(self):
+        self.issue("A-1", "One")
+        self.do(HOUR, "begin", "A-1", "build", "--agent", "Ada")
+        self.do(50 * MINUTE, "pause", "A-1", "--agent", "Ada")
+        self.do(10 * MINUTE, "resume", "A-1", "--agent", "Ada")
+        self.do(2 * MINUTE, "end", "A-1", "build", "ok", "--agent", "Ada")
+        bars = self.lanes(self.read())["A-1", "Ada"]["bars"]
+        paused = self.now - 30 * MINUTE
+        self.assertEqual([kind for start, end, kind in bars if start < paused < end and kind != "gap"], [])
+        self.assertTrue(any(end == self.now - 2 * MINUTE and kind == "work" for _, end, kind in bars))
+
+    def test_an_issue_with_only_a_tool_call_today_is_on_today(self):
+        self.issue("A-1", "One")
+        self.tool("s1", "Shell", 10 * MINUTE, provider="Claude")
+        self.assertIn(("A-1", "Claude"), self.lanes(self.read()))
+
     def test_a_task_that_failed_is_stuck_until_newer_work_starts(self):
         self.do(3 * 86400, "plan", "A-1", "Title", "--project", "Portal")
         self.do(3 * 86400, "add", "A-1", "One", "--test")

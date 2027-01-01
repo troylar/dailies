@@ -40,6 +40,7 @@ def facts(feature) -> dict:
     open_waits: dict[int, dict] = {}
     steps: dict[str, tuple[tuple, dict]] = {}
     held: list[tuple[tuple, dict]] = []
+    held_steps: dict[str, tuple[tuple, dict]] = {}
 
     def say(who, at, text):
         lanes[who]["said"].append((at, shorten(text)))
@@ -92,10 +93,17 @@ def facts(feature) -> dict:
             for _, (owner, piece) in held:
                 close(owner, piece, at, who)
             open_tasks = {}
+            held_steps, steps = steps, {}
+            for owner, piece in held_steps.values():
+                close(owner, piece, at, who)
         elif kind == "resume":
             for number, (owner, piece) in held:
                 open_tasks[number] = owner, begin(owner, at, piece["name"], task=number)
             held = []
+            for name, (owner, piece) in held_steps.items():
+                again = begin(owner, at, piece["name"], step=True, allowance=piece["allowance"])
+                steps[name] = owner, again
+            held_steps = {}
         elif kind == "begin":
             allowance = event.get("idle_seconds", IDLE)
             steps[event["lane"]] = who, begin(who, at, event["name"], step=True, allowance=allowance)
@@ -265,11 +273,9 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
     return row
 
 
-def tool_work(store, rows: dict, lanes: dict, now: float) -> None:
+def tool_work(calls: list[dict], lanes: dict, now: float) -> None:
     """Add observed tool calls, which are good short spans, to the lanes they belong to."""
-    from . import pictures  # It reads the statuses of the list pages, which read this module.
-
-    for call in pictures.tool_calls(store.db, rows, midnight(now), now):
+    for call in calls:
         mine = lanes[call["key"]].setdefault((call["user"], call["actor"]), lane())
         running = call["end"] >= now
         mine["work"].append(
@@ -299,13 +305,19 @@ def read(store, work: pages.Workspace, cache, params: dict) -> dict:
 
     Only issues with work today, an open wait or open work are replayed, and each only when it changed.
     """
+    from . import pictures  # It reads the statuses of the list pages, which read this module.
+
     now, day = work.now, midnight(work.now)
     who, limit = limits(params)
     rows = {row["key"]: row for row in work.rows}
+    # A tool call leaves no event on its issue, so the issue does not look changed today.
+    calls = pictures.tool_calls(store.db, rows, day, now)
+    called = {call["key"] for call in calls}
     wanted = {
         key: row
         for key, row in rows.items()
         if row["updated"] >= day
+        or key in called
         or live_board.unanswered(row)
         or row["running"]
         or row["steps"]
@@ -316,7 +328,7 @@ def read(store, work: pages.Workspace, cache, params: dict) -> dict:
         key: {name: dict(mine, work=list(mine["work"])) for name, mine in item["lanes"].items()}
         for key, item in found.items()
     }
-    tool_work(store, wanted, lanes, now)
+    tool_work(calls, lanes, now)
     kinds = pages.person_kinds(work)
     drawn = []
     for key, mine in lanes.items():
