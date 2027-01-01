@@ -288,8 +288,9 @@ class Projects:
         only = params.get("project", "")
         rights = self.access.rights(caller)
         readable = [(project, can) for project, can in rights if Action.READ in can]
-        if only and only not in {project.name for project, _ in readable}:
-            self.access.permit(caller, Action.READ, only)  # Refuses and records it.
+        # A project goes by its ID from here, because its name can be typed in more than one way.
+        chosen = self.access.permit(caller, Action.READ, only) if only else None
+        only = chosen.name if chosen else ""
         if not readable:
             return 200, "", dict(projects=[], client=bool(rights))
         asked = {name: params[name] for name in ("since", "who", "lanes") if params.get(name)}
@@ -301,7 +302,7 @@ class Projects:
         parts: list[everywhere.Part] = []
         unread: list[str] = []
         for project, can in readable:
-            if only and project.name != only:
+            if chosen and project.id != chosen.id:
                 continue
             may = people.get(project.id, frozenset()) if Action.CHANGE in can else None
             try:
@@ -384,8 +385,9 @@ class Projects:
     def page(self, caller: Caller, name: str, params: dict, etag: str | None = None) -> tuple:
         """Answer one project's own page: a status, a tag and its data."""
         entry = self._enter(caller, Action.READ, name)
-        _, can = next(row for row in self.access.rights(caller) if row[0].name == name)
         project = self.access.permit(caller, Action.READ, name)
+        name = project.name
+        _, can = next(row for row in self.access.rights(caller) if row[0].id == project.id)
         may = self.access.answerers(caller).get(project.id, frozenset()) if Action.CHANGE in can else None
         viewer = entry.user if may is None else live_board.Viewer(entry.user, may)
         with self._open(entry) as store:

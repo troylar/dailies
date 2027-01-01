@@ -133,6 +133,11 @@ class Desk:
         return self.caller
 
 
+def said(error: Exception) -> str:
+    """Return an error's words as text that can be sent. They can quote half of a character pair."""
+    return str(error).encode("utf-8", "replace").decode()
+
+
 def text(body: dict, name: str, default: str | None = None) -> str:
     found = body.get(name, default)
     require(isinstance(found, str), f"Send {name} as text.")
@@ -217,7 +222,10 @@ def show_client_page(desk: Desk, body: dict) -> dict:
     """Show one project's client view, or a client everything that is shared with them."""
     me = desk.me()
     if "project" in body:
-        return dict(pages=[desk.projects.client_page(me, text(body, "project"))])
+        # Naming a project is for those who may read it. A client's own page needs no name.
+        name = text(body, "project")
+        desk.access.permit(me, Action.READ, name)
+        return dict(pages=[desk.projects.client_page(me, name)])
     names = [project.name for project, can in desk.access.rights(me) if can == {Action.CLIENT_VIEW}]
     return dict(pages=[page for name in names if (page := desk.projects.client_page(me, name))])
 
@@ -572,23 +580,23 @@ class Site:
             if error.detail in (NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY):  # Access recorded the others.
                 await self._note(request, error.detail)
             self.failures.add(request.state.who)
-            return JSONResponse(dict(error=str(error), key=False), 401, {"WWW-Authenticate": "Bearer"})
+            return JSONResponse(dict(error=said(error), key=False), 401, {"WWW-Authenticate": "Bearer"})
         except SignedOut as error:
-            response = JSONResponse(dict(error=str(error), signed_out=True), 401)
+            response = JSONResponse(dict(error=said(error), signed_out=True), 401)
             response.delete_cookie(SESSION, path="/", secure=True, httponly=True, samesite="lax")
             return response
         except NeedsPasskey as error:
-            return JSONResponse(dict(error=str(error), passkey=True), 403)
+            return JSONResponse(dict(error=said(error), passkey=True), 403)
         except Refused as error:
             self.failures.add(request.state.who)
-            return JSONResponse(dict(error=str(error)), 403)
+            return JSONResponse(dict(error=said(error)), 403)
         except Busy as error:
             await self._note(request, "too many tries")
-            return JSONResponse(dict(error=str(error)), 429, {"Retry-After": "60"})
+            return JSONResponse(dict(error=said(error)), 429, {"Retry-After": "60"})
         except StoreError:
             return JSONResponse(dict(error="The server cannot read its data right now."), 503)
         except (Error, ValueError, RecursionError) as error:
-            message = str(error) if isinstance(error, Error) else "Unexpected input."
+            message = said(error) if isinstance(error, Error) else "Unexpected input."
             return JSONResponse(dict(error=message), 400)
         except Exception as error:
             # Never show details. They can quote somebody's work.
@@ -601,11 +609,11 @@ class Site:
             return await (self._checked_body(request) if page else self._json(request))
         except Elsewhere as error:
             await self._note(request, "not from the server's own pages")
-            return JSONResponse(dict(error=str(error)), 400)
+            return JSONResponse(dict(error=said(error)), 400)
         except ClientDisconnect:
             return Response(status_code=400)
         except (Error, ValueError, RecursionError) as error:
-            message = str(error) if isinstance(error, Error) else "Send JSON."
+            message = said(error) if isinstance(error, Error) else "Send JSON."
             return JSONResponse(dict(error=message), 400)
 
     async def _checked_body(self, request: Request) -> dict:

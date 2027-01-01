@@ -76,8 +76,10 @@ def key_digest(secret: str) -> str:
 
 
 def checked_email(value: str) -> str:
-    email = value.strip().lower()
-    good = len(email) <= 254 and email.isascii() and email.isprintable() and EMAIL.fullmatch(email)
+    typed = value.strip()
+    email = typed.lower()
+    # Asked of the typed text, because lower case turns a few other letters into plain ones.
+    good = len(email) <= 254 and typed.isascii() and email.isprintable() and EMAIL.fullmatch(email)
     require(good, "Use a full email address, such as dana@example.com.")
     return email
 
@@ -324,10 +326,14 @@ class Access:
 
     def answerers(self, caller: Caller) -> dict[str, frozenset[str]]:
         """Return the emails of everyone who may answer on each project. Only for matching waits to
-        people. The result is never sent to anybody."""
+        people. The result is never sent to anybody.
+
+        Somebody who is not an owner gets no owner without a role there, so that the matching cannot
+        tell them who owns the server.
+        """
         with self._request(caller, "project.list", write=False):
-            self._person(caller)
-            owners = {person.email.casefold() for person in self.store.owners()}
+            every = self.store.owners() if self._person(caller).owner else []
+            owners = {person.email.casefold() for person in every}
             answers = [role for role in Role if Action.CHANGE in allowed(False, role)]
             found = self.store.emails_with(answers)
             return {

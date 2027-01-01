@@ -143,7 +143,7 @@ Sign in and open **Now**. It covers every project you can read, and a filter nar
 
 - **Nothing needs you** appears only when that is true in every project shown. If a project cannot be read, the page names it and does not count it as nothing.
 - Where two projects use the same issue key, the page adds the project's name to it.
-- A wait names whoever it is waiting for. When it names your email address, it is yours. When it names nobody who may answer on that project, such as a first name, everyone who may answer sees it as **For someone on the team**. Dailies does not guess who a name means.
+- A wait names whoever it is waiting for. When it names your email address, it is yours. When it names nobody who may answer on that project, such as a first name, everyone who may answer sees it as **For someone on the team**. Dailies does not guess who a name means. Only owners see that a wait which names an owner is that owner's, unless the owner is also a member or manager of the project. Everyone else sees it as **For someone on the team** and may answer it.
 
 ### Answer a question
 
@@ -201,7 +201,16 @@ Only backups made with this key are listed, kept to the chosen number or deleted
 
 A restore never replaces existing data, and refuses a backup that is damaged, changed or made with another key. Everyone signs in again, and assistant keys are canceled so that none you removed since comes back. `--keep-keys` keeps them.
 
-**Check the people before you start the server.** Roles, removed people and passkeys are as they were when the backup was made, so anyone you removed or gave a smaller role since then has the old access back. Try a restore now and then with another `storage.folder`.
+#### Required: check people and keys before you let anyone back in
+
+A restore brings back people, roles and passkeys as they were when the backup was made. Anyone you removed or gave a smaller role since then has that access again, and can sign in with their usual account. Keep the server stopped until you have done this:
+
+1. Run `dailies-server --settings settings.toml person list` and compare it with who should have access today.
+2. Remove everyone who should not be there with `person remove EMAIL --everywhere`, and set smaller roles again with `person add`.
+3. If you restored with `--keep-keys`, run `key list` and `key remove KEY-ID` for every key that was removed or should no longer work.
+4. Start the server.
+
+Try a restore now and then with another `storage.folder`.
 
 ## Remove access
 

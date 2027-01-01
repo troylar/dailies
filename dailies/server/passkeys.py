@@ -122,7 +122,8 @@ class Passkeys:
     def confirm(self, caller, step: str, credential: dict) -> None:
         challenge = self._challenge(caller, "passkey.use", step)
         known = {key.id: key for key in self._usable(caller)}
-        key = known.get(credential.get("id"))
+        name = credential.get("id")
+        key = known.get(name) if isinstance(name, str) else None
         if challenge is None or key is None:
             self.sign_in.fail_passkey(caller, "unknown passkey or another session's step")
         try:
