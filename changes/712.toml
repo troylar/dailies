@@ -4,4 +4,5 @@ title = "Open questions stay open"
 label = "Open questions"
 issue = 712
 text = "On a team server a question for a person stays open until they, or a manager, close it. A key cannot finish, drop or rewrite a task while its question is open."
+command = "dailies wait KEY ID TEXT --on EMAIL"
 link = ["Answer a question", "server.md#answer-a-question"]
