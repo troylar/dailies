@@ -1,0 +1,7 @@
+title = "Open questions stay open"
+
+[[change]]
+label = "Open questions"
+issue = 712
+text = "On a team server a question for a person stays open until they, or a manager, close it. A key cannot finish, drop or rewrite a task while its question is open."
+link = ["Answer a question", "server.md#answer-a-question"]

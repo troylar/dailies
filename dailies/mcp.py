@@ -92,6 +92,8 @@ class Caller:
     # A shared server saves its receipt here, in the same transaction as the change itself.
     saved: Callable[[sqlite3.Connection, dict], None] | None = None
     shared: bool = False  # Several people use this workspace, so nobody may speak for somebody else.
+    # A shared server raises here if this caller may not end a question that is open for somebody.
+    closing_question: Callable[[str, str], None] = lambda on, subject: None
 
     def keep(self, db: sqlite3.Connection, result: dict) -> dict:
         if self.saved:
@@ -496,6 +498,8 @@ def change_task(
         )
         already = already and not (action == "start" and item.stale(store.clock()))
         if not already:
+            if item.status == "waiting" and (asked := item.waits[-1]["on"]):
+                caller.closing_question(asked, f"{key} #{item.id}")
             data = dict(id=item.id, user=caller.user)
             data.update(dict(detail=detail) if action != "start" else {})
             data.update(dict(on=person) if person else {})

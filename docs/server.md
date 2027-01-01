@@ -172,6 +172,8 @@ Pages show people by the name in their account. Where two people share a name, t
 
 Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer** under a question on **Now** or a project, and **Answer** at the top of an issue. The answer is saved under your name, and the waiting assistant finds it the next time it reads the issue. Clients and assistant keys cannot answer from the web page. An owner confirms with a passkey first if it has been a while.
 
+A question stays open until the person it names, or a manager, closes it. While it is open, nobody else can start, finish, pause, drop or rewrite that task, and no key can, not even their own: answer it, or change the task, signed in on the server's page. A question that names nobody who may answer is for any person on the project, and still not for a key. A wait that names nobody is not a question and any member or key can end it.
+
 The first answer stands. Somebody who answers the same question later is told who answered and what, and nothing of theirs is saved. The [activity log](#read-the-activity-log) records who answered which task, not what they wrote. Each person can send `limits.assistant_calls` answers a minute.
 
 A connected computer on version 0.7.1 or earlier receives answers too. Its assistant tools and `dailies show KEY --json` include them, but its plain `dailies show KEY` does not print them.

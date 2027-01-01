@@ -22,6 +22,8 @@ These work:
 - `dailies note KEY "Text"` and `dailies post` for one issue
 - `dailies link KEY ADDRESS` for a pull request, Jira or GitHub address
 
+A wait that names a person (`--on`) is a question. Your key cannot end or rewrite it; the person asked, or a manager, does that on the server's page. Wait for their answer and do other work meanwhile. Use `wait` without `--on` for something that blocks you and needs nobody.
+
 Other commands and options for a server issue are refused or read only this computer. Instead:
 
 - `--current-branch`: start the task without it. Link the pull request address with `link` once it exists.
