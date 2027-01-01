@@ -90,7 +90,8 @@ def upcoming(parts: list[Part], keys: Keys, now: float) -> dict:
     goals.sort(key=lambda goal: goal["total"] > 0 and not goal["left"])
     total = sum(part.report["next"]["total"] for part in parts)
     finished = sum(part.report["next"]["done"] for part in parts)
-    review = any(goal["changed"] for goal in goals)
+    # Each report looked at all its milestones. Only the first of them are listed here.
+    review = any(part.report["next"]["review"] for part in parts)
     issues = sorted(rows(parts, keys, "next", "issues"), key=lambda row: live_board.next_order(row, soon))
     return dict(
         milestones=goals[: live_board.MILESTONES],
@@ -98,6 +99,7 @@ def upcoming(parts: list[Part], keys: Keys, now: float) -> dict:
         done=finished,
         total=total,
         percent=100 * finished // total if total and not review else None,
+        review=review,
         unplanned=[row for part in parts for row in part.report["next"]["unplanned"]],
         issues=issues[: live_board.NEXT_ISSUES],
         issues_total=sum(part.report["next"]["issues_total"] for part in parts),
@@ -165,8 +167,9 @@ def today(parts: list[Part], keys: Keys, limit: int) -> dict:
             continue
         shown.append(dict(group, lanes=group["lanes"][: limit - sent]))
         sent += len(shown[-1]["lanes"])
-    hidden = sum(group["count"] - len(group["lanes"]) for group in shown)
-    hidden += sum(group["count"] for group in left) + sum(found["more"]["lanes"] for found in days)
+    # Each report already counts the lanes it left out, so add only those cut while merging.
+    hidden = sum(len(group["lanes"]) for group in groups) - sent
+    hidden += sum(found["more"]["lanes"] for found in days)
     heard = [found["heard"] for found in days if found["heard"] is not None]
     return dict(
         since=min(found["since"] for found in days),

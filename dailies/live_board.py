@@ -113,7 +113,7 @@ def for_team(on: str, viewer: str) -> bool:
 
 def is_for(on: str, viewer: str) -> bool:
     """Tell whether this viewer is asked. Nobody guesses who a name means."""
-    return on.casefold() == viewer.casefold() or for_team(on, viewer)
+    return bool(on) and (on.casefold() == viewer.casefold() or for_team(on, viewer))
 
 
 def shorten(text: str) -> str:
@@ -636,6 +636,7 @@ def next_section(store, rows, busy, project, now, cache) -> dict:
         done=done,
         total=total,
         percent=100 * done // total if total and not review else None,
+        review=review,
         unplanned=unplanned,
         issues=issues[:NEXT_ISSUES],
         issues_total=len(issues),

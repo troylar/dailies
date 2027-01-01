@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dailies import cli, live_board, live_tools, status_updates, web
+from dailies.server import everywhere
 from dailies.milestones import Project
 from dailies.reports import overview
 from dailies.storage import Store
@@ -474,6 +475,20 @@ class Next(BoardCase):
         report = self.report()["next"]
         self.assertEqual(len(report["milestones"]), live_board.MILESTONES)
         self.assertEqual((report["done"], report["total"], report["percent"]), (25, 50, 50))
+
+    def test_a_plan_past_the_shown_milestones_still_needs_review_across_projects(self):
+        for number in range(live_board.MILESTONES):
+            self.issue(f"M-{number}", "First", project=f"Project {number:02}")
+            self.approve(f"Project {number:02}", ("Pilot", {f"M-{number}": [1]}))
+        self.issue("Z-1", "Keep", "Leave out", project="Zed")
+        self.approve("Zed", ("Pilot", {"Z-1": [1, 2]}))
+        self.do(MINUTE, "done", "Z-1", "1")
+        self.do(MINUTE, "drop", "Z-1", "2", "Deferred")
+        report = self.report()["next"]
+        self.assertNotIn("Zed", [goal["project"] for goal in report["milestones"]])
+        part = everywhere.Part("Alpha", "tag", dict(next=report), frozenset(), frozenset())
+        merged = everywhere.upcoming([part], everywhere.Keys([part]), self.now)
+        self.assertIsNone(merged["percent"])
 
     def test_share_done_has_no_percentage_while_a_plan_needs_review(self):
         self.issue("A-1", "Keep", "Leave out")

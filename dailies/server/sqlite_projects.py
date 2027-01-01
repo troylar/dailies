@@ -80,12 +80,23 @@ class Caches:
         self.kept: OrderedDict[str, live_board.BoardCache] = OrderedDict()
         # One report for each project and question asked of it, shared by everyone it reads the same for.
         self.reports: OrderedDict[tuple, everywhere.Part] = OrderedDict()
-        self.building: dict[tuple, threading.Lock] = {}
+        # The reports being built now, each with its lock and how many requests want it.
+        self.building: dict[tuple, tuple[threading.Lock, int]] = {}
 
-    def turn(self, key: tuple) -> threading.Lock:
+    @contextmanager
+    def turn(self, key: tuple) -> Iterator[None]:
         """Let one request build a report while others that want the same one wait for it."""
         with self.lock:
-            return self.building.setdefault(key, threading.Lock())
+            lock, waiting = self.building.get(key) or (threading.Lock(), 0)
+            self.building[key] = lock, waiting + 1
+        try:
+            with lock:
+                yield
+        finally:
+            with self.lock:
+                lock, waiting = self.building.pop(key)
+                if waiting > 1:
+                    self.building[key] = lock, waiting - 1
 
     def held(self, key: tuple) -> "everywhere.Part | None":
         with self.lock:
@@ -98,7 +109,6 @@ class Caches:
             self.reports.pop(key, None)
             self.reports[key] = part
             while len(self.reports) > REPORTS:
-                self.building.pop(next(iter(self.reports)), None)
                 self.reports.popitem(last=False)
 
     def of(self, path: str) -> live_board.BoardCache:

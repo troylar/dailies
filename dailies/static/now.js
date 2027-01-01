@@ -10,6 +10,8 @@ const protectedWorkspace = document.documentElement.hasAttribute("data-protected
 const sharedServer = document.documentElement.hasAttribute("data-server");
 // The shared server draws one project's own page with this file too.
 const projectView = location.pathname === "/project";
+// A project's page has no full view, so no picture there offers to be read in words.
+if (projectView) pictures.words(false);
 const stateLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
 let chosenState = "";
 const opens = new Map(); // How often somebody pressed a group's button on a project.
@@ -430,6 +432,18 @@ function draw() {
       <p>This page updates by itself.</p></div>`);
     put("next", "");
     put("gaps", "");
+    return;
+  }
+  if (!report.now) {
+    // No project could be read, so there is nothing to count and nothing to call quiet.
+    simplePage(false);
+    $("#share").hidden = true;
+    finished = null;
+    drawPicker();
+    const all = report.project || report.unread.length === report.projects.length;
+    setText($("#headline"), all ? `Can’t read ${report.project || "your projects"}` : "Not every project could be read");
+    put("now", '<p class="plain">Nothing here is counted as quiet. This page tries again by itself.</p>');
+    for (const id of ["done", "next", "gaps"]) put(id, "");
     return;
   }
   const simple = detail !== "full";

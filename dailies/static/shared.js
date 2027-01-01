@@ -167,11 +167,12 @@
     if (fill) drafts.set(draft, fill);
     opener = {id: button.id, index: requests().indexOf(button)};
     const who = ask.actor || ask.user;
-    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` for ${ask.user}` : "";
+    // Whose assistant it is says nothing about who may answer, so it stays out of the title.
+    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` · ${who} works for ${ask.user}` : "";
     box.innerHTML = `<form>
-      <h2 id="answer-title">Answer ${esc(who + behalf)}</h2>
+      <h2 id="answer-title">Answer ${esc(who)}</h2>
       <blockquote>${esc(ask.question)}</blockquote>
-      <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name)}</p>
+      <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name + behalf)}</p>
       <label for="answer-text">Your answer</label>
       <textarea id="answer-text" rows="3" maxlength="2000" required>${esc(drafts.get(draft))}</textarea>
       ${ask.can ? "" : "<p>Nothing is saved from this page. Run this command in your terminal.</p><pre></pre>"}

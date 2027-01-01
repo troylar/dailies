@@ -604,7 +604,7 @@ const box = {setAttribute() {}, addEventListener() {}, showModal() { this.open =
   set innerHTML(value) { html = value; for (const name of Object.keys(made)) delete made[name]; }};
 const button = (number, label, fill) => ({id: `answer-${number}-${label}`, focus() {}, closest() { return this; },
   dataset: {...(fill && {fill}), ask: JSON.stringify({key: `A-${number}`, task: 1, name: "Task", at: number,
-    question: `Question ${number}?`, actor: "Codex", user: "Riley", viewer: "Riley", can: true})}});
+    question: `Question ${number}?`, actor: "Codex", user: process.argv[3] || "Riley", viewer: "Riley", can: true})}});
 const choices = (number) => [button(number, "yes", "Yes"), button(number, "no", "No"), button(number, "more")];
 globalThis.window = {};
 globalThis.WeakMap = WeakMap;
@@ -623,6 +623,7 @@ const shown = () => ({question: html.match(/<blockquote>(.*?)<\/blockquote>/)[1]
     part("textarea").oninput();
   }
   press(buttons[0]);
+  if (process.argv[3]) return process.stdout.write(JSON.stringify({html}));
   await part("form").onsubmit({preventDefault() {}});
   part("[data-next]").heard.click();
   process.stdout.write(JSON.stringify(shown()));
@@ -643,6 +644,18 @@ class Answering(unittest.TestCase):
         self.assertEqual(
             self.next_question(), {"question": "Question 2?", "text": "", "focused": "textarea"}
         )
+
+    def test_the_title_does_not_say_that_somebody_else_must_answer(self):
+        script = Path(web.__file__).with_name("static") / "shared.js"
+        run = subprocess.run(
+            ["node", "-e", ANSWER, str(script), "", "priya@example.com"],
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        html = json.loads(run.stdout)["html"]
+        self.assertIn('<h2 id="answer-title">Answer Codex</h2>', html)
+        self.assertIn("<p>A-1 · #1 Task · Codex works for priya@example.com</p>", html)
 
     def test_the_next_question_keeps_what_was_typed_for_it(self):
         self.assertEqual(

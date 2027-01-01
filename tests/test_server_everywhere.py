@@ -2,6 +2,10 @@
 
 import json
 import os
+import shutil
+import subprocess
+import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -13,11 +17,75 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
+from dailies import web
 from dailies.server import everywhere
 from dailies.server.roles import Role
-from dailies.server.sqlite_projects import Projects
+from dailies.server.sqlite_projects import Caches, Projects
 
 QUESTION = "Which color should it be?"
+
+# Enough of a browser to run the page's scripts. An element exists when the page or a drawing holds its ID.
+PAGE = r"""
+const fs = require("fs");
+const [folder, page] = process.argv.slice(1);
+const reports = JSON.parse(fs.readFileSync(0, "utf8"));
+const ids = new Set([...fs.readFileSync(`${folder}/${page}.html`, "utf8").matchAll(/ id="([^"]+)"/g)].map((found) => found[1]));
+const made = {}, listeners = {};
+const element = () => {
+  const node = {hidden: false, textContent: "", innerHTML: "", value: "", title: "", dataset: {}, options: [], style: {}, elements: {},
+    classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+    setAttribute() {}, removeAttribute() {}, getAttribute: () => null, addEventListener() {}, append() {}, prepend() {},
+    replaceChildren() {}, remove() {}, focus() {}, scrollIntoView() {}, showModal() {}, close() {},
+    contains: () => false, closest: () => null, querySelector: () => element(), querySelectorAll: () => []};
+  return node;
+};
+const markup = () => Object.values(made).map((node) => node.innerHTML).join("");
+const byId = (id) => ids.has(id) || markup().includes(` id="${id}"`) ? (made["#" + id] ??= element()) : null;
+const find = (selector) => /^#[\w-]+$/.test(selector) ? byId(selector.slice(1)) : (made[selector] ??= element());
+const listen = (type, run) => (listeners[type] ??= []).push(run);
+globalThis.window = globalThis;
+globalThis.document = {documentElement: Object.assign(element(), {hasAttribute: (name) => name === "data-server"}),
+  body: element(), head: element(), title: "", hidden: false, activeElement: null, createElement: element,
+  querySelector: find, querySelectorAll: () => [], getElementById: byId, addEventListener: listen,
+  dispatchEvent: (event) => (listeners[event.type] || []).forEach((run) => run(event))};
+globalThis.location = {hash: "", search: "", pathname: "/" + page, replace() {}};
+if (page === "project") location.hash = "#project=Alpha";
+globalThis.history = {replaceState() {}};
+globalThis.localStorage = {getItem: () => null, setItem() {}};
+globalThis.matchMedia = () => ({matches: false, addEventListener() {}});
+globalThis.getComputedStyle = () => ({getPropertyValue: () => "1"});
+globalThis.requestAnimationFrame = (run) => run();
+globalThis.setInterval = () => 0;
+globalThis.Option = class { constructor(text, value) { Object.assign(this, {text, value}); } };
+globalThis.showPage = () => {};  // start.js has it, and only waits for the styles.
+globalThis.CustomEvent = class { constructor(type) { this.type = type; } };
+let next = 0;
+globalThis.fetch = async () => {
+  const report = reports[next++];
+  return {status: 200, ok: true, headers: {get: () => null}, json: async () => structuredClone(report)};
+};
+const settle = () => new Promise((done) => setTimeout(done, 20));
+// As in a browser, each script sees the constants of the ones before it.
+const run = (name) => require("vm").runInThisContext(fs.readFileSync(`${folder}/${name}.js`, "utf8"));
+(async () => {
+  run("shared");
+  globalThis.redraw = (box, html) => { box.innerHTML = html; };
+  run("pictures");
+  run("split");
+  run("now");
+  const seen = [];
+  for (let at = 0; at < reports.length; at++) {
+    if (at) document.dispatchEvent(new CustomEvent("split:reload"));
+    await settle();
+    const text = (id) => byId(id)?.textContent ?? "";
+    const html = (id) => byId(id)?.innerHTML ?? "";
+    seen.push({headline: text("headline"), connection: text("connection"), unread: text("unread"),
+      now: html("now"), pictures: html("pictures"), share_hidden: byId("share").hidden});
+  }
+  process.stdout.write(JSON.stringify({seen}));
+  process.exit(0);
+})();
+"""
 
 
 class Team(test_server_web.Web):
@@ -156,6 +224,63 @@ class Everything(Team):
         self.assertEqual((len(lanes), report["day"]["more"]["issues"]), (1, 1))
 
 
+class Unnamed(Team):
+    def test_a_wait_that_names_nobody_stays_waiting(self):
+        self.work("Alpha", "change_task", issue="A-1", task="1", action="start")
+        self.work("Alpha", "change_task", issue="A-1", task="1", action="wait", text="The build is running")
+        for report in (self.now(self.mia), self.mia.get("/api/project", project="Alpha").json()):
+            states = [row["state"] for row in report["day"]["groups"] for row in row["lanes"]]
+            self.assertEqual((report["day"]["asks"], states), ([], ["waiting"]))
+        self.assertEqual(self.now(self.mia)["now"]["needs_you"], [])
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Pages(Team):
+    """What the page scripts make of the server's own answers, without a browser."""
+
+    def run_page(self, page: str, *reports: dict) -> dict:
+        static = Path(web.__file__).with_name("static")
+        run = subprocess.run(
+            ["node", "-e", PAGE, str(static), page],
+            input=json.dumps(reports),
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        return json.loads(run.stdout)
+
+    def test_a_chosen_project_that_cannot_be_read_says_so_and_drops_old_work(self):
+        self.ask("Dana", "Beta")
+        good = self.now(self.mia, project="Beta")
+        self.projects._path(self.access.store.project_named("Beta")).write_bytes(b"broken" * 2000)
+        with redirect_stdout(StringIO()):
+            bad = self.now(self.mia, project="Beta")
+        before, after = self.run_page("now", good, bad)["seen"]
+        self.assertIn(QUESTION, before["pictures"])
+        self.assertEqual(after["connection"], "")
+        self.assertEqual(after["headline"], "Can\u2019t read Beta")
+        self.assertIn("Could not read Beta. It is not counted here.", after["unread"])
+        self.assertIn("Nothing here is counted as quiet", after["now"])
+        self.assertEqual((after["pictures"], after["share_hidden"]), ("", True))
+
+    def test_when_no_project_can_be_read_the_page_says_so(self):
+        for name in ("Alpha", "Beta"):
+            self.projects._path(self.access.store.project_named(name)).write_bytes(b"broken" * 2000)
+        with redirect_stdout(StringIO()):
+            bad = self.now(self.mia)
+        [seen] = self.run_page("now", bad)["seen"]
+        self.assertEqual((seen["connection"], seen["headline"]), ("", "Can\u2019t read your projects"))
+        self.assertIn("Could not read Alpha, Beta. They are not counted here.", seen["unread"])
+
+    def test_the_project_page_has_no_button_that_leads_nowhere(self):
+        self.ask("Dana")
+        [seen] = self.run_page("project", self.mia.get("/api/project", project="Alpha").json())["seen"]
+        self.assertEqual(seen["connection"], "")
+        self.assertIn("Milestones", seen["pictures"])
+        for name in ("goals", "feed"):
+            self.assertNotIn(f'id="words-{name}"', seen["pictures"])
+
+
 class Questions(Team):
     def test_a_name_that_matches_no_account_reaches_everyone_who_may_answer(self):
         self.ask("Dana")
@@ -263,6 +388,51 @@ class Answers(Team):
         self.assertEqual((reply.status_code, reply.json().get("passkey")), (403, True))
         self.olive.confirm(self.device)
         self.assertEqual(self.answer(self.olive, need=need).status_code, 200)
+
+
+class Counting(unittest.TestCase):
+    def today(self, *groups: dict, beyond: int) -> dict:
+        found = dict(who="", since=0, until=1, counts={}, asks=[], groups=list(groups), heard=None)
+        found["more"] = dict(issues=0, lanes=beyond, shown=50)
+        part = everywhere.Part("Alpha", "tag", dict(day=found), frozenset(), frozenset())
+        return everywhere.today([part], everywhere.Keys([part]), 50)
+
+    def group(self, key: str, sent: int, count: int) -> dict:
+        lanes = [dict(key=key, state="working", heard=number) for number in range(sent)]
+        return dict(key=key, lanes=lanes, count=count)
+
+    def test_lanes_left_out_of_an_issue_are_counted_once(self):
+        self.assertEqual(self.today(self.group("A-1", 50, 60), beyond=10)["more"]["lanes"], 10)
+
+    def test_lanes_cut_while_merging_are_counted_too(self):
+        first, second = self.group("A-1", 45, 45), self.group("B-1", 10, 12)
+        self.assertEqual(self.today(first, second, beyond=2)["more"]["lanes"], 7)
+
+
+class Locks(unittest.TestCase):
+    def test_a_report_nobody_kept_leaves_no_lock_behind(self):
+        caches = Caches()
+        for number in range(3):
+            with caches.turn((number,)):
+                pass
+        self.assertEqual(len(caches.building), 0)
+
+    def test_only_one_request_builds_a_report_at_a_time(self):
+        caches, seen = Caches(), []
+
+        def build() -> None:
+            with caches.turn(("same",)):
+                seen.append("in")
+                time.sleep(0.02)
+                seen.append("out")
+
+        threads = [threading.Thread(target=build) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(seen, ["in", "out"] * 5)
+        self.assertEqual(len(caches.building), 0)
 
 
 class ProjectPage(Team):
