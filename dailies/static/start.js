@@ -5,9 +5,6 @@
   try {
     const theme = localStorage.getItem("dailies.appearance");
     if (theme === "light" || theme === "dark") root.dataset.theme = theme;
-    // The arcs rise once for each tab. After that they are simply there.
-    if (sessionStorage.getItem("dailies.opened")) root.classList.add("opened");
-    else sessionStorage.setItem("dailies.opened", "1");
   } catch (_) {
     // Without storage the page follows the system.
   }

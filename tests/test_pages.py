@@ -376,7 +376,7 @@ class Page(PagesCase):
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         known = set(re.findall(r'id="([\w-]+)"', page))
         self.assertLessEqual(
-            {"arcs", "callout", "chips", "controls", "crumb", "headline", "subline"}, known
+            {"callout", "chips", "controls", "crumb", "headline", "subline"}, known
         )
         self.assertEqual(len(re.findall(r' id="', page)), len(known))
 

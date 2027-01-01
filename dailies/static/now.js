@@ -301,23 +301,7 @@ function drawShare({done, total, percent}, noun = "milestone task") {
   if (!total) return;
   setText($("#share-words"), `${done.toLocaleString()} of ${total.toLocaleString()} ${noun}${total === 1 ? "" : "s"} done${
     percent === null ? ". A plan needs review." : ""}`);
-  setText($("#share text"), percent === null ? "" : percent + "%");
-  const arcs = document.querySelectorAll(".fill");
-  const fill = () => {
-    for (const arc of arcs) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
-  };
-  if (!filled && document.documentElement.classList.contains("opened")) {
-    // This tab has seen them rise, so they arrive full however long the answer took. Later changes move.
-    for (const arc of arcs) arc.style.transition = "none";
-    fill();
-    for (const arc of arcs) {
-      getComputedStyle(arc).getPropertyValue("stroke-dasharray"); // Settle the value before motion returns.
-      arc.style.transition = "";
-    }
-  } else requestAnimationFrame(() => requestAnimationFrame(fill)); // The first frame draws them empty, so they rise when the page opens.
-  filled = true;
 }
-let filled = false; // Whether this page has drawn its arcs yet.
 let finished = null; // What this page has already shown as done, and for which choices.
 function celebrate() {
   const view = `${report.project || ""} ${since}`;
@@ -391,7 +375,7 @@ function drawProject() {
     put("pictures", "");
     return;
   }
-  // The count of finished tasks stands under this line, with its arcs.
+  // The count of finished tasks stands beside this line.
   setText($("#line"), waiting ? `${plural(waiting, "issue")} need${waiting === 1 ? "s" : ""} you` : total ? "Nothing needs you here" : "No tasks yet");
   drawShare({done, total, percent: total ? Math.floor(100 * done / total) : 0}, "task");
   const drawn = report.pictures;

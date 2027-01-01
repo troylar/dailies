@@ -708,8 +708,7 @@ class Requests(BoardCase):
             try:
                 for route, kind in (
                     ("/now", "text/html"),
-                    ("/rethink-sans.woff2", "font/woff2"),
-                    ("/fraunces-headline.woff2", "font/woff2"),
+                    ("/schibsted-grotesk.woff2", "font/woff2"),
                 ):
                     with closing(HTTPConnection(*http.server_address, timeout=5)) as client:
                         client.request("GET", route)
