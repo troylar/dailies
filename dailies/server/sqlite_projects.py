@@ -137,7 +137,32 @@ class Projects:
         path = self._path(project)
         require(path.exists(), f"The data for {project.name} is missing. Restore a backup.")
         check_private(path)
-        return mcp.Caller(str(path), person.email, key or person.email, project.name, shared=True)
+
+        def closing_question(on: str, subject: str) -> None:
+            self._may_close(caller, project, on, subject)
+
+        return mcp.Caller(
+            str(path),
+            person.email,
+            key or person.email,
+            project.name,
+            shared=True,
+            closing_question=closing_question,
+        )
+
+    def _may_close(self, caller: Caller, project: Project, on: str, subject: str) -> None:
+        """Only the person asked, or a manager, ends an open question. A key is neither.
+
+        A question that names nobody who may answer is for whoever comes first, as answering it is.
+        """
+        if not caller.key:
+            rights = next(can for row, can in self.access.rights(caller) if row.id == project.id)
+            if Action.APPROVE in rights:  # A manager or an owner.
+                return
+            may = self.access.answerers(caller).get(project.id, frozenset())
+            if live_board.is_for(on, live_board.Viewer(self.access.describe(caller)[0].email, may)):
+                return
+        self.access.refuse_closing(caller, project, on, subject)
 
     @contextmanager
     def _open(self, entry: mcp.Caller, *, write: bool = False) -> Iterator[Store]:

@@ -555,6 +555,23 @@ class Access:
             place = self._permit(caller, Action.CHANGE, project)
             self._record(caller, "task.answer", project=place.id, detail=detail)
 
+    def refuse_closing(self, caller: Caller, project: Project, on: str, subject: str) -> None:
+        """Record and refuse an attempt to end a question that is open for somebody else."""
+        with self._request(caller, "task.answer"):
+            if caller.key:
+                message = (
+                    f"{subject} has an open question for {on}. A key cannot close it: {on} answers it"
+                    " on the server's page, or a manager closes it with dailies-server call change_task"
+                    " on the server. Nothing changed."
+                )
+                raise Refused(message, "a key cannot close a question", project=project.id, subject=subject)
+            message = (
+                f"This question is for {on}, who answers it on the server's page. Only they or a"
+                " manager can close it; a manager uses dailies-server call change_task on the server."
+                " Nothing changed."
+            )
+            raise Refused(message, "the question is for somebody else", project=project.id, subject=subject)
+
     def note_backup(self, detail: str, *, done: bool) -> None:
         with self.store.transaction():
             outcome = activity.DONE if done else activity.REFUSED
