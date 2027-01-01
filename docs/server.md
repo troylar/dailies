@@ -263,7 +263,9 @@ Computers connected with 0.7.1 keep working.
 3. If the new version did not change the data format, start the server. You are done.
 4. If it did, the old version cannot read the upgraded files. Restore the backup you made before upgrading, with an empty `storage.folder`, and follow [Restore](#restore). Everyone signs in again, assistant keys are canceled unless you add `--keep-keys`, and you check people and keys before starting.
 
-Work saved after the upgrade is not in that backup. The copies in `before-upgrade` hold each file as it was when the server first started on the new version. To use them, copy `access.db` and the files in `projects` over the ones in the data folder, and delete any file beside them that ends in `-wal` or `-shm`. Then check people and keys as after a restore.
+Work saved after the upgrade is not in that backup. The copies in `before-upgrade` hold each file as it was when the server first started on the new version. To use them, copy `access.db` and the files in `projects` over the ones in the data folder, and delete any file beside them that ends in `-wal` or `-shm`.
+
+The copy of `access.db` holds no sign-ins or invites, and its keys are canceled, so that putting it back never brings back access you ended since. Everyone signs in again and assistants need new keys. People and roles are as they were that day, so check them with `dailies-server person list` before starting.
 
 ## Remove access
 

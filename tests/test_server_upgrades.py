@@ -1,9 +1,11 @@
 """Project files from an older format upgrade when the server starts. The newer format here is made up."""
 
 import io
+import shutil
 import sqlite3
 import unittest
 from contextlib import closing, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from dailies import storage
@@ -12,6 +14,7 @@ from dailies.tracker import Error
 try:
     from dailies.server import serve
     from dailies.server import sqlite_upgrades as upgrades
+    from dailies.server.access import Refused
     from dailies.server.sqlite_projects import Projects
     from tests.server_kit import OWNER, Server
 except ModuleNotFoundError as missing:
@@ -67,6 +70,36 @@ class Upgrading(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o077, 0, path)
         for path in self.files.values():
             self.assertEqual(upgrades.version(self.copies / "projects" / path.name), NEWER - 1)
+
+    def test_putting_the_copies_back_signs_everyone_out(self):
+        """Keys and sessions ended after the upgrade must not come back with the old access file."""
+        secret = self.access.add_key(self.olive, "bot", ["Portal"])[1]
+        live = self.folder / "access.db"
+        with closing(sqlite3.connect(live)) as db, db:
+            person = db.execute("SELECT id FROM people").fetchone()[0]
+            db.execute("INSERT INTO invites VALUES ('i', ?, 9999999999)", (person,))
+            db.execute("INSERT INTO sessions VALUES ('s', ?, 1, 1, 9999999999, NULL, 0)", (person,))
+            db.execute("INSERT INTO flows VALUES ('f', 'k', '{}', 9999999999)")
+        with self.newer():
+            self.upgrade()
+        self.assertEqual(self.signed_in(live), (1, 1, 1, 1), "upgrading ends nothing")
+        copy = self.copies / "access.db"
+        self.assertEqual(self.signed_in(copy), (0, 0, 0, 0))
+        self.assertEqual(copy.stat().st_mode & 0o077, 0)
+        self.access.store.close()  # The server is stopped.
+        for extra in ("-wal", "-shm"):
+            Path(f"{live}{extra}").unlink(missing_ok=True)
+        shutil.copyfile(copy, live)
+        with self.assertRaises(Refused):
+            self.server.access(self).use_key(secret)
+
+    def signed_in(self, path):
+        """Count the sessions, invites, sign-in steps and working keys in an access file."""
+        with closing(sqlite3.connect(path)) as db:
+            return tuple(
+                db.execute(f"SELECT count(*) FROM {what}").fetchone()[0]
+                for what in ("sessions", "invites", "flows", "keys WHERE removed IS NULL")
+            )
 
     def test_the_server_does_not_start_when_one_fails(self):
         real = storage.Store._upgrade

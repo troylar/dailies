@@ -510,13 +510,16 @@ def make_if_due(
         backups = Backups(settings, clock=clock, place=place)
         found = [each for each in backups.list() if each.name not in unproven]
         every = settings["backups.every_hours"] * 3600
-        wait = found[-1].made + every - clock() if found else 0
+        # An incomplete one is a failure, so it is tried again as soon as any other failure.
+        after = RETRY if found and found[-1].incomplete else every
+        wait = found[-1].made + after - clock() if found else 0
         if wait <= 0:
             made = backups.make(unproven)
             detail, done, wait = made.name, not made.incomplete, every
             if made.incomplete:
                 detail = f"incomplete, without {', '.join(made.left_out)}"
                 print(f"dailies-server: the backup is {detail}. Run dailies-server health.", flush=True)
+                wait = RETRY
         else:
             return min(wait, RETRY)
     except Exception as error:

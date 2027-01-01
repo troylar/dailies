@@ -5,6 +5,7 @@ project unreadable. Each file is copied first. The server does not start if one 
 """
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
@@ -82,11 +83,23 @@ def outdated(folder: Path) -> list[tuple[dict, Path, int]]:
     return found
 
 
-def keep(source: Path, target: Path) -> None:
-    """Copy one database as it is. A file still in the older format was never upgraded."""
+def end_access(path: Path) -> None:
+    """End every sign-in and key in a copy of the access file, as a restore does.
+
+    Putting the copy back must not bring back what was ended after it was made.
+    """
+    with closing(sqlite3.connect(path)) as db, db:
+        for table in ("sessions", "invites", "flows"):
+            db.execute(f"DELETE FROM {table}")
+        db.execute("UPDATE keys SET removed=CAST(strftime('%s','now') AS INTEGER) WHERE removed IS NULL")
+
+
+def keep(source: Path, target: Path, clean: Callable[[Path], None] = lambda _: None) -> None:
+    """Copy one database without upgrading it. A file still in the older format was never upgraded."""
     part = target.with_name(target.name + ".part")
     part.unlink(missing_ok=True)
     sqlite_backups._copy(source, part)
+    clean(part)
     part.replace(target)
 
 
@@ -104,7 +117,7 @@ def upgrade(folder: Path) -> list[str]:
         (folder / BEFORE).mkdir(mode=0o700, exist_ok=True)
         copies.mkdir(mode=0o700, exist_ok=True)
         (copies / "projects").mkdir(mode=0o700, exist_ok=True)
-        keep(folder / sqlite_backups.ACCESS, copies / sqlite_backups.ACCESS)
+        keep(folder / sqlite_backups.ACCESS, copies / sqlite_backups.ACCESS, end_access)
         for project, path, _ in old:
             name = project["name"]
             keep(path, copies / "projects" / path.name)

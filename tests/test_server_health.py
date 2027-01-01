@@ -89,6 +89,13 @@ class Serving(Health):
             self.assertIn("Portal cannot be read", self.command()[1])
             self.assertEqual(self.command("--serving")[1], "")
 
+    def test_looking_never_creates_a_missing_access_file(self):
+        """A new empty file would stop the server from being set up."""
+        for extra in ("", "-wal", "-shm"):
+            Path(f"{self.folder / 'access.db'}{extra}").unlink(missing_ok=True)
+        self.assertIn("access file cannot be read", self.command()[1])
+        self.assertFalse((self.folder / "access.db").exists())
+
     def test_missing_data_fails(self):
         shutil.rmtree(self.folder)
         found = self.report()

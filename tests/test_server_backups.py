@@ -396,6 +396,17 @@ class Incomplete(Home):
         with self.assertRaisesRegex(Error, "does not match its name"):
             self.backups.check()
 
+    def test_it_is_tried_again_an_hour_later(self):
+        kept = self.file("Field").read_bytes()
+        self.damage()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(backups.make_if_due(self.settings, self.server.clock), 3600)
+        self.file("Field").write_bytes(kept)
+        self.file("Field").chmod(0o600)
+        self.server.time += 3600
+        backups.make_if_due(self.settings, self.server.clock)
+        self.assertEqual(self.kinds(), [True, False])
+
     def test_the_person_is_told(self):
         self.damage()
         with redirect_stdout(io.StringIO()) as said:

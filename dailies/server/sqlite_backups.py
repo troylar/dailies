@@ -72,7 +72,8 @@ def copy(folder: Path, target: Path) -> tuple[list[str], list[dict]]:
 
 def projects(access: Path) -> list[dict]:
     """List the ID and name of each project that was not removed."""
-    with closing(sqlite3.connect(access)) as db:
+    # Read only, so that looking at a server never makes an empty access file.
+    with closing(sqlite3.connect(f"{access.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
         rows = db.execute("SELECT id,name FROM projects WHERE removed IS NULL ORDER BY name").fetchall()
     return [dict(id=str(uuid.UUID(row[0])), name=row[1]) for row in rows]
 
