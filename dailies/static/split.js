@@ -17,6 +17,7 @@
   const STUCK_ROWS = 3; // Stuck rows in sight on Now. Every other state folds to one line.
   const unfolded = new Set(); // Folds somebody opened.
   let before = null; // What was stuck when the page was first folded.
+  const filed = new Map(); // The state each issue was filed under at the last drawing.
   // Stuck within the last hour, or not there when the page opened, is never folded.
   const fresh = (id, at, now) => now - at < HOUR || Boolean(before && !before.has(id));
   const stamp = (at) => new Date(at * 1000);
@@ -228,12 +229,20 @@
     const now = found.until;
     const tally = new Map(found.tally.map(([state, count]) => [state, count]));
     const focused = document.activeElement?.closest?.("[data-group-row]")?.dataset.groupRow;
+    // An issue somebody is in does not vanish into a closed fold when its state changes.
+    for (const group of found.groups) {
+      const state = leading(group);
+      const inside = group.key === focused || group.lanes.some((row) => open.has(laneId(row)));
+      if (inside && state !== "stuck" && filed.get(group.key) !== state) unfolded.add(state);
+      filed.set(group.key, state);
+    }
     const stuck = found.groups.filter((group) => leading(group) === "stuck");
     const newly = loose.filter((row) => fresh(`stuck:${row.key}`, row.at, now));
     const older = loose.filter((row) => !newly.includes(row));
     const inSight = [];
     for (const group of stuck) {
-      const urgent = group.lanes.some((row) => row.state === "stuck" && fresh(`stuck:${group.key}`, row.at, now));
+      // As on the server, any lane of the issue heard from lately keeps it in sight.
+      const urgent = group.lanes.some((row) => fresh(`stuck:${group.key}`, row.heard, now));
       // A group somebody is in stays where they left it, unless they opened the fold that holds it.
       const held = group.key === focused && !unfolded.has("stuck");
       if (urgent || held || inSight.length + newly.length < STUCK_ROWS) inSight.push(group);
@@ -254,9 +263,10 @@
       + (behind > 0 ? fold("stuck", `${behind.toLocaleString()} more stuck`, rest.map((row) => row.html).join("") + rows.map(draw).join("")
         + unloaded("stuck", behind - rest.length - lanesIn(rows, "stuck"), found.more)) : "");
     return top + Object.entries(FOLDED).map(([state, name]) => {
-      // Somebody else's state inside a stuck issue is shown with that issue, not counted twice.
-      const count = (tally.get(state) || 0) - lanesIn(stuck, state);
       const mine = found.groups.filter((group) => leading(group) === state);
+      // A lane drawn with a more urgent issue is shown there, so it is not counted or offered again.
+      const elsewhere = lanesIn(found.groups.filter((group) => !mine.includes(group)), state);
+      const count = (tally.get(state) || 0) - elsewhere;
       return count > 0 ? fold(state, `${name} · ${count.toLocaleString()}`, mine.map(draw).join("")
         + unloaded(state, count - lanesIn(mine, state), found.more)) : "";
     }).join("");
@@ -376,15 +386,18 @@
       document.dispatchEvent(new CustomEvent("split:reload"));
     }
   });
-  // What to ask the server for.
-  function params(into) {
+  // What to ask the server for. Every question can be asked for only while nobody is filtered out,
+  // and the answer says whether it was.
+  function params(into, every = false) {
     if (view.who) into.set("who", view.who);
+    else if (every) into.set("who", "every");
     if (view.lanes > 50) into.set("lanes", view.lanes);
-    return into;
+    return !view.who;
   }
   const reset = () => {
     calmOpen = false;
     unfolded.clear();
+    filed.clear();
     before = null;
     Object.assign(view, {who: "", lanes: 50});
   };

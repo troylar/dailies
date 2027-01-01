@@ -25,7 +25,13 @@ Object.assign(globalThis, {
   esc: (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
   stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
   answerButton: () => "", nameOf: (value) => value,
-  document: {addEventListener() {}},
+  // A test presses a button the way the page hears it.
+  heard: [], document: {addEventListener: (type, run) => type === "click" && heard.push(run), dispatchEvent() {}},
+  CustomEvent: class {},
+  press: (dataset) => {
+    const button = {dataset, setAttribute() {}, closest: () => ({querySelector: () => ({})})};
+    for (const run of heard) run({target: {closest: () => button}});
+  },
   getComputedStyle: () => ({getPropertyValue: () => "1"}),
 });
 const load = (name) => vm.runInThisContext(fs.readFileSync(path.join(folder, name), "utf8"));
@@ -836,6 +842,25 @@ def calm(found, stuck=(), setup=""):
     return draw(f"{sheet}{setup}split.day({json.dumps(found)}, {options})")
 
 
+def lane_id(row):
+    """The name the page gives one lane."""
+    return draw(
+        'const row = %s; const found = /data-lane="([^"]*)"/.exec(split.day(%s, {fold: false, to: {issue: () => \'\'}})); found[1]'
+        % (
+            json.dumps(row),
+            json.dumps(
+                dict(
+                    busy({}),
+                    groups=[
+                        dict(key=row["key"], title="T", project="P", done=0, total=1, lanes=[row], count=1)
+                    ],
+                    counts=dict(everyone=1, needs=0, quiet=0, agents=0, working=0),
+                )
+            ),
+        )
+    )
+
+
 def folds(html):
     return re.findall(r'data-more="(\w+)" aria-expanded="false"><b>([^<]*)</b>', html)
 
@@ -873,6 +898,57 @@ class Folding(unittest.TestCase):
         html = calm(busy(dict(stuck=7, working=3), heard=6000, now=7200))
         self.assertNotIn(("stuck", "4 more stuck"), folds(html))
         self.assertEqual(html.count('class="ln stuck"'), 7)
+
+    def test_an_issue_under_a_more_urgent_state_takes_its_other_lanes_out_of_the_lower_counts(self):
+        found = busy(dict(working=7, waiting=1))
+        mixed = found["groups"][-1]
+        mixed["lanes"].append(dict(mixed["lanes"][0], actor="Agent-M-0", state="working"))
+        found["tally"] = [["working", 8, 5], ["waiting", 1, 5]]
+        html = calm(found)
+        self.assertIn(("working", "Working \u00b7 7"), folds(html))
+        self.assertNotIn("load-working", html)
+
+    def test_stuck_work_is_kept_in_sight_by_when_it_was_last_heard(self):
+        found = busy(dict(stuck=7, working=3), heard=6000, now=7200)
+        for group in found["groups"]:
+            group["lanes"][0]["at"] = 5
+        self.assertEqual(calm(found).count('class="ln stuck"'), 7)
+        self.assertNotIn(("stuck", "4 more stuck"), folds(calm(found)))
+
+    def test_an_issue_somebody_is_in_stays_in_sight_when_its_state_changes(self):
+        first = busy(dict(working=8, quiet=1))
+        moved = busy(dict(working=8, quiet=1))
+        moved["groups"][0]["lanes"][0]["state"] = "quiet"
+        moved["tally"] = [["working", 7, 5], ["quiet", 2, 5]]
+        key = moved["groups"][0]["key"]
+        for setup in (
+            "document.activeElement = {id: '', closest: () => ({dataset: {groupRow: '%s'}})}; " % key,
+            # A lane they opened, with focus somewhere else.
+            "press({lane: '%s'}); " % lane_id(moved["groups"][0]["lanes"][0]),
+        ):
+            with self.subTest(setup=setup):
+                html = calm(
+                    moved,
+                    setup=f"split.day({json.dumps(first)}, {{fold: true, to: {{issue: () => ''}}}}); {setup}",
+                )
+                self.assertIn('<ul data-more-list="quiet">', html)
+                self.assertIn('<ul data-more-list="working" hidden>', html)
+        # Nobody is in it, so the fold stays closed.
+        html = calm(
+            moved, setup=f"split.day({json.dumps(first)}, {{fold: true, to: {{issue: () => ''}}}}); "
+        )
+        self.assertIn('<ul data-more-list="quiet" hidden>', html)
+
+    def test_a_filter_cannot_ask_for_every_question_so_the_page_says_it_must_be_asked_again(self):
+        asked = "const q = (every) => { const into = new URLSearchParams(); const all = split.params(into, every); return [all, String(into)]; }; "
+        found = draw(
+            f"{asked}const before = q(true); press({{who: 'quiet'}}); JSON.stringify([before, q(true), q(false)])"
+        )
+        self.assertEqual(
+            json.loads(found), [[True, "who=every"], [False, "who=quiet"], [False, "who=quiet"]]
+        )
+        script = Path(web.__file__).with_name("static").joinpath("now.js").read_text(encoding="utf-8")
+        self.assertIn("if (!split.params(params, allNeeds && !projectView) && !projectView) {", script)
 
     def test_a_filter_shows_every_row_it_matches(self):
         self.assertEqual(folds(calm(busy(dict(working=12), filtered="agents"))), [])

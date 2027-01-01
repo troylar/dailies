@@ -470,9 +470,12 @@ async function load() {
   });
   if (chosenState) params.set("state", chosenState);
   if (opens.size) params.set("open", [...opens].map((entry) => entry.join(":")).join(","));
-  split.params(params);
-  // The server sends the oldest questions, unless the page is showing all of them.
-  if (allNeeds && !projectView && !params.has("who")) params.set("who", "every");
+  // The server sends the oldest questions, unless the page is showing all of them. A filter cannot ask
+  // for them all, so the page goes back to offering every question.
+  if (!split.params(params, allNeeds && !projectView) && !projectView) {
+    allNeeds = false;
+    questionRows = 50;
+  }
   let answered = false;
   let problem = "";
   try {
