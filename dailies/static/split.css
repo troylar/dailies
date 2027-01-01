@@ -54,6 +54,14 @@ body[data-look="split"] .slab .pill[aria-pressed="true"] { border-color: var(--d
 body[data-look="split"] .answer { min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; font: 750 15px/1.2 var(--font); }
 body[data-look="split"] :is(.bt, .button, .pill, .answer):hover { text-decoration: underline; text-underline-offset: 3px; }
 
+/* Now's switches stand under what needs you, left of the line. */
+body[data-look="split"] main > .controls { max-width: none; margin: 0; padding: 8px calc(100% - var(--line-x) + 12px) 12px var(--edge); background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x)); color: var(--dailies-past-ink); position: relative; }
+body[data-look="split"] main > .controls[hidden] { display: none; }
+body[data-look="split"] main > .controls::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: -1px 0 light-dark(var(--on-now), transparent), 1px 0 light-dark(var(--on-now), transparent); }
+body[data-look="split"] main > .controls :focus-visible { outline-color: var(--dailies-past-ink); }
+body[data-look="split"] main:not(:has(.today, .sides, .lead)) > .controls { padding: 0 0 12px; background: none; color: inherit; }
+body[data-look="split"] main:not(:has(.today, .sides, .lead)) > .controls::after { content: none; }
+
 /* The Ask bar. */
 body[data-look="split"] #ask { padding: 8px var(--edge); border-top: 0; background: var(--bar); }
 body[data-look="split"] #ask label { font-size: 15px; }
@@ -142,6 +150,15 @@ body.stale .today::before, body.stale .slab::before, body[data-look="split"] .to
 .today .may-hatch { fill: var(--dailies-outline); }
 .today .say { color: var(--dailies-muted); font-size: 14px; }
 .today .short { display: none; }
+
+/* Stuck work with no lane of its own: its reason lines up with its name, and a thin line parts the rows. */
+.today .ln.loose > .r { border-top: 1px solid var(--dailies-past-line); }
+.today .ln.loose > .r:first-child > div { align-items: flex-start; padding-block: 10px; }
+.today .ln.loose .nm { align-items: flex-start; min-height: 0; white-space: normal; }
+.today .ln.loose .nm, .today .ln.loose .say { line-height: 1.35; font-size: 14px; }
+.today .ln.loose .nm b { white-space: normal; }
+/* The link stands on its own line, so it does not stretch the lines of the reason. */
+.today .ln.loose a.link { display: flex; width: max-content; }
 
 /* What needs you: the only yellow besides now. */
 .today .ln.needs { margin-bottom: 3px; }
@@ -328,6 +345,13 @@ body[data-look="split"].needs-upgrade .slab { background: var(--dailies-past); }
   .today .gb { flex-wrap: wrap; gap: 0 10px; }
   .today .gb b { flex: 1 1 0; text-align: left; }
   .today .gb small { flex-basis: 100%; padding-left: 16px; }
+  /* A stuck reason takes the whole width, under its title. */
+  .today .ln.loose > .r { position: relative; z-index: 1; grid-template-columns: minmax(0, 1fr); background: var(--dailies-past); }
+  .today .ln.loose > .r > .p { padding-bottom: 0; }
+  .today .ln.loose > .r > .f { padding: 2px 12px 10px 35px; color: var(--dailies-past-ink); }
+  .today .ln.loose .say, .today .ln.loose .link { color: var(--dailies-past-ink); }
+  body[data-look="split"] main > .controls { padding-right: var(--edge); background: var(--dailies-past); }
+  body[data-look="split"] main > .controls::after { content: none; }
   .today .ln.needs > .r:first-child { grid-template-columns: minmax(0, 1fr); }
   .today .ln.needs > .r:first-child > .p { width: 68%; }
   .today .fq { padding: 10px 12px; }

@@ -25,7 +25,13 @@ Object.assign(globalThis, {
   esc: (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
   stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
   answerButton: () => "", nameOf: (value) => value,
-  document: {addEventListener() {}},
+  // A test presses a button the way the page hears it.
+  heard: [], document: {addEventListener: (type, run) => type === "click" && heard.push(run), dispatchEvent() {}},
+  CustomEvent: class {},
+  press: (dataset) => {
+    const button = {dataset, setAttribute() {}, closest: () => ({querySelector: () => ({})})};
+    for (const run of heard) run({target: {closest: () => button}});
+  },
   getComputedStyle: () => ({getPropertyValue: () => "1"}),
 });
 const load = (name) => vm.runInThisContext(fs.readFileSync(path.join(folder, name), "utf8"));
@@ -800,3 +806,214 @@ class Pages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def busy(counts, needs=(), stuck=(), failing=(), heard=5, now=7200, filtered="", waiting_text=None):
+    """A Now page's lanes, with this many of each state, one issue to each."""
+    groups = []
+    for state, count in counts.items():
+        for number in range(count):
+            key = f"{state[0].upper()}-{number}"
+            row = dict(
+                lane(state, f"{state} {number}"), key=key, actor=f"Agent-{key}", heard=heard, at=heard
+            )
+            groups.append(
+                dict(key=key, title=f"Title {key}", project="Portal", done=0, total=1, lanes=[row], count=1)
+            )
+    return dict(
+        since=0,
+        until=now,
+        who=filtered,
+        counts=dict(everyone=len(groups), needs=len(needs), quiet=0, agents=0, working=0),
+        asks=[],
+        groups=groups,
+        tally=[[state, count, heard] for state, count in counts.items() if count],
+        failing=list(failing),
+        more=dict(issues=0, lanes=0, shown=50),
+        heard=heard,
+    )
+
+
+def calm(found, stuck=(), setup=""):
+    options = (
+        '{to: {issue: (key) => `href="#${key}"`}, needs: [], stuck: %s, fold: true, led: false}'
+        % json.dumps(list(stuck))
+    )
+    sheet = "globalThis.nameOf = (value) => value; document.activeElement = null; "
+    return draw(f"{sheet}{setup}split.day({json.dumps(found)}, {options})")
+
+
+def lane_id(row):
+    """The name the page gives one lane."""
+    return draw(
+        'const row = %s; const found = /data-lane="([^"]*)"/.exec(split.day(%s, {fold: false, to: {issue: () => \'\'}})); found[1]'
+        % (
+            json.dumps(row),
+            json.dumps(
+                dict(
+                    busy({}),
+                    groups=[
+                        dict(key=row["key"], title="T", project="P", done=0, total=1, lanes=[row], count=1)
+                    ],
+                    counts=dict(everyone=1, needs=0, quiet=0, agents=0, working=0),
+                )
+            ),
+        )
+    )
+
+
+def folds(html):
+    return re.findall(r'data-more="(\w+)" aria-expanded="false"><b>([^<]*)</b>', html)
+
+
+def in_sight(html):
+    """The lanes outside every fold."""
+    return re.findall(
+        r"Agent-([A-Z]-\d+)</b>",
+        re.sub(r"<ul data-more-list=.*?</ul></li>(?=<li|</ul>)", "", html, flags=re.S),
+    )
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Folding(unittest.TestCase):
+    def test_eight_rows_or_fewer_are_not_folded_and_keep_working_before_waiting(self):
+        html = calm(busy(dict(waiting=4, working=4)))
+        self.assertEqual(folds(html), [])
+        self.assertLess(html.index('class="ln working"'), html.index('class="ln waiting"'))
+
+    def test_nine_rows_keep_three_stuck_open_and_fold_each_other_state_to_a_line(self):
+        html = calm(busy(dict(stuck=5, waiting=2, working=3, quiet=1), heard=5, now=9000))
+        self.assertIn("<h3>Stuck · 5</h3>", html)
+        self.assertEqual(
+            folds(html),
+            [
+                ("stuck", "2 more stuck"),
+                ("waiting", "Waiting on someone else · 2"),
+                ("working", "Working · 3"),
+                ("quiet", "Quiet · 1"),
+            ],
+        )
+        self.assertEqual(html.count('data-more-list="stuck" hidden'), 1)
+
+    def test_stuck_work_heard_in_the_last_hour_is_never_folded(self):
+        html = calm(busy(dict(stuck=7, working=3), heard=6000, now=7200))
+        self.assertNotIn(("stuck", "4 more stuck"), folds(html))
+        self.assertEqual(html.count('class="ln stuck"'), 7)
+
+    def test_an_issue_under_a_more_urgent_state_takes_its_other_lanes_out_of_the_lower_counts(self):
+        found = busy(dict(working=7, waiting=1))
+        mixed = found["groups"][-1]
+        mixed["lanes"].append(dict(mixed["lanes"][0], actor="Agent-M-0", state="working"))
+        found["tally"] = [["working", 8, 5], ["waiting", 1, 5]]
+        html = calm(found)
+        self.assertIn(("working", "Working \u00b7 7"), folds(html))
+        self.assertNotIn("load-working", html)
+
+    def test_stuck_work_is_kept_in_sight_by_when_it_was_last_heard(self):
+        found = busy(dict(stuck=7, working=3), heard=6000, now=7200)
+        for group in found["groups"]:
+            group["lanes"][0]["at"] = 5
+        self.assertEqual(calm(found).count('class="ln stuck"'), 7)
+        self.assertNotIn(("stuck", "4 more stuck"), folds(calm(found)))
+
+    def test_an_issue_somebody_is_in_stays_in_sight_when_its_state_changes(self):
+        first = busy(dict(working=8, quiet=1))
+        moved = busy(dict(working=8, quiet=1))
+        moved["groups"][0]["lanes"][0]["state"] = "quiet"
+        moved["tally"] = [["working", 7, 5], ["quiet", 2, 5]]
+        key = moved["groups"][0]["key"]
+        for setup in (
+            "document.activeElement = {id: '', closest: () => ({dataset: {groupRow: '%s'}})}; " % key,
+            # A lane they opened, with focus somewhere else.
+            "press({lane: '%s'}); " % lane_id(moved["groups"][0]["lanes"][0]),
+        ):
+            with self.subTest(setup=setup):
+                html = calm(
+                    moved,
+                    setup=f"split.day({json.dumps(first)}, {{fold: true, to: {{issue: () => ''}}}}); {setup}",
+                )
+                self.assertIn('<ul data-more-list="quiet">', html)
+                self.assertIn('<ul data-more-list="working" hidden>', html)
+        # Nobody is in it, so the fold stays closed.
+        html = calm(
+            moved, setup=f"split.day({json.dumps(first)}, {{fold: true, to: {{issue: () => ''}}}}); "
+        )
+        self.assertIn('<ul data-more-list="quiet" hidden>', html)
+
+    def test_a_filter_cannot_ask_for_every_question_so_the_page_says_it_must_be_asked_again(self):
+        asked = "const q = (every) => { const into = new URLSearchParams(); const all = split.params(into, every); return [all, String(into)]; }; "
+        found = draw(
+            f"{asked}const before = q(true); press({{who: 'quiet'}}); JSON.stringify([before, q(true), q(false)])"
+        )
+        self.assertEqual(
+            json.loads(found), [[True, "who=every"], [False, "who=quiet"], [False, "who=quiet"]]
+        )
+        script = Path(web.__file__).with_name("static").joinpath("now.js").read_text(encoding="utf-8")
+        self.assertIn("if (!split.params(params, allNeeds && !projectView) && !projectView) {", script)
+
+    def test_a_filter_shows_every_row_it_matches(self):
+        self.assertEqual(folds(calm(busy(dict(working=12), filtered="agents"))), [])
+
+    def test_lanes_the_server_left_out_are_counted_and_can_be_loaded(self):
+        found = busy(dict(working=3, waiting=9))
+        found["tally"] = [["working", 70, 5], ["waiting", 9, 5]]
+        html = calm(found)
+        self.assertIn(("working", "Working · 70"), folds(html))
+        self.assertIn('id="load-working" data-lanes="250">Load 50 more of 67</button>', html)
+
+    def test_a_failure_with_its_own_lane_is_not_listed_twice(self):
+        row = dict(key="S-9", project="Portal", title="Old one", text="Broke", at=5)
+        found = busy(dict(stuck=1, working=9), failing=["S-9"])
+        self.assertNotIn("Old one", calm(found, stuck=[row]))
+        found["failing"] = []
+        html = calm(found, stuck=[row])
+        self.assertIn('class="ln stuck loose"', html)
+        self.assertIn("<h3>Stuck · 2</h3>", html)
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Questions(unittest.TestCase):
+    def lead(self, sent, total, open_="false", rows=50):
+        asks = [
+            dict(key=f"A-{number}", title="Guide", task=1, at=number, question=f"Ship {number}?", who=[])
+            for number in range(sent)
+        ]
+        return draw(
+            f"split.lead({json.dumps(asks)}, {total}, {{to: {{issue: () => ''}}, ask: () => '', "
+            f"open: {open_}, rows: {rows}, now: 100}})"
+        )
+
+    def test_the_button_says_the_true_total(self):
+        self.assertIn(">Show all 1,200</button>", self.lead(30, 1200))
+
+    def test_all_questions_come_fifty_at_a_time(self):
+        html = self.lead(120, 120, "true")
+        self.assertEqual(html.count("<li>"), 49)
+        self.assertIn(">Show 50 more</button>", html)
+        self.assertNotIn("more-questions", self.lead(120, 120, "true", 200))
+        self.assertIn("Ship 119?", self.lead(120, 120, "true", 200))
+
+
+class Shape(unittest.TestCase):
+    STATIC = Path(web.__file__).with_name("static")
+
+    def test_the_switches_stand_below_what_needs_you(self):
+        page = (self.STATIC / "now.html").read_text(encoding="utf-8")
+        header, main = page.split("<main", 1)
+        self.assertNotIn('id="controls"', header)
+        order = [main.index(f'id="{name}"') for name in ("lead", "controls", "pictures")]
+        self.assertEqual(order, sorted(order))
+
+    def test_a_stuck_reason_has_room_and_takes_the_width_on_a_phone(self):
+        sheet = (self.STATIC / "split.css").read_text(encoding="utf-8")
+        self.assertIn("line-height: 1.35; font-size: 14px;", sheet)
+        self.assertIn("padding-block: 10px;", sheet)
+        self.assertIn(
+            ".today .ln.loose > .r { position: relative; z-index: 1; grid-template-columns: minmax(0, 1fr);",
+            sheet,
+        )
+
+    def test_now_starts_with_three_lines_of_what_happened(self):
+        script = (self.STATIC / "now.js").read_text(encoding="utf-8")
+        self.assertIn("let feedRows = projectView ? 12 : 3;", script)
+        self.assertIn('earlierLabel: "Show more"', script)

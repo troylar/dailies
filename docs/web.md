@@ -328,9 +328,9 @@ Run `dailies web`. It opens on **Now**, the first page in the header. **Simple**
 
 **Simple** has these pictures:
 
-- **Questions for you** come first, the oldest one largest. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**.
+- **Questions for you** come first, the oldest one largest. **Yes** and **No** fill in the answer, and nothing is saved before you choose **Save answer**. The headline and the button under the questions count all of them. **Show all** lists them, 50 at a time.
 - **Projects** draws one ring for each project and one mark for each issue. The key under the rings names only the marks in use. A thick gold mark is delivered, a hollow gold mark has all its tasks finished with delivery not recorded, a thin gold mark is being worked on, and a wide cream mark needs an answer or is stuck. The words under a ring count every question, even when one issue asks several. With more than six projects, the ones that need a look come first and the last ring opens the rest.
-- **What’s happening** lists the newest updates, one entry for each issue. An entry says what is happening now, then what each person finished, each with its own time. Tool calls that no issue claims share one entry.
+- **What’s happening** lists the newest updates, one entry for each issue. It starts with 3, and **Show more** adds the rest. An entry says what is happening now, then what each person finished, each with its own time. Tool calls that no issue claims share one entry.
 - **Today** shows each person and assistant in [a lane of their own](#read-todays-lanes).
 - **What got finished** counts finished tasks by hour or by day.
 - **Pull requests** counts open ones by stage, and the ones that merged in the time you chose. A pull request linked from several issues counts once.
@@ -340,7 +340,7 @@ Press anything in a picture to see what is behind it. A project, an issue, a per
 
 A project's own page lists each issue on one row, with its name, person and status, its finished tasks left of the yellow line and what's left to the right. On the other pages, an issue is a strip with one block for each task. A solid rust block is done, a gold one is going now, and the key under the strips names the others. A task without news for a while says so. An issue with more than 36 tasks shares its blocks, and a failed task always keeps one.
 
-**Choose pictures** hides the ones you do not need on **Now**, in this browser only.
+**Finished**, **Detail** and **Choose pictures** stand under the questions. **Choose pictures** hides the ones you do not need on **Now**, in this browser only.
 
 **Full** answers three questions for every project, or for the one you select:
 
@@ -366,7 +366,9 @@ Long lists are shortened, but their totals cover everything. To choose which pro
 
 ### Read today's lanes
 
-**Now** and each project show today as lanes, one for each person or assistant on each issue. What needs you comes first, then stuck work with **See where**, then the rest grouped by issue. The yellow line is now. Left of it is what happened, and right of it is what's next.
+**Now** and each project show today as lanes, one for each person or assistant on each issue. What needs you comes first, then stuck work with **See where**, then the rest grouped by issue.
+
+With more than 8 rows, **Now** folds. Stuck work leads with three rows open, and **Waiting on someone else**, **Working** and **Quiet** are one line each with a count. Press a line to open it. Stuck work heard in the last hour is never folded. What you open stays open while the page updates itself. With 8 rows or fewer, everything shows. The yellow line is now. Left of it is what happened, and right of it is what's next.
 
 - A solid bar is work Dailies heard about. Where nothing was heard for longer than the step's allowance, or 90 minutes for a task, the bar fades. No bar reaches now when a lane has been silent for 10 minutes, unless a timed step is still inside its allowance.
 - An end that was worked out, such as when somebody else closed the task, fades too.
@@ -374,7 +376,7 @@ Long lists are shortened, but their totals cover everything. To choose which pro
 - A dot is a commit, at the time it was made. A ring is a pull request, at the time Dailies was told about it, marked **reported**.
 - Time ahead is a range from finished tasks on the same issue. Without enough of them it says **No estimate**.
 
-The shape beside a name says where the lane stands. Press a name to see the status in words, what was written down and when. Press an issue to fold its lanes. With more than ten issues, those where everyone is quiet or done are folded into one row that says how many. **Everyone**, **Needs you**, **Quiet** and **Agents** filter them. A long day starts with 50 lanes, and a button shows more. **What got finished** starts at the first hour with work. When Dailies stops answering, the line turns dashed and the tag says how old the page is.
+The shape beside a name says where the lane stands. Press a name to see the status in words, what was written down and when. Press an issue to fold its lanes. With more than ten issues, those where everyone is quiet or done are folded into one row that says how many. **Everyone**, **Needs you**, **Quiet** and **Agents** filter them. A long day starts with 50 lanes, and a button loads more. **What got finished** starts at the first hour with work. When Dailies stops answering, the line turns dashed and the tag says how old the page is.
 
 ### If a page fails
 

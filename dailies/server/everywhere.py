@@ -73,13 +73,14 @@ def done(parts: list[Part], keys: Keys) -> dict:
 
 def happening(parts: list[Part], keys: Keys) -> dict:
     needs = sorted(rows(parts, keys, "now", "needs_you"), key=lambda row: (row["at"], row["key"]))
+    every = any(part.report["now"].get("every") for part in parts)
     items = sorted(
         rows(parts, keys, "now", "items"),
         key=lambda row: (live_board.STATES.index(row["state"]), -row["at"], row["key"] or ""),
     )
     return dict(
         counts=dict(added(parts, "now", "counts")),
-        needs_you=needs[: live_board.NOW_ITEMS],
+        needs_you=needs[: live_board.EVERY_ITEMS if every else live_board.NOW_ITEMS],
         items=items[: live_board.NOW_ITEMS],
     )
 
@@ -155,21 +156,28 @@ def today(parts: list[Part], keys: Keys, limit: int) -> dict:
             groups.append(dict(keys.of(part.project, group), lanes=lanes))
     groups.sort(
         key=lambda group: (
-            min(day.ORDER.index(lane["state"]) for lane in group["lanes"]),
+            min(day.NOW_ORDER.index(lane["state"]) for lane in group["lanes"]),
             -max(lane["heard"] for lane in group["lanes"]),
             group["key"],
         )
     )
-    shown, sent, left = [], 0, []
-    for group in groups:
-        if sent >= limit:
-            left.append(group)
-            continue
-        shown.append(dict(group, lanes=group["lanes"][: limit - sent]))
-        sent += len(shown[-1]["lanes"])
+    shown = day.share(groups, limit, max(found["until"] for found in days))
+    kept = {(group["project"], group["key"]) for group in shown}
+    left = [group for group in groups if (group["project"], group["key"]) not in kept]
     # Each report already counts the lanes it left out, so add only those cut while merging.
-    hidden = sum(len(group["lanes"]) for group in groups) - sent
+    hidden = sum(len(group["lanes"]) for group in groups) - sum(len(group["lanes"]) for group in shown)
     hidden += sum(found["more"]["lanes"] for found in days)
+    tally: dict[str, list] = {}
+    for found in days:
+        for state, count, oldest in found.get("tally", []):
+            seen = tally.setdefault(state, [0, oldest])
+            seen[0] += count
+            seen[1] = min(seen[1], oldest)
+    failing = sorted(
+        keys.of(part.project, dict(key=key))["key"]
+        for part in parts
+        for key in part.report["day"].get("failing", [])
+    )
     heard = [found["heard"] for found in days if found["heard"] is not None]
     return dict(
         since=min(found["since"] for found in days),
@@ -178,6 +186,8 @@ def today(parts: list[Part], keys: Keys, limit: int) -> dict:
         counts=dict(added(parts, "day", "counts")),
         asks=asks[: day.ASKS if who != "needs" else limit],
         groups=shown,
+        tally=[[state, count, oldest] for state, (count, oldest) in tally.items()],
+        failing=failing,
         more=dict(
             issues=len(left) + sum(found["more"]["issues"] for found in days),
             lanes=hidden,

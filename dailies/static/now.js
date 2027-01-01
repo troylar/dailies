@@ -52,7 +52,8 @@ let detail = remembered("detail") === "full" ? "full" : "simple";
 let since = ranges.includes(remembered("since")) ? remembered("since") : "overnight";
 let allCards = false;
 let allNeeds = false;
-let feedRows = 12;
+let questionRows = 50;
+let feedRows = projectView ? 12 : 3;
 let allGoals = false;
 const hiddenPictures = new Set((remembered("hidden") || "").split(",").filter(Boolean));
 const toggled = new Set(); // Issues opened in Simple or closed in Full.
@@ -129,7 +130,7 @@ function nowSection({needs_you: needs, items, counts}) {
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   const more = needs.length > 4 && !allCards
     ? `<button type="button" class="button" id="all-needs" aria-expanded="${allNeeds}">${
-      allNeeds ? "Show fewer requests" : needs.length < counts.needs_you ? `Show ${needs.length} of ${counts.needs_you} that need you` : `Show all ${needs.length} that need you`}</button> ` : "";
+      allNeeds ? "Show fewer requests" : `Show all ${counts.needs_you.toLocaleString()} that need you`}</button> ` : "";
   const button = cards.length > (allCards ? FIRST_CARDS : folded.length)
     ? `<button type="button" class="button" id="all-cards" aria-expanded="${allCards}">${allCards ? "Show fewer" : total > cards.length ? `Show ${cards.length} of ${total}` : `Show all ${total}`}</button>` : "";
   const rest = allCards && total > cards.length ? `<p class="where">${total - cards.length} more in Issues.</p>` : "";
@@ -247,13 +248,13 @@ function pictureSection() {
   const ask = askButton;
   const needs = show("questions") ? report.now.needs_you : [];
   const stuck = show("questions") ? drawn.stuck : [];
-  const top = split.lead(needs, report.now.counts.needs_you, {to, ask, open: allNeeds, now: report.at});
+  const top = split.lead(needs, report.now.counts.needs_you, {to, ask, open: allNeeds, rows: questionRows, now: report.at});
   const today = !report.day ? "" : show("people")
-    ? split.day(report.day, {to, ask, projects: !report.project, led: needs.length > 0, stuck, label: "Today"})
+    ? split.day(report.day, {to, ask, projects: !report.project, led: needs.length > 0, stuck, label: "Today", fold: true})
     : pictures.questions([], stuck, {to, total: stuck.length});
   const finished = show("finished") && drawn.finished.total ? pictures.finished(drawn.finished, {label: periodLabel(), hour, day: (at) => new Date(at * 1000).toLocaleDateString([], {month: "short", day: "numeric"}), to}) : "";
   const feed = show("feed") ? pictures.feed(drawn.feed, {to, when: (at) => report.at - at < 3600 ? `${Math.max(1, Math.floor((report.at - at) / 60))} min` : time(at),
-    day: dayName, shown: feedRows}) : "";
+    day: dayName, shown: feedRows, earlierLabel: "Show more"}) : "";
   const first = show("projects") && !report.project ? pictures.projects(drawn.projects, to) : "";
   const ahead = [
     first,
@@ -266,7 +267,8 @@ function pictureSection() {
   // What happened stands on the color side, what is to come on the blank one.
   // With nothing to come there is no blank side to leave empty.
   const sides = behind || ahead ? `<div class="sides${ahead ? "" : " solo"}"><div class="r"><div class="p">${behind}</div>${ahead ? `<div class="f">${ahead}</div>` : ""}</div></div>` : "";
-  return `${top}${today}${none}${sides}`;
+  put("lead", top);
+  return `${today}${none}${sides}`;
 }
 // A project that cannot be read is never counted as quiet.
 const unreadLine = () => report.unread?.length ? `Could not read ${report.unread.join(", ")}. ${report.unread.length === 1 ? "It is" : "They are"} not counted here.` : "";
@@ -346,7 +348,7 @@ function simplePage(simple) {
   $("#project-filter").hidden = simple && !sharedServer && !report.project;
   $("#unread").textContent = unreadLine();
   $("#unread").hidden = !report.unread?.length;
-  for (const id of simple ? ["now", "done", "next"] : ["pictures"]) put(id, "");
+  for (const id of simple ? ["now", "done", "next"] : ["lead", "pictures"]) put(id, "");
   if (simple) {
     $("#share").hidden = true;
     finished = null;
@@ -480,7 +482,12 @@ async function load() {
   });
   if (chosenState) params.set("state", chosenState);
   if (opens.size) params.set("open", [...opens].map((entry) => entry.join(":")).join(","));
-  split.params(params);
+  // The server sends the oldest questions, unless the page is showing all of them. A filter cannot ask
+  // for them all, so the page goes back to offering every question.
+  if (!split.params(params, allNeeds && !projectView) && !projectView) {
+    allNeeds = false;
+    questionRows = 50;
+  }
   let answered = false;
   let problem = "";
   try {
@@ -644,6 +651,13 @@ document.addEventListener("click", ({target}) => {
     draw();
   } else if (["all-needs", "all-questions"].includes(button.id)) {
     allNeeds = !allNeeds;
+    questionRows = 50;
+    if (allNeeds) split.unfiltered();
+    draw();
+    tag = null;
+    load();
+  } else if (button.id === "more-questions") {
+    questionRows += 50;
     draw();
   }
 });

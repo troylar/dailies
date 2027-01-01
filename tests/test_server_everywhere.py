@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
-from dailies import web
+from dailies import live_board, web
 from dailies.server import everywhere
 from dailies.server.roles import Role
 from dailies.server.sqlite_projects import Caches, Projects
@@ -144,6 +144,24 @@ class Everything(Team):
         self.assertEqual(one["projects"], ["Alpha", "Beta"])
         self.assertEqual(self.mia.get("/api/work", project="Gamma").status_code, 403)
         self.assertEqual(self.now(self.olive)["now"]["counts"]["needs_you"], 3)
+
+    def test_every_question_can_be_reached_not_only_the_oldest(self):
+        for number in range(live_board.NOW_ITEMS + 1):
+            key = f"Q-{number}"
+            self.work("Beta", "create_issue", key=key, title=f"Question {number}")
+            self.work("Beta", "add_tasks", issue=key, tasks=["One"])
+            self.work("Beta", "change_task", issue=key, task="1", action="start")
+            self.work(
+                "Beta", "change_task", issue=key, task="1", action="wait", text=QUESTION, waiting_on="Dana"
+            )
+        first = self.now(self.olive)["now"]
+        self.assertEqual(len(first["needs_you"]), live_board.NOW_ITEMS)
+        self.assertEqual(first["counts"]["needs_you"], live_board.NOW_ITEMS + 1)
+        every = self.now(self.olive, who="every")
+        self.assertEqual(len(every["now"]["needs_you"]), live_board.NOW_ITEMS + 1)
+        self.assertEqual(every["day"]["who"], "")
+        # A person who cannot see the project is sent none of them.
+        self.assertNotIn("Question 0", json.dumps(self.now(self.client, who="every")))
 
     def test_the_tag_moves_only_with_what_a_person_can_see(self):
         tag = self.mia.get("/api/work").headers["etag"]
@@ -408,6 +426,31 @@ class Counting(unittest.TestCase):
     def test_lanes_cut_while_merging_are_counted_too(self):
         first, second = self.group("A-1", 45, 45), self.group("B-1", 10, 12)
         self.assertEqual(self.today(first, second, beyond=2)["more"]["lanes"], 7)
+
+
+class Merged(unittest.TestCase):
+    def test_lanes_are_counted_and_failing_issues_are_named_as_the_page_names_them(self):
+        parts = []
+        for name, oldest in (("Alpha", 20), ("Beta", 10)):
+            found = dict(who="", since=0, until=30, counts={}, asks=[], groups=[], heard=None)
+            found.update(
+                more=dict(issues=0, lanes=0, shown=50), tally=[["stuck", 2, oldest]], failing=["A-1"]
+            )
+            parts.append(everywhere.Part(name, "tag", dict(day=found), frozenset(), frozenset({"A-1"})))
+        merged = everywhere.today(parts, everywhere.Keys(parts), 50)
+        self.assertEqual(merged["tally"], [["stuck", 4, 10]])
+        self.assertEqual(merged["failing"], ["A-1 (Alpha)", "A-1 (Beta)"])
+
+    def test_every_question_survives_the_merge_when_a_page_asks_for_it(self):
+        needs = [dict(key=f"A-{number}", at=number) for number in range(live_board.NOW_ITEMS + 5)]
+
+        def happening(**more):
+            report = dict(now=dict(counts={}, needs_you=needs, items=[], **more))
+            part = everywhere.Part("Alpha", "tag", report, frozenset(), frozenset())
+            return everywhere.happening([part], everywhere.Keys([part]))["needs_you"]
+
+        self.assertEqual(len(happening()), live_board.NOW_ITEMS)
+        self.assertEqual(len(happening(every=True)), live_board.NOW_ITEMS + 5)
 
 
 class Locks(unittest.TestCase):

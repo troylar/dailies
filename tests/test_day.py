@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from dailies import day, projects, status_updates, web
+from dailies import day, live_board, projects, status_updates, web
 from tests.test_live_board import HOUR, MINUTE, PORTAL, BoardCase
 
 NOON = 12 * HOUR
@@ -216,6 +216,48 @@ class Today(BoardCase):
             _, _, data = web.view(self.path, "view=now&project=&since=overnight", None, False)
         self.assertNotIn(("F-1", "Fy"), self.lanes(data["day"]))
         self.assertIn(("B-1", "Bo"), self.lanes(data["day"]))
+
+    def now_page(self, query=""):
+        with self.at_now():
+            _, _, data = web.view(self.path, "view=now&project=&since=overnight" + query, None, False)
+        return data
+
+    def test_now_counts_every_lane_and_puts_waiting_before_working(self):
+        self.work()
+        found = self.now_page()["day"]
+        self.assertEqual([group["key"] for group in found["groups"]][:3], ["D-1", "C-1", "B-1"])
+        self.assertEqual(
+            sorted((state, count) for state, count, _ in found["tally"]),
+            [("quiet", 1), ("stuck", 1), ("waiting", 1), ("working", 1)],
+        )
+        self.assertEqual(found["failing"], ["D-1"])
+        # A question stands in the yellow block, so no waiting lane repeats it.
+        self.assertNotIn("A-1", [group["key"] for group in found["groups"]])
+
+    def test_only_a_page_that_asks_for_every_question_gets_more_than_the_oldest(self):
+        for number in range(live_board.NOW_ITEMS + 5):
+            key = f"Q-{number}"
+            self.issue(key, "One")
+            self.do(HOUR - number, "start", key, "1", "--agent", "Ada")
+            self.do(MINUTE - 1, "wait", key, "1", "--on", "Riley", "Keep it?", "--agent", "Ada")
+        first = self.now_page()["now"]
+        self.assertEqual(len(first["needs_you"]), live_board.NOW_ITEMS)
+        self.assertEqual(first["counts"]["needs_you"], live_board.NOW_ITEMS + 5)
+        every = self.now_page("&who=every")
+        self.assertEqual(len(every["now"]["needs_you"]), live_board.NOW_ITEMS + 5)
+        self.assertEqual(every["day"]["who"], "")
+
+    def test_each_state_keeps_some_rows_and_newly_stuck_work_is_never_cut(self):
+        def group(key, state, heard=0):
+            return dict(key=key, lanes=[dict(state=state, heard=heard)], count=1)
+
+        groups = [group(f"S-{n}", "stuck") for n in range(9)] + [group("S-new", "stuck", 9000)]
+        groups += [group(f"W-{n}", "working") for n in range(9)]
+        kept = [item["key"] for item in day.share(groups, 8, 9000)]
+        self.assertIn("S-new", kept)
+        self.assertEqual([key for key in kept if key.startswith("W")], ["W-0", "W-1"])
+        # Room no state asked for goes to the most urgent rows that were cut.
+        self.assertEqual(len(day.share(groups[:9], 8, 9000)), 8)
 
     def test_a_day_with_no_work_has_no_lanes(self):
         self.issue("A-1", "One")

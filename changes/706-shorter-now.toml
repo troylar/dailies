@@ -1,0 +1,8 @@
+title = "A shorter Now"
+
+[[change]]
+label = "A shorter Now"
+issue = 706
+text = "Now folds busy days to one line for each state, keeps stuck work first, lets you reach every question, puts its switches below what needs you and starts What's happening with three updates."
+command = "dailies web"
+link = ["Read today's lanes", "web.md#read-todays-lanes"]

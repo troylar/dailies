@@ -25,6 +25,7 @@ DUE_SOON = 14  # Calendar days.
 DONE_ISSUES = 20
 DONE_ITEMS = 5
 NOW_ITEMS = 30
+EVERY_ITEMS = 2000  # The most questions sent when a page asks for all of them.
 NEXT_ISSUES = 12
 MILESTONES = 20
 TEXT = 160
@@ -501,7 +502,7 @@ def standing(row, running, tools, viewer) -> tuple[str, str, float, list[dict]] 
     return None
 
 
-def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
+def now_section(rows, originals, tools, viewer, every: bool = False) -> tuple[dict, set]:
     """Give each open issue one state, and return every issue that has one.
 
     Requests for the viewer are listed separately, first.
@@ -555,11 +556,14 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
     counts = Counter(item["state"] for item in items)
     needs.sort(key=lambda item: (item["at"], item["key"]))
     items.sort(key=lambda item: (STATES.index(item["state"]), -item["at"], item["key"] or ""))
-    return dict(
+    found = dict(
         counts=dict(needs_you=len(needs), **{state: counts[state] for state in STATES}),
-        needs_you=needs[:NOW_ITEMS],
+        needs_you=needs[: EVERY_ITEMS if every else NOW_ITEMS],
         items=items[:NOW_ITEMS],
-    ), {item["key"] for item in needs + items}
+    )
+    if every:
+        found["every"] = True
+    return found, {item["key"] for item in needs + items}
 
 
 def next_step(row) -> str:
@@ -706,6 +710,7 @@ def read(
     loaded=None,
     cache=None,
     kept: dict | None = None,
+    every: bool = False,
 ) -> dict:
     """Build the whole report inside the caller's read transaction. Loaded holds rows and revisions.
 
@@ -724,7 +729,7 @@ def read(
     with cache.lock:
         cache.sync(store)
         done = done_section(store, current, revisions, chosen["since"], now, cache)
-        happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer)
+        happening, busy = now_section(current, rows, recent_tools(store.db, project, now), viewer, every)
         upcoming = next_section(store, current, busy, project, now, cache)
         if kept is not None:
             kept.update(done=cache.items(), pieces=cache.pieces())
@@ -798,7 +803,15 @@ def page(
     kept: dict = {}
     try:
         report = read(
-            store, viewer, now, since=since, project=project, loaded=loaded, cache=cache, kept=kept
+            store,
+            viewer,
+            now,
+            since=since,
+            project=project,
+            loaded=loaded,
+            cache=cache,
+            kept=kept,
+            every=params.get("who") == "every",
         )
         if not report["empty"]:
             report["pictures"] = pictures.board(store, viewer, report, loaded, kept)
