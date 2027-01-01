@@ -465,12 +465,11 @@ def silent(row, running) -> tuple[str, float, list[dict]] | None:
     # Expired tasks are dropped from the current row, so take the person from the stored summary.
     people = [(item["name"], person(item)) for item in running]
     found = []
-    for kind, reason, since in row["signals"]:
-        if kind == "active":
-            name = re.sub(r"^#\d+ ", "", reason)
-            # The reason can end with a detail after the task's name.
-            who = next((who for task, who in people if name == task or name.startswith(task + " · ")), None)
-            found.append((since, name, who))
+    for reason, since in [(reason, since) for kind, reason, since in row["signals"] if kind == "active"]:
+        name = re.sub(r"^#\d+ ", "", reason)
+        # The reason can end with a detail after the task's name.
+        who = next((who for task, who in people if name == task or name.startswith(task + " · ")), None)
+        found.append((since, name, who))
     found += [(step["last"], step["name"], person(step)) for step in row["steps"]]
     found += [
         (item["last"], "Session open", person(item))

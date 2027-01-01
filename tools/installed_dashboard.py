@@ -441,11 +441,12 @@ def check_answers(page, url, cli):
     expect(field).to_have_value("Not finished")
     page.keyboard.press("Escape")
     expect(page.locator("#now")).to_contain_text("Which shared inbox?", timeout=15000)
-    for left, words in ((1, "Go ahead"), (0, "The shared one")):
+    # The statement has the button that replies, and the question the one that answers.
+    for left, words, word in ((1, "Go ahead", "Reply"), (0, "The shared one", "Answer")):
         buttons.first.press("Enter")
         field.fill(words)
-        page.get_by_role("button", name="Save answer").press("Enter")
-        expect(page.locator("#answer-title")).to_have_text("Answer saved")
+        page.get_by_role("button", name=f"Save {word.lower()}").press("Enter")
+        expect(page.locator("#answer-title")).to_have_text(f"{word} saved")
         expect(buttons).to_have_count(left)
         page.get_by_role("button", name="Done").press("Enter")
         expect(buttons if left else page.locator("h1")).to_be_focused()
