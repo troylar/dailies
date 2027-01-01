@@ -252,10 +252,6 @@ body[data-look="split"] .lead :focus-visible { outline: 2.5px solid var(--on-now
 
 /* The two-side section's pictures, in this look's colors. */
 body[data-look="split"] :is(.today, .lead, .sides) { margin: 0; }
-body[data-look="split"] .sides .ring .back { fill: transparent; stroke: var(--line); stroke-width: 1.5; }
-body[data-look="split"] .sides .ring .ended-gap { stroke: var(--dailies-page); }
-body[data-look="split"] .sides .ring g { color: var(--dailies-page); }
-body[data-look="split"] .sides .ring text { fill: var(--dailies-page); }
 body[data-look="split"] .sides .bars :is(small, b) { color: var(--ink); }
 body[data-look="split"] .sides .bars svg { fill: var(--dailies-bar); }
 body[data-look="split"] .sides .bars .zero svg { visibility: hidden; }

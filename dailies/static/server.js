@@ -92,15 +92,11 @@
     };
     return element;
   }
-  /** A change that cannot be undone asks once more on the same button. */
-  function careful(label, question, run, box) {
-    let sure = false;
-    const element = button(label, async () => {
-      if (sure) return run();
-      sure = true;
-      element.textContent = question;
-      setTimeout(() => { sure = false; element.textContent = label; }, 6000);
-    }, box);
+  /** A change that cannot be undone asks first, in the dialog that Answer uses. */
+  function careful(label, title, action, run, box, detail) {
+    const element = button(label, run, box);
+    const go = element.onclick;
+    element.onclick = async () => { if (await confirmFirst(title, action, detail)) await go(); };
     return element;
   }
   function form(fields, label, run) {
@@ -149,7 +145,11 @@
   }
   async function issues(route) {
     const rows = await readable();
-    if (!rows.length) return ["Issues", h("p", {}, "You are not on a project yet. Ask a manager to add you.")];
+    if (!rows.length) {
+      const {owner} = await get("/api/session");
+      return ["Issues", owner ? h("p", {}, "You have no projects yet. ", h("a", {href: to({view: "portfolio"})}, "Add your first project"), ".")
+        : h("p", {}, "You are not on a project yet. Ask a manager to add you.")];
+    }
     const project = route.get("project") || rows[0].name;
     const query = route.get("query") || "";
     const status = route.get("status") || "";
@@ -182,7 +182,7 @@
     const asked = new Set(found.asks.map(({task}) => task));
     // The same button, words and rules as on Now. The oldest question leads the page.
     const answer = (question) => h("button", {type: "button", class: "answer", id: `answer-issue-${question.task}`,
-      "aria-label": `Answer: ${question.question}`, "data-ask": JSON.stringify({...question, key: found.key, project, viewer: found.viewer, can: true})}, "Answer");
+      "aria-label": `${answerWord(question.question)}: ${question.question}`, "data-ask": JSON.stringify({...question, key: found.key, project, viewer: found.viewer, can: true})}, answerWord(question.question));
     const needs = found.asks.length ? h("section", {class: "needs-card", "aria-label": "Needs you"}, found.asks.map((question) => h("div", {},
       h("div", {}, h("h2", {}, question.question),
         h("p", {}, [`${nameOf(question.actor || question.user)} ${/[?？]\s*$/.test(question.question) ? "asks" : "says"}`, `#${question.task} ${question.name}`].join(", on "))),
@@ -245,14 +245,14 @@
       list(rows.map((person) => row(person.name, dotted([person.name === person.email ? null : person.email,
         person.owner ? "Owner" : person.project ? `${roleNames[person.role] || person.role} on ${person.project}` : "No projects"]),
         person.email === me.email ? null : [invite(person.email),
-          person.project ? careful("Take off project", `Take off ${person.project}?`, async () => {
+          person.project ? careful(`Remove from ${person.project}`, `Remove ${person.name} from ${person.project}?`, `Remove ${person.name}`, async () => {
             await ask("/api/people/remove", {email: person.email, project: person.project});
             draw();
-          }, box) : null,
-          me.owner ? careful("Remove", "Remove everywhere?", async () => {
+          }, box, person.email) : null,
+          me.owner ? careful("Remove from everything", `Remove ${person.name} from every project?`, `Remove ${person.name}`, async () => {
             await ask("/api/people/remove", {email: person.email, everywhere: true});
             draw();
-          }, box) : null])), "Nobody yet."),
+          }, box, person.email) : null])), "Nobody yet."),
       ...(places.length ? [h("h2", {}, "Add someone or change a role"), ...form([
         field("Email", {name: "email", type: "email", required: true}), field("Name", {name: "name", maxlength: 100}),
         pick("Project", "project", places), pick("Role", "role", roles),
@@ -282,7 +282,7 @@
       ...(rows.length || keys.length ? [h("h2", {}, "Keys for assistants"),
       list(keys.map((key) => row(key.name, [key.projects.join(", ") || "No projects now", key.read_only ? "read only" : "can change work",
         (key.expires <= now ? "expired " : "until ") + when(key.expires), key.mine ? null : "someone else’s"].filter(Boolean).join(" · "),
-        careful("Remove", "Remove this key?", async () => {
+        careful("Remove", `Remove the key ${key.name}?`, `Remove ${key.name}`, async () => {
           await ask("/api/keys/remove", {id: key.id});
           draw();
         }, box))), "No keys yet."), shown] : []),
@@ -403,7 +403,7 @@
       gone.length ? h("p", {}, "No longer in the plan, so clients do not see it: " + gone.map(({title}) => title).join(", ") + ".") : null,
       waiting.length ? h("p", {}, `Counted in the progress but not named to clients: ${waiting.slice(0, 20).join(", ")}${waiting.length > 20 ? " and more" : ""}.`) : null,
       main, problem, adder, adding, preview, box,
-      view ? h("div", {class: "actions"}, careful("Stop sharing", "Stop sharing with clients?", async () => {
+      view ? h("div", {class: "actions"}, careful("Stop sharing", `Stop sharing ${project} with clients?`, "Stop sharing", async () => {
         await ask("/api/client/share", {project, stop: true, version});
         draw();
       }, box)) : null];

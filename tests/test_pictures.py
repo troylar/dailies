@@ -97,21 +97,24 @@ class Rings(PictureCase):
             [(row["name"], row["text"]) for row in rows], [("Asks", "1 question"), ("Busy", "1 working")]
         )
 
-    def test_every_question_and_failure_is_counted_beside_one_mark_for_each_issue(self):
+    def test_an_issue_that_needs_you_is_not_also_counted_as_stuck(self):
         self.issue("A-1", "One", "Two", "Three", "Four", "Five")
         self.add_test("A-1")
         for task in "12345":
             self.do(HOUR, "wait", "A-1", task, f"Ship sample {task}?", "--on", "Riley")
         self.do(30 * MINUTE, "result", "A-1", "6", "fail", "Two tests fail")
+        self.issue("B-1")
+        self.add_test("B-1")
+        self.do(20 * MINUTE, "result", "B-1", "1", "fail", "One test fails")
         found = self.pictures()
         [ring] = found["projects"]["rows"]
         self.assertEqual(
             (ring["text"], ring["questions"], ring["stuck"], ring["marks"]),
-            ("5 questions", 5, 1, ["held"]),
+            ("5 questions", 5, 1, ["held", "held"]),
         )
         self.assertEqual(
             [(row["key"], row["text"], row["task"]) for row in found["stuck"]],
-            [("A-1", "Two tests fail", "Check")],
+            [("B-1", "One test fails", "Check")],
         )
         report = self.page()[2]["now"]["counts"]
         self.assertEqual((report["needs_you"], report["stuck"]), (5, 1))
@@ -632,6 +635,54 @@ const shown = () => ({question: html.match(/<blockquote>(.*?)<\/blockquote>/)[1]
   process.stdout.write(JSON.stringify(shown()));
 })();
 """
+
+
+CONFIRM = r"""
+const fs = require("fs");
+const heard = [], made = {};
+let clock = 0, html = "", focused = "";
+Object.defineProperty(globalThis, "performance", {value: {now: () => clock}, configurable: true});
+const part = (selector) => made[selector] ??= {focus() { focused = selector; }};
+const box = {setAttribute() {}, querySelector: part, showModal() { this.open = true; },
+  addEventListener(type, run, options) { if (type === "close") heard.push([run, options?.once]); },
+  close() { this.open = false; for (const [run, once] of [...heard]) { if (once) heard.splice(heard.findIndex((item) => item[0] === run), 1); run(); } },
+  set innerHTML(value) { html = value; }};
+globalThis.window = {};
+globalThis.document = {createElement: () => box, body: {append() {}}, querySelectorAll: () => [], getElementById: () => null,
+  querySelector: () => null, addEventListener() {}, activeElement: {focus() { focused = "the row button"; }}};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+(async () => {
+  let said;
+  window.confirmFirst("Remove Tess?", "Remove Tess", "tess@example.com").then((sure) => { said = sure; });
+  const found = {html, focused};
+  const press = (detail) => part("[data-yes]").onclick({detail});
+  clock = 100; press(1);
+  clock = 900; press(2);
+  found.open = box.open;
+  press(1);
+  await null;
+  Object.assign(found, {said, closed: !box.open, back: focused});
+  found.words = [window.answerWord("Which one?"), window.answerWord("Waiting for a test inbox")];
+  process.stdout.write(JSON.stringify(found));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Confirming(unittest.TestCase):
+    def test_a_double_click_cannot_confirm_and_cancel_has_the_focus(self):
+        script = Path(web.__file__).with_name("static") / "shared.js"
+        run = subprocess.run(
+            ["node", "-e", CONFIRM, str(script)], capture_output=True, check=True, text=True
+        )
+        found = json.loads(run.stdout)
+        self.assertIn('<h2 id="answer-title">Remove Tess?</h2><p>tess@example.com</p>', found["html"])
+        self.assertIn("Cancel", found["html"])
+        self.assertEqual(found["focused"], "[data-close]")
+        # A press in the first moment and the second of two clicks leave it open.
+        self.assertEqual((found["open"], found["said"], found["closed"]), (True, True, True))
+        self.assertEqual(found["back"], "the row button")
+        self.assertEqual(found["words"], ["Answer", "Reply"])
 
 
 @unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")

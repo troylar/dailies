@@ -160,7 +160,7 @@ function issueRow(row, index) {
       place ? `<b class="tag">${place}</b>` : ""}</h3><p title="${esc(fact)}">${esc(fact)}</p></div>
     <span class="count">${[due, tasksDone(row)].filter(Boolean).join(" · ")}</span></li>`;
 }
-const stateLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
+const stateLabels = {needs_you: "Needs you", stuck: "Stuck", waiting: "Waiting", working: "Working", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
 const statusChoices = () => [["", "Open", countAll(data.counts, "done")], ...Object.entries(stateLabels).filter(([name]) => data.counts[name] || data.chosen === name)
   .map(([name, label]) => [name, label, data.counts[name] || 0])];
 function issueChips() {
@@ -272,7 +272,7 @@ function peoplePage() {
 }
 function personDial(row) {
   const {name, state, total} = row;
-  const say = state === "idle" ? "Not on now" : state === "working" ? `On ${many(total, "issue")}` : stateLabels[state];
+  const say = state === "idle" ? "Not on now" : state === "working" ? `On ${many(total, "issue")}` : state === "stuck" ? "Has stuck work" : stateLabels[state];
   return pictures.dial({...row, say, text: row.items[0]?.title}, to.person(name), {person: true, state: state === "idle" ? "" : state});
 }
 

@@ -118,7 +118,7 @@
       const id = row.needs ? `${row.key}-${row.task}-${row.at}` : row.key;
       const actions = !row.needs ? `<a class="button" id="see-${esc(id)}" ${to.issue(row.key)}>See where</a>`
         : ask ? yesNo(row.question) ? `${ask(row, "yes-" + id, "Yes", "Yes")}${ask(row, "no-" + id, "No", "No")}${ask(row, "say-" + id, "Say more")}`
-          : ask(row, "say-" + id, "Answer") : "";
+          : ask(row, "say-" + id) : "";
       return `<li class="question ${row.needs ? index % 2 ? "gold" : "rust" : "clay"}"><div class="side">${icon(row.needs ? "chat" : "alert")}<b>${
         row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(nameOf(row.on)) : ""}` : "Stuck"}</b>${
         row.team ? "<small>For someone on the team</small>" : ""}</div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>

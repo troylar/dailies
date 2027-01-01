@@ -375,7 +375,8 @@ class Milestones(DrillCase):
         self.do(5 * MINUTE, "start", "A-1", "1", "--agent", "Codex")
         self.assertEqual(self.feed(), [("working", "Inside", [""])])
         self.question("A-1", 2, "Which color?", on="Priya", ago=4 * MINUTE)
-        self.assertEqual(self.feed(), [("working", "Inside", [""])])
+        # Waiting outranks working, on a milestone as on every other page.
+        self.assertEqual(self.feed(), [("waiting", "Also inside", [""])])
         self.question("A-1", 1, "Which size?", ago=3 * MINUTE)
         self.assertEqual(self.feed(), [("needs_you", "Which size?", [""])])
 

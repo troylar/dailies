@@ -563,6 +563,17 @@ class Requests(Web):
                 self.assertNotRegex(page, r"<script(?! (?:defer )?src=)|<style|\son\w+=|\sstyle=", name)
         self.assertNotIn("innerHTML", Path("dailies/static/server.js").read_text())
 
+    def test_a_removal_asks_in_the_dialog_and_ignores_a_double_click(self):
+        script = Path("dailies/static/server.js").read_text()
+        for label in ("Remove from ${person.project}", "Remove from everything"):
+            self.assertIn(label, script)
+        self.assertIn("await confirmFirst(", script)
+        self.assertNotIn("let sure", script)
+        self.assertIn(
+            "event.detail > 1 || performance.now() - since < 500",
+            Path("dailies/static/shared.js").read_text(),
+        )
+
     def test_large_and_broken_bodies_are_refused(self):
         browser = self.server.browser()
         headers = {"Origin": URL, "X-Dailies": "1", "Content-Type": "application/json"}
