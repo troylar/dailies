@@ -161,7 +161,7 @@ Add someone with the **Client** role, then open **Projects → Client view → C
 2. Write a plain title for each one, and a summary and date if they help.
 3. Select **Preview**. It is the exact page that clients get. Then select **Share this with clients**.
 
-- **Clients see only that wording, the dates, a state such as "In progress" and a percentage.** Progress updates by itself. New work changes the percentage, but its name stays hidden.
+- **Clients see only that wording, the dates, a state such as "Working" and a percentage.** Progress updates by itself. New work changes the percentage, but its name stays hidden.
 - **Clients never get** project names, issue keys, task names, notes, people, branches, commits or links. The server refuses every other page and request.
 - **Technical words are caught before you share.** The server refuses text that looks like an issue key, branch, commit, path or web address, or that names this project's repository. It cannot judge anything else, so read the preview as your client would.
 - **Finished tasks are not called finished work** while a review or release is still open. The client sees "Final checks". The same goes for a milestone whose tasks changed until a manager approves the new plan.

@@ -25,6 +25,7 @@
     Waiting: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 5v5h4",
     Stuck: "M10 1.5 19 18H1zM10 7v5M10 14v1.8",
     Done: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6 10.3l2.9 2.9 5.4-6",
+    "Not started": "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16",
     Quiet: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16",
   };
   function state(status) {
@@ -34,9 +35,10 @@
     drawing.setAttribute("viewBox", "0 0 20 20");
     drawing.setAttribute("aria-hidden", "true");
     drawing.setAttribute("class", "shape" + (label === "Quiet" ? " quiet-shape" : ""));
-    path.setAttribute("d", shapes[label] || shapes.Quiet);
+    path.setAttribute("d", shapes[label] || "");
     drawing.append(path);
-    return h("span", {class: "status-word"}, drawing, label);
+    // A word with no shape of its own is better alone than beside another word's shape.
+    return h("span", {class: "status-word"}, shapes[label] ? drawing : null, label);
   }
   /** A person by the name in their account, with the address on hover. */
   const person = (value) => h("span", {title: nameOf(value) === value ? null : value}, nameOf(value));
@@ -322,7 +324,7 @@
   const go = (options) => { location.hash = new URLSearchParams(Object.entries(options).filter(([, value]) => value)); };
   let turn = 0;
   // Clients. The page and its preview are drawn by the same code from the same fields.
-  const progress = {waiting: "Not started", started: "In progress", checking: "Final checks", finished: "Work finished"};
+  const progress = {waiting: "Not started", started: "Working", checking: "Final checks", finished: "Work finished"};
   const day = (value) => new Date(value + "T12:00:00").toLocaleDateString([], {dateStyle: "long"});
   const clientItems = (page) => [page.summary ? h("p", {}, page.summary) : null,
     h("ul", {class: "list client"}, page.items.map((item) => h("li", {},
@@ -446,7 +448,7 @@
     } catch (error) {
       if (mine !== turn) return;
       $("title").textContent = "Can’t show this";
-      $("view").replaceChildren(h("p", {}, explain(error)));
+      $("view").replaceChildren(h("p", {}, explain(error)), h("p", {}, h("a", {href: to({view: "work"})}, "Go to issues")));
     }
     showPage();
     if (focus) $("title").focus({preventScroll: true});
