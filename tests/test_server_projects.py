@@ -132,6 +132,10 @@ class Work(Base):
                 self.assertEqual(self.access.store.last_entry().outcome, "refused")
         self.assertEqual(self.file("Secret").read_bytes(), before)
 
+    def test_somebody_who_may_only_read_is_asked_nothing(self):
+        _, secret = self.access.add_key(self.olive, "reader", ["Secret"], read_only=True)
+        self.assertEqual(self.work.asks(self.access.use_key(secret), "Secret", "S-1"), [])
+
     def test_another_projects_key_or_name_finds_nothing(self):
         """Ask inside an allowed project for things that exist only in the other one."""
         for tool, fields in (

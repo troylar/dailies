@@ -1,7 +1,7 @@
 title = "One look on every page"
 
 [[change]]
-label = "One look"
+label = "Same look everywhere"
 issue = 694
 text = "Every page of Dailies now matches Now, including dialogs, errors, printed pages, exported reports and the team server. The old fonts, stripes and arcs are gone."
 command = "dailies web --help"
