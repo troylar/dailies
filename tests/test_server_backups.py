@@ -269,29 +269,151 @@ class Sealing(Home):
 
     def test_damaged_or_missing_databases_are_not_backed_up_silently(self):
         paths = sorted((self.settings.folder / "projects").glob("*.db"))
-        data = paths[0].read_bytes()
         with patch.object(sqlite_backups, "check") as unchecked:
             (self.settings.folder / "projects" / "notes.db").touch(mode=0o600)
             made = self.backups.make()
             unchecked.assert_called_once()
         self.assertEqual(len(self.backups.check(made.name)[1].names), 3)
-        paths[0].write_bytes(data[:4096] + b"\xff" * 4096 + data[8192:])
-        with self.assertRaisesRegex(Error, "damaged|not a Dailies database"):
-            self.backups.make()
         paths[0].unlink()
-        with self.assertRaisesRegex(Error, "1 projects is missing"):
-            self.backups.make()
-        with patch.object(sqlite_backups, "project_ids", return_value=[]):
+        with patch.object(sqlite_backups, "projects", return_value=[]):
             made = self.backups.make()
         with self.assertRaisesRegex(Error, "lacks the data"):
             self.backups.check(made.name)
         with patch.object(sqlite_backups, "_copy", side_effect=sqlite3.OperationalError):
             with self.assertRaisesRegex(Error, "could not be copied"):
                 self.backups.make()
+        (self.settings.folder / "access.db").write_bytes(b"hello" * 500)
+        with self.assertRaisesRegex(Error, "could not be copied"):
+            self.backups.make()
 
     def test_too_much_for_one_file(self):
         with patch.object(backups, "MOST", 100), self.assertRaisesRegex(Error, "too large"):
             self.backups.make()
+
+
+class Incomplete(Home):
+    def file(self, name):
+        project = next(row for row in self.access.projects(self.olive) if row.name == name)
+        return self.settings.folder / "projects" / f"{project.id}.db"
+
+    def damage(self, name="Field", how="bytes"):
+        path = self.file(name)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA journal_mode=DELETE")
+        data = path.read_bytes()
+        if how == "bytes":
+            path.write_bytes(data[:4096] + b"\xff" * 4096 + data[8192:])
+        elif how == "empty":
+            path.write_bytes(b"")
+        else:
+            path.unlink()
+
+    def kinds(self):
+        return [each.incomplete for each in self.backups.list()]
+
+    def test_one_damaged_project_does_not_stop_the_others(self):
+        for how in ("bytes", "empty", "gone"):
+            with self.subTest(how):
+                self.server.time += 60
+                kept = self.file("Field").read_bytes()
+                self.damage(how=how)
+                made = self.backups.make()
+                self.assertEqual((made.incomplete, made.left_out), (True, ("Field",)))
+                contents = self.backups.check(made.name)[1]
+                self.assertEqual([row["name"] for row in contents.left_out], ["Field"])
+                self.assertEqual(len(contents.names), 2)
+                self.file("Field").write_bytes(kept)
+                self.file("Field").chmod(0o600)
+
+    def test_a_file_that_cannot_be_copied_is_left_out(self):
+        real, field = sqlite_backups._copy, self.file("Field")
+
+        def busy(source, target):
+            if source == field:
+                raise sqlite3.OperationalError("database is locked")
+            real(source, target)
+
+        with patch.object(sqlite_backups, "_copy", busy):
+            self.assertEqual(self.backups.make().left_out, ("Field",))
+
+    def test_reading_back_still_checks_every_file(self):
+        """Even if a damaged file slipped into a backup, it would not count as good."""
+        self.damage()
+        with patch.object(sqlite_backups, "sound", return_value=True):
+            with self.assertRaisesRegex(Error, "damaged|not a Dailies database"):
+                self.backups.make()
+        self.assertEqual(self.backups.list(), [])
+
+    def test_an_incomplete_backup_never_pushes_out_a_complete_one(self):
+        chosen = self.moved(storage__folder=str(self.settings.folder), backups__keep="2")
+        keeper = backups.Backups(chosen, clock=self.server.clock)
+
+        def make():
+            self.server.time += 60
+            return keeper.make()
+
+        complete = [make().name, make().name]
+        kept = self.file("Field").read_bytes()
+        self.damage()
+        partial = [make().name for _ in range(3)]
+        self.assertEqual([each.name for each in keeper.list()], [*complete, *partial[1:]])
+        self.file("Field").write_bytes(kept)
+        complete.append(make().name)
+        self.assertEqual([each.name for each in keeper.list()], [complete[1], *partial[1:], complete[2]])
+        make()
+        self.assertEqual(self.kinds(), [False, False])
+
+    def test_a_restore_takes_the_newest_complete_one(self):
+        full = self.backups.make()
+        self.server.time += 60
+        self.damage()
+        partial = self.backups.make()
+        fresh = self.moved()
+        with redirect_stdout(io.StringIO()) as said:
+            with patch.object(cli, "settings", return_value=fresh):
+                cli.main(["backup", "restore"])
+        self.assertIn(full.name, said.getvalue())
+        self.assertIn(f"incomplete backup was not used: {partial.name}", said.getvalue())
+        other = self.moved(storage__folder=str(self.server.home / "other"))
+        with redirect_stdout(io.StringIO()) as said:
+            with patch.object(cli, "settings", return_value=other):
+                cli.main(["backup", "restore", partial.name])
+        self.assertIn("lacks Field (", said.getvalue())
+        self.assertNotIn("was not used", said.getvalue())
+
+    def test_only_incomplete_backups_can_still_be_restored(self):
+        self.damage()
+        made = self.backups.make()
+        self.assertEqual(backups.Backups(self.moved()).restore(None)[0], made.name)
+
+    def test_the_name_cannot_be_changed(self):
+        self.damage()
+        made = self.backups.make()
+        (self.away / made.name).rename(self.away / made.name.replace(".incomplete", ""))
+        self.assertEqual(self.backups.list(), [])
+        honest = backups.file_name(self.backups.key, made.made)
+        (self.away / made.name.replace(".incomplete", "")).rename(self.away / honest)
+        with self.assertRaisesRegex(Error, "does not match its name"):
+            self.backups.check()
+
+    def test_the_person_is_told(self):
+        self.damage()
+        with redirect_stdout(io.StringIO()) as said:
+            backups.make_if_due(self.settings, self.server.clock)
+        self.assertIn("incomplete, without Field", said.getvalue())
+        entry = self.access.log(self.olive, 1)[0][-1]
+        self.assertEqual((entry.outcome, entry.detail), ("refused", "incomplete, without Field"))
+        self.server.time += 60
+        with (
+            redirect_stdout(io.StringIO()) as said,
+            patch.object(cli, "settings", return_value=self.settings),
+        ):
+            with self.assertRaisesRegex(Error, "incomplete. Could not copy Field"):
+                cli.main(["backup", "make"])
+            cli.main(["backup", "list"])
+            with self.assertRaisesRegex(Error, "is incomplete"):
+                cli.main(["backup", "status"])
+        self.assertIn(".incomplete.backup  incomplete", said.getvalue())
 
 
 class Keeping(Home):

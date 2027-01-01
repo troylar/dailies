@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -37,7 +37,7 @@ KEY_START = "dailies-backup-key-"
 MARK, NONCE, TAG = 16, 12, 16
 MOST = 60 * 2**30  # AES-GCM protects up to 64 GiB with one nonce.
 PIECE = 1 << 20
-FILE = re.compile(r"dailies-(\d{8}T\d{6}Z)-([0-9a-f]{8})-([0-9a-f]{32})\.backup")
+FILE = re.compile(r"dailies-(\d{8}T\d{6}Z)-([0-9a-f]{8})-([0-9a-f]{32})(\.incomplete)?\.backup")
 STAMP = "%Y%m%dT%H%M%SZ"
 WORKING = ".backup-"
 RETRY = 3600
@@ -72,18 +72,21 @@ def mark(key: bytes) -> bytes:
     return hashlib.sha384(b"dailies backup key mark\n" + key).digest()[:MARK]
 
 
-def signature(key: bytes, stamp: str, salt: str) -> str:
+def signature(key: bytes, stamp: str, salt: str, incomplete: bool = False) -> str:
     """Sign a backup's name, so that nobody else's file can pass for a newer one and push real ones out."""
     from cryptography.hazmat.primitives.hashes import SHA384
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
     own = HKDF(algorithm=SHA384(), length=48, salt=None, info=b"dailies backup names").derive(key)
-    return hmac.digest(own, f"{stamp}-{salt}".encode(), "sha384").hex()[:32]
+    signed = f"{stamp}-{salt}" + ("-incomplete" if incomplete else "")
+    return hmac.digest(own, signed.encode(), "sha384").hex()[:32]
 
 
-def file_name(key: bytes, made: int) -> str:
+def file_name(key: bytes, made: int, incomplete: bool = False) -> str:
+    """Name a backup. An incomplete one says so, and versions without this never see it."""
     stamp, salt = datetime.fromtimestamp(made, timezone.utc).strftime(STAMP), secrets.token_hex(4)
-    return f"dailies-{stamp}-{salt}-{signature(key, stamp, salt)}.backup"
+    end = ".incomplete" if incomplete else ""
+    return f"dailies-{stamp}-{salt}-{signature(key, stamp, salt, incomplete)}{end}.backup"
 
 
 class StorageError(Error):
@@ -273,6 +276,8 @@ def bucket(settings: Settings) -> Bucket:
 class Backup:
     name: str
     made: int
+    incomplete: bool = False
+    left_out: tuple[str, ...] = ()  # Projects that could not be copied, known when it is made.
 
 
 @dataclass(frozen=True)
@@ -280,6 +285,7 @@ class Contents:
     made: int
     version: str
     names: list[str]
+    left_out: list[dict] = field(default_factory=list)
 
 
 class Backups:
@@ -301,14 +307,18 @@ class Backups:
 
     def _known(self, name: str) -> Backup | None:
         match = FILE.fullmatch(name)
-        if not match or not hmac.compare_digest(match[3], signature(self.key, match[1], match[2])):
+        incomplete = bool(match and match[4])
+        if not match or not hmac.compare_digest(
+            match[3], signature(self.key, match[1], match[2], incomplete)
+        ):
             return None
         made = datetime.strptime(match[1], STAMP).replace(tzinfo=timezone.utc)
-        return Backup(name, int(made.timestamp()))
+        return Backup(name, int(made.timestamp()), incomplete)
 
-    def _seal(self, work: Path, made: int) -> Path:
-        names = sqlite_backups.copy(self.settings.folder, work / "data")
-        about = json.dumps(dict(made=made, version=__version__, files=names)).encode()
+    def _seal(self, work: Path, made: int) -> tuple[Path, list[dict]]:
+        names, left_out = sqlite_backups.copy(self.settings.folder, work / "data")
+        facts = dict(made=made, version=__version__, files=names)
+        about = json.dumps(facts | (dict(left_out=left_out) if left_out else {})).encode()
         path = work / "sealed"
         with open(path, "xb") as file:
             sealed = Sealed(file, self.key)
@@ -323,7 +333,7 @@ class Backups:
                         archive.addfile(row, source)
             sealed.finish()
         shutil.rmtree(work / "data")
-        return path
+        return path, left_out
 
     def open(self, sealed: Path, target: Path) -> Contents:
         """Decrypt a backup into an empty folder and check every database in it."""
@@ -352,8 +362,9 @@ class Backups:
             except (tarfile.TarError, EOFError, ValueError) as exc:
                 raise Error("This backup cannot be read. A newer Dailies may have made it.") from exc
         require(names == about.get("files"), "This backup is not complete.")
-        sqlite_backups.check(target, names)
-        return Contents(about["made"], about["version"], names)
+        left_out = about.get("left_out", [])
+        sqlite_backups.check(target, names, [row["id"] for row in left_out])
+        return Contents(about["made"], about["version"], names, left_out)
 
     def make(self, unproven: set[str] | None = None) -> Backup:
         """Copy, encrypt and send everything, read it back if asked, then drop the oldest ones.
@@ -365,8 +376,9 @@ class Backups:
             now, taken = int(self.clock()), {each.made for each in self.list()}
             while now in taken:  # Names order by second. Two in one second would have no order.
                 now += 1
-            sealed = self._seal(work, now)
-            made = Backup(file_name(self.key, now), now)
+            sealed, left_out = self._seal(work, now)
+            names = tuple(row["name"] for row in left_out)
+            made = Backup(file_name(self.key, now, bool(names)), now, bool(names), names)
             unproven.add(made.name)
             self.place.put(sealed, made.name)
             sealed.unlink()
@@ -381,12 +393,25 @@ class Backups:
                     self.place.drop(made.name)
                 raise
         unproven.discard(made.name)
+        self._drop_old(made)
+        return made
+
+    def _drop_old(self, made: Backup) -> None:
+        """Keep the chosen number of each kind, so an incomplete backup never pushes out a complete one."""
         keep = self.settings["backups.keep"]
+        if not keep:
+            return
         # Never drop the copy just made, even if the clock was set back and the others look newer.
         others = [each for each in self.list() if each.name != made.name]
-        for old in others[: max(0, len(others) + 1 - keep)] if keep else ():
+        same = [each for each in others if each.incomplete == made.incomplete]
+        dropped = same[: max(0, len(same) + 1 - keep)]
+        complete = [each for each in [*others, made] if not each.incomplete and each not in dropped]
+        if not made.incomplete and len(complete) >= keep:
+            # An incomplete backup older than every complete one that is kept holds nothing newer.
+            oldest = min(each.made for each in complete)
+            dropped += [each for each in others if each.incomplete and each.made < oldest]
+        for old in dropped:
             self.place.drop(old.name)
-        return made
 
     def check(self, name: str | None = None) -> tuple[str, Contents]:
         """Fetch a backup, the newest unless told otherwise, and prove that it can be opened."""
@@ -401,6 +426,7 @@ class Backups:
         require(
             contents.made == chosen.made, "This file holds a backup from another time than its name says."
         )
+        require(bool(contents.left_out) == chosen.incomplete, "This file does not match its name.")
         # A restore refuses a changed activity log, so a backup that holds one does not count as good.
         with closing(SqliteStore(work / "data" / sqlite_backups.ACCESS)) as store:
             Access(store, via="check", clock=self.clock, rules=self.settings.rules).check_chain()
@@ -447,7 +473,8 @@ class Backups:
             raise Error(
                 "The backups there were made with another key." if others else "There are no backups yet."
             )
-        return found[-1]
+        # An incomplete one lacks a project, so it is chosen only when there is no other.
+        return ([each for each in found if not each.incomplete] or found)[-1]
 
     @contextmanager
     def _working(self) -> Iterator[Path]:
@@ -481,7 +508,11 @@ def make_if_due(
         every = settings["backups.every_hours"] * 3600
         wait = found[-1].made + every - clock() if found else 0
         if wait <= 0:
-            detail, done, wait = backups.make(unproven).name, True, every
+            made = backups.make(unproven)
+            detail, done, wait = made.name, not made.incomplete, every
+            if made.incomplete:
+                detail = f"incomplete, without {', '.join(made.left_out)}"
+                print(f"dailies-server: the backup is {detail}. Run dailies-server health.", flush=True)
         else:
             return min(wait, RETRY)
     except Exception as error:

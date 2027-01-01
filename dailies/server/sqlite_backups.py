@@ -30,45 +30,65 @@ def _copy(source: Path, target: Path) -> None:
         new.execute("PRAGMA journal_mode=DELETE")  # Everything in one file.
 
 
-def copy(folder: Path, target: Path) -> list[str]:
-    """Copy every database while the server keeps running, and return their names.
+def sound(path: Path, check: str = "integrity_check") -> bool:
+    """Say whether a project's file can be read and SQLite finds no damage in it."""
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
+            db.execute("SELECT 1 FROM events LIMIT 1").fetchall()
+            return db.execute(f"PRAGMA {check}(1)").fetchone()[0] == "ok"
+    except sqlite3.Error:
+        return False
+
+
+def copy(folder: Path, target: Path) -> tuple[list[str], list[dict]]:
+    """Copy every database while the server keeps running.
+
+    Return the names of the copies, and each project that could not be copied. One damaged project must
+    not leave the others without a backup.
 
     Access is copied first. A project added a moment later is then an extra file, never a missing one.
     """
     try:
         _copy(folder / ACCESS, target / ACCESS)
-        names = [ACCESS]
-        for path in sorted((folder / "projects").glob("*.db")):
-            name = f"projects/{path.name}"
-            if NAME.fullmatch(name):
-                _copy(path, target / name)
-                names.append(name)
-    except (sqlite3.Error, FileNotFoundError) as exc:
+        live = projects(target / ACCESS)
+    except (sqlite3.Error, ValueError, FileNotFoundError) as exc:
         raise Error("The server's data could not be copied. It is busy or damaged.") from exc
-    absent = [id for id in project_ids(target / ACCESS) if f"projects/{id}.db" not in names]
-    if absent:
-        raise Error(f"The data of {len(absent)} projects is missing from the server's folder.")
-    return names
+    names = [ACCESS]
+    for path in sorted((folder / "projects").glob("*.db")):
+        name = f"projects/{path.name}"
+        if not NAME.fullmatch(name):
+            continue
+        try:
+            _copy(path, target / name)
+            copied = sound(target / name)
+        except (sqlite3.Error, OSError, Error):
+            copied = False
+        if copied:
+            names.append(name)
+        else:
+            (target / name).unlink(missing_ok=True)
+    return names, [row for row in live if f"projects/{row['id']}.db" not in names]
 
 
-def project_ids(access: Path) -> list[str]:
+def projects(access: Path) -> list[dict]:
+    """List the ID and name of each project that was not removed."""
     with closing(sqlite3.connect(access)) as db:
-        rows = db.execute("SELECT id FROM projects WHERE removed IS NULL").fetchall()
-    return [str(uuid.UUID(row[0])) for row in rows]
+        rows = db.execute("SELECT id,name FROM projects WHERE removed IS NULL ORDER BY name").fetchall()
+    return [dict(id=str(uuid.UUID(row[0])), name=row[1]) for row in rows]
 
 
-def check(folder: Path, names: list[str]) -> None:
-    """Refuse copies that SQLite finds damaged, or that lack a project."""
+def check(folder: Path, names: list[str], left_out: list[str]) -> None:
+    """Refuse copies that SQLite finds damaged, or that lack a project nobody said was left out."""
     try:
         for name in names:
             with closing(sqlite3.connect(folder / name)) as db:
                 found = db.execute("PRAGMA integrity_check(1)").fetchone()[0]
             if found != "ok":
                 raise Error(f"This backup holds a damaged file: {name}.")
-        ids = project_ids(folder / ACCESS)
+        ids = [row["id"] for row in projects(folder / ACCESS)]
     except (sqlite3.Error, ValueError) as exc:
         raise Error("This backup holds a file that is not a Dailies database.") from exc
-    if any(f"projects/{id}.db" not in names for id in ids):
+    if any(f"projects/{id}.db" not in names and id not in left_out for id in ids):
         raise Error("This backup lacks the data of a project.")
 
 
