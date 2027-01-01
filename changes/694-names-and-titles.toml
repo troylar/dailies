@@ -1,9 +1,0 @@
-title = "Names and full titles in today's lanes"
-
-[[change]]
-label = "Names and full titles"
-issue = 694
-text = "On a team server, a waiting lane names the person it waits for instead of showing their email address. Stuck and question rows under today's lanes show their whole title."
-command = "dailies-server --help"
-link = ["Follow your team's work in a browser", "server.md#follow-your-teams-work-in-a-browser"]
-fixes = [701]
