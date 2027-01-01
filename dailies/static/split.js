@@ -70,7 +70,7 @@
     }
     const text = row.state === "working" ? "No estimate"
       : row.state === "quiet" ? `Last heard ${time(row.heard)}`
-      : row.state === "waiting" ? row.on ? `Waiting for ${row.on}` : "Waiting"
+      : row.state === "waiting" ? row.on ? `Waiting for ${nameOf(row.on)}` : "Waiting"
       : row.state === "done" ? "Done" : "";
     return `<span class="say">${esc(text)}</span>`;
   }
@@ -111,7 +111,9 @@
     const shown = open.has(id);
     const name = `lane-${id}`;
     const asking = row.state === "needs";
-    const second = asking ? `${row.ask.team ? `For the team, asked ${nameOf(row.ask.on)}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : row.text;
+    // The server words a wait with the address it was asked of. Pages show the account name.
+    const told = row.on ? row.text.replace(`Waiting for ${row.on}:`, () => `Waiting for ${nameOf(row.on)}:`) : row.text;
+    const second = asking ? `${row.ask.team ? `For the team, asked ${nameOf(row.ask.on)}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : told;
     // The shape says the state on sight. The word is there for a screen reader and in the open row.
     const state = asking ? "" : `<span class="sr">${words[row.state]}: </span>`;
     const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${nameOf(row.user)}` : "";
@@ -127,7 +129,7 @@
         <div class="f">${row.ask ? question(row, options) : ahead(row, day, options.to)}</div>
       </div>
       <div class="r op" data-op="${esc(id)}"${shown ? "" : " hidden"}>
-        <div class="p"><p class="st"><b>${words[row.state]}</b> ${esc(row.text)}</p>${said ? `<ol>${said}</ol>` : "<p>Nothing was written down for this.</p>"}
+        <div class="p"><p class="st"><b>${words[row.state]}</b> ${esc(told)}</p>${said ? `<ol>${said}</ol>` : "<p>Nothing was written down for this.</p>"}
           <p class="src">${esc(spoken(row))}</p></div>
         <div class="f">${basis ? `<p>${esc(basis)}</p>` : ""}
           <p class="src">${esc(row.kind === "assistant" ? "Assistant" : "Person")}${esc(behalf)}. Times come from Dailies on this computer. Pull request times are when Dailies was told.</p>

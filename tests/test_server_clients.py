@@ -1,6 +1,8 @@
 """What clients see, and everything that must never reach them."""
 
+import base64
 import json
+import sys
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -20,6 +22,7 @@ from dailies.storage import Store
 from dailies.tracker import Error
 
 COMMIT = "a1b2c3d4e5" * 4
+PROMPT = base64.urlsafe_b64decode("miaA" * 16)
 # Every technical or internal word in the project. None may reach a client.
 INTERNAL = (
     "Falcon",
@@ -43,6 +46,16 @@ INTERNAL = (
     "mia",
     "olive",
 )
+
+
+def without_random(reply) -> str:
+    """Give a passkey prompt without its random values. Every other part is still searched."""
+    body = reply.json()
+    if "options" not in body:
+        return reply.text
+    del body["step"], body["options"]["challenge"]
+    body["options"].get("user", {}).pop("id", None)
+    return json.dumps(body)
 
 
 def item(kind: str, id: str, title: str, summary: str = "", date: str | None = None) -> dict:
@@ -315,6 +328,14 @@ class Limits(Clients):
         )
         everything |= dict(text="x", email="mia@example.com", role="client", name="x", projects=["Falcon"])
         everything |= dict(view=view(GOAL), version=1, step="x", credential={})
+        # A challenge is random, so it can spell a word searched for below. Make every one spell "mia".
+        for name in (
+            "registration.generate_registration_options",
+            "authentication.generate_authentication_options",
+        ):
+            forced = patch.object(sys.modules[f"webauthn.{name}"], "generate_challenge", lambda: PROMPT)
+            forced.start()
+            self.addCleanup(forced.stop)
         before = {path: path.read_bytes() for path in self.work.folder.glob("*.db")}
         for path in READS:
             for query in (
@@ -337,10 +358,12 @@ class Limits(Clients):
         for path in CHANGES:
             with self.subTest(path):
                 reply = carl.post(path, everything)
-                if path not in ("/api/passkey/offer", "/api/passkey/ask"):  # These only start a prompt.
+                prompt = path in ("/api/passkey/offer", "/api/passkey/ask")  # These only start a prompt.
+                if not prompt:
                     self.assertGreaterEqual(reply.status_code, 400)
+                said = without_random(reply) if prompt else reply.text
                 for word in INTERNAL[1:]:
-                    self.assertNotIn(word, reply.text.replace("mia@example.com", ""))
+                    self.assertNotIn(word, said.replace("mia@example.com", ""))
         self.assertEqual({path: path.read_bytes() for path in before}, before)
         for path in FILES:
             self.assertNotIn(b"Falcon", carl.get(path).content)
