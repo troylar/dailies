@@ -440,6 +440,8 @@ function draw() {
     $("#share").hidden = true;
     finished = null;
     drawPicker();
+    $("#since").value = since;
+    $(`[name="detail"][value="${detail}"]`).checked = true;
     const all = report.project || report.unread.length === report.projects.length;
     setText($("#headline"), all ? `Can’t read ${report.project || "your projects"}` : "Not every project could be read");
     put("now", '<p class="plain">Nothing here is counted as quiet. This page tries again by itself.</p>');

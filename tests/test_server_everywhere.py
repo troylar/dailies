@@ -80,7 +80,7 @@ const run = (name) => require("vm").runInThisContext(fs.readFileSync(`${folder}/
     const text = (id) => byId(id)?.textContent ?? "";
     const html = (id) => byId(id)?.innerHTML ?? "";
     seen.push({headline: text("headline"), connection: text("connection"), unread: text("unread"),
-      now: html("now"), pictures: html("pictures"), share_hidden: byId("share").hidden});
+      now: html("now"), pictures: html("pictures"), since: byId("since")?.value, share_hidden: byId("share").hidden});
   }
   process.stdout.write(JSON.stringify({seen}));
   process.exit(0);
@@ -271,6 +271,7 @@ class Pages(Team):
         [seen] = self.run_page("now", bad)["seen"]
         self.assertEqual((seen["connection"], seen["headline"]), ("", "Can\u2019t read your projects"))
         self.assertIn("Could not read Alpha, Beta. They are not counted here.", seen["unread"])
+        self.assertEqual(seen["since"], "overnight")  # The menus still say what is chosen.
 
     def test_the_project_page_has_no_button_that_leads_nowhere(self):
         self.ask("Dana")
