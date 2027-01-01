@@ -49,6 +49,7 @@ TOOLS = {
     "send_update": Action.CHANGE,
 }
 COMMIT = "record_commit"  # Sent by the Git hook on somebody's own computer.
+LINK = "link_issue"  # Sent by dailies link.
 RECEIPT_DAYS = 90
 REPORTS = 400  # Project reports kept at most. Each is one project seen with one filter.
 
@@ -235,7 +236,7 @@ class Projects:
         self, caller: Caller, name: str, tool: str, arguments: dict, uid: str, *, days: int = RECEIPT_DAYS
     ) -> dict:
         """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
-        require(tool in TOOLS or tool == COMMIT, "Unknown tool. Update Dailies on the server.")
+        require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
         if TOOLS.get(tool) == Action.READ:
             return self.call(caller, name, tool, arguments)
         require(status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
@@ -250,14 +251,20 @@ class Projects:
 
             if tool == COMMIT:
                 answer = commits.record(store, entry, arguments, days)
+            elif tool == LINK:
+                answer = _link(store, entry, arguments, keep)
             else:
-                chosen = mcp.TOOLS[tool]
+                chosen, extra = mcp.TOOLS[tool], {}
+                if tool == "create_issue" and "refs" in arguments:
+                    # Not part of the assistant tool, so it is checked here.
+                    extra = dict(refs=status_updates.addresses(arguments["refs"]))
+                    arguments = {name: value for name, value in arguments.items() if name != "refs"}
                 mcp.check_arguments(chosen, arguments)
                 if tool == "send_update" and arguments.get("kind", "note") == "note":
                     # An assistant that tries again a moment later still means the same note.
                     first = mcp.first_time(store.db, arguments["id"])
                     arguments = arguments | (dict(happened_at=first) if first else {})
-                answer = chosen.run(replace(entry, saved=keep), **arguments)
+                answer = chosen.run(replace(entry, saved=keep), **arguments, **extra)
             if tool in (COMMIT, "send_update"):
                 # These recognize a repeated update by its own ID, so the receipt can follow.
                 with store.db as db:
@@ -577,6 +584,26 @@ class Projects:
                 lambda: self.access.note_client_view(caller, name, detail),
             )
         return dict(version=saved, page=found)
+
+
+def _link(store: Store, entry: mcp.Caller, arguments: dict, keep: Callable) -> dict:
+    """Add addresses to an issue, and save the receipt in the same transaction."""
+    require(
+        arguments.keys() == {"issue", "refs"} and isinstance(arguments["issue"], str),
+        "Send issue and refs.",
+    )
+    refs = status_updates.addresses(arguments["refs"])
+    with store.transaction():
+        key = mcp.one_issue(store.db, arguments["issue"], entry.project)
+        linked = mcp.link_addresses(store, entry, key, refs)
+        answer = dict(
+            result="linked" if linked else "already linked",
+            issue=key,
+            title=store.read(key).title,
+            project=entry.project,
+        )
+        keep(store.db, answer)
+    return answer
 
 
 def received(db: sqlite3.Connection, name: str) -> list[tuple]:

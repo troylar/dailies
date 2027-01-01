@@ -10,7 +10,7 @@ from contextlib import closing
 import uvicorn
 
 from ..tracker import require
-from . import backups, tls, wire
+from . import backups, sqlite_upgrades, tls, wire
 from .access import Access, Caller
 from .passkeys import post_quantum
 from .settings import Settings
@@ -116,6 +116,7 @@ def notice(settings: Settings) -> None:
 def run(settings: Settings) -> None:
     os.umask(0o077)
     require(tls.available(), "The server needs Python 3.15 or later with OpenSSL 3.5 or later.")
+    sqlite_upgrades.upgrade(settings.folder)  # Before anything else is changed.
     link = prepare(settings)
     config = configure(settings)
     if settings["passkeys.post_quantum"] == "require":
