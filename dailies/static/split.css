@@ -153,10 +153,12 @@ body.stale .today::before, body.stale .slab::before, body[data-look="split"] .to
 
 /* Stuck work with no lane of its own: its reason lines up with its name, and a thin line parts the rows. */
 .today .ln.loose > .r { border-top: 1px solid var(--dailies-past-line); }
-.today .ln.loose > .r > div { align-items: flex-start; padding-block: 10px; }
+.today .ln.loose > .r:first-child > div { align-items: flex-start; padding-block: 10px; }
 .today .ln.loose .nm { align-items: flex-start; min-height: 0; white-space: normal; }
 .today .ln.loose .nm, .today .ln.loose .say { line-height: 1.35; font-size: 14px; }
 .today .ln.loose .nm b { white-space: normal; }
+/* The link stands on its own line, so it does not stretch the lines of the reason. */
+.today .ln.loose a.link { display: flex; width: max-content; }
 
 /* What needs you: the only yellow besides now. */
 .today .ln.needs { margin-bottom: 3px; }
