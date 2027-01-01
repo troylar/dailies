@@ -125,6 +125,8 @@ Paste the key when asked. It goes into your computer's key store. Use `--key-fil
 
 Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) now use the server for that project. Everything else stays on your computer.
 
+Connect stops, and saves nothing, in a folder without a usable `origin` remote, because a new issue or commit from there would stay on your computer. To connect without a repository, add `--no-repository` and name the project when you start an issue: `dailies plan KEY "Title" --project Portal`. Replacing the key of a connection you already have works from any folder.
+
 - **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
 - **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
 - **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
@@ -213,6 +215,24 @@ A restore brings back people, roles and passkeys as they were when the backup wa
 4. Start the server.
 
 Try a restore now and then with another `storage.folder`.
+
+## Upgrade the server
+
+Your settings file and stored data stay as they are.
+
+1. Make a backup with `dailies-server --settings settings.toml backup make`. If you have not [set up backups](#back-up-the-server), do that first.
+2. Stop the server.
+3. Install the new version with `pip install --upgrade 'dailies-tracker[server]'`.
+4. Start the server.
+
+**With Docker,** run these where your `compose.yaml` is:
+
+1. Make the backup inside the running server with `docker compose exec dailies dailies-server backup make`.
+2. Run `docker compose stop`.
+3. Update your copy of the source in place, for example by checking out the new release, and run `docker compose build`. If you get the source into a new folder instead, first move your `dailies` folder beside the new `compose.yaml`. It holds your settings and data.
+4. Start the server as before, with the same `DAILIES_UID` and `DAILIES_GID`.
+
+Computers connected with 0.7.1 keep working.
 
 ## Remove access
 

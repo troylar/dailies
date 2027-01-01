@@ -2,7 +2,7 @@
 
 Use a backup to recover a database. To undo a change to the checklist, [publish a higher rollout](rollouts.md#roll-back-a-change) so work recorded since the change stays in place.
 
-Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 to 0.7 support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
+Use a client that supports your database for `dailies backup` and `dailies restore`. Dailies 0.4 and later support schema 6. Version 0.3.0 uses schema 5. Version 0.2.0 uses schema 4.
 
 Projects, linked repositories, stored issue IDs and [received updates](updates.md) also use schema 6. An earlier schema 6 client still opens the database and keeps them. It reports a different `issue_id` for issues created after the upgrade, so a handoff pin for one of those issues does not match there. Its `vault-import` stops at the tables it does not know. Use the newer client for both.
 
@@ -84,6 +84,17 @@ If capture fails or the output is lost, keep the original and check receipt
 access and storage. An encrypted attempt may leave private staged files.
 Use a fresh destination. If a restore disagrees, stop and locate the matching
 backup and current independent record. Never drop a check to force recovery.
+
+## Upgrade from 0.7
+
+Your database needs no migration. Version 0.8.0 was never published, so the next release after 0.7.1 includes everything in it.
+
+1. Stop dashboards, assistants and hooks, then make the [backup above](#before-an-upgrade).
+2. Upgrade with the tool you installed with: `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker` or `python -m pip install --upgrade dailies-tracker`.
+3. Run `dailies --version` and `dailies info`. Confirm the new version, the same database and schema 6.
+4. Run `dailies update --skills` to refresh the instructions your assistants read. If you use the OpenCode plugin, also run `dailies integrate opencode --user --install`. Then restart your assistants. [Project copies are refreshed separately](assistants.md#upgrade-assistant-skills).
+
+If you run a team server, [upgrade it too](server.md#upgrade-the-server).
 
 ## Upgrade from 0.5
 
