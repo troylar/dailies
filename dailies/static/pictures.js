@@ -134,7 +134,7 @@
   const said = {needs_you: "asks you", stuck: "got stuck", working: "is working", waiting: "is waiting", done: "", merged: ""};
   const alone = {needs_you: "Needs an answer", stuck: "Stuck", working: "Being worked on", waiting: "Waiting"};
   const markOf = {done: "done", merged: "done"};
-  function feed({entries, working, more}, {to, when, day, shown = 12, title = "What’s happening"}) {
+  function feed({entries, working, more}, {to, when, day, shown = 12, title = "What’s happening", earlierLabel = "Show earlier"}) {
     if (!entries.length) return tile("feed", title, '<p class="none">Nothing was reported in this time.</p>', "feed");
     let last = "";
     let going = 0;
@@ -161,7 +161,7 @@
         <span class="badge ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
         <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></${element}></li>${rest}`;
     }).join("");
-    const earlier = entries.length > shown ? '<button type="button" class="button" id="feed-earlier">Show earlier</button>'
+    const earlier = entries.length > shown ? `<button type="button" class="button" id="feed-earlier">${earlierLabel}</button>`
       : more ? `<p class="none">${many(more, "earlier update")}. Choose a shorter time to see them.</p>` : "";
     return tile("feed", title, `<ol>${rows}</ol>${earlier}`, "feed");
   }

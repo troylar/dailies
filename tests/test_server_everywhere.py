@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
-from dailies import web
+from dailies import live_board, web
 from dailies.server import everywhere
 from dailies.server.roles import Role
 from dailies.server.sqlite_projects import Caches, Projects
@@ -408,6 +408,31 @@ class Counting(unittest.TestCase):
     def test_lanes_cut_while_merging_are_counted_too(self):
         first, second = self.group("A-1", 45, 45), self.group("B-1", 10, 12)
         self.assertEqual(self.today(first, second, beyond=2)["more"]["lanes"], 7)
+
+
+class Merged(unittest.TestCase):
+    def test_lanes_are_counted_and_failing_issues_are_named_as_the_page_names_them(self):
+        parts = []
+        for name, oldest in (("Alpha", 20), ("Beta", 10)):
+            found = dict(who="", since=0, until=30, counts={}, asks=[], groups=[], heard=None)
+            found.update(
+                more=dict(issues=0, lanes=0, shown=50), tally=[["stuck", 2, oldest]], failing=["A-1"]
+            )
+            parts.append(everywhere.Part(name, "tag", dict(day=found), frozenset(), frozenset({"A-1"})))
+        merged = everywhere.today(parts, everywhere.Keys(parts), 50)
+        self.assertEqual(merged["tally"], [["stuck", 4, 10]])
+        self.assertEqual(merged["failing"], ["A-1 (Alpha)", "A-1 (Beta)"])
+
+    def test_every_question_survives_the_merge_when_a_page_asks_for_it(self):
+        needs = [dict(key=f"A-{number}", at=number) for number in range(live_board.NOW_ITEMS + 5)]
+
+        def happening(**more):
+            report = dict(now=dict(counts={}, needs_you=needs, items=[], **more))
+            part = everywhere.Part("Alpha", "tag", report, frozenset(), frozenset())
+            return everywhere.happening([part], everywhere.Keys([part]))["needs_you"]
+
+        self.assertEqual(len(happening()), live_board.NOW_ITEMS)
+        self.assertEqual(len(happening(every=True)), live_board.NOW_ITEMS + 5)
 
 
 class Locks(unittest.TestCase):

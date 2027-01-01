@@ -22,7 +22,10 @@ SAID = 4  # Lines of what happened behind one lane.
 TAIL = 15 * 60  # Seconds. The longest a fade runs past the last word on work that is still open.
 AGO = 3 * 3600  # Seconds. The least a day shows behind now.
 ORDER = ("needs", "stuck", "working", "waiting", "quiet", "done")
-FILTERS = ("", "needs", "quiet", "agents")
+# Now folds from the bottom, so what is cut for length is the least urgent.
+NOW_ORDER = ("needs", "stuck", "waiting", "working", "quiet", "done")
+# "every" shows everyone, and asks for every question rather than the oldest ones.
+FILTERS = ("", "needs", "quiet", "agents", "every")
 
 
 def midnight(now: float) -> float:
@@ -291,6 +294,27 @@ def tool_work(calls: list[dict], lanes: dict, now: float) -> None:
         )
 
 
+def share(groups: list[dict], limit: int, now: float) -> list[dict]:
+    """Cut Now's groups so that each state has some rows to open, and nothing newly stuck is left out."""
+    quota, taken, take = max(1, limit // 4), defaultdict(int), []
+    for group in groups:
+        state = min((row["state"] for row in group["lanes"]), key=NOW_ORDER.index)
+        new = state == "stuck" and max(row["heard"] for row in group["lanes"]) > now - 3600
+        take.append(min(quota, len(group["lanes"])) if new or taken[state] < quota else 0)
+        taken[state] += take[-1]
+    # Room that no state needed goes to the most urgent rows that were cut.
+    room = max(0, limit - sum(take))
+    for place, group in enumerate(groups):
+        more = min(room, len(group["lanes"]) - take[place])
+        take[place] += more
+        room -= more
+    return [
+        dict(group, lanes=group["lanes"][:count])
+        for group, count in zip(groups, take, strict=True)
+        if count
+    ]
+
+
 def limits(params: dict) -> tuple[str, int]:
     """Check who to show and how many lanes."""
     who = params.get("who", "")
@@ -309,6 +333,7 @@ def read(store, work: pages.Workspace, cache, params: dict) -> dict:
 
     now, day = work.now, midnight(work.now)
     who, limit = limits(params)
+    who = "" if who == "every" else who
     rows = {row["key"]: row for row in work.rows}
     # A tool call leaves no event on its issue, so the issue does not look changed today.
     calls = pictures.tool_calls(store.db, rows, day, now)
@@ -370,41 +395,52 @@ def read(store, work: pages.Workspace, cache, params: dict) -> dict:
         (row for row in shown if row["state"] == "needs"), key=lambda row: (row["at"], row["key"])
     )
     rest = [row for row in shown if row["state"] != "needs" and not (going and row["state"] == "done")]
+    urgency = NOW_ORDER if going else ORDER
     by_issue = defaultdict(list)
     for row in rest:
         by_issue[row["key"]].append(row)
     for mine in by_issue.values():
-        mine.sort(key=lambda row: (ORDER.index(row["state"]), row["actor"].casefold(), row["actor"]))
+        mine.sort(key=lambda row: (urgency.index(row["state"]), row["actor"].casefold(), row["actor"]))
     order = sorted(
         by_issue,
         key=lambda key: (
-            min(ORDER.index(row["state"]) for row in by_issue[key]),
+            min(urgency.index(row["state"]) for row in by_issue[key]),
             -max(row["heard"] for row in by_issue[key]),
             key,
         ),
     )
-    groups, sent, left = [], 0, []
-    for key in order:
-        if sent >= limit:
-            left.append(key)
-            continue
-        mine = by_issue[key]
-        issue = rows[key]
-        groups.append(
-            dict(
-                key=key,
-                title=issue["title"],
-                project=issue["project"],
-                done=issue["done"],
-                total=issue["total"],
-                lanes=mine[: limit - sent],
-                count=len(mine),
-            )
+    every = [
+        dict(
+            key=key,
+            title=rows[key]["title"],
+            project=rows[key]["project"],
+            done=rows[key]["done"],
+            total=rows[key]["total"],
+            lanes=by_issue[key],
+            count=len(by_issue[key]),
         )
-        sent += len(groups[-1]["lanes"])
+        for key in order
+    ]
+    if going:
+        groups = share(every, limit, now)
+    else:
+        groups, sent = [], 0
+        for group in every:
+            if sent >= limit:
+                break
+            groups.append(dict(group, lanes=group["lanes"][: limit - sent]))
+            sent += len(groups[-1]["lanes"])
+    kept = {group["key"] for group in groups}
+    left = [key for key in order if key not in kept]
     hidden = sum(group["count"] - len(group["lanes"]) for group in groups) + sum(
         len(by_issue[key]) for key in left
     )
+    # How many lanes there are of each state, sent or not: the count and the oldest last word.
+    tally: dict[str, list] = {}
+    for row in rest:
+        seen = tally.setdefault(row["state"], [0, now])
+        seen[0] += 1
+        seen[1] = min(seen[1], row["heard"])
     asks = asks[: ASKS if who != "needs" else limit]
     for row in (*asks, *(row for group in groups for row in group["lanes"])):
         row["title"] = rows[row["key"]]["title"]
@@ -416,6 +452,9 @@ def read(store, work: pages.Workspace, cache, params: dict) -> dict:
         counts=counts,
         asks=asks,
         groups=groups,
+        tally=[[state, count, oldest] for state, (count, oldest) in tally.items()],
+        # Issues with a stuck lane, sent or not, so that no page counts one of them twice.
+        failing=sorted({row["key"] for row in rest if row["state"] == "stuck"}),
         more=dict(issues=len(left), lanes=hidden, shown=limit),
         heard=max(heard_of, default=None),
     )
