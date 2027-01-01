@@ -75,7 +75,8 @@ class Questions(Web):
                 with self.subTest(action=action, key=email):
                     reply = self.send(email, task, action)
                     self.assertEqual(reply.status_code, 403, reply.text)
-                    self.assertIn("A key cannot close it", reply.json()["error"])
+                    error = reply.json()["error"]
+                    self.assertIn(f"A key cannot close it: {ASKED} answers it on the server's page", error)
                     caller = self.access.use_key(self.keys[email])
                     with self.assertRaisesRegex(Refused, "A key cannot close it"):
                         self.change(caller, task, action, **self.fields(action))
@@ -103,6 +104,19 @@ class Questions(Web):
                 self.change(self.access.use_key(self.keys[ASKED]), task, action, **self.fields(action))
         self.assertEqual(self.post(self.mel, task, "pass").status_code, 403)
         self.assertEqual(self.post(self.pat, task, "pass").status_code, 200)
+
+    def events(self):
+        store = Store(self.file, read_only=True, existing=True)
+        with closing(store.db):
+            return store.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+    def test_a_refused_change_saves_nothing_even_when_it_is_sent_again(self):
+        # An older computer sends the same body, with the same change id, and gets the same answer.
+        task = self.question()
+        before = self.events()
+        for _ in range(2):
+            self.assertEqual(self.send(ASKED, task, "done").status_code, 403)
+        self.assertEqual(self.events(), before)
 
     def test_the_host_command_follows_the_person_it_acts_for(self):
         task = self.question()

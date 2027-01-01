@@ -560,11 +560,14 @@ class Access:
         with self._request(caller, "task.answer"):
             if caller.key:
                 message = (
-                    f"{subject} has an open question for {on}. A key cannot close it. Answer it, or"
-                    " change the task, signed in on the server. Nothing changed."
+                    f"{subject} has an open question for {on}. A key cannot close it: {on} answers it"
+                    " on the server's page. Nothing changed."
                 )
                 raise Refused(message, "a key cannot close a question", project=project.id, subject=subject)
-            message = f"This question is for {on}. Only they or a manager can close it. Nothing changed."
+            message = (
+                f"This question is for {on}, who answers it on the server's page. Only they or a"
+                " manager can close it. Nothing changed."
+            )
             raise Refused(message, "the question is for somebody else", project=project.id, subject=subject)
 
     def note_backup(self, detail: str, *, done: bool) -> None:

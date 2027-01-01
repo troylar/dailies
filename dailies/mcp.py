@@ -685,7 +685,10 @@ TOOLS = {
                 enum=list(ACTIONS),
             ),
             text=text("What was done or found, or why. Needed for wait, drop and fail."),
-            waiting_on=text('Who must act before work can continue, for wait. "me" is the person here.'),
+            waiting_on=text(
+                'The person who must answer before work continues, for wait. "me" is the person here.'
+                " For a person only: leave it out when waiting on a build, a test run or a service."
+            ),
         ),
         ("issue", "task", "action"),
         WRITES,

@@ -354,8 +354,17 @@ class Commands(Computer):
     def test_a_command_cannot_end_a_question_with_a_key(self):
         self.json("start", "P-1", 1)
         self.json("wait", "P-1", 1, "Need an answer", "--on", "me")
-        self.refuses("A key cannot close it", "done", "P-1", 1, "Early")
+        self.refuses(
+            "A key cannot close it: dana@example.com answers it on the server's page",
+            "done",
+            "P-1",
+            1,
+            "Early",
+        )
         self.assertEqual(self.tasks()["One"], "waiting")
+        # The refused change is not kept to be sent again, and later ones still arrive.
+        self.json("start", "P-1", 2)
+        self.assertEqual(self.tasks()["Two"], "active")
 
     def test_show_prints_the_answer_a_person_gave(self):
         self.connect()
