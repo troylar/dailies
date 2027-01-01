@@ -56,6 +56,8 @@ class Computer(unittest.TestCase):
     """One person's computer beside a whole server. Requests skip the network but nothing else."""
 
     settings: dict = {}
+    # Most tests run outside a repository, so they say that none should be linked.
+    linking: tuple = ("--no-repository",)
 
     def setUp(self):
         self.server = Server(self, **self.settings)
@@ -125,7 +127,8 @@ class Computer(unittest.TestCase):
 
     def connect(self, *extra, **options):
         given = options.pop("given", self.secret + "\n")
-        return self.json("server", "connect", URL, "--project", "Portal", *extra, given=given, **options)
+        fixed = ("--project", "Portal", *self.linking)
+        return self.json("server", "connect", URL, *fixed, *extra, given=given, **options)
 
     def tasks(self, project="Portal", issue="P-1"):
         found = self.work.call(self.olive, project, "show_issue", dict(issue=issue))["task_list"]
@@ -150,7 +153,7 @@ class Connecting(Computer):
         self.assertEqual(
             found,
             dict(project="Portal", server=URL, can=["change", "read", "see_client_view"], repositories=[])
-            | dict(can=found["can"]),
+            | dict(can=found["can"], linked_here=False),
         )
         self.assertEqual(list(self.ring.kept.values()), [self.secret])
         file = outbox.place(self.path)
@@ -172,7 +175,7 @@ class Connecting(Computer):
         file = self.home / "key"
         file.write_text(self.secret)
         file.chmod(0o644)
-        options = ("server", "connect", URL, "--project", "Portal", "--key-file", file)
+        options = ("server", "connect", URL, "--project", "Portal", "--no-repository", "--key-file", file)
         self.refuses("chmod 600", *options)
         file.chmod(0o600)
         self.run_cli(*options)
@@ -206,7 +209,14 @@ class Connecting(Computer):
             db.execute("DROP TABLE project_registry")
         with patch.object(connected.projects, "available", return_value=False):
             self.refuses(
-                "its own project", "server", "connect", URL, "--project", "Portal", given=self.secret
+                "its own project",
+                "server",
+                "connect",
+                URL,
+                "--project",
+                "Portal",
+                "--no-repository",
+                given=self.secret,
             )
 
     def test_other_local_projects_do_not_matter(self):
@@ -222,6 +232,7 @@ class Connecting(Computer):
             URL,
             "--project",
             "Portal",
+            "--no-repository",
             given=self.secret,
         )
 
@@ -238,7 +249,7 @@ class Connecting(Computer):
         self.work.bring_in(self.olive, "Moved", source)
         self.access.set_role(self.olive, DANA, "Moved", Role.MEMBER)
         _, secret = self.access.add_key(self.access.act_as(DANA), "moved", ["Moved"])
-        options = ("server", "connect", URL, "--project", "Moved")
+        options = ("server", "connect", URL, "--project", "Moved", "--no-repository")
         with source.db as db:
             db.execute("CREATE TABLE IF NOT EXISTS sync_projects(project TEXT,since REAL,actor TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS sync_state(key TEXT,value TEXT)")
@@ -269,6 +280,7 @@ class Connecting(Computer):
             "https://other.test",
             "--project",
             "Portal",
+            "--no-repository",
             given=self.secret,
         )
         self.connect()
@@ -281,7 +293,7 @@ class Connecting(Computer):
         self.fault = None
         self.run_cli("server", "send", code=1)
         number = self.status()["refused"][0]["number"]
-        elsewhere = ("server", "connect", "https://other.test", "--project", "Portal")
+        elsewhere = ("server", "connect", "https://other.test", "--project", "Portal", "--no-repository")
         self.refuses("unsent or refused", *elsewhere, given=self.secret)
         self.run_cli("server", "drop", number)
         self.json("show", "P-1")
@@ -473,6 +485,69 @@ class Commands(Computer):
         again = self.json("post", given=json.dumps(updates[0]))["updates"][0]
         self.assertEqual((again["result"], again["project"]), ("already recorded", "Portal"))
         self.assertEqual([e["text"] for e in self.events()].count("To the server"), 1)
+
+
+class ConnectingFromAFolder(Computer):
+    """Connect says it worked only where later commands will use the server."""
+
+    options = ("server", "connect", URL, "--project", "Portal")
+
+    def folder(self, name, *remote):
+        path = self.home / name
+        path.mkdir(parents=True)
+        self.git(path, "init", "-q", "-b", "main")
+        if remote:
+            self.git(path, "remote", "add", *remote)
+        return path
+
+    def git(self, path, *args):
+        identity = ("-c", "user.name=Dana", "-c", f"user.email={DANA}", "-c", "core.hooksPath=/dev/null")
+        subprocess.run(["git", "-C", path, *identity, *args], check=True, capture_output=True)
+
+    def test_a_folder_that_would_not_use_the_server_is_not_connected(self):
+        cases = {
+            "not a repository": self.home,
+            "no remote": self.folder("none"),
+            "another remote name": self.folder("up", "upstream", "https://github.com/example/portal.git"),
+            "a local path": self.folder("path", "origin", str(self.home)),
+        }
+        for name, folder in cases.items():
+            with self.subTest(name):
+                os.chdir(folder)
+                reason = "Unsupported origin" if name == "a local path" else "No origin remote"
+                self.refuses(f"{reason}.*nothing was connected", *self.options, given=self.secret)
+                self.assertFalse(outbox.exists(self.path))
+                self.assertFalse(Path(self.path).exists())
+                self.assertEqual(self.ring.kept, {})
+
+    def test_connecting_without_a_repository_says_the_folder_is_not_linked(self):
+        text = self.run_cli(*self.options, "--no-repository", given=self.secret)
+        self.assertIn("This folder is not linked", text)
+        self.assertIn('dailies plan KEY "Title" --project Portal', text)
+        self.assertNotIn("now use the server", text)
+
+    def test_renewing_a_key_works_from_any_folder(self):
+        checkout = self.folder("portal", "origin", "https://github.com/example/portal.git")
+        os.chdir(checkout)
+        self.assertIn("now use the server", self.run_cli(*self.options, given=self.secret))
+        os.chdir(self.home)
+        found = self.json(*self.options, given=self.secret)
+        self.assertEqual((found["linked_here"], found["repositories"]), (False, [REMOTE]))
+
+    def test_a_new_issue_uses_the_server_from_every_copy_of_the_repository(self):
+        url = "https://github.com/example/portal.git"
+        first = self.folder("first", "origin", url)
+        self.git(first, "commit", "-q", "--allow-empty", "-m", "start")
+        self.git(first, "worktree", "add", "-q", self.home / "tree", "-b", "tree")
+        (first / "sub").mkdir()
+        second = self.folder("second", "origin", "git@github.com:example/portal.git")
+        os.chdir(first / "sub")
+        self.assertTrue(self.json(*self.options, given=self.secret)["linked_here"])
+        for number, folder in enumerate((first, first / "sub", self.home / "tree", second), start=2):
+            with self.subTest(folder.name):
+                os.chdir(folder)
+                found = self.json("plan", f"P-{number}", f"From {folder.name}")
+                self.assertEqual(found["server"]["project"], "Portal")
 
 
 class Assistants(Computer):
@@ -734,6 +809,8 @@ class Offline(Computer):
 
 
 class Commits(Computer):
+    linking = ()
+
     def setUp(self):
         super().setUp()
         self.git("init", "-q", "-b", "main")

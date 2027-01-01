@@ -7,6 +7,7 @@ reached it waits here. The server recognizes an ID it has seen, so sending twice
 import getpass
 import json
 import os
+import shlex
 import sys
 import time
 from collections.abc import Callable
@@ -550,8 +551,14 @@ def connect(path: str, opts: dict) -> dict:
     found = names.get(opts["project"].casefold())
     if not found or "read" not in found["can"]:
         raise Error(f"This key cannot open {opts['project']}. Check the name and the key's projects.")
+    try:
+        here, missing = projects.origin("."), ""
+    except Error as error:
+        here, missing = None, str(error)
+    if missing and not opts["no_repository"]:
+        require(renewing(path, url, found), unusable(missing, found["name"]))
     linked = check_local(path, found)
-    remote = None if opts["no_repository"] else current_remote()
+    remote = None if opts["no_repository"] else here
     with closing(Outbox(path, create=True)) as box:
         old = box.connection(found["name"])
         require(
@@ -579,7 +586,48 @@ def connect(path: str, opts: dict) -> dict:
         for each in filter(None, [*linked, remote]):
             box.link(each, row.project)
         repositories = box.repositories(row.project)
-    return dict(project=row.project, server=url, can=found["can"], repositories=repositories)
+    return dict(
+        project=row.project,
+        server=url,
+        can=found["can"],
+        repositories=repositories,
+        linked_here=here in repositories,
+    )
+
+
+def renewing(path: str, url: str, project: dict) -> bool:
+    """Say whether this computer already uses this project, so connecting only replaces its key."""
+    if not exists(path):
+        return False
+    with closing(Outbox(path)) as box:
+        old = box.connection(project["name"])
+        return bool(old) and (old.url, old.uid) == (url, project["id"])
+
+
+def unusable(reason: str, project: str) -> str:
+    """Explain why commands in this directory would not use the server, and what to do."""
+    return (
+        f"{reason} A new issue or commit from here would stay on this computer, so nothing was connected."
+        " Run this again inside a clone of the project that has an origin remote, or add one with"
+        " git remote add origin URL. To connect without a repository, add --no-repository and start"
+        f" issues with {plan_for(project)}."
+    )
+
+
+def plan_for(project: str) -> str:
+    return f'dailies plan KEY "Title" --project {shlex.quote(project)}'
+
+
+def connected_text(result: dict) -> str:
+    text = f"Connected {result['project']}."
+    if result["linked_here"]:
+        text += " Commands, hooks and assistants on this computer now use the server."
+    else:
+        text += (
+            " This folder is not linked to it, so a new issue or commit from here stays on this computer."
+            f" To start an issue on the server, run {plan_for(result['project'])}."
+        )
+    return text + "".join(f"\nRepository {remote}" for remote in result["repositories"])
 
 
 def status(box: Outbox) -> list[dict]:
@@ -656,9 +704,7 @@ def command(path: str, opts: dict, as_json: bool) -> int:
     operation = opts["operation"]
     if operation == "connect":
         result = connect(path, opts)
-        text = f"Connected {result['project']}. Commands, hooks and assistants on this computer now use the server."
-        text += "".join(f"\nRepository {remote}" for remote in result["repositories"])
-        print(json.dumps(result) if as_json else text)
+        print(json.dumps(result) if as_json else connected_text(result))
         return 0
     if operation == "status" and not exists(path):
         print("[]" if as_json else "This computer is not connected to a server.")
