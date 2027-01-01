@@ -13,6 +13,65 @@ from .tracker import require, web_url
 
 RELEASES = [
     dict(
+        version="0.9.0",
+        date="2027-01-01",
+        status="Released",
+        title="The Split look",
+        issues={
+            "Same look everywhere": 694,
+            "Team server answers and names": 694,
+            "Names and full titles": 694,
+            "Upgrading from 0.7.1": 694,
+            "Upgrade a team server": 694,
+            "Today's lanes": 694,
+            "Team server Now": 695,
+            "Connect from your clone": 699,
+        },
+        fixes={"Names and full titles": [701]},
+        changes=[
+            (
+                "Same look everywhere",
+                "Every page of Dailies now matches Now, including dialogs, errors, printed pages, exported reports and the team server. The old fonts, stripes and arcs are gone.",
+                "dailies web --help",
+            ),
+            (
+                "Team server answers and names",
+                "On a team server you can answer a question from the issue page, and people are shown by the name in their account.",
+                "dailies-server --help",
+            ),
+            (
+                "Names and full titles",
+                "On a team server, a waiting lane names the person it waits for instead of showing their email address. Stuck and question rows under today's lanes show their whole title.",
+                "dailies-server --help",
+            ),
+            (
+                "Upgrading from 0.7.1",
+                "Version 0.8.0 was never published, so 0.9.0 includes everything in it: read the 0.8.0 notes as part of this release. Your data needs no change. After upgrading, run dailies update --skills so your assistants read the current instructions. If you use the OpenCode plugin, also run dailies integrate opencode --user --install.",
+                "dailies update --skills",
+            ),
+            (
+                "Upgrade a team server",
+                "If you run a team server, make a backup, stop it, install the new version or rebuild the Docker image, and start it again. Settings and stored data stay as they are.",
+                "dailies-server --settings settings.toml backup make",
+            ),
+            (
+                "Today's lanes",
+                "Now and each project lead with what needs you, then show every person and assistant in a lane of their own, with silence, waiting and worked-out ends drawn apart from work. With more than ten issues, the quiet and done ones fold into one row.",
+                "dailies web --help",
+            ),
+            (
+                "Team server Now",
+                "On a team server, Now covers every project you can read, members and managers answer questions from the page, each project has its own page and a connected computer's show command prints answers.",
+                "dailies-server --help",
+            ),
+            (
+                "Connect from your clone",
+                "dailies server connect now stops, and saves nothing, in a folder without a usable origin remote, because a new issue or commit from there would stay on your computer. Run it inside a clone of the project, or add --no-repository and name the project when you start an issue. Replacing the key of a connection you already have works from any folder.",
+                "dailies server connect https://dailies.example.com --project Portal",
+            ),
+        ],
+    ),
+    dict(
         version="0.8.0",
         date="2026-12-31",
         status="Released",
