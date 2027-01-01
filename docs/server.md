@@ -125,6 +125,8 @@ Paste the key when asked. It goes into your computer's key store. Use `--key-fil
 
 Your usual commands, [Git hook](working-day.md) and [assistant tools](mcp.md) now use the server for that project. Everything else stays on your computer.
 
+Connect stops, and saves nothing, in a folder without a usable `origin` remote, because a new issue or commit from there would stay on your computer. To connect without a repository, add `--no-repository` and name the project when you start an issue: `dailies plan KEY "Title" --project Portal`. Replacing the key of a connection you already have works from any folder.
+
 - **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
 - **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
 - **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
