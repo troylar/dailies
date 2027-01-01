@@ -67,9 +67,10 @@ function setHeader({title, line = "", crumb = "", callout = "", share = null, co
 const back = (label, attributes) => `<a id="back" ${attributes}>← ${esc(label)}</a>`;
 const backToMore = () => back("More", `href="${hash({view: "more"})}" data-view="more"`);
 
+const chipButtons = (rows, chosen) => rows.map(([value, label, count]) => `<button class="pill" id="show-${value || "all"}" data-show="${value}"
+    aria-pressed="${value === chosen}">${esc(label)} <b>${count}</b></button>`).join("");
 function chips(rows, chosen) {
-  fill("chips", rows.map(([value, label, count]) => `<button class="pill" id="show-${value || "all"}" data-show="${value}"
-    aria-pressed="${value === chosen}">${esc(label)} <b>${count}</b></button>`).join(""));
+  fill("chips", chipButtons(rows, chosen));
 }
 const countAll = (counts, skip = "") => Object.entries(counts).reduce((sum, [name, count]) => sum + (name === skip ? 0 : count), 0);
 
@@ -150,7 +151,7 @@ function projectsPage() {
   chips([["", "All", total], ...[["look", "Needs a look"], ["moving", "Moving"], ["calm", "Quiet"], ["done", "Done"]]
     .filter(([name]) => counts[name] || data.chosen === name).map(([name, label]) => [name, label, counts[name] || 0])], data.chosen || "");
   if (!simple()) return groupList(data, projectRow, "project", noMatch("projects"));
-  return framed(groupList(data, (row) => pictures.dial(row, to.project(row.name)), "project", noMatch("projects"), "dials") + pictures.ringKeys);
+  return framed(groupList(data, (row) => pictures.dial(row, to.project(row.name)), "project", noMatch("projects"), "dials") + pictures.ringKeys(shownRows()));
 }
 
 const placeNames = {pinned: "Pinned", deprioritized: "Later"};
@@ -165,10 +166,10 @@ function issueRow(row, index) {
     <span class="count">${[due, tasksDone(row)].filter(Boolean).join(" · ")}</span></li>`;
 }
 const stateLabels = {needs_you: "Needs you", stuck: "Stuck", working: "Working", waiting: "Waiting", quiet: "Quiet", next: "Next up", todo: "Not started", paused: "Paused", done: "Done"};
+const statusChoices = () => [["", "Open", countAll(data.counts, "done")], ...Object.entries(stateLabels).filter(([name]) => data.counts[name] || data.chosen === name)
+  .map(([name, label]) => [name, label, data.counts[name] || 0])];
 function issueChips() {
-  const open = countAll(data.counts, "done");
-  chips([["", "Open", open], ...Object.entries(stateLabels).filter(([name]) => data.counts[name] || data.chosen === name)
-    .map(([name, label]) => [name, label, data.counts[name] || 0])], data.chosen || "");
+  chips(statusChoices(), data.chosen || "");
 }
 function urgentLine(states) {
   const [count, words] = states.needs_you ? [states.needs_you, "need you"] : states.stuck ? [states.stuck, "are stuck"] : [0, ""];
@@ -206,22 +207,36 @@ function projectHeader(done, total) {
     share: total ? done / total : 0, ask: `What’s left before ${projectName} is done?`,
   });
 }
+// One project: who is on what today, then what happened on the color side and what is to come beside it.
 function projectPage() {
   projectHeader(data.done, data.total);
-  issueChips();
+  fill("chips", "");
   const drawn = data.pictures;
   const ask = window.dailiesSnapshot ? null : (row, id, label, fill = "") => answerButton(id, {key: row.key, task: row.task, name: row.task_name, at: row.at,
     question: row.question, ...row.who[0], viewer: data.viewer, can: Boolean(data.canAnswer)}, label, fill);
   const goals = data.milestones;
   const note = [goals.length ? "" : "No milestones yet. Ask your assistant to propose some.",
     data.unplanned ? `${many(data.unplanned, "open task")} not in a milestone yet.` : ""].filter(Boolean).join(" ");
-  const rest = [
+  const next = [
     pictures.goals(goals, data.milestones_total, {to, day: (due) => date(new Date(due + "T00:00") / 1000), title: "Milestones", projects: false, open: unfolded.goals, note}),
     pictures.pulls(drawn.pulls, {to}),
-    drawn.people.rows.length > 1 ? lanesTile("Who’s on what") : "",
   ].join("");
-  return framed(pictures.questions(drawn.needs_you, drawn.stuck, {to, ask, open: unfolded.questions, total: drawn.total}) + beside(issueStrips(), feedTile("What’s happening"), rest));
+  return split.day(data.day, {to, ask, label: "Today", needs: drawn.needs_you, stuck: drawn.stuck}) + issueLanes() + sides(framed(feedTile("What happened")), framed(next));
 }
+// The project's issues, one row each, with the same quiet switch as the lanes above.
+function issueLanes() {
+  const filters = statusChoices().map(([value, label, count]) => `<button type="button" id="show-${value || "all"}" data-show="${value}"
+    aria-pressed="${value === (data.chosen || "")}">${esc(label)} ${count.toLocaleString()}</button>`).join("");
+  const rows = shownRows().map(laneRow).join("");
+  const buttons = groupButtons();
+  const nothing = rows || buttons ? "" : `<div class="r"><div class="p">${noMatch("issues")}</div><div class="f"></div></div>`;
+  return `<section class="today issues" aria-labelledby="tile-issues"><div class="r filters"><div class="p"><h2 id="tile-issues">Issues</h2>
+    <span class="flt" role="group" aria-label="Show issues">${filters}</span></div><div class="f"></div></div>
+    ${rows ? `<ul>${rows}</ul>` : nothing}${buttons ? `<div class="r end"><div class="p buttons">${buttons}</div><div class="f"></div></div>` : ""}
+    <div class="key"><div class="p">${pictures.stripKeys(shownRows())}</div><div class="f"></div></div></section>`;
+}
+// What happened stands on the color side, what is to come on the blank one.
+const sides = (past, ahead) => `<div class="sides"><div class="r"><div class="p">${past}</div><div class="f">${ahead}</div></div></div>`;
 function personItem(item, name) {
   const link = item.key ? issueLink(item, `on-${name}-${item.key}-${item.state}`) : esc(item.title);
   return `<li class="row ${item.state === "needs_you" ? "needs" : ""}">${stateMark(item.state, item.label)}
@@ -258,7 +273,7 @@ function peoplePage() {
   const named = (html) => html.replaceAll("persons", "people");
   if (!simple()) return named(groupList(data, personRow, "person", noMatch("people")));
   const hours = searching() ? "" : lanesTile("The last few hours");
-  return framed(hours + named(groupList(data, personDial, "person", noMatch("people"), "dials")) + pictures.ringKeys);
+  return framed(hours + named(groupList(data, personDial, "person", noMatch("people"), "dials")) + pictures.ringKeys(shownRows()));
 }
 function personDial(row) {
   const {name, state, total} = row;
@@ -270,17 +285,20 @@ function personDial(row) {
 const tagsOf = (row) => [row.unread && !demoSeen.has(row.key) ? "New" : "", placeNames[row.place], row.due ? `Due ${date(new Date(row.due + "T00:00") / 1000)}` : ""]
   .filter(Boolean).map((tag) => `<b class="tag">${tag}</b>`).join("");
 const issueStrip = (row) => pictures.strip(row, to.issue(row.key), {tags: tagsOf(row), facts: row.pulls || []});
+const laneRow = (row) => pictures.issueRow(row, to.issue(row.key), {tags: tagsOf(row), facts: row.pulls || []});
+const shownRows = () => data.groups.flatMap((group) => group.rows);
 // Every strip says its own status, so all of them share one grid, urgent first. Each cut group keeps its button.
-function issueStrips() {
-  const rows = data.groups.flatMap((group) => group.rows.map(issueStrip)).join("");
-  const buttons = data.groups.map((group) => {
+const groupButtons = () => data.groups.map((group) => {
     const presses = pageOpens.get(group.id) || 0;
     const label = group.label.toLowerCase();
     const hidden = group.count > group.rows.length;
     return `${hidden ? `<button class="pill" id="open-${group.id}" data-open="${group.id}">${group.rows.length ? `More of ${group.count}` : `Show ${group.count}`} ${label}</button>` : ""}${
       presses ? `<button class="pill" id="close-${group.id}" data-close-group="${group.id}">Show fewer ${label}</button>` : ""}`;
   }).join("");
-  return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys}`;
+function issueStrips() {
+  const rows = shownRows().map(issueStrip).join("");
+  const buttons = groupButtons();
+  return `<div class="list">${rows ? `<ul class="rows strips">${rows}</ul>` : buttons ? "" : noMatch("issues")}${buttons ? `<p class="buttons">${buttons}</p>` : ""}</div>${pictures.stripKeys(shownRows())}`;
 }
 const nowPage = "/now";
 const goBack = () => projectName ? back(projectName, `href="${esc(hash({view: "portfolio", project: projectName}))}" data-project="${esc(projectName)}"`) : back("Now", `href="${nowPage}"`);

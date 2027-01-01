@@ -76,8 +76,10 @@ def key_digest(secret: str) -> str:
 
 
 def checked_email(value: str) -> str:
-    email = value.strip().lower()
-    good = len(email) <= 254 and email.isascii() and email.isprintable() and EMAIL.fullmatch(email)
+    typed = value.strip()
+    email = typed.lower()
+    # Asked of the typed text, because lower case turns a few other letters into plain ones.
+    good = len(email) <= 254 and typed.isascii() and email.isprintable() and EMAIL.fullmatch(email)
     require(good, "Use a full email address, such as dana@example.com.")
     return email
 
@@ -322,6 +324,23 @@ class Access:
                 if key is None or project.id in key.projects
             ]
 
+    def answerers(self, caller: Caller) -> dict[str, frozenset[str]]:
+        """Return the emails of everyone who may answer on each project. Only for matching waits to
+        people. The result is never sent to anybody.
+
+        Somebody who is not an owner gets no owner without a role there, so that the matching cannot
+        tell them who owns the server.
+        """
+        with self._request(caller, "project.list", write=False):
+            every = self.store.owners() if self._person(caller).owner else []
+            owners = {person.email.casefold() for person in every}
+            answers = [role for role in Role if Action.CHANGE in allowed(False, role)]
+            found = self.store.emails_with(answers)
+            return {
+                project.id: frozenset(owners.union(email.casefold() for email in found.get(project.id, ())))
+                for project in self.store.projects()
+            }
+
     def projects(self, caller: Caller) -> list[Project]:
         with self._request(caller, "project.list", write=False):
             person = self._human(caller, fresh=False)
@@ -505,6 +524,12 @@ class Access:
         with self._request(caller, "client.share"):
             place = self._permit(caller, Action.APPROVE, project)
             self._record(caller, "client.share", project=place.id, detail=detail)
+
+    def note_answer(self, caller: Caller, project: str, detail: str) -> None:
+        """Record who answered which task. The answer itself stays in the project."""
+        with self._request(caller, "task.answer"):
+            place = self._permit(caller, Action.CHANGE, project)
+            self._record(caller, "task.answer", project=place.id, detail=detail)
 
     def note_backup(self, detail: str, *, done: bool) -> None:
         with self.store.transaction():

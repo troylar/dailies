@@ -247,6 +247,17 @@ class SqliteStore:
             self.db.execute(f"DELETE FROM key_projects WHERE {mine}{limit}", values)
         self.db.execute(f"DELETE FROM roles WHERE person=?{limit}", values)
 
+    def emails_with(self, roles: list[Role]) -> dict[str, list[str]]:
+        # One row for each project. Reading a row for each role makes busy threads queue for one another.
+        rows = self.db.execute(
+            "SELECT roles.project,group_concat(people.email,char(10)) FROM roles"
+            " JOIN people ON people.id=roles.person"
+            f" WHERE people.removed IS NULL AND roles.role IN ({','.join('?' * len(roles))})"
+            " GROUP BY roles.project",
+            [role.value for role in roles],
+        )
+        return {project: emails.split("\n") for project, emails in rows.fetchall()}
+
     def memberships(self, manager: str | None = None) -> list[Membership]:
         chosen = f"SELECT {PERSON},{PROJECT},roles.role FROM people"
         order = " ORDER BY people.email,projects.folded"

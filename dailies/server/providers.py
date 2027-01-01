@@ -43,6 +43,11 @@ GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"]
 GITHUB_API = "https://api.github.com"
 
 
+def _addresses(found: list[str]) -> frozenset[str]:
+    """Keep plain addresses only, since lower case turns a few other letters into plain ones."""
+    return frozenset(address.lower() for address in found if address.isascii())
+
+
 class Providers:
     def __init__(
         self,
@@ -118,14 +123,12 @@ class Providers:
         except (JoseError, KeyError, ValueError) as exc:
             raise Error(FAILED) from exc
         verified = claims.get("email_verified") is True and isinstance(claims.get("email"), str)
-        return Profile(
-            "google", str(claims["sub"]), frozenset([claims["email"].lower()] if verified else [])
-        )
+        return Profile("google", str(claims["sub"]), _addresses([claims["email"]] if verified else []))
 
     def _github(self, client: OAuth2Client) -> Profile:
         headers = {"Accept": "application/vnd.github+json"}
         account = client.get(f"{GITHUB_API}/user", headers=headers).raise_for_status().json()
         found = client.get(f"{GITHUB_API}/user/emails", headers=headers).raise_for_status().json()
         require(type(account.get("id")) is int, FAILED)
-        verified = [row["email"].lower() for row in found if row.get("verified") is True]
-        return Profile("github", str(account["id"]), frozenset(verified))
+        verified = [row["email"] for row in found if row.get("verified") is True]
+        return Profile("github", str(account["id"]), _addresses(verified))

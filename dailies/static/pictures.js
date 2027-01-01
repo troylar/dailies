@@ -104,7 +104,7 @@
     const rings = rows.map((row) => `<li><a class="dial" id="ring-${esc(row.name)}" ${to.project(row.name)} title="${esc(row.name)}">${
       ring(row.marks, {name: row.name})}<b>${esc(row.name || "No project")}</b>${word(row.state, row.text)}</a></li>`);
     if (left > 0) rings.push(`<li><a class="dial" id="ring-more" ${to.projects}>${ring([], {text: "+" + left})}<b>More projects</b>${word("", "See them all")}</a></li>`);
-    return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul>${ringKeys}`, "wide");
+    return tile("projects", "Projects", `<ul class="six">${rings.join("")}</ul>${ringKeys(rows)}`, "wide");
   }
 
   const yesNo = (question) => /^(should|can|could|is|are|do|does|did|may|shall|will|would|ok|okay)\b[^?？]*[?？]\s*$/i.test(question) && !/\bor\b/i.test(question);
@@ -120,7 +120,8 @@
         : ask ? yesNo(row.question) ? `${ask(row, "yes-" + id, "Yes", "Yes")}${ask(row, "no-" + id, "No", "No")}${ask(row, "say-" + id, "Say more")}`
           : ask(row, "say-" + id, "Answer") : "";
       return `<li class="question ${row.needs ? index % 2 ? "gold" : "rust" : "clay"}"><div class="side">${icon(row.needs ? "chat" : "alert")}<b>${
-        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}` : "Stuck"}</b></div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
+        row.needs ? `${esc(who)} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(row.on) : ""}` : "Stuck"}</b>${
+        row.team ? "<small>For someone on the team</small>" : ""}</div><div class="words"><h3>${esc(row.needs ? row.question : row.text)}</h3>
         <a id="about-${esc(id)}" ${to.issue(row.key)}>${esc(row.title)}</a><p class="actions">${actions}</p></div></li>`;
     }).join("");
     const left = total - shown.length;
@@ -147,7 +148,8 @@
       };
       const lines = entry.lines.map((part) => {
         const who = [...new Set(part.who.map(called))].filter(Boolean).join(" and ");
-        const verb = who.includes(" and ") ? said[part.kind]?.replace("is ", "are ").replace("asks", "ask") : said[part.kind];
+        const asked = part.team ? "asks the team" : said[part.kind];
+        const verb = who.includes(" and ") ? asked?.replace("is ", "are ").replace("asks", "ask") : asked;
         const line = part.done ? [who, part.done].filter(Boolean).join(": ") : who ? `${who} ${verb}` : alone[part.kind] || "";
         return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${esc(when(part.at))}` : ""}</small>`;
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
@@ -209,7 +211,9 @@
     return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}${pieceKeys}${seeAll}`, "wide");
   }
 
-  function finished({total, bins, step}, {label, hour, day, to}) {
+  function finished({total, bins: all, step}, {label, hour, day, to}) {
+    // Empty hours before the first finished task say nothing. The heading names the whole period.
+    const bins = all.slice(Math.max(0, all.findIndex((bin) => bin.count)));
     const top = Math.max(3, ...bins.map((bin) => bin.count));
     const bars = bins.map((bin, index) => {
       const last = index === bins.length - 1;
@@ -270,9 +274,13 @@
   // One ring for each project or person on a list page.
   const dial = (row, link, {person = false, state = row.state} = {}) => `<li><a class="dial" id="ring-${esc(row.name)}" ${link} title="${esc([row.name, row.text].filter(Boolean).join(": "))}">${
     ring(row.marks, {name: row.name, person, text: person ? initials(row.name) : ""})}<b>${esc(row.name || "No project")}</b>${word(state, row.say)}</a></li>`;
-  const ringKeys = `<p class="keys">${Object.entries(counted).map(([kind, text]) =>
-    `<span><svg class="sample" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
-      kind === "ended" ? '<path class="ended-gap" d="M6 10h18"/>' : ""}</svg>${text}</span>`).join("")}</p>`;
+  // The key names only the marks that the rings beside it use. A ring with no marks draws one for not started.
+  function ringKeys(rows) {
+    const used = new Set(rows.flatMap((row) => row.marks.length ? row.marks : ["rest"]));
+    return `<p class="keys">${Object.entries(counted).filter(([kind]) => used.has(kind)).map(([kind, text]) =>
+      `<span><svg class="sample" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" rx="6"/><path class="${kind}" d="M6 10h18"/>${
+        kind === "ended" ? '<path class="ended-gap" d="M6 10h18"/>' : ""}</svg>${text}</span>`).join("")}</p>`;
+  }
 
   // One issue as a strip with a block for each task.
   const blockNames = {done: "done", going: "going now", held: "failed", asked: "asked and waiting", quiet: "no news", rest: "not started"};
@@ -282,8 +290,24 @@
       <span class="blocks" role="img" aria-label="${row.total ? `${row.done} of ${many(row.total, "task")} done` : "No tasks yet"}">${blocks}</span>
       <span class="stand">${word(row.state, row.label)}${tags}<small>${esc([...facts, row.total ? `${row.done} of ${row.total}` : "No tasks yet"].join(", "))}</small></span></a></li>`;
   }
-  const stripKeys = `<p class="keys blocks">${[["done", "Task done"], ["going", "Going now"], ["held", "Failed"], ["asked", "Asked and waiting"], ["quiet", "No news"], ["rest", "Not started"]]
-    .map(([kind, text]) => `<span><i class="${kind}"></i>${text}</span>`).join("")}</p>`;
+  // One issue across the line: what is done ends at it, what is left starts from it.
+  function issueRow(row, link, {tags = "", facts = []} = {}) {
+    const blocks = (kinds) => kinds.map(([kind, name]) => `<i class="${kind}"${name ? ` title="${esc(`${name}, ${blockNames[kind]}`)}"` : ""}></i>`).join("");
+    const done = row.blocks.filter(([kind]) => kind === "done");
+    const left = row.total - row.done;
+    const facted = [row.owner, row.total ? `${row.done} of ${many(row.total, "task")}` : "No tasks yet", ...facts].filter(Boolean);
+    return `<li><a class="r issue" id="strip-${esc(row.key)}" ${link} title="${esc([row.title, row.text].filter(Boolean).join(": "))}">
+      <span class="p"><span class="what"><b>${esc(row.title)}</b><small>${word(row.state, row.label)}${tags}<span>${esc(facted.join(" · "))}</span></small></span>
+      <span class="blocks did" aria-hidden="true">${blocks(done)}</span></span>
+      <span class="f"><span class="blocks" role="img" aria-label="${left ? many(left, "task") + " left" : "Nothing left"}">${blocks(row.blocks.filter(([kind]) => kind !== "done"))}</span></span></a></li>`;
+  }
+  // The key names only the marks that the issues beside it use, like the key of the rings.
+  function stripKeys(rows) {
+    const used = new Set(rows.flatMap((row) => row.blocks.map(([kind]) => kind)));
+    const keys = Object.entries(blockNames).filter(([kind]) => used.has(kind));
+    return keys.length ? `<p class="keys blocks">${keys.map(([kind, text]) =>
+      `<span><i class="${kind}"></i>${kind === "done" ? "Task done" : text[0].toUpperCase() + text.slice(1)}</span>`).join("")}</p>` : "";
+  }
 
   // One issue on a clock: who did each task, when, for how long and what stopped it.
   function steps(tasks, now, {span, when}) {
@@ -337,5 +361,5 @@
     if (both && narrow.matches) return `<div class="spread stacked">${first}${feed}${rest}</div>`;
     return `<div class="spread${both ? "" : " one"}"><div class="tiles">${first}${rest}</div>${feed}</div>`;
   }
-  window.pictures = {arc, columns, dial, doors, face, feed, finished, fold, goals, icon, mark, narrow, people, projects, pulls, questions, ring, ringKeys, steps, strip, stripKeys, tile, toggle, way, word, words};
+  window.pictures = {arc, columns, dial, doors, face, feed, finished, fold, goals, icon, mark, narrow, issueRow, people, projects, pulls, questions, ring, ringKeys, steps, strip, stripKeys, tile, toggle, way, word, words};
 }

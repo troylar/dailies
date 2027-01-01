@@ -94,11 +94,23 @@ def reports_of(work: pages.Workspace) -> tuple[Counter, Counter]:
     One issue can hold several questions and a failure, but its ring has only one mark.
     """
     questions, failures = Counter(), Counter()
-    viewer = work.viewer.casefold()
     for row in open_rows(work):
-        questions[row["project"]] += sum(ask["on"].casefold() == viewer for ask in row["requests"])
+        questions[row["project"]] += sum(
+            live_board.is_for(ask["on"], work.viewer) for ask in row["requests"]
+        )
         failures[row["project"]] += bool(live_board.trouble(row))
     return questions, failures
+
+
+def ringed(found: list[dict]) -> dict:
+    """Order the project rings and keep as many as fit."""
+    order = (*pages.STATES[:-1], "tasks_done", "done")
+
+    def size(row: dict) -> int:
+        return sum(count for _, count in row["tally"])
+
+    found = sorted(found, key=lambda row: (order.index(row["state"]), -size(row), row["name"].casefold()))
+    return dict(total=len(found), rows=found if len(found) <= RINGS else found[: RINGS - 1])
 
 
 def rings(work: pages.Workspace) -> dict:
@@ -120,10 +132,7 @@ def rings(work: pages.Workspace) -> dict:
                 tally=[[kind, counts[kind]] for kind in KINDS if counts[kind]],
             )
         )
-    found.sort(
-        key=lambda row: (order.index(row["state"]), -members[row["name"]].total(), row["name"].casefold())
-    )
-    return dict(total=len(found), rows=found if len(found) <= RINGS else found[: RINGS - 1])
+    return ringed(found)
 
 
 def owner(item: dict) -> str:
@@ -329,7 +338,8 @@ def entries(
         busy = now["state"] in ("needs_you", "stuck", "working", "waiting") and now["at"] >= since
         if going and theirs and busy:
             kind, text = now["state"], now["text"]
-            lines.insert(0, dict(kind=kind, at=now["at"], who=who[:2], done=""))
+            team = {"team": True} if now.get("team") else {}
+            lines.insert(0, dict(kind=kind, at=now["at"], who=who[:2], done="", **team))
         if lines:
             found.append(
                 dict(
@@ -386,18 +396,26 @@ def only_working(entry: dict) -> bool:
     return entry["kind"] == "working" and len(entry["lines"]) == 1
 
 
-def feed(work: pages.Workspace, done: dict, since: float) -> dict:
-    """Keep the newest entries. Work in progress must not push out what finished or got stuck."""
-    found = sorted(entries(work, done, since) + unlinked(work, since), key=newest)
+def trimmed(found: list[dict], working: int = 0, more: int = 0) -> dict:
+    """Keep the newest entries. Work in progress must not push out what finished or got stuck.
+
+    Working and more count the entries that were already left out.
+    """
+    found = sorted(found, key=newest)
     going = sum(map(only_working, found))
-    hidden = going - WORKING if going > WORKING + 2 else 0
+    hidden = going - WORKING if working + going > WORKING + 2 else 0
+    hidden = max(0, hidden)
     rest = []
     shown = 0
     for entry in found:
         shown += only_working(entry)
         if not (hidden and only_working(entry) and shown > WORKING):
             rest.append(entry)
-    return dict(entries=rest[:FEED], working=hidden, more=max(0, len(rest) - FEED))
+    return dict(entries=rest[:FEED], working=working + hidden, more=more + max(0, len(rest) - FEED))
+
+
+def feed(work: pages.Workspace, done: dict, since: float) -> dict:
+    return trimmed(entries(work, done, since) + unlinked(work, since))
 
 
 def stuck(work: pages.Workspace) -> list[dict]:
@@ -540,9 +558,10 @@ def placed(pull: dict) -> dict:
 
 def milestone_status(row: dict, tasks: list[dict], viewer: str, now: float) -> dict:
     """Say what a milestone's own tasks are doing on one issue. Other tasks of the issue do not count."""
-    who = viewer.casefold()
     chosen = {task["id"] for task in tasks}
-    asks = [ask for ask in row["requests"] if ask["task"] in chosen and ask["on"].casefold() == who]
+    asks = [
+        ask for ask in row["requests"] if ask["task"] in chosen and live_board.is_for(ask["on"], viewer)
+    ]
     if asks:
         first = min(asks, key=lambda ask: ask["start"])
         text = live_board.shorten(first["reason"])

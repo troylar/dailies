@@ -43,13 +43,16 @@ PERSON_ITEMS = 5
 
 def status(row: dict, running: list, tools, viewer: str) -> dict:
     """Give any issue exactly one status. A request for the viewer comes before everything else."""
+    team = {}
     if row["status"] == "delivered":
         found = "done", "Delivered", row["delivery"]["finished_at"], []
     elif row["status"] == "paused":
         found = "paused", "Paused", reports.last_change(row), []
-    elif asks := [ask for ask in row["requests"] if ask["on"].casefold() == viewer.casefold()]:
+    elif asks := [ask for ask in row["requests"] if live_board.is_for(ask["on"], viewer)]:
         first = min(asks, key=lambda ask: ask["start"])
         found = "needs_you", first["reason"], first["start"], [live_board.person(first)]
+        if live_board.for_team(first["on"], viewer):
+            team = dict(team=True)
     else:
         found = live_board.standing(row, running, tools, viewer) or (
             "next" if row["done"] else "todo",
@@ -58,7 +61,7 @@ def status(row: dict, running: list, tools, viewer: str) -> dict:
             [],
         )
     state, text, at, who = found
-    return dict(state=state, label=LABELS[state], text=shorten(text), at=at, who=who)
+    return dict(state=state, label=LABELS[state], text=shorten(text), at=at, who=who, **team)
 
 
 def opened(params: dict) -> dict[str, int]:
@@ -297,7 +300,7 @@ def person_items(work: Workspace) -> dict[str, dict[tuple, dict]]:
         if now["state"] in ("done", "paused"):
             continue
         for ask in row["requests"]:
-            if ask["on"].casefold() == work.viewer.casefold():
+            if live_board.is_for(ask["on"], work.viewer):
                 add(ask["actor"], row, "needs_you", ask["reason"], ask["start"])
         if now["state"] == "stuck":
             # With several contributors and nobody on it, a failure belongs to no one in particular.
@@ -364,7 +367,7 @@ def people_list(work: Workspace, params: dict) -> dict:
 
 def project_page(store, work: Workspace, params: dict, priorities: dict, unread, board) -> dict:
     """Show one project: its issues, what was finished and its milestones."""
-    from . import pictures  # It reads the statuses of this module.
+    from . import day, pictures  # They read the statuses of this module.
 
     kept: dict = {}
     report = live_board.read(
@@ -389,6 +392,7 @@ def project_page(store, work: Workspace, params: dict, priorities: dict, unread,
         **totals(work),
     )
     pictures.project_page(store, work, data, report, board, kept)
+    data["day"] = day.read(store, work, board, params)
     return data
 
 

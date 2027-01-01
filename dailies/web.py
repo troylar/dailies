@@ -82,6 +82,9 @@ ASSETS = {
     "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
     "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
+    "/split.css": ("split.css", "text/css"),
+    "/split.js": ("split.js", "text/javascript"),
+    "/schibsted-grotesk.woff2": ("schibsted-grotesk.woff2", "font/woff2"),
 }
 PAGE_SIZE = 60
 
@@ -1101,6 +1104,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class LoopbackServer(ThreadingHTTPServer):
+    # A browser asks for every file of a page at once. The default queue of 5 resets the rest.
+    request_queue_size = 128
+
     def server_bind(self):
         # HTTPServer normally resolves the bound address with getfqdn.
         # Local dashboards use the numeric loopback address exclusively.

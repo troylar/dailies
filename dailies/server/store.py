@@ -134,6 +134,9 @@ class AccessStore(Protocol):
     def drop_roles(self, person: str, project: str | None = None, *, keys: bool = True) -> None:
         """Take the person off one project or all of them, and the keys they made unless told otherwise."""
 
+    def emails_with(self, roles: list[Role]) -> dict[str, list[str]]:
+        """List, for each project, the emails of the people who have one of these roles on it."""
+
     def memberships(self, manager: str | None = None) -> list[Membership]:
         """List everyone, or only the people on projects that this person manages."""
 

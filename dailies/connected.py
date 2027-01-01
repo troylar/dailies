@@ -380,7 +380,11 @@ def described(answer: dict) -> str:
             lines.append(f"Showing {len(answer['issues'])} of {answer['total']}.")
     elif "task_list" in answer:
         lines = [f"{answer['key']} · {answer['title']} · {answer['status']}"]
-        lines += [f"  {task['id']}. {task['name']} · {task['status']}" for task in answer["task_list"]]
+        given = {each["task"]: each for each in answer.get("answers", [])}
+        for task in answer["task_list"]:
+            lines.append(f"  {task['id']}. {task['name']} · {task['status']}")
+            if found := given.get(task["id"]):
+                lines.append(f"    {found['by']} answered: {found['text']}")
         if "next_task_offset" in answer:
             lines.append("  More tasks are on the server.")
     elif not server["sent"]:

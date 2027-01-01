@@ -3056,6 +3056,7 @@ function render() {
   // Nothing of the page before may linger, such as an open list or the place of a scroll.
   if (document.body.dataset.page !== name) $("#detail").replaceChildren();
   document.body.dataset.page = name;
+  wear(name);
   const switcher = $(`[name="detail"][value="${full() ? "full" : "simple"}"]`);
   if (!switcher.checked) switcher.checked = true;
   if (name === "team") {
@@ -3190,6 +3191,15 @@ function redrawn(control) {
     .map(({name, value}) => `[${name}="${CSS.escape(value)}"]`).join("");
   return names ? $(control.localName + names) : null;
 }
+// The pages that are restyled wear the Split look. The others keep theirs until their turn.
+function wear(name) {
+  if (["project", "portfolio", "milestone"].includes(name)) document.body.dataset.look = "split";
+  else if (!document.body.classList.contains("needs-upgrade")) delete document.body.dataset.look;
+}
+let readAt = 0; // When the page last heard from Dailies, for the tag of a page that is out of date.
+let dayOfProject = "";
+document.addEventListener("split:reload", () => load(true));
+
 async function load(force = false) {
   request?.abort();
 
@@ -3238,6 +3248,16 @@ async function load(force = false) {
   if (name === "issues" && issueStatuses.length) params.set("status",issueStatuses.join(","));
   if (name === "issues" && deliveryFilter) params.set("delivery",deliveryFilter);
   if (["issues", "project"].includes(name) && sortControl.value !== "recent") params.set("sort",sortControl.value);
+  if (name === "project") {
+    if (dayOfProject !== projectName) split.reset();
+    dayOfProject = projectName;
+    split.params(params);
+    // Another page's work must not stand under this project's name while it loads.
+    if (!data?.day || data.name !== projectName) {
+      wear(name);
+      $("#detail").innerHTML = split.skeleton();
+    }
+  }
   const query = params.toString();
   const headers = { "X-Dailies": "1" };
   if (!force && query === lastQuery && cachedTag && performance.now() <= timerRefresh)
@@ -3313,6 +3333,8 @@ async function load(force = false) {
     startUpdateChecks();
     if (pageName() === "work") firstLook();
     $("#error").hidden = true;
+    readAt = Date.now() / 1000;
+    split.stale(null);
     setText($("#connection"), window.dailiesSnapshot ? "Offline demo" : "Up to date");
     $("#connection").className = "connection live";
   } catch (error) {
@@ -3326,6 +3348,13 @@ async function load(force = false) {
     // A server that answered is running, so never say that it is out of reach.
     $("#connection").textContent = answered ? "Updates paused" : "Not connected";
     $("#connection").className = "connection";
+    if (document.body.dataset.look === "split") {
+      if (data?.day && readAt) split.stale(readAt);
+      else if ($("#detail .sk, #detail .broke")) {
+        $("#headline").textContent = "Can’t read your work";
+        $("#detail").innerHTML = split.stopped(Date.now() / 1000, answered ? "Dailies could not read this project." : "Can’t reach Dailies.");
+      }
+    }
     if (answered && !data) {
       $("#headline").textContent = "Can’t read your work";
       $("#detail").replaceChildren();
@@ -3642,6 +3671,7 @@ document.addEventListener("click", async (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
   }
+  if(button.id==="retry") return load(true);
   if(button.id==="pick-status") return pickStatuses();
   if(button.id==="current-status") return applyStatuses([]);
   if (button.hasAttribute("data-show")) {

@@ -4,8 +4,10 @@ Read this before you add or change anything a person sees. It covers Sightline, 
 They are separate tools that should feel like one place, so the same file is in all three repositories.
 Change it in all three together.
 
-The look is a homage to the 1970s: olive, gold and rust on cream, soft chunky headlines, stripes, a sunrise of arcs, and
-plain drawings that carry the answer. The hill and sunrise scenes belong to Sightline only. Dailies and Flightdeck have none.
+The look is called **Split**: a solid side in the tool's color, behind a yellow line, and a blank page ahead of it.
+Left is what happened. Right is what's next.
+
+Flightdeck is Split today. Dailies and Sightline keep the [old look](#old-look-dailies-and-sightline) until their turn.
 
 These rules are for the tools' own screens. They don't cover the Calvinware logo or website.
 
@@ -13,7 +15,8 @@ These rules are for the tools' own screens. They don't cover the Calvinware logo
 
 The owner of the three tools decided these. Don't change them, or build around them, without asking the owner first.
 
-1. **One 1970s look for all three.** Olive, gold and rust on cream and dark green. Each tool has one color.
+1. **One Split look for all three.** A solid color side behind a yellow line, a blank page ahead of it. Left is what
+   happened, right is what's next. Each tool has one color. A tool keeps the old look until it is restyled.
 2. **Three tools, not one app.** Each solves its own problem and works alone. Together they feel like one suite, the way
    Word, Excel and PowerPoint do.
 3. **Always build for ten times more.** That means the look, the layout, the code and the data. Test with ten times
@@ -29,12 +32,25 @@ The owner of the three tools decided these. Don't change them, or build around t
 The rest of this file is how those decisions are carried out. Follow it too. If a screen needs something different,
 ask before you build it.
 
+## Where to look
+
+The owner approved these five rules for every page of all three tools, old look or new.
+
+1. **One thing leads.** The biggest, brightest thing on a page is what to do or read first. What needs you leads. If
+   nothing does, the first group leads.
+2. **Color splits the page.** A change of background starts a new part. Color is for what happened, blank for what's
+   next.
+3. **Thin lines split rows.** A list gets one thin line between rows. No boxes inside boxes, and no line where a change
+   of color already does the job.
+4. **Empty shrinks.** A part with nothing in it is one line of text, never an empty chart or a row of zeros.
+5. **Tools stay quiet.** Filter, export and the like sit beside the list they act on, outlined.
+
 ## Before you start
 
 1. Open [`tools/design-example.html`](tools/design-example.html) in a browser. It is one finished screen with every part
    in it: each tool, light and dark, a phone, and a page with ten times more. Read its code before you write yours.
 2. Find the nearest finished screen in this repository and copy its structure. Reuse its classes before you write new
-   ones. [Where each part is](#where-each-part-is) says where to look.
+   ones.
 3. Use the color and font names below. Never type a color code in a screen.
 4. Build light and dark, wide and phone, at the same time.
 5. Run `python3 tools/design.py`. It fails when a screen uses a color or font this file doesn't list.
@@ -44,33 +60,86 @@ Some older screens don't follow every rule yet. Where an old screen and this fil
 
 ## Exact values
 
-The names are the shared ones. The [next table](#names-in-each-tool) has the name to type in each tool.
+The first value of `light-dark()` is light, the second is dark.
 
 ```css
 :root {
-  /* One color for each tool. They say which tool you are in, and nothing else. Same in light and dark. */
-  --sightline: #3f6212;   --on-sightline: #f3ede1;    /* olive, cream text */
-  --flightdeck: #e6b566;  --on-flightdeck: #1a2e1a;   /* gold, dark text */
-  --dailies: #9a3412;     --on-dailies: #f3ede1;      /* rust, cream text */
-  --terracotta: #c2734a;                              /* stripes, arcs, phase bands, progress on the Needs you bar */
-  --muted-on-flightdeck: #3d4a24;                     /* second lines on Flightdeck's gold, in light and dark */
+  /* Yellow means "now" or "needs you", and nothing else. Same in every tool, light and dark. */
+  --now: #ffd21f;
+  --on-now: #1a1400;       /* text and solid buttons on yellow */
+  --white: #fffefb;        /* text on a solid yellow-card button, the mark, and boxes to type in on yellow */
 
-  /* The page. The first value is light, the second is dark. */
+  /* Flightdeck, indigo. The line is at 50%. */
+  --flightdeck-past: light-dark(#d2cefa, #261d6b);          /* the side behind the line */
+  --flightdeck-past-ink: light-dark(#170f4a, #f3f1ff);
+  --flightdeck-past-muted: light-dark(#453d8a, #c6c0f7);
+  --flightdeck-past-line: light-dark(#a8a1e4, #4b419f);
+  --flightdeck-hover: light-dark(#c3bdf5, #332985);
+  --flightdeck-lp: light-dark(#8f83f2, #8f83f2);            /* the mark */
+  --flightdeck-bar: light-dark(#6257c4, #8479ea);           /* what's done, in bars */
+  --flightdeck-hot: light-dark(#2a1f8f, #dcd8ff);           /* the step under way */
+  --flightdeck-page: light-dark(#fbfaff, #0c0a18);          /* the side ahead */
+  --flightdeck-ink: light-dark(#170f4a, #f3f1ff);
+  --flightdeck-muted: light-dark(#57518c, #aca7d8);         /* second lines on the page only */
+  --flightdeck-outline: light-dark(#5a4fc4, #8479ea);       /* what's to go, and box borders */
+  --flightdeck-rule: light-dark(#e9e7fb, #25214a);
+  --flightdeck-ask: #261d6b;  --flightdeck-ask-field: #3d3488;  --flightdeck-ask-hint: #c6c0f7;
+
+  /* Dailies, crimson. The line is at 68%. */
+  --dailies-past: light-dark(#f5c4ce, #5d1127);
+  --dailies-past-ink: light-dark(#3d0716, #fff1f3);
+  --dailies-past-muted: light-dark(#74293c, #f2c0ca);
+  --dailies-past-line: light-dark(#d98fa0, #8a3a50);
+  --dailies-hover: light-dark(#efb0bd, #74203a);
+  --dailies-lp: light-dark(#e4718a, #e4718a);
+  --dailies-bar: light-dark(#a8405b, #d8788f);
+  --dailies-hot: light-dark(#730d2a, #ffd0d9);
+  --dailies-page: light-dark(#fffafa, #130b0d);
+  --dailies-ink: light-dark(#2c0a12, #fdeef0);
+  --dailies-muted: light-dark(#74434e, #cfa3ac);
+  --dailies-outline: light-dark(#b04a60, #d4647d);
+  --dailies-rule: light-dark(#f6e3e6, #33191f);
+
+  /* Sightline, teal. The line is at 42%. */
+  --sightline-past: light-dark(#b3dfdf, #063f45);
+  --sightline-past-ink: light-dark(#03292d, #e9fbfb);
+  --sightline-past-muted: light-dark(#28585c, #abdadb);
+  --sightline-past-line: light-dark(#80bcbc, #1c6269);
+  --sightline-hover: light-dark(#9fd4d4, #0d535a);
+  --sightline-lp: light-dark(#58b9ba, #58b9ba);
+  --sightline-bar: light-dark(#1f757b, #43aab0);
+  --sightline-hot: light-dark(#07464c, #c3f3f2);
+  --sightline-page: light-dark(#f8fdfd, #071314);
+  --sightline-ink: light-dark(#04262a, #e9fbfb);
+  --sightline-muted: light-dark(#41666a, #93bfc1);
+  --sightline-outline: light-dark(#137b82, #2f9fa6);
+  --sightline-rule: light-dark(#dcedee, #152e30);
+
+  /* Ask bars for the other two, the same in light and dark. */
+  --dailies-ask: #5d1127;  --dailies-ask-field: #74203a;  --dailies-ask-hint: #f2c0ca;
+  --sightline-ask: #063f45;  --sightline-ask-field: #0d535a;  --sightline-ask-hint: #abdadb;
+
+  /* The old look. Dailies and Sightline still use these, and Flightdeck keeps the three marks in its switcher. */
+  --sightline: #3f6212;   --on-sightline: #f3ede1;
+  --flightdeck: #e6b566;  --on-flightdeck: #1a2e1a;
+  --dailies: #9a3412;     --on-dailies: #f3ede1;
+  --terracotta: #c2734a;
+  --muted-on-flightdeck: #3d4a24;
   --bg: light-dark(#f3ede1, #1a2e1a);
-  --ink: light-dark(#1a2e1a, #f3ede1);                /* text, lines that matter, solid buttons */
-  --ink-inverse: light-dark(#f3ede1, #1a2e1a);        /* text on ink */
-  --muted: light-dark(#5b5e4a, #c9c6b2);              /* second lines */
-  --line: light-dark(#d8cfbb, #43573f);               /* thin dividers */
-  --side: light-dark(#e8dfcb, #243a24);               /* a quiet surface, a shade off the page */
-
-  /* The Ask bar. Same in light and dark. */
+  --ink: light-dark(#1a2e1a, #f3ede1);
+  --ink-inverse: light-dark(#f3ede1, #1a2e1a);
+  --muted: light-dark(#5b5e4a, #c9c6b2);
+  --line: light-dark(#d8cfbb, #43573f);
+  --side: light-dark(#e8dfcb, #243a24);
   --bar: #1a2e1a;  --on-bar: #f3ede1;  --bar-field: #3f4f3f;  --bar-hint: #d8d3c1;
 }
 ```
 
-Fonts, with the only fallbacks to use. The last five are for code and commands.
+Fonts, with the only fallbacks to use. `Rethink Sans`, `Fraunces Headline`, `Cooper Black`, `Georgia` and `serif` are the
+old look's. The last five are for code and commands.
 
 ```fonts
+Schibsted Grotesk
 Rethink Sans
 Fraunces Headline
 Segoe UI
@@ -87,220 +156,76 @@ Consolas
 monospace
 ```
 
-| Text | Font | Size, line height and weight |
-| --- | --- | --- |
-| Headline | Fraunces Headline | `clamp(34px, 4.4vw, 56px)`, 1.05, 800. Flightdeck: `clamp(30px, 3.4vw, 40px)`, 1.08 |
-| Headline that would take three lines | Fraunces Headline | 46px or less, 1.08, 800 |
-| Headline on a full page | Fraunces Headline | 32px, 1.05, 800 |
-| Tool name | Fraunces Headline | 24px, 1.4, 800 |
-| Section heading | Fraunces Headline | 20px to 26px, 1.2, 800 |
-| Name of an item | Rethink Sans | 16px to 18px, 1.4, 700 |
-| Everything else | Rethink Sans | 16px, 1.4, 500 |
-| Smallest text | Rethink Sans | 14px, 1.4, 500 |
+Schibsted Grotesk (SIL Open Font License) ships inside each tool with its license, cut to the characters the tool needs.
+Never load a font or anything else from another site.
 
-Fraunces has letter spacing of -0.02em. The file in each repository is already cut to its soft, chunky shapes (weight 800,
-`SOFT` 100, `WONK` 1, `opsz` 100), so don't replace it with another Fraunces. Both fonts ship inside the tool with their
-licenses, so it works offline. Never load a font or anything else from another site.
+| Text | Size, line height and weight |
+| --- | --- |
+| The one thing to do now | `clamp(32px, 4.6vw, 60px)`, 1.02, 800, letters -0.035em |
+| Section heading | 27px, 1.1, 800, letters -0.025em. 21px on a phone |
+| Tool name | 19px, 800 |
+| Name of an item | 16px, 1.4, 700 |
+| Everything else | 15px to 16px, 1.4, 500 |
+| Smallest text | 14px, 500 |
 
 | Size | Value |
 | --- | --- |
-| Left and right edge of the page | `clamp(18px, 4vw, 48px)` |
-| Corners of cards and the Needs you bar | 16px |
-| Corners of buttons and text boxes | 22px |
-| Corners of switcher squares | 10px |
-| Height of anything you can press | 44px or more, and 36px for switcher squares |
-| Keyboard focus | 3px solid outline, 2px away, in the text color |
-| Stripes | four, 5px each |
-| Arcs, in Sightline and Dailies | 210 by 105px, or half that on a full page |
-| Columns in a row of work | 128px status, name, up to 200px owner, 104px date or number, 18px apart |
-| Gap inside the page | 24px under the top block or top bar |
+| The line | 3px, at 50% in Flightdeck, 68% in Dailies, 42% in Sightline |
+| Corners of the yellow card and boxes | 8px |
+| Corners of buttons | 6px |
+| Corners of the time tag | 4px |
+| Height of anything you can press | 44px or more |
+| Keyboard focus | 2.5px solid outline, 2px away, in the text color; on yellow, in `--on-now` |
+| Progress bar under the current step | 12px high, 2px border, 3px corners |
+| Bars in a strip | 28px high, 2px apart. A long run drops the gap |
 
-### Names in each tool
+## The line
 
-| Shared name | Dailies | Sightline | Flightdeck |
-| --- | --- | --- | --- |
-| Where they are set | `dailies/static/shared.css` | `src/sightline.template.html` | `src/page.html` |
-| This tool's color | `--tool` | `--brand` | `--tool` |
-| Text on it | `--on-tool` | `--on-brand` | `--on-tool` |
-| `--bg` | `--bg` | `--surface` | `--paper` |
-| `--ink` | `--ink` | `--ink` | `--ink` |
-| `--ink-inverse` | `--ink-inverse` | `--surface` | `--paper` |
-| `--muted` | `--muted` | `--ink-3` | `--muted` |
-| `--muted-on-flightdeck` |  |  | `--muted`, set again on gold |
-| `--line` | `--line` | `--rule` | `--line` |
-| `--side` | `--side` | `--paper` | `--chip` |
-| Stripes | `--stripes` | `--stripes` | `--stripes` |
-| Text font | `--font` | `--font-ui` | `--body` |
-| Headline font | `--headline` | `--font-head` | `--headline` |
+- **Left of the line is what happened. Right is what's next.** Both sides are plain, flat color. No gradients, shadows
+  or other decoration: the line and the strip are the only ones.
+- **Yellow is the line, its time tag, and the one thing that is happening now or needs you.** Nothing else is yellow.
+- In light, yellow is faint on a pale page, so the line has a thin `--on-now` edge. In dark it needs none.
+- **The time tag** sits on the line. When the data stops arriving, the line is dashed, the tag is outlined and it says
+  “As of” the last time the data was read.
+- On a phone the line stays in the strip. The lists stack, and what happened keeps the past color.
 
-### Where each part is
+## Pages that aren't about time
 
-| Part | Example page | Dailies, in `dailies/static/` | Sightline, in `src/sightline.template.html` | Flightdeck, in `src/ui/` |
-| --- | --- | --- | --- | --- |
-| Top block | `.slab` | `.slab` in `index.html`, `setHeader` in `pages.js` | `ezSlab` | none; `V.slab` in `views/common.js` is the plain head |
-| Arcs | `.arcs` | `#arcs` | `ezArcs` | none |
-| Switcher | `.tools` | `#tools` in `shared.js` | `#otherTools` | `switcher` in `views/common.js` |
-| Status | `.status` | `stateMark` in `pages.js` | `ezStatusEl`, `ezIcon` | its own step and run marks |
-| Needs you | `.needs` | `.row.needs` | `ezNeedBar` | `.big1` and `.needs` in `views/home.js` |
-| Row of work | `.rows` | `.row`, `issueRow` in `pages.js` | `ezProjectRow` | the lists in `views/` |
-| Long list | `.full` | `groupView` in `pages.js` | `ezRowList` | `paged` in `views/common.js` |
-| Ask bar | `.ask` | `#ask` | `ezAskBar` | `renderAsk` in `app.js` |
+The line and its time tag mean now. Draw them only where something is happening now: a run, or a home page with work
+under way.
+
+- A page with no now has no line and no time tag. Its header is the past color from edge to edge.
+- Keep the two sides, color and blank, only when both hold something real: how it went before on the color side, what
+  comes next on the blank side. A checklist with past runs is one.
+- Otherwise use a plain page: the same header, type, buttons and rows.
+- Never leave half a page empty, and never squeeze the work into one side to keep the split. Something long, or
+  something being edited, gets the full width.
+- Stacked on a narrow screen, what happened keeps the past color.
+- Yellow is for now and needs you, never for what's chosen or the main button.
+- Groups and steps read by their order, a number and a name over a rule. No colored bands.
 
 ## What goes where
 
-Every page has the same parts in the same order. Only the work in the middle differs.
-
-| Same in every tool | Different in each tool |
-| --- | --- |
-| Top bar: mark, name, menu, switcher | The color and the mark |
-| One headline that says how things stand | The menu items between home and More |
-| “Needs you” first, then the work | What the work is |
-| Rows: status, name, then one date or number | Views only one tool needs, such as Sightline's six weeks |
-| The dark Ask bar | The example question in it |
-| Fonts, sizes, spacing, corners, status shapes and words | The order of the stripe colors |
-
-1. **Top bar.** The tool's mark and name, a menu, then the switcher. The menu has four items at most: the home page
-   first and More last. A Projects page is second and is called Projects. Sightline has
-   two: its menu is Boards, The plan, For you and More. The current page is bold with a 3px underline.
-   One or two of the tool's own actions, such as Find or Add, can sit just left of the switcher. Settings, help, refresh
-   and what's new go in More.
-2. **Headline.** One plain sentence that says how things stand. Write “14 projects in progress”, not “Projects”. The
-   top block is the tool's color. Four stripes close it and the arcs sit at the right. One short line can go under the
-   headline, and neither runs under the arcs. A page about one thing has a way back above its headline.
-   Sightline's Boards have no top block. Their stripes sit under the top bar, and the first picture says how things stand.
-   The plan in Sightline and Dailies' picture pages keep the big colored top block.
-   Flightdeck's pages have no top block and no arcs: the headline sits plain on the page, under the gold top bar and its
-   stripes, because the tool is for one step with little decoration. Its work screens, such as a run or the editor, have
-   one compact gold row with stripes in place of the top bar.
-3. **Needs you.** What waits on the person reading. It's the one solid bar on the page, `--ink` with `--ink-inverse`
-   text. Say what to do, then give one button that starts with a verb. Only a message about something that went wrong may
-   look the same. Flightdeck's Home has no such bar. It shows the next step as its [gold part](#flightdecks-gold-and-phases),
-   with anything else that needs you as plain rows beside it.
-4. **The work.** Rows or cards on the page color. Each has its status, its name, then one date or number. That last
-   column is the same kind of thing all the way down the list. A second line gives one reason or one source. If nobody
-   has it, write “No owner yet”.
+1. **Header.** The mark and name, the menu, then Find and who you are. The past color runs to the line, or across the
+   whole header on a page with no line. The current page
+   is bold with a 2.5px underline.
+2. **The strip.** Every step of the work, as long as it took or usually takes, with the current one touching the line.
+3. **The one thing to do now.** A yellow card across the line, with a margin of 5% on each side. Its name, a progress bar
+   under it, then its facts and buttons. A solid `--on-now` button for the main action, an outline for the other one.
+4. **The work.** What happened on the left, what's to go on the right. Lists fold: a group says how much it holds, with
+   a chevron, and one press opens it.
 5. **Ask your assistant.** The dark bar at the bottom, with a text box and one button. The button says Send when an
-   assistant is connected and Copy when none is. The gray example is something a person would really ask here. On a wide
-   screen the bar stays in view. On a phone it ends the page, so it never covers the work. Sightline and Dailies fill the
-   button with the tool's color. Flightdeck outlines it in `--on-bar`. The example page fills it.
+   assistant is connected and Copy when none is.
 
-- **No sidebar on a main page.** Extra pages go in More, which is a page of links in groups. Each link has one line that
-  says what it's for. “Made by Calvinware” goes there once, in words, and nowhere else.
-- **The switcher** shows only tools the person has linked, always in the order Sightline, Flightdeck, Dailies. The current
-  tool is outlined with no fill, and the others have their own color. With none linked there is no switcher. Each square
-  says “Open Dailies” or “You're in Dailies” to a screen reader. From five tools on, use one button that opens a list.
-- **Buttons:** solid for the main action, a 2px outline for the other one, an underline for a link. One solid button for
-  each decision.
-- **A quiet row button** is a small button inside a list row, neither solid nor outlined. In Sightline, the button that
-  removes a row shows its outline only under the pointer or the keyboard.
-- **Top-bar actions and tabs** are neither solid nor outlined. The current page has an underline. Some differ today:
-  Flightdeck's small top-bar buttons, such as Search, have a thin outline. The tour button in the Dailies demo has
-  an outline too. Sightline fills the picked tab on Boards.
-- **Detail:** a page that can show a lot has a Simple / Full switch by the headline and opens on Simple.
+On a phone the order is: the strip, what's done, the current step, what's to go. Nothing scrolls sideways.
 
-### On a phone
+## Honest time
 
-- The first row is the mark, name and switcher. The second row is the menu. The tool's own actions move into More.
-- In a row of work the name comes first, over its status and its date or number. The owner is left out.
-- Arcs, where a tool has them, are half size. On a full page they are gone, to make room for Find.
-- Nothing scrolls sideways.
-
-## Pictures
-
-A picture replaces words. It never sits beside them saying the same thing, and it never makes an answer harder to find.
-
-- **Each picture answers one question** a person would ask out loud, such as “Who's around?”. The question or its short
-  name is the title.
-- **Press anything in a picture to go in.** A ring opens its team, a team's ring opens the project, and a project opens the
-  work in it. Each step is a picture too, with Back and the way you came at the top. The title opens everything behind the
-  picture. Never answer a press with a plain list of text, and never stop at a mark that can't be pressed.
-- **The answer is in words inside the picture.** The scene that opens a board has the headline in it. A chart has its
-  number on it, and a mark has its word under it. Someone who sees no color and reads one line still gets the answer.
-- **Draw only what the plan says.** Every shape stands for something: a ring is a team, a mark on it is a project, a
-  square is a day. The hill and the sunrise behind Sightline's first picture are the only shapes that stand for nothing.
-- **Flat shapes, the palette above, one line weight.** No gradients, shadows, photos, faces or characters. Sightline's
-  hill is `--bar` and its sky is the tool's color. Gold, terracotta and rust are for shapes, never for good or bad.
-- **Size and shape tell things apart, not color alone.** A late project's mark is longer than one that's going. A day off
-  has a bag on it.
-- **An icon always has a word next to it.** People are initials in a circle, with the full name on hover and focus.
-- **Ten times more:** a picture keeps its size and counts what it can't draw. Show the few that need a look first, then
-  one mark that says “19 more teams”. Never shrink words to fit; 15px is the least on a board.
-- **A project is a block, and its name is in it.** Its color is its workstream's: the tool's color, gold and rust, in the
-  order of the workstreams. The color only groups, so the same project has it everywhere on the page. Where it stands is a
-  shape on the block, and how far along it is a strip along the bottom. A block that hasn't started is an outline with a
-  colored edge. On a phone the name has a line of its own over the block, so it's never cut to fit.
-- **A person has one color too**, on their initials wherever they show.
-- **Details are tiles, not a sentence.** Six at most: a picture, one or two words, and what it's for. The whole tile is the button that
-  changes it. Work inside a project is a square for each piece and a count for each status, and a list only after a press.
-- **Dates are a calendar.** Monday to Friday, two or three things a day, then “4 more”.
-- **A page's job decides how much picture it gets.** A question gets one small line of time that shows why it matters: the
-  project, what waits for it, and today. A page whose result is words someone will send, such as Share, stays words, on a
-  light sheet in both themes. Don't add a hill, a scene or a chart to a page that doesn't need one.
-- **An answer is a big button** with a small drawing: a calendar page for a date, a person's initials for asking them, a
-  check for done. Three at most, with the likely one filled. The rest are links under them.
-- **What's left is counted by kind** when there are more than three: a number and one or two words on each tile.
-- **Dark:** outline a shape that would fade into the page, as for any chart.
-- **Nothing in a picture is only a picture.** Anything you can press is a button, in reading order, with a name.
-
-## Color
-
-- The tool's color goes in the top block, the switcher, the Ask button, pictures, and progress bars and charts. Nowhere else.
-  Flightdeck has no top block, so its gold is on the top bar and its work screens' header row. It also puts its gold on the
-  one thing to do now, and outlines its Ask button instead.
-- Color never means good, bad, late or urgent. There is no red for errors and no green for done.
-- A status is always a shape in the text color and a word.
-- A link to another tool uses that tool's color and mark.
-- Terracotta is for the stripes, the arcs, Flightdeck's phase bands, and progress on the Needs you bar, where a tool's own
-  color can't be seen.
-- The stripes, the arcs, and the hill and sunrise behind a Sightline board's first picture are the only decoration. No
-  gradients, shadows, glows or tints. Use one set on a page, at the top, and never behind text.
-- The arcs can carry one number, such as the share of tasks done in Dailies. Then say the number in words beside them.
-- The stripes and arcs use cream, then the palette without the tool's own color. Dailies: cream, gold, terracotta, olive.
-  Sightline: cream, gold, terracotta, rust. Flightdeck's stripes: cream, terracotta, rust, olive.
-- Gold is never text or a thin line on cream. It's too pale to read (1.6 to 1).
-- Text needs contrast of 4.5 to 1 or more. The text pairs above all pass. The one exception is large text on terracotta:
-  `--on-flightdeck` on it is 4.03 to 1, so use it only for text 20px bold or larger.
-
-| Do | Don't |
-| --- | --- |
-| `color: var(--ink)` | `color: #222`, `color: black` |
-| `background: var(--side)` for a quiet group | a new beige, or a tint of the tool's color |
-| `<svg …/> Stuck` in the text color | a red “Stuck” badge |
-| “Couldn't save. Check that Dailies is running.” in a solid ink bar | a red error box |
-| `background: var(--ink)` on the main button | a button in olive, gold or rust outside the Ask bar |
-
-```css
-/* Do */
-.report { background: var(--bg); color: var(--ink); border: 2px solid var(--ink); border-radius: 16px; }
-.report h2 { font: 800 20px/1.2 var(--headline); letter-spacing: -0.02em; }
-
-/* Don't: typed colors break in dark mode, and the shadow, blue and font aren't ours */
-.report { background: #fff; color: #333; box-shadow: 0 2px 8px rgba(0, 0, 0, .1); }
-.report h2 { color: #2563eb; font: 600 20px Inter, sans-serif; }
-```
-
-### Flightdeck's gold and phases
-
-- **The one thing to do now is gold.** Home's next step is one, and so is a run's current step. Its text and its button are
-  the dark ink of `--on-flightdeck`, in light and dark. Second lines on it are `--muted-on-flightdeck`.
-- **Numbered phase headings are bands** of terracotta, rust and olive, then again. The number and name always show, so
-  color is never the only signal. In dark, rust and olive bands get a 2px outline.
-- Text straight on a band is 20px bold or larger. Smaller text on a band sits on a cream chip.
-
-## Light and dark
-
-- Every screen ships in both. Follow the system setting, and let people choose Light or Dark in More.
-- With the names above, dark needs no extra work. A typed color is what breaks it.
-- The top block, Flightdeck's gold top bar, stripes, arcs and Ask bar are the same in both. The page, text and lines swap.
-- Olive and rust are hard to see on the dark page (2 to 1). Give progress bars, charts and blocks a 2px `--ink` outline.
-- The dark page is dark green. Don't use black or gray.
-- The Needs you bar swaps too, so it is cream in dark mode and still stands out most.
-- Small muted text and thin lines are the first to disappear. Look at those twice.
-- **A menu is a card**: 16px words, rows at least 44px tall, a 2px ink edge and the card radius. Headings are 15px and
-  muted. A row in File and in your own menu has a drawing beside its words.
-- **A window** has the tool's color along its top, a title in the headline font, 24px of room and round buttons. Every
-  menu and window gets this look, not only the newest ones.
-- Dim the page behind a dialog with `rgb(26 46 26 / 60%)`, the Ask bar's color, in both.
+- Show a start only if someone pressed Start.
+- The usual time comes from what the plan expects. With no usual time, say “No usual time to compare” and draw no bar.
+- A due time comes from a deadline someone copied.
+- Never invent a time. Where one wasn't kept, or none is expected, the strip has a dotted mark of a fixed width.
+- A total that leaves steps out says so: “Then at least 40 min. 3 steps with no usual time.”
 
 ## Status and words
 
@@ -314,9 +239,10 @@ Use these words and shapes, on every screen, always together.
 | Stuck | Outlined triangle with “!” | Can't go on until something is fixed | Blocked, Failed |
 | Done | Solid circle with a check | Finished | Complete, Closed |
 | Not started | Empty circle | Nobody has begun | To do, Backlog |
+| Quiet | Dashed circle | No word for a while, not known to be finished | Idle, Stale |
 
 ```html
-<!-- The six shapes, 20 by 20px. Set --mark to the color behind the shape: --bg on the page, --ink on the Needs you bar. -->
+<!-- The seven shapes, 20 by 20px. Set --mark to the color behind the shape. -->
 <svg viewBox="0 0 20 20" aria-hidden="true"> one of these </svg>
 
 needs you    <path d="M10 0 20 10 10 20 0 10z" fill="currentColor"/><path d="M10 5v6M10 13v2" stroke="var(--mark)" stroke-width="2.2"/>
@@ -325,6 +251,7 @@ waiting      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" str
 stuck        <path d="M10 1.5 19 18H1z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 7v5M10 14v1.8" stroke="currentColor" stroke-width="2"/>
 done         <circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.8 10.3l2.9 2.9 5.6-6" fill="none" stroke="var(--mark)" stroke-width="2.2"/>
 not started  <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/>
+quiet        <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/>
 ```
 
 The tools' own marks are 24 by 24, in one solid color:
@@ -335,7 +262,8 @@ Flightdeck, steps      <path d="M3 16h18v4H3zM9 10h12v4H9zM15 4h6v4h-6z"/>
 Dailies, bars          <path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z"/>
 ```
 
-Any other icon is a plain outline in the text color, next to a word. In a [picture](#pictures) it can be cream or gold. Never use an icon alone, or an emoji as an icon.
+Any other icon is a plain outline in the text color, next to a word. Never use an icon alone, or an emoji as an icon.
+Status is always a shape and a word. Color never means good, bad, late or urgent.
 
 Also use “Needs a look” for a reason under an item, such as “Needs a look: 2 days late”. It isn't a status. Use “Next up”
 for what comes after now, and “Projects” for a list of projects. In a headline, “4 in progress” is fine because it reads as a sentence. Commands, file formats and stored data
@@ -366,13 +294,13 @@ keep their own names. Flightdeck keeps the step and run words it has today, so d
 ## Ten times more
 
 Every screen has to work with 60 projects, 300 issues and very long names. Decoration gives way first. What needs you
-never moves.
+never moves. A strip with more steps than fit drops its gaps, never a step.
 
 | Items on the page | Use |
 | --- | --- |
 | Up to 8 | Cards, or rows with a second line |
 | 9 to 20 | Rows with a second line |
-| 21 or more | One-line rows in groups, with Find above them, a 32px headline and, where a tool has arcs, half-size ones |
+| 21 or more | One-line rows in groups, with Find above them |
 | A home page of any size | Eight cards, a count for each status, then “Show all 80” |
 
 - A page of projects groups them by what the tool is for, because one project holds work in many states. Sightline uses
@@ -390,24 +318,19 @@ never moves.
 
 ## Movement
 
-- Arcs rise once when a page opens, and a finished item gets one small bounce. Nothing else moves by itself.
-- Movement never makes anyone wait, and none of it runs under `prefers-reduced-motion: reduce`.
+- Nothing moves by itself. A progress bar fills as time passes. None of it runs under `prefers-reduced-motion: reduce`.
 
 ## Check your screen
 
 1. `python3 tools/design.py` passes.
-2. The top bar, headline and Ask bar are there, in that order. The menu has four items or fewer. Flightdeck's work screens
-   have their gold header row in place of the top bar.
-3. The headline makes sense if you read nothing else.
-4. You looked at it in light and dark, at 1366px and 375px wide. Nothing is cut off or hard to read.
+2. The header, the line and the Ask bar are there.
+3. Yellow is only on what is now or needs you. Take the color away and the screen still says it in words and shapes.
+4. You looked at it in light and dark, at 400px, 1080px and 1920px wide. Nothing is cut off or hard to read.
 5. It works with only a keyboard, and focus is easy to see.
-6. It works with 60 projects, 300 issues and a very long name.
-7. Every status is a shape and a word from the table.
-8. The tool's color is only in the top block, the switcher, the Ask button, pictures, and progress and charts. Flightdeck
-   has it on its top bar, its work screens' header row and the one thing to do now.
-9. Every picture still gives its answer with the color taken away.
-10. Put it beside `tools/design-example.html`. Only the color and the work should differ, and
-   Flightdeck's top as [Headline](#what-goes-where) says.
+6. It works with 390 steps, ten times today's projects and runs, and a very long name.
+7. Text has 4.5 to 1 contrast or more, and bars 3 to 1.
+8. You can say what leads, and it is what needs you, or else the first group.
+9. No box sits inside a box, nothing empty takes more than a line, and tools are outlined beside their list.
 
 ## When the check fails
 
@@ -416,3 +339,16 @@ It names the file, line and value. Replace the value with a name from this file.
 `tools/design.json` lists the screens it reads. It also counts older colors and fonts that were there before the check.
 Those counts only go down: after a cleanup, run `python3 tools/design.py --lower`. Don't raise a count or add a color or
 font to this file to make the check pass. If a screen really needs a new one, ask the person who owns the design first.
+
+## Old look: Dailies and Sightline
+
+Dailies and Sightline use this until they are restyled. Don't use it for anything in Flightdeck.
+
+- One 1970s look: olive, gold and rust on cream and dark green, with the values named “The old look” above. Headlines
+  are Fraunces Headline 800 with -0.02em, the rest Rethink Sans 16px.
+- The top block is the tool's color, closed by four 5px stripes, with a sunrise of arcs at the right. The hill and
+  sunrise scenes are Sightline's alone.
+- “Needs you” is the one solid `--ink` bar. Rows are status, name, then one date or number. The Ask bar is `--bar`.
+- Corners are 16px for cards, 22px for buttons and boxes, 10px for switcher squares. Focus is 3px solid.
+- The switcher shows the tools a person linked, in the order Sightline, Flightdeck, Dailies, each in its own color.
+- Status shapes, words and ten times more follow this file. The full old rules are in this file's history.

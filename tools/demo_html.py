@@ -16,7 +16,7 @@ from dailies.web_activity import WINDOWS
 from dailies.web_overview import BRIEFING_DAYS
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ("shared.js", "tour.js", "pictures.js", "pages.js", "app.js")
+SCRIPTS = ("shared.js", "tour.js", "pictures.js", "split.js", "pages.js", "app.js")
 SAMPLE_TIME = 1780412400  # Fixed sample day for repeatable builds.
 
 
@@ -160,9 +160,9 @@ def build(output):
 
     assets = ROOT / "dailies" / "static"
     page = (assets / "index.html").read_text(encoding="utf-8")
-    fonts = ("rethink-sans.woff2", "fraunces-headline.woff2")
+    fonts = ("schibsted-grotesk.woff2", "rethink-sans.woff2", "fraunces-headline.woff2")
     fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
-    for name in ("shared.css", "app.css", "pictures.css"):
+    for name in ("shared.css", "app.css", "pictures.css", "split.css"):
         style = (assets / name).read_text(encoding="utf-8")
         for font, encoded in fonts.items():
             style = style.replace("/" + font, "data:font/woff2;base64," + encoded)

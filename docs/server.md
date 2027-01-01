@@ -52,7 +52,7 @@ Set `passkeys.post_quantum` to `require` to refuse ordinary ones. Each start the
 
 Use your own certificate with `address.certificate` and `address.private_key`. Without one the server makes its own. Browsers warn about it, and passkeys may not work.
 
-**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
+**Slow or greedy connections are cut off.** A request must arrive within 15 seconds, and one address can hold 100 connections. If many people share an address, for example behind Docker or an office network, raise `limits.connections_each` and `limits.sign_ins`. A hundred people with the page open behind one address can reach the limit at the same moment. Somebody with many addresses can still fill `limits.connections`. If your server faces the internet, put a firewall or a proxy with its own limits in front, or let only your private network reach it.
 
 Do not put a proxy that ends TLS in front of the server. Browsers would get the proxy's protection instead of this one, and all visitors would share one limit for sign-in tries.
 
@@ -137,6 +137,22 @@ Your Python needs OpenSSL 3.5 or later. From Python 3.15, your computer also ref
 
 `--timeout` sets how long to wait for the server, and `--most` how many unsent changes to keep. Stop with `dailies server disconnect Portal`.
 
+## Follow your team's work in a browser
+
+Sign in and open **Now**. It covers every project you can read, and a filter narrows it to one. This browser remembers your choice. Press a project's name, or open it under **Projects**, to see its own page with today's lanes, its issues and its newest updates. **Milestone plan** there leads to the milestones.
+
+- **Nothing needs you** appears only when that is true in every project shown. If a project cannot be read, the page names it and does not count it as nothing.
+- Where two projects use the same issue key, the page adds the project's name to it.
+- A wait names whoever it is waiting for. When it names your email address, it is yours. When it names nobody who may answer on that project, such as a first name, everyone who may answer sees it as **For someone on the team**. Dailies does not guess who a name means. Only owners see that a wait which names an owner is that owner's, unless the owner is also a member or manager of the project. Everyone else sees it as **For someone on the team** and may answer it.
+
+### Answer a question
+
+Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer** under a question. The answer is saved under your name, and the waiting assistant finds it the next time it reads the issue. Clients and assistant keys cannot answer from the web page. An owner confirms with a passkey first if it has been a while.
+
+The first answer stands. Somebody who answers the same question later is told who answered and what, and nothing of theirs is saved. The [activity log](#read-the-activity-log) records who answered which task, not what they wrote. Each person can send `limits.assistant_calls` answers a minute.
+
+A connected computer on version 0.7.1 or earlier receives answers too. Its assistant tools and `dailies show KEY --json` include them, but its plain `dailies show KEY` does not print them.
+
 ## Show a client their progress
 
 Add someone with the **Client** role, then open **Projects → Client view → Change what clients see**. A manager or owner decides what is shown:
@@ -185,7 +201,16 @@ Only backups made with this key are listed, kept to the chosen number or deleted
 
 A restore never replaces existing data, and refuses a backup that is damaged, changed or made with another key. Everyone signs in again, and assistant keys are canceled so that none you removed since comes back. `--keep-keys` keeps them.
 
-**Check the people before you start the server.** Roles, removed people and passkeys are as they were when the backup was made, so anyone you removed or gave a smaller role since then has the old access back. Try a restore now and then with another `storage.folder`.
+#### Required: check people and keys before you let anyone back in
+
+A restore brings back people, roles and passkeys as they were when the backup was made. Anyone you removed or gave a smaller role since then has that access again, and can sign in with their usual account. Keep the server stopped until you have done this:
+
+1. Run `dailies-server --settings settings.toml person list` and compare it with who should have access today.
+2. Remove everyone who should not be there with `person remove EMAIL --everywhere`, and set smaller roles again with `person add`.
+3. If you restored with `--keep-keys`, run `key list` and `key remove KEY-ID` for every key that was removed or should no longer work.
+4. Start the server.
+
+Try a restore now and then with another `storage.folder`.
 
 ## Remove access
 

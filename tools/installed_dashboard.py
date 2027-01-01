@@ -452,28 +452,24 @@ def check_answers(page, url, cli):
     assert [task["answer"]["text"] for task in cli("show")["tasks"]] == ["The shared one", "Go ahead"]
 
 
-def check_arcs_rise_once(browser, root):
-    """Raise the arcs on a tab's first page only, even when a later one is slow to answer."""
+def check_share_in_words(browser, root):
+    """Say the milestone share in words on every load, also when the answer is slow. The arcs are not drawn."""
     page = browser.new_page()
     show_full_detail(page)
-    page.add_init_script("""
-        window.risen = 0;
-        document.addEventListener("transitionrun", (e) => { if (e.target.closest?.("#share")) risen++; }, true);
-    """)
 
     def slow(route):
         answer = route.fetch()
         report = answer.json()
-        report["next"].update(done=1, total=2, percent=50)  # Arcs show only with a milestone.
+        report["next"].update(done=1, total=2, percent=50)  # A share shows only with a milestone.
         time.sleep(0.7)  # Longer than start.js waits before it shows the page as it is.
         route.fulfill(response=answer, json=report)
 
     page.route("**/api/work?view=now*", slow)
-    for first in (True, False):
+    for _ in range(2):
         page.goto(root + "now")
-        expect(page.locator("#share text")).to_have_text("50%", timeout=15000)
-        page.wait_for_timeout(500)
-        assert bool(page.evaluate("risen")) is first, ("arcs", first, page.evaluate("risen"))
+        expect(page.locator("#share-words")).to_have_text("1 of 2 milestone tasks done", timeout=15000)
+        expect(page.locator("#share-words")).to_be_visible()
+        expect(page.locator("#share svg")).to_be_hidden()
         page.goto("about:blank")
     page.close()
 
@@ -578,7 +574,7 @@ def check_steady_pages(browser, url, cli):
     expect(refs).to_have_attribute("open", "")
     page.close()
 
-    check_arcs_rise_once(browser, root)
+    check_share_in_words(browser, root)
     check_failed_page(browser, root)
     check_upgrade_steps(browser, root)
 

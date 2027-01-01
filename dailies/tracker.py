@@ -868,13 +868,32 @@ class Feature:
         emit(id=task.id, state=state, detail=data.get("detail", ""), outcome=data.get("outcome"), **extra)
 
     def _answer(self, task, at, user, data, emit):
-        """End a wait that names this person, and keep what they decided."""
-        if task.answer:
-            raise Error(f"{task.answer['by']} already answered this. Nothing was saved.")
+        """End a wait that names this person, and keep what they decided.
+
+        A shared server passes others, the emails of everyone who may answer. A wait that names none of
+        them is for whoever answers first.
+        """
+        given = task.answer
+        if not given and data.get("asked") is not None:
+            # The task can have moved on since. The second person still learns who answered, and what.
+            given = next(
+                (
+                    dict(by=e["user"], text=e["detail"])
+                    for e in reversed(self.events)
+                    if e.get("answer") and e.get("id") == task.id and e["at"] >= data["asked"]
+                ),
+                None,
+            )
+        if given:
+            raise Error(f"{given['by']} already answered this: “{given['text']}” Nothing was saved.")
         require(task.status == "waiting", "This task is not waiting for an answer.")
         wait = task.waits[-1]
         require(wait["on"], "This wait names nobody. Use wait with --on to choose who answers.")
-        require(wait["on"].casefold() == user.casefold(), f"This question is for {wait['on']}.")
+        on, others = wait["on"].casefold(), data.get("others")
+        require(
+            on == user.casefold() or (others is not None and on not in others),
+            f"This question is for {wait['on']}.",
+        )
         require(
             data.get("asked") in (None, wait["start"]),
             "The question changed. Read it again before you answer.",

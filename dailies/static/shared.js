@@ -167,11 +167,12 @@
     if (fill) drafts.set(draft, fill);
     opener = {id: button.id, index: requests().indexOf(button)};
     const who = ask.actor || ask.user;
-    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` for ${ask.user}` : "";
+    // Whose assistant it is says nothing about who may answer, so it stays out of the title.
+    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` · ${who} works for ${ask.user}` : "";
     box.innerHTML = `<form>
-      <h2 id="answer-title">Answer ${esc(who + behalf)}</h2>
+      <h2 id="answer-title">Answer ${esc(who)}</h2>
       <blockquote>${esc(ask.question)}</blockquote>
-      <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name)}</p>
+      <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name + behalf)}</p>
       <label for="answer-text">Your answer</label>
       <textarea id="answer-text" rows="3" maxlength="2000" required>${esc(drafts.get(draft))}</textarea>
       ${ask.can ? "" : "<p>Nothing is saved from this page. Run this command in your terminal.</p><pre></pre>"}
@@ -203,9 +204,16 @@
       const save = form.querySelector("[type=submit]");
       save.disabled = true;
       status.textContent = "";
-      const reply = await send("/api/answer", {key: ask.key, task: ask.task, asked: ask.at, text}).catch(() => null);
+      const body = {key: ask.key, task: ask.task, asked: ask.at, text, ...(ask.project ? {project: ask.project} : {})};
+      let reply = await send("/api/answer", body).catch(() => null);
+      let problem = reply?.ok ? null : await reply?.json().catch(() => null);
+      // The shared server asks an owner for their passkey before a change.
+      if (problem?.passkey && await passkey()) {
+        reply = await send("/api/answer", body).catch(() => null);
+        problem = reply?.ok ? null : await reply?.json().catch(() => null);
+      }
+      if (problem?.signed_out) return location.replace("/sign-in");
       if (!reply?.ok) {
-        const problem = await reply?.json().catch(() => null);
         status.textContent = problem?.error || "Couldn’t save. Check that Dailies is running. Your text is still here.";
         save.disabled = false;
         return;
@@ -218,14 +226,25 @@
     // Somebody who pressed Yes only has to confirm it.
     if (fill) form.querySelector("[type=submit]").focus(); else field.focus();
   }
+  async function passkey() {
+    try {
+      const asked = await (await send("/api/passkey/ask", {})).json();
+      const credential = await navigator.credentials.get({publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(asked.options)});
+      return (await send("/api/passkey/use", {step: asked.step, credential: credential.toJSON()})).ok;
+    } catch (_) {
+      return false;
+    }
+  }
   function answered(ask, text, who) {
     // Dailies cannot wake an assistant. It can hand over the words that do.
     const mine = !ask.user || ask.user.toLowerCase() === ask.viewer.toLowerCase();
     const person = who === ask.user;
     const message = `${ask.viewer} answered your question on ${ask.key}, task #${ask.task} (${ask.name}): “${text}” Check it with: dailies show ${quote(ask.key)}. Then carry on.`;
-    const reach = person ? mine ? "It’s on the issue." : `${who} sees it in the Inbox.`
-      : mine ? `${who} finds it the next time it opens ${ask.key}. To get it going now, paste this into ${who}.`
-        : `${ask.user} sees it in the Inbox, and ${who} the next time it opens ${ask.key}.`;
+    // A shared server has no Inbox, and saves the answer under this person's name.
+    const reach = ask.project ? `Saved as ${ask.viewer}. ${who} finds it the next time it opens ${ask.key}.`
+      : person ? mine ? "It’s on the issue." : `${who} sees it in the Inbox.`
+        : mine ? `${who} finds it the next time it opens ${ask.key}. To get it going now, paste this into ${who}.`
+          : `${ask.user} sees it in the Inbox, and ${who} the next time it opens ${ask.key}.`;
     const next = requests().length;
     box.innerHTML = `<h2 id="answer-title">Answer saved</h2>
       <blockquote>${esc(text)}</blockquote>
@@ -299,6 +318,7 @@
 function showUpgrade(guide, host) {
   const key = JSON.stringify(guide);
   if (!document.body.classList.contains("needs-upgrade")) document.body.dataset.title = document.title;
+  if (document.body.dataset.look !== "split") document.body.dataset.borrowed = document.body.dataset.look = "split";
   document.body.classList.add("needs-upgrade");
   document.querySelector("#headline").textContent = guide.title;
   document.title = "Dailies · " + guide.title;
@@ -344,6 +364,10 @@ function showUpgrade(guide, host) {
 function hideUpgrade() {
   if (!document.body.classList.contains("needs-upgrade")) return;
   document.body.classList.remove("needs-upgrade");
+  if (document.body.dataset.borrowed) {
+    delete document.body.dataset.borrowed;
+    delete document.body.dataset.look;
+  }
   document.querySelector("#upgrade")?.remove();
   document.title = document.body.dataset.title;
 }

@@ -339,6 +339,19 @@ class Commands(Computer):
         who = {event["by"] for event in self.events()}
         self.assertLessEqual(who, {OWNER, "laptop", f"laptop · {DANA}"})
 
+    def test_show_prints_the_answer_a_person_gave(self):
+        self.connect()
+        for action, more in (("start", {}), ("wait", dict(text="Which one?", waiting_on=OWNER))):
+            self.work.call(
+                self.olive, "Portal", "change_task", dict(issue="P-1", task="1", action=action, **more)
+            )
+        self.work.call(self.olive, "Portal", "change_task", dict(issue="P-1", task="1", action="start"))
+        waited = dict(issue="P-1", task="1", action="wait", text="Blue?", waiting_on=OWNER)
+        self.work.call(self.olive, "Portal", "change_task", waited)
+        asked = self.work.page(self.olive, "Portal", {})[2]["pictures"]["needs_you"][0]["at"]
+        self.work.answer(self.olive, "Portal", "P-1", 1, asked, "Blue")
+        self.assertIn(f"{OWNER} answered: Blue", self.run_cli("show", "P-1"))
+
     def test_tasks_under_a_group(self):
         self.json("add", "P-1", "Part")
         self.json("add", "P-1", "Inside", "--parent", 3)
