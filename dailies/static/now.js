@@ -464,9 +464,8 @@ async function load() {
   const mine = ++request;
   const project = route.get("project") || "";
   const params = new URLSearchParams({
-    project, since: since === "visit" ? new Date(lastVisit * 1000).toISOString() : since,
+    ...(projectView ? {} : {view: "now"}), project, since: since === "visit" ? new Date(lastVisit * 1000).toISOString() : since,
   });
-  if (!projectView) params.set("view", "now");
   if (chosenState) params.set("state", chosenState);
   if (opens.size) params.set("open", [...opens].map((entry) => entry.join(":")).join(","));
   split.params(params);
