@@ -14,9 +14,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dailies import cli, live_board, live_tools, status_updates, web
-from dailies.server import everywhere
 from dailies.milestones import Project
 from dailies.reports import overview
+from dailies.server import everywhere
 from dailies.storage import Store
 from dailies.tracker import Error
 
