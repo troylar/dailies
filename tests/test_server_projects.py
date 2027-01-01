@@ -99,6 +99,7 @@ class Work(Base):
             "overview": (Action.READ, lambda who: self.work.overview(who, dict(project=project))),
             "page": (Action.READ, lambda who: self.work.page(who, project, {})),
             "answer": (Action.CHANGE, lambda who: self.work.answer(who, project, key, 1, 0.0, "Yes")),
+            "asks": (Action.READ, lambda who: self.work.asks(who, project, key)),
             "plan": (Action.READ, lambda who: self.work.plan(who, project)),
             "draft_plan": (Action.CHANGE, lambda who: self.work.draft_plan(who, project, PLAN)),
             "approve_plan": (Action.APPROVE, lambda who: self.work.approve_plan(who, project, "v1")),
@@ -130,6 +131,33 @@ class Work(Base):
                 self.assertNotIn("S-1", str(caught.exception))
                 self.assertEqual(self.access.store.last_entry().outcome, "refused")
         self.assertEqual(self.file("Secret").read_bytes(), before)
+
+    def test_somebody_who_may_only_read_is_asked_nothing(self):
+        _, secret = self.access.add_key(self.olive, "reader", ["Secret"], read_only=True)
+        self.assertEqual(self.work.asks(self.access.use_key(secret), "Secret", "S-1"), [])
+
+    def test_a_paused_or_delivered_issue_asks_nobody(self):
+        self.work.call(self.dana, "Portal", "change_task", dict(issue="P-1", task="1", action="start"))
+        wait = dict(issue="P-1", task="1", action="wait", text="Which one?", waiting_on="X")
+        self.work.call(self.dana, "Portal", "change_task", wait)
+
+        def write(kind: str, **fields) -> None:
+            store = Store(self.file("Portal"))
+            with closing(store.db):
+                store.write("P-1", kind, "Dana", **fields)
+
+        def asked() -> list[str]:
+            return [row["question"] for row in self.work.asks(self.dana, "Portal", "P-1")]
+
+        self.assertEqual(asked(), ["Which one?"])
+        write("suspend")
+        self.assertEqual(asked(), [])
+        write("resume")
+        self.assertEqual(asked(), ["Which one?"])
+        # Dailies refuses to deliver with a task still open, so only the status is set here.
+        delivered = patch("dailies.server.sqlite_projects.overview", return_value=dict(status="delivered"))
+        with delivered:
+            self.assertEqual(asked(), [])
 
     def test_another_projects_key_or_name_finds_nothing(self):
         """Ask inside an allowed project for things that exist only in the other one."""

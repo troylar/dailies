@@ -5,8 +5,6 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Dailies</title>
     <link rel="preload" href="/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/rethink-sans.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fraunces-headline.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/shared.css" />
     <script src="/start.js"></script>
     <link rel="stylesheet" href="/app.css" />
@@ -19,7 +17,7 @@
     <script defer src="/pages.js"></script>
     <script defer src="/app.js"></script>
   </head>
-  <body>
+  <body data-look="split">
     <a class="skip" href="#detail">Skip to the page</a>
     <header class="slab" id="slab">
       <div class="bar">
@@ -72,10 +70,6 @@
         </fieldset>
       </div>
       <p class="setting-message" data-setting-message="issue-order" role="status"></p>
-      <svg class="arcs" id="arcs" viewBox="0 0 200 100" aria-hidden="true">
-        <g class="faint"><path d="M9 100a91 91 0 0 1 182 0"/><path d="M27 100a73 73 0 0 1 146 0"/><path d="M45 100a55 55 0 0 1 110 0"/><path d="M63 100a37 37 0 0 1 74 0"/></g>
-        <g class="filled"><path pathLength="100" d="M9 100a91 91 0 0 1 182 0"/><path pathLength="100" d="M27 100a73 73 0 0 1 146 0"/><path pathLength="100" d="M45 100a55 55 0 0 1 110 0"/><path pathLength="100" d="M63 100a37 37 0 0 1 74 0"/></g>
-      </svg>
       <div id="callout"></div>
     </header>
     <section id="tour" hidden aria-label="Demo tour"></section>

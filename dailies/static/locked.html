@@ -1,18 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-tool="dailies">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Dailies · Workspace unavailable</title>
     <link rel="stylesheet" href="/shared.css">
-    <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/now.css">
+    <link rel="stylesheet" href="/split.css">
   </head>
-  <body>
-    <main id="detail">
+  <body data-look="split">
+    <header class="slab">
+      <div class="bar">
+        <span class="brand">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4v11H3zM10 3h4v17h-4zM17 12h4v8h-4z" /></svg>
+          Dailies
+        </span>
+      </div>
       <h1>Protected workspace unavailable</h1>
+    </header>
+    <main>
       <p>Dailies cleared this view because it could no longer refresh the workspace.</p>
       <p>Check your OS key service and run <code>dailies info</code> in the terminal where you started the server.</p>
-      <a href="/#view=work">Try again</a>
+      <a class="button" href="/#view=work">Try again</a>
     </main>
   </body>
 </html>

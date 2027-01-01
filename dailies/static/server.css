@@ -39,3 +39,15 @@ main input[type="date"]:focus-within { outline: 3px solid var(--tool); outline-o
 /* Focus moves to the title after each page change, so screen readers announce it. It is not a control. */
 h1[tabindex="-1"]:focus { outline: none; }
 main ::placeholder { color: var(--muted); opacity: 1; }
+/* What needs you leads, in yellow. Yellow is for nothing else here. */
+.needs-card { display: grid; gap: 16px; padding: 20px 24px 22px; border-radius: var(--radius); background: var(--now); color: var(--on-now); overflow-wrap: anywhere; }
+.needs-card > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.needs-card > div > div { flex: 1 1 320px; min-width: 0; }
+.needs-card > div + div { padding-top: 16px; border-top: 1px solid var(--on-now); }
+main .needs-card h2 { margin: 0; font-size: 26px; line-height: 1.15; }
+.needs-card p { margin: 6px 0 0; }
+body[data-look="split"] .needs-card .answer { background: var(--on-now); color: var(--white); }
+.needs-card :focus-visible { outline: 3px solid var(--on-now); }
+.status-word { white-space: nowrap; }
+.shape { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; }
+.quiet-shape { stroke-dasharray: 3 3; }

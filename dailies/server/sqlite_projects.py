@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .. import (
     day,
+    issue_report,
     live_board,
     mcp,
     milestones,
@@ -27,7 +28,7 @@ from .. import (
     sync_receive,
 )
 from .. import projects as registry
-from ..reports import choose
+from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
@@ -313,7 +314,8 @@ class Projects:
                 unread.append(project.name)
         names = [project.name for project, _ in readable]
         answering = [project.name for project, can in readable if Action.CHANGE in can]
-        state = [email, only, asked, names, answering, unread, [part.tag for part in parts]]
+        known = self.access.names(caller)
+        state = [email, only, asked, names, answering, unread, known, [part.tag for part in parts]]
         tag = '"' + sha256(json.dumps(state, sort_keys=True).encode()) + '"'
         if tag == etag:
             return 304, tag, None
@@ -325,6 +327,7 @@ class Projects:
             canAnswer=bool(answering),
             answering=answering,
             unread=unread,
+            names=known,
         )
         return 200, tag, report
 
@@ -408,6 +411,7 @@ class Projects:
             )
             if status == 200:
                 data["canAnswer"] = may is not None
+                data["names"] = self.access.names(caller)
             return status, tag, data
 
     def answer(self, caller: Caller, name: str, issue: str, task: int, asked: float, words: str) -> None:
@@ -431,6 +435,39 @@ class Projects:
                 others=may,
             )
         self.access.note_answer(caller, name, f"{issue} #{task}")
+
+    def asks(self, caller: Caller, name: str, issue: str) -> list[dict]:
+        """List the open questions on one issue that this person is asked, as Now would."""
+        entry = self._enter(caller, Action.READ, name)
+        project = self.access.permit(caller, Action.READ, name)
+        _, can = next(row for row in self.access.rights(caller) if row[0].id == project.id)
+        if Action.CHANGE not in can:
+            return []
+        may = self.access.answerers(caller).get(project.id, frozenset())
+        viewer = live_board.Viewer(entry.user, may)
+        with self._open(entry) as store:
+            store.db.execute("BEGIN")
+            feature = store.read(mcp.one_issue(store.db, issue, project.name))
+            now = store.clock()
+            if live_board.closed(overview(feature, now)):
+                return []
+            tasks = issue_report.detail(store, feature, entry.user, now)["tasks"]
+        waits = [(task, task["waits"][-1]) for task in tasks if task["status"] == "waiting"]
+        return sorted(
+            (
+                dict(
+                    task=task["id"],
+                    name=task["name"],
+                    at=wait["start"],
+                    question=wait["reason"],
+                    actor=wait["actor"],
+                    user=wait["user"],
+                )
+                for task, wait in waits
+                if live_board.is_for(wait["on"] or "", viewer)
+            ),
+            key=lambda ask: ask["at"],
+        )
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:
         """Read the approved milestones, their history, or the newest draft compared with them."""

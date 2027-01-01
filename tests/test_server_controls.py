@@ -509,6 +509,52 @@ class Leaks(Controlled):
         reply = manager.post("/api/keys/remove", dict(id=self.ids["other key"]))
         self.assertEqual(reply.status_code, 403)
 
+    def test_names_stop_at_the_projects_a_person_reads(self):
+        add = self.access.set_role
+        add(self.terminal, "nina.ray@example.com", MINE, Role.MEMBER, "Nina Ray")
+        add(self.terminal, "sam.one@example.com", MINE, Role.MEMBER, "Sam Lee")
+        add(self.terminal, "sam.two@example.com", MINE, Role.CLIENT, "Sam Lee")
+        add(self.terminal, "otto@example.com", OTHER, Role.MEMBER, "Otto Elsewhere")
+        add(self.terminal, "cora@example.com", MINE, Role.CLIENT, "Cora Client")
+        manager = self.people["manager"].get("/api/work").json()["names"]
+        self.assertEqual(manager["nina.ray@example.com"], "Nina Ray")
+        self.assertEqual(manager["sam.one@example.com"], "Sam Lee (sam.one@example.com)")
+        self.assertNotIn("otto@example.com", manager)
+        self.assertNotIn(OWNER, manager)
+        self.assertEqual(self.people["client"].get("/api/work").json().get("names", {}), {})
+        for path, fields in (
+            ("/api/issue", PROJECT | dict(issue="A-1")),
+            ("/api/plan", PROJECT),
+            ("/api/project", PROJECT),
+        ):
+            reply = self.people["member"].get(path, **fields)
+            self.assertEqual(reply.json()["names"], manager, path)
+            self.assertEqual(self.people["client"].get(path, **fields).status_code, 403)
+
+    def test_an_issue_asks_only_whoever_may_answer(self):
+        fields = PROJECT | dict(issue="A-1")
+
+        def asks(who: str) -> list[int]:
+            return [row["task"] for row in self.people[who].get("/api/issue", **fields).json()["asks"]]
+
+        # Setting up left a wait that names nobody who may answer, so everyone who may is asked.
+        self.assertEqual((asks("manager"), asks("member")), ([1], [1]))
+        body = fields | dict(task="2", action="start")
+        self.assertEqual(self.people["manager"].post("/api/task", body).status_code, 200)
+        wait = body | dict(action="wait", text="Well?", waiting_on=self.email("member"))
+        self.assertEqual(self.people["manager"].post("/api/task", wait).status_code, 200)
+        self.assertEqual((asks("manager"), asks("member")), ([1], [1, 2]))
+
+    def test_a_missing_issue_is_worded_for_who_asked(self):
+        reply = self.people["member"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))
+        self.assertEqual(reply.status_code, 400)
+        self.assertEqual(reply.json()["error"], "No issue has that name, or you can't see it.")
+        with self.assertRaisesRegex(Error, "Use find_issues"):
+            self.call(MINE, "show_issue", issue="NOPE-1")
+        hidden = self.people["outsider"].get("/api/issue", **PROJECT | dict(issue="A-1"))
+        missing = self.people["outsider"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))
+        self.assertEqual((hidden.status_code, hidden.json()), (missing.status_code, missing.json()))
+
     def test_a_question_does_not_tell_who_owns_the_server(self):
         """The server hides from managers who is an owner. A wait must not tell them either."""
         told = {}

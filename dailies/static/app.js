@@ -1088,7 +1088,7 @@ function chart(issue) {
     <div class="canvas">
       <span class="high">${max}</span>${max > 1 ? '<span class="mid">' + mid + "</span>" : ""}<span class="zero">0</span>
       <svg class="chart" viewBox="0 0 600 126" preserveAspectRatio="none" role="img" aria-label="Completed tasks and total scope from ${esc(labels[0])} to now">
-        <defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#7cd1b8" stop-opacity=".56"/><stop offset="1" stop-color="#b5e8d6" stop-opacity=".18"/></linearGradient></defs>
+        <defs><linearGradient id="wash" x2="0" y2="1"><stop stop-opacity=".4"/><stop offset="1" stop-opacity=".08"/></linearGradient></defs>
         <path class="grid" d="M0 10H600M0 65.5H600M0 121H600"/>
         <path d="${line(1)}V121H0Z" fill="url(#wash)"/>
         <path class="scope" d="${line(2)}"/>
@@ -2399,6 +2399,11 @@ function portfolioView(overview) {
     <section class="focus-list"><h2>Needs a look</h2>${workspaceItems(overview.focus)}</section>${finishedList(overview.done)}`;
 }
 
+// On screen a count of zero says nothing. The copied standup keeps every count.
+function movedSince(counts) {
+  return [[counts.added, "added"], [counts.removed, "removed from open work"], [counts.reopened, "reopened"]]
+    .filter(([count]) => count).map(([count, what]) => `${count} ${what}`).join(" · ");
+}
 function dayChange(counts) {
   return `${counts.finished} finished · ${counts.added} added · ${counts.removed} removed from open work · ${counts.reopened} reopened`;
 }
@@ -2518,6 +2523,8 @@ function briefingView(brief) {
   const choices = briefingWindows
     .map(([value, label]) => `<option value="${value}"${value === briefingDays ? " selected" : ""}>${label}</option>`).join("");
   const summary = `${counts.finished} task${counts.finished === 1 ? "" : "s"} finished. ${counts.remaining} remain${counts.remaining === 1 ? "s" : ""}. The opening count was ${counts.opening}.`;
+  // The title already says how many finished, so the page goes on from there.
+  const standing = summary.slice(summary.indexOf(". ") + 2);
   const baseline = brief.initialPlans
     ? `Includes starting scope for plans created ${multiDay ? "during this window" : "today"}.`
     : `Opening count taken at local midnight${multiDay ? " on " + brief.start : ""}.`;
@@ -2530,8 +2537,8 @@ function briefingView(brief) {
     ...brief.changes.map((item) => `${item.key} · ${item.title} — ${dayChange(item.counts)}`),
   ].join("\n");
   const recap = `<section class="brief-lead">
-      <p class="brief-headline">${esc(summary)}</p>
-      <p>${esc(dayChange(counts))}</p>
+      <p class="brief-headline">${esc(standing)}</p>
+      ${movedSince(counts) ? `<p>${esc(movedSince(counts))}</p>` : ""}
       <p class="quiet">${baseline}</p>
       <div class="brief-actions">
         <button class="solid-action" id="copy-brief">Copy standup</button>
@@ -2546,7 +2553,7 @@ function briefingView(brief) {
         ${brief.changes.length ? `<div class="workspace-lines">${brief.changes.map((item) => `
           <button class="workspace-line" data-cross-project data-issue-project="${esc(item.project)}" data-key="${esc(item.key)}">
             <span><span class="code">${esc(item.key)}</span> <strong>${esc(item.title)}</strong>
-              <small>${esc(dayChange(item.counts))}</small></span>
+              <small>${esc([`${item.counts.finished} finished`, movedSince(item.counts)].filter(Boolean).join(" · "))}</small></span>
             <span class="quiet">${multiDay ? instant(item.updated) : esc(time(item.updated))}</span>
           </button>`).join("")}</div>` : '<p class="quiet">No substantive issue updates in this window.</p>'}
       </section>
@@ -2554,7 +2561,7 @@ function briefingView(brief) {
   const progress = progressView(brief);
   header(`${teamCount(counts.finished, "task")} finished${multiDay ? "" : " today"}`, `${scope} · ${span} · Updated ${time(brief.at)}`);
   return `<div class="overview-heading"><label class="agent-range">Time window <select id="briefing-days">${choices}</select></label></div>
-    ${multiDay ? recap + progress : progress + recap}${watchPicker()}`;
+    ${recap}${progress}${watchPicker()}`;
 }
 
 
@@ -2897,7 +2904,7 @@ function teamWorkspace(board) {
     "Open a shared folder with dailies web --team-folder DIR.";
   setHeader({
     title: "Team report", crumb: backToMore(), ask: "What is the team stuck on?",
-    line: `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck`,
+    line: board.count ? `${teamCount(board.count, "item")} · ${board.unassigned} outside features · ${totals.blocked} stuck` : "Nothing is shared yet",
   });
   redraw($("#detail"), `<section class="team-board">
     <div class="overview-heading">
@@ -3056,7 +3063,6 @@ function render() {
   // Nothing of the page before may linger, such as an open list or the place of a scroll.
   if (document.body.dataset.page !== name) $("#detail").replaceChildren();
   document.body.dataset.page = name;
-  wear(name);
   const switcher = $(`[name="detail"][value="${full() ? "full" : "simple"}"]`);
   if (!switcher.checked) switcher.checked = true;
   if (name === "team") {
@@ -3191,11 +3197,6 @@ function redrawn(control) {
     .map(({name, value}) => `[${name}="${CSS.escape(value)}"]`).join("");
   return names ? $(control.localName + names) : null;
 }
-// The pages that are restyled wear the Split look. The others keep theirs until their turn.
-function wear(name) {
-  if (["project", "portfolio", "milestone"].includes(name)) document.body.dataset.look = "split";
-  else if (!document.body.classList.contains("needs-upgrade")) delete document.body.dataset.look;
-}
 let readAt = 0; // When the page last heard from Dailies, for the tag of a page that is out of date.
 let dayOfProject = "";
 document.addEventListener("split:reload", () => load(true));
@@ -3254,7 +3255,6 @@ async function load(force = false) {
     split.params(params);
     // Another page's work must not stand under this project's name while it loads.
     if (!data?.day || data.name !== projectName) {
-      wear(name);
       $("#detail").innerHTML = split.skeleton();
     }
   }

@@ -79,8 +79,6 @@ ASSETS = {
     "/now.js": ("now.js", "text/javascript"),
     "/pictures.css": ("pictures.css", "text/css"),
     "/pictures.js": ("pictures.js", "text/javascript"),
-    "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
-    "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
     "/releases.json": ("releases.json", "application/json"),
     "/split.css": ("split.css", "text/css"),
     "/split.js": ("split.js", "text/javascript"),

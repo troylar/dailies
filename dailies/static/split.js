@@ -94,9 +94,9 @@
     if (!needs.length) return "";
     const [first, ...rest] = needs;
     const id = (row) => `${row.key}-${row.task}-${row.at}`;
-    const who = (row) => row.who[0]?.actor || row.who[0]?.user || "Somebody";
+    const who = (row) => nameOf(row.who[0]?.actor || row.who[0]?.user) || "Somebody";
     // A wait that names nobody who may answer is shown to everyone who may, with the name it used.
-    const about = (row) => `${row.team ? "For someone on the team. " : ""}${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(row.on) : ""}, on
+    const about = (row) => `${row.team ? "For someone on the team. " : ""}${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(nameOf(row.on)) : ""}, on
       <a id="about-${esc(id(row))}" ${to.issue(row.key)}>${esc(row.title)}</a>, ${past(row.at, now)} ago`;
     const shown = open || needs.length <= 4 ? rest : rest.slice(0, 2);
     const list = shown.map((row) => `<li><span><b>${esc(row.question)}</b><small>${about(row)}</small></span><div>${actions(row, id(row), ask)}</div></li>`).join("");
@@ -111,10 +111,10 @@
     const shown = open.has(id);
     const name = `lane-${id}`;
     const asking = row.state === "needs";
-    const second = asking ? `${row.ask.team ? `For the team, asked ${row.ask.on}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : row.text;
+    const second = asking ? `${row.ask.team ? `For the team, asked ${nameOf(row.ask.on)}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : row.text;
     // The shape says the state on sight. The word is there for a screen reader and in the open row.
     const state = asking ? "" : `<span class="sr">${words[row.state]}: </span>`;
-    const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${row.user}` : "";
+    const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${nameOf(row.user)}` : "";
     const said = row.said.map(([at, text]) => `<li><small>${esc(time(at))}</small><span>${esc(text)}</span></li>`).join("");
     const basis = row.state === "needs" ? "Nothing more happens on this until you answer."
       : row.eta ? "The time left comes from finished tasks on this issue."
@@ -122,8 +122,8 @@
       : row.state === "working" ? "Not enough finished tasks on this issue to say how long." : "";
     return `<li class="ln ${row.state}" data-lane-row="${esc(id)}">
       <div class="r">
-        <div class="p"><button type="button" class="nm" id="${esc(name)}" data-lane="${esc(id)}" aria-expanded="${shown}" title="${esc(`${row.actor}${behalf}: ${asking ? "" : words[row.state] + ". "}${second}`)}">
-          ${shape(row.state)}<b>${esc(row.actor)}</b><small>${state}${esc(second)}</small></button>${track(row, day)}</div>
+        <div class="p"><button type="button" class="nm" id="${esc(name)}" data-lane="${esc(id)}" aria-expanded="${shown}" title="${esc(`${nameOf(row.actor)}${behalf}: ${asking ? "" : words[row.state] + ". "}${second}`)}">
+          ${shape(row.state)}<b>${esc(nameOf(row.actor))}</b><small>${state}${esc(second)}</small></button>${track(row, day)}</div>
         <div class="f">${row.ask ? question(row, options) : ahead(row, day, options.to)}</div>
       </div>
       <div class="r op" data-op="${esc(id)}"${shown ? "" : " hidden"}>

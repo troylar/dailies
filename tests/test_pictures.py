@@ -422,6 +422,7 @@ DRAW = """
 const fs = require("fs");
 globalThis.window = {matchMedia: () => ({matches: process.argv[1] === "narrow", addEventListener() {}})};
 globalThis.shapes = {};
+globalThis.nameOf = (value) => value;
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const {pictures} = window;
 const to = {project: () => "", person: () => "", issue: () => "", pulls: () => "", projects: "", people: ""};
@@ -591,6 +592,8 @@ class Reading(PictureCase):
 ANSWER = r"""
 const fs = require("fs");
 const listeners = [], made = {};
+// A local page has no account names, as when shared.js runs in a browser.
+globalThis.nameOf = (value) => value;
 let html = "", focused = "", buttons = [];
 const unescape = (text) => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 function part(selector) {

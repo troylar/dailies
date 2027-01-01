@@ -24,7 +24,7 @@ Object.assign(globalThis, {
   protectedWorkspace: false, projectName: "Portal", detail: "simple", demoSeen: new Set(),
   esc: (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
   stamp: (at) => new Date(at * 1000), time: (at) => "t" + at, date: (at) => "d" + at, duration: (s) => s + " s",
-  answerButton: () => "",
+  answerButton: () => "", nameOf: (value) => value,
   document: {addEventListener() {}},
   getComputedStyle: () => ({getPropertyValue: () => "1"}),
 });

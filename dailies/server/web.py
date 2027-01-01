@@ -14,6 +14,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from ..mcp import UnknownIssue
 from ..tracker import Error, require
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
@@ -48,8 +49,6 @@ FILES = {
     "/split.css": ("split.css", "text/css"),
     "/split.js": ("split.js", "text/javascript"),
     "/schibsted-grotesk.woff2": ("schibsted-grotesk.woff2", "font/woff2"),
-    "/rethink-sans.woff2": ("rethink-sans.woff2", "font/woff2"),
-    "/fraunces-headline.woff2": ("fraunces-headline.woff2", "font/woff2"),
 }
 HEADERS = {
     "Cache-Control": "no-store",
@@ -166,7 +165,13 @@ def show_issue(desk: Desk, body: dict) -> dict:
     offset = text(body, "offset", "0")
     require(offset.isdecimal() and len(offset) < 7, "Use a number for offset.")
     fields = dict(issue=text(body, "issue"), task_offset=int(offset))
-    return desk.projects.call(desk.me(), text(body, "project"), "show_issue", fields)
+    me, project = desk.me(), text(body, "project")
+    try:
+        found = desk.projects.call(me, project, "show_issue", fields)
+    except UnknownIssue:
+        raise Error("No issue has that name, or you can't see it.") from None
+    asks = desk.projects.asks(me, project, fields["issue"])
+    return dict(found, asks=asks, viewer=desk.access.describe(me)[0].email, names=desk.access.names(me))
 
 
 def find_issues(desk: Desk, body: dict) -> dict:
@@ -206,7 +211,7 @@ def add_note(desk: Desk, body: dict) -> dict:
 def show_plan(desk: Desk, body: dict) -> dict:
     me, project = desk.me(), text(body, "project")
     history = desk.projects.plan(me, project, "history")["history"]
-    result = dict(history=history[:20], current=None, draft=None)
+    result = dict(history=history[:20], current=None, draft=None, names=desk.access.names(me))
     if any(row["approved"] for row in history):
         result["current"] = desk.projects.plan(me, project)
     if history and history[0]["approved"] is None:
@@ -340,7 +345,12 @@ def show_log(desk: Desk, body: dict) -> dict:
     entries, names = desk.access.log(
         desk.me(), 200, refused=body.get("refused") == "1", before=int(before) or None
     )
-    return dict(entries=[asdict(entry) for entry in entries[::-1]], names=names, words=WORDS)
+    return dict(
+        entries=[asdict(entry) for entry in entries[::-1]],
+        names=names,
+        people=desk.access.names(desk.me()),
+        words=WORDS,
+    )
 
 
 def offer_passkey(desk: Desk, body: dict) -> dict:

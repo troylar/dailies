@@ -11,6 +11,7 @@ from string import Template
 
 from . import privacy, sharing
 from .display import clock, duration, percent, remaining
+from .export_style import PAGE
 from .reports import snapshot
 from .tracker import Error, require
 
@@ -69,6 +70,7 @@ def render(data, template, web):
         ),
         prs=listing(pr["ref"] + " · " + pr["status"] for pr in data["prs"]),
         gate=review,
+        style=PAGE,
         checks=listing(checks),
         stages=listing(stage["name"] + " · " + stage["status"] for stage in data["stages"]),
     )

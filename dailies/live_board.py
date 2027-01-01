@@ -304,9 +304,14 @@ class BoardCache:
         return Project(store, project, scope=scope).current(now)
 
 
+def closed(row) -> bool:
+    """A delivered or paused issue asks nobody for anything."""
+    return row["status"] in ("delivered", "paused")
+
+
 def unanswered(row) -> bool:
     """Tell whether an open issue has a wait that is still running."""
-    if row["status"] in ("delivered", "paused"):
+    if closed(row):
         return False
     return bool(row["requests"]) or any(kind == "waiting" for kind, _, _ in row["signals"])
 
@@ -517,7 +522,7 @@ def now_section(rows, originals, tools, viewer) -> tuple[dict, set]:
         )
 
     for row in rows:
-        if row["status"] in ("delivered", "paused"):
+        if closed(row):
             continue
         for ask in row["requests"]:
             if is_for(ask["on"], viewer):

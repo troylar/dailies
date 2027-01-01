@@ -97,7 +97,7 @@ const projectUrl = (name, milestone) => sharedServer && !milestone ? "/project#"
   : "/#" + new URLSearchParams({view: "portfolio", project: name, ...(milestone ? {milestone} : {})});
 const link = (url, text, id) => `<a href="${esc(url)}"${id ? ` id="${esc(id)}"` : ""}>${esc(text)}</a>`;
 const people = (who) => who.map((one) =>
-  (detail === "full" || sharedServer) && one.user && one.user !== one.actor ? `${one.actor} for ${one.user}` : one.actor || one.user).filter(Boolean).join(", ");
+  (detail === "full" || sharedServer) && one.user && one.user !== one.actor ? `${nameOf(one.actor)} for ${nameOf(one.user)}` : nameOf(one.actor || one.user)).filter(Boolean).join(", ");
 const where = (row) => [detail === "full" ? row.key : null, report.project ? null : row.project].filter(Boolean).join(" · ");
 
 function card(row) {
@@ -115,7 +115,7 @@ function card(row) {
     }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
     <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
-    ${row.team ? `<p class="where">For someone on the team. It asked for ${esc(row.on)}.</p>` : ""}
+    ${row.team ? `<p class="where">For someone on the team. It asked for ${esc(nameOf(row.on))}.</p>` : ""}
     <p>${esc(line)}</p>${row.state === "needs_you" && answers(row) ? askButton(row, id) : ""}</li>`;
 }
 function nowSection({needs_you: needs, items, counts}) {
@@ -301,23 +301,7 @@ function drawShare({done, total, percent}, noun = "milestone task") {
   if (!total) return;
   setText($("#share-words"), `${done.toLocaleString()} of ${total.toLocaleString()} ${noun}${total === 1 ? "" : "s"} done${
     percent === null ? ". A plan needs review." : ""}`);
-  setText($("#share text"), percent === null ? "" : percent + "%");
-  const arcs = document.querySelectorAll(".fill");
-  const fill = () => {
-    for (const arc of arcs) arc.setAttribute("stroke-dasharray", `${percent ?? 0} 100`);
-  };
-  if (!filled && document.documentElement.classList.contains("opened")) {
-    // This tab has seen them rise, so they arrive full however long the answer took. Later changes move.
-    for (const arc of arcs) arc.style.transition = "none";
-    fill();
-    for (const arc of arcs) {
-      getComputedStyle(arc).getPropertyValue("stroke-dasharray"); // Settle the value before motion returns.
-      arc.style.transition = "";
-    }
-  } else requestAnimationFrame(() => requestAnimationFrame(fill)); // The first frame draws them empty, so they rise when the page opens.
-  filled = true;
 }
-let filled = false; // Whether this page has drawn its arcs yet.
 let finished = null; // What this page has already shown as done, and for which choices.
 function celebrate() {
   const view = `${report.project || ""} ${since}`;
@@ -391,7 +375,7 @@ function drawProject() {
     put("pictures", "");
     return;
   }
-  // The count of finished tasks stands under this line, with its arcs.
+  // The count of finished tasks stands beside this line.
   setText($("#line"), waiting ? `${plural(waiting, "issue")} need${waiting === 1 ? "s" : ""} you` : total ? "Nothing needs you here" : "No tasks yet");
   drawShare({done, total, percent: total ? Math.floor(100 * done / total) : 0}, "task");
   const drawn = report.pictures;
@@ -542,6 +526,7 @@ async function load() {
       hideUpgrade();
       tag = response.headers.get("ETag");
       report = next;
+      setNames(next.names);
       if (projectView) {
         // This page's report names one project, and everything on it belongs to that one.
         Object.assign(report, {at: report.now, project: report.name, answering: report.canAnswer ? [report.name] : []});

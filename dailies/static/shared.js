@@ -136,6 +136,10 @@
 
   const esc = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+  // The shared server sends the account name for each email. Local pages send none.
+  let names = {};
+  window.setNames = (found) => { names = found || {}; };
+  window.nameOf = (value) => Object.hasOwn(names, String(value ?? "").toLowerCase()) ? names[String(value).toLowerCase()] : value;
   // A wait can be a question or a plain statement, so the verb follows the text.
   window.asks = (who, text, full = text) => who ? `${who} ${/[?？]\s*$/.test(full) ? "asks" : "says"}: ${text}` : text;
   // One request, on every page: {key, task, name, at, question, actor, user, viewer, can}.
@@ -168,9 +172,9 @@
     opener = {id: button.id, index: requests().indexOf(button)};
     const who = ask.actor || ask.user;
     // Whose assistant it is says nothing about who may answer, so it stays out of the title.
-    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` · ${who} works for ${ask.user}` : "";
+    const behalf = ask.user && ask.user !== who && ask.user !== ask.viewer ? ` · ${nameOf(who)} works for ${nameOf(ask.user)}` : "";
     box.innerHTML = `<form>
-      <h2 id="answer-title">Answer ${esc(who)}</h2>
+      <h2 id="answer-title">Answer ${esc(nameOf(who))}</h2>
       <blockquote>${esc(ask.question)}</blockquote>
       <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name + behalf)}</p>
       <label for="answer-text">Your answer</label>
@@ -235,16 +239,17 @@
       return false;
     }
   }
-  function answered(ask, text, who) {
+  function answered(ask, text, asker) {
     // Dailies cannot wake an assistant. It can hand over the words that do.
     const mine = !ask.user || ask.user.toLowerCase() === ask.viewer.toLowerCase();
-    const person = who === ask.user;
-    const message = `${ask.viewer} answered your question on ${ask.key}, task #${ask.task} (${ask.name}): “${text}” Check it with: dailies show ${quote(ask.key)}. Then carry on.`;
+    const person = asker === ask.user;
+    const who = nameOf(asker);
+    const message = `${nameOf(ask.viewer)} answered your question on ${ask.key}, task #${ask.task} (${ask.name}): “${text}” Check it with: dailies show ${quote(ask.key)}. Then carry on.`;
     // A shared server has no Inbox, and saves the answer under this person's name.
-    const reach = ask.project ? `Saved as ${ask.viewer}. ${who} finds it the next time it opens ${ask.key}.`
+    const reach = ask.project ? `Saved as ${nameOf(ask.viewer)}. ${who} finds it the next time it opens ${ask.key}.`
       : person ? mine ? "It’s on the issue." : `${who} sees it in the Inbox.`
         : mine ? `${who} finds it the next time it opens ${ask.key}. To get it going now, paste this into ${who}.`
-          : `${ask.user} sees it in the Inbox, and ${who} the next time it opens ${ask.key}.`;
+          : `${nameOf(ask.user)} sees it in the Inbox, and ${who} the next time it opens ${ask.key}.`;
     const next = requests().length;
     box.innerHTML = `<h2 id="answer-title">Answer saved</h2>
       <blockquote>${esc(text)}</blockquote>

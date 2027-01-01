@@ -15,8 +15,34 @@
   const to = (options) => "/#" + new URLSearchParams(options);
   const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
   const when = (at) => new Date(typeof at === "number" ? at * 1000 : at).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
-  const states = {todo: "Not started", active: "In progress", done: "Done", blocked: "Waiting", passed: "Passed", failed: "Failed", dropped: "Not needed"};
+  // The same words and shapes as every other page.
+  const states = {todo: "Not started", active: "Working", "in progress": "Working", done: "Done", blocked: "Waiting", waiting: "Waiting",
+    stale: "Quiet", paused: "Paused", planning: "Planning", ready: "Ready", delivered: "Delivered", "workflow pending": "Workflow pending",
+    "delivery pending": "Delivery pending", "tasks done": "Tasks done", passed: "Passed", failed: "Failed", dropped: "Not needed"};
   const word = (status) => states[status] || status.replaceAll("_", " ");
+  const shapes = {
+    Working: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 2v16M13 3v14M16 6v8",
+    Waiting: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M10 5v5h4",
+    Stuck: "M10 1.5 19 18H1zM10 7v5M10 14v1.8",
+    Done: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16M6 10.3l2.9 2.9 5.4-6",
+    "Not started": "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16",
+    Quiet: "M10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16",
+  };
+  function state(status) {
+    const label = word(status);
+    const drawing = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    drawing.setAttribute("viewBox", "0 0 20 20");
+    drawing.setAttribute("aria-hidden", "true");
+    drawing.setAttribute("class", "shape" + (label === "Quiet" ? " quiet-shape" : ""));
+    path.setAttribute("d", shapes[label] || "");
+    drawing.append(path);
+    // A word with no shape of its own is better alone than beside another word's shape.
+    return h("span", {class: "status-word"}, shapes[label] ? drawing : null, label);
+  }
+  /** A person by the name in their account, with the address on hover. */
+  const person = (value) => h("span", {title: nameOf(value) === value ? null : value}, nameOf(value));
+  const happened = {start: "Started a task", done: "Finished a task", pause: "Paused", wait: "Asked a question", reopen: "Reopened"};
 
   async function send(path, body) {
     const reply = await fetch(path, body === undefined
@@ -99,8 +125,10 @@
   const field = (label, options) => h("label", {}, label, h("input", {autocomplete: "off", ...options}));
   const pick = (label, name, choices, value) => h("label", {}, label, h("select", {name},
     choices.map(([key, text]) => h("option", {value: key, selected: key === value}, text))));
+  /** Text is a line, or parts of one that are joined by dots. */
+  const dotted = (parts) => parts.filter(Boolean).flatMap((part, index) => index ? [" · ", part] : [part]);
   const row = (title, text, ...actions) => h("li", {class: "row"},
-    h("div", {}, h("h3", {}, title), text ? h("p", {class: "quiet"}, text) : null), h("div", {class: "actions"}, actions));
+    h("div", {}, h("h3", {}, title), text?.length ? h("p", {class: "quiet"}, text) : null), h("div", {class: "actions"}, actions));
   const list = (rows, none) => rows.length ? h("ul", {class: "list"}, rows) : h("p", {class: "quiet"}, none);
 
   async function projects() {
@@ -127,7 +155,7 @@
     const status = route.get("status") || "";
     const offset = Number(route.get("offset")) || 0;
     const found = await get("/api/issues", {project, query, status, offset});
-    const choices = [["", "Any status"], ["open", "Open"], ["in-progress", "In progress"], ["blocked", "Blocked"], ["done", "Done"]];
+    const choices = [["", "Any status"], ["open", "Open"], ["in-progress", "Working"], ["blocked", "Waiting"], ["done", "Done"]];
     if (!choices.some(([name]) => name === status)) choices.push([status, word(status)]);
     const [search, box] = form([
       pick("Project", "project", rows.map(({name}) => [name, name]), project),
@@ -136,7 +164,7 @@
     ], "Find", async (fields) => go({view: "work", project: fields.project.value, status: fields.status.value, query: fields.query.value}));
     return ["Issues", search, box, h("p", {class: "quiet"}, plural(found.total, "issue")),
       list(found.issues.map((issue) => row(h("a", {href: to({view: "work", project, issue: issue.key})}, issue.title),
-        [issue.key, word(issue.status), `${issue.tasks.done} of ${plural(issue.tasks.total, "task")}`].join(" · "))), "Nothing matches."),
+        dotted([issue.key, state(issue.status), `${issue.tasks.done} of ${plural(issue.tasks.total, "task")}`]))), "Nothing matches."),
       found.next_offset ? h("a", {class: "all", href: to({view: "work", project, status, query, offset: found.next_offset})}, "Show more") : null];
   }
   async function issue(route) {
@@ -150,11 +178,21 @@
       draw();
     }, box);
     const note = crypto.randomUUID();
+    setNames(found.names);
+    const asked = new Set(found.asks.map(({task}) => task));
+    // The same button, words and rules as on Now. The oldest question leads the page.
+    const answer = (question) => h("button", {type: "button", class: "answer", id: `answer-issue-${question.task}`,
+      "aria-label": `Answer: ${question.question}`, "data-ask": JSON.stringify({...question, key: found.key, project, viewer: found.viewer, can: true})}, "Answer");
+    const needs = found.asks.length ? h("section", {class: "needs-card", "aria-label": "Needs you"}, found.asks.map((question) => h("div", {},
+      h("div", {}, h("h2", {}, question.question),
+        h("p", {}, [`${nameOf(question.actor || question.user)} ${/[?？]\s*$/.test(question.question) ? "asks" : "says"}`, `#${question.task} ${question.name}`].join(", on "))),
+      answer(question)))) : null;
     return [found.title,
-      h("p", {class: "quiet"}, [found.key, project, word(found.status), found.next_step ? "Next: " + found.next_step : null].filter(Boolean).join(" · ")),
+      h("p", {class: "quiet"}, dotted([found.key, project, state(found.status), !needs && found.next_step ? "Next: " + found.next_step : null])),
+      needs,
       found.description ? h("p", {}, found.description) : null,
       h("h2", {}, "Tasks"), box,
-      list(found.task_list.map((task) => row(task.name, [`#${task.id}`, word(task.status), task.result].filter(Boolean).join(" · "),
+      list(found.task_list.map((task) => row(task.name, dotted([`#${task.id}`, state(task.status), asked.has(task.id) ? null : task.result]),
         change && task.status === "todo" ? [act(task, "start", "Start"), act(task, "done", "Done")] : null,
         change && task.status === "active" ? [act(task, "done", "Done"), act(task, "pause", "Pause")] : null)), "No tasks yet."),
       found.next_task_offset ? h("a", {class: "all", href: to({view: "work", project, issue: key, offset: found.next_task_offset})}, "More tasks") : null,
@@ -162,11 +200,14 @@
         await ask("/api/note", {project, issue: key, text: text.value, id: note});
         draw();
       })] : []),
-      h("h2", {}, "Recent"), list(found.recent.map((item) => row(item.text || word(item.kind), `${item.user && item.user !== item.by ? `${item.by} for ${item.user}` : item.by || "Unknown"} · ${when(item.at)}`)), "Nothing yet.")];
+      h("h2", {}, "Recent"), list(found.recent.map((item) => row(item.text || happened[item.kind] || word(item.kind), dotted([
+        item.user && item.user !== item.by ? h("span", {}, person(item.by), " for ", person(item.user)) : item.by ? person(item.by) : "Unknown",
+        when(item.at)]))), "Nothing yet.")];
   }
   async function plan(route) {
     const project = route.get("project");
-    const [{current, draft, history}, rows] = await Promise.all([get("/api/plan", {project}), readable()]);
+    const [{current, draft, history, names: known}, rows] = await Promise.all([get("/api/plan", {project}), readable()]);
+    setNames(known);
     const approve = rows.find(({name}) => name === project)?.can.includes("approve");
     const goals = (report) => list(report.milestones.map((goal) => row(goal.name,
       [goal.goal, `${goal.done} of ${plural(goal.total, "task")}`, goal.percent === null ? "needs a review" : goal.percent + "%"].filter(Boolean).join(" · "))), "No milestones.");
@@ -184,7 +225,8 @@
             draw();
           }, box, "main")) : h("p", {class: "quiet"}, "A manager or owner approves it."), box] : []),
       h("h2", {}, "History"), list(history.map((item) => row(item.draft,
-        `By ${item.author} · ${when(item.created)}${item.approved ? ` · Approved by ${item.approver}` : ""}`)), "No drafts yet.")];
+        dotted([h("span", {}, "By ", person(item.author)), when(item.created),
+          item.approved ? h("span", {}, "Approved by ", person(item.approver)) : null]))), "No drafts yet.")];
   }
   async function people() {
     const [{people: rows}, me, {projects: all}] = await Promise.all([get("/api/people"), get("/api/session"), get("/api/projects")]);
@@ -197,10 +239,11 @@
       link.replaceChildren(h("p", {}, `Send this link to ${email} yourself. It works once, for that address only.`), h("code", {class: "secret"}, made.link));
       link.scrollIntoView({block: "nearest"});
     }, box);
+    const roleNames = {member: "Member", client: "Client", manager: "Manager"};
     const roles = [["member", "Member"], ["client", "Client"], ...(me.owner ? [["manager", "Manager"]] : [])];
     return ["People", box, link,
-      list(rows.map((person) => row(person.name === person.email ? person.email : `${person.name} (${person.email})`,
-        person.owner ? "Owner" : person.project ? `${person.role} on ${person.project}` : "No projects",
+      list(rows.map((person) => row(person.name, dotted([person.name === person.email ? null : person.email,
+        person.owner ? "Owner" : person.project ? `${roleNames[person.role] || person.role} on ${person.project}` : "No projects"]),
         person.email === me.email ? null : [invite(person.email),
           person.project ? careful("Take off project", `Take off ${person.project}?`, async () => {
             await ask("/api/people/remove", {email: person.email, project: person.project});
@@ -264,20 +307,24 @@
   }
   async function activity(route) {
     const refused = route.get("refused") === "1";
-    const {entries, names, words} = await get("/api/log", {before: route.get("before") || "0", ...(refused ? {refused: "1"} : {})});
-    const name = (id) => names[id] || "";
+    const {entries, names, people: known, words} = await get("/api/log", {before: route.get("before") || "0", ...(refused ? {refused: "1"} : {})});
+    setNames(known);
+    const name = (id) => names[id] ? person(names[id]) : "";
     return ["Activity", h("div", {class: "actions"}, h("a", {href: to({view: "activity"}), "aria-current": refused ? null : "page"}, "Everything"),
       h("a", {href: to({view: "activity", refused: "1"}), "aria-current": refused ? "page" : null}, "Refused only")),
     list(entries.map((entry) => row(`${entry.outcome === "refused" ? "Refused: " : ""}${words[entry.action] || entry.action}`,
-      [entry.actor ? name(entry.actor) || "Unknown" : "Not signed in", entry.key ? "key " + (name(entry.key) || entry.key) : null, name(entry.subject), name(entry.project), entry.detail, when(entry.at)].filter(Boolean).join(" · "))),
+      dotted([entry.actor ? name(entry.actor) || "Unknown" : "Not signed in", entry.key ? "key " + (names[entry.key] || entry.key) : null,
+        name(entry.subject), names[entry.project], entry.detail, when(entry.at)]))),
     refused ? "Nothing was refused." : "Nothing yet."),
     entries.length === 200 ? h("p", {}, h("a", {href: to({view: "activity", ...(refused ? {refused: "1"} : {}), before: entries.at(-1).number})}, "Older")) : null];
   }
 
+  // An answer is saved by the shared dialog, which then asks the page to draw itself again.
+  window.load = () => draw();
   const go = (options) => { location.hash = new URLSearchParams(Object.entries(options).filter(([, value]) => value)); };
   let turn = 0;
   // Clients. The page and its preview are drawn by the same code from the same fields.
-  const progress = {waiting: "Not started", started: "In progress", checking: "Final checks", finished: "Work finished"};
+  const progress = {waiting: "Not started", started: "Working", checking: "Final checks", finished: "Work finished"};
   const day = (value) => new Date(value + "T12:00:00").toLocaleDateString([], {dateStyle: "long"});
   const clientItems = (page) => [page.summary ? h("p", {}, page.summary) : null,
     h("ul", {class: "list client"}, page.items.map((item) => h("li", {},
@@ -401,7 +448,7 @@
     } catch (error) {
       if (mine !== turn) return;
       $("title").textContent = "Can’t show this";
-      $("view").replaceChildren(h("p", {}, explain(error)));
+      $("view").replaceChildren(h("p", {}, explain(error)), h("p", {}, h("a", {href: to({view: "work"})}, "Go to issues")));
     }
     showPage();
     if (focus) $("title").focus({preventScroll: true});

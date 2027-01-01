@@ -160,7 +160,7 @@ def build(output):
 
     assets = ROOT / "dailies" / "static"
     page = (assets / "index.html").read_text(encoding="utf-8")
-    fonts = ("schibsted-grotesk.woff2", "rethink-sans.woff2", "fraunces-headline.woff2")
+    fonts = ("schibsted-grotesk.woff2",)
     fonts = {name: base64.b64encode((assets / name).read_bytes()).decode() for name in fonts}
     for name in ("shared.css", "app.css", "pictures.css", "split.css"):
         style = (assets / name).read_text(encoding="utf-8")
