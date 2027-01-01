@@ -393,6 +393,11 @@ class Limits(Clients):
         self.assertEqual(carl.get("/api/client").json(), dict(pages=[]))
         reply = carl.get("/api/client", project="Falcon")
         self.assertEqual(
+            (reply.status_code, reply.json()["error"]), (403, 'No project "Falcon" that you can open.')
+        )
+        access.set_role(olive, "mia@example.com", "Falcon", Role.MEMBER)
+        reply = self.browser("mia", 6).get("/api/client", project="Falcon")
+        self.assertEqual(
             (reply.status_code, reply.json()["error"]), (403, "The client view is off on this server.")
         )
 
