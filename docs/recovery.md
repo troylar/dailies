@@ -92,7 +92,7 @@ Your database needs no migration. Version 0.8.0 was never published, so the next
 1. Stop dashboards, assistants and hooks, then make the [backup above](#before-an-upgrade).
 2. Upgrade with the tool you installed with: `uv tool upgrade dailies-tracker`, `pipx upgrade dailies-tracker` or `python -m pip install --upgrade dailies-tracker`.
 3. Run `dailies --version` and `dailies info`. Confirm the new version, the same database and schema 6.
-4. Run `dailies update --skills` to refresh the instructions your assistants read, then restart your assistants. [Project copies are refreshed separately](assistants.md#upgrade-assistant-skills).
+4. Run `dailies update --skills` to refresh the instructions your assistants read. If you use the OpenCode plugin, also run `dailies integrate opencode --user --install`. Then restart your assistants. [Project copies are refreshed separately](assistants.md#upgrade-assistant-skills).
 
 If you run a team server, [upgrade it too](server.md#upgrade-the-server).
 
