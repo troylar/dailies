@@ -69,6 +69,10 @@ INSTRUCTIONS = (
 )
 
 
+class UnknownIssue(Error):
+    """No issue has this key or title, worded for an assistant."""
+
+
 class Refused(Exception):
     """A protocol error. The assistant's program sent something this server cannot answer."""
 
@@ -141,7 +145,7 @@ def one_issue(db: sqlite3.Connection, wanted: str, project: str | None) -> str:
     close = [row for row in rows if needle in row[1].casefold() or needle in row[0].casefold()]
     if close:
         raise Error("No issue has exactly this name. Nothing changed. Did you mean: " + candidates(close))
-    raise Error("Unknown issue. Use find_issues to look for it.")
+    raise UnknownIssue("Unknown issue. Use find_issues to look for it.")
 
 
 def short(value: str | None, limit: int = MAX_TEXT) -> str | None:

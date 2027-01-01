@@ -14,6 +14,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from ..mcp import UnknownIssue
 from ..tracker import Error, require
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
@@ -165,7 +166,10 @@ def show_issue(desk: Desk, body: dict) -> dict:
     require(offset.isdecimal() and len(offset) < 7, "Use a number for offset.")
     fields = dict(issue=text(body, "issue"), task_offset=int(offset))
     me, project = desk.me(), text(body, "project")
-    found = desk.projects.call(me, project, "show_issue", fields)
+    try:
+        found = desk.projects.call(me, project, "show_issue", fields)
+    except UnknownIssue:
+        raise Error("No issue has that name, or you can't see it.") from None
     asks = desk.projects.asks(me, project, fields["issue"])
     return dict(found, asks=asks, viewer=desk.access.describe(me)[0].email, names=desk.access.names(me))
 

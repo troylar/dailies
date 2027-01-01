@@ -545,6 +545,16 @@ class Leaks(Controlled):
         self.assertEqual(self.people["manager"].post("/api/task", wait).status_code, 200)
         self.assertEqual((asks("manager"), asks("member")), ([1], [1, 2]))
 
+    def test_a_missing_issue_is_worded_for_who_asked(self):
+        reply = self.people["member"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))
+        self.assertEqual(reply.status_code, 400)
+        self.assertEqual(reply.json()["error"], "No issue has that name, or you can't see it.")
+        with self.assertRaisesRegex(Error, "Use find_issues"):
+            self.call(MINE, "show_issue", issue="NOPE-1")
+        hidden = self.people["outsider"].get("/api/issue", **PROJECT | dict(issue="A-1"))
+        missing = self.people["outsider"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))
+        self.assertEqual((hidden.status_code, hidden.json()), (missing.status_code, missing.json()))
+
     def test_a_question_does_not_tell_who_owns_the_server(self):
         """The server hides from managers who is an owner. A wait must not tell them either."""
         told = {}
