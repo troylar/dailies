@@ -118,6 +118,9 @@ body.stale .today::before, body.stale .slab::before, body[data-look="split"] .to
 .today .nm { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; white-space: nowrap; }
 .today .nm b { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .today .nm small { flex: 1 1 0; display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; white-space: normal; }
+/* A row without bars has nothing for the track, so its title takes that room. */
+.today .ln > .r:first-child > .p > div.nm { grid-column: 1 / -1; }
+.today div.nm b { max-width: calc(100% - 26px); }
 .today .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .today .st { padding-bottom: 6px; }
 .today a.link { display: inline-flex; align-items: center; color: inherit; }
