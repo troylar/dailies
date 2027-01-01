@@ -577,7 +577,7 @@ class AnotherDatabase(DrillCase):
         self.assertIn('<rect class="block worked" x="0.00%" y="10" width="90.00%"', html)
 
 
-def today(lanes, styled=True):
+def today(lanes, styled=True, names=None):
     """Today's lanes on a project page, from the lanes of one issue."""
     group = dict(key="A-1", title="Guide", project="Portal", done=0, total=1, lanes=lanes, count=len(lanes))
     found = dict(
@@ -593,6 +593,7 @@ def today(lanes, styled=True):
     needs = [dict(key="A-2", title="Plan", task=1, at=5, question="Ship it?", who=[])]
     sheet = "" if styled else "globalThis.getComputedStyle = () => ({getPropertyValue: () => ''}); "
     sheet += "document.createElement = () => ({}); document.head = {append() {}}; "
+    sheet += f"globalThis.nameOf = (value) => ({json.dumps(names or {})})[value] ?? value; "
     options = f'{{to: {{issue: (key) => `href="#${{key}}"`}}, needs: {json.dumps(needs)}, stuck: []}}'
     return draw(f"{sheet}split.day({json.dumps(found)}, {options})")
 
@@ -613,6 +614,18 @@ class Lanes(unittest.TestCase):
     def test_stuck_work_says_where_to_look(self):
         html = today([lane("stuck", "Tests failed")])
         self.assertRegex(html, r'<b>Stuck</b> <a class="link" id="see-[^"]+" href="#A-1">See where</a>')
+
+    def test_a_wait_names_the_person_and_not_their_address(self):
+        row = lane("waiting", "Waiting for pia@example.com: Which colour?")
+        html = today([dict(row, on="pia@example.com")], names={"pia@example.com": "Pia Stone"})
+        self.assertNotIn("pia@example.com", html)
+        self.assertIn('<span class="say">Waiting for Pia Stone</span>', html)
+        self.assertIn('<p class="st"><b>Waiting</b> Waiting for Pia Stone: Which colour?</p>', html)
+
+    def test_a_row_without_bars_gives_its_title_the_whole_side(self):
+        sheet = Path(web.__file__).with_name("static").joinpath("split.css").read_text()
+        self.assertIn(".today .ln > .r:first-child > .p > div.nm { grid-column: 1 / -1; }", sheet)
+        self.assertIn(".today div.nm b { max-width: calc(100% - 26px); }", sheet)
 
     def test_a_page_without_its_stylesheet_says_so_and_keeps_the_questions(self):
         html = today([lane("working", "Check contrast")], styled=False)
