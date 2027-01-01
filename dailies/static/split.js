@@ -215,7 +215,8 @@
   const fold = (id, says, inside) => `<li class="gr rest"><div class="r"><div class="p">
       <button type="button" class="gb" id="more-${id}" data-more="${id}" aria-expanded="${unfolded.has(id)}"><b>${says}</b></button></div><div class="f"></div></div>
       <ul data-more-list="${id}"${unfolded.has(id) ? "" : " hidden"}>${inside}</ul></li>`;
-  const unloaded = (state, count, more) => count > 0 ? `<li class="gr"><div class="r"><div class="p"><button type="button" class="bt line" id="load-${state}" data-lanes="${more.shown + 50}">Load ${
+  // A state gets a quarter of the lanes asked for, so 200 more of them bring about 50 more of it.
+  const unloaded = (state, count, more) => count > 0 ? `<li class="gr"><div class="r"><div class="p"><button type="button" class="bt line" id="load-${state}" data-lanes="${more.shown + 200}">Load ${
     Math.min(50, count).toLocaleString()} more of ${count.toLocaleString()}</button></div><div class="f"></div></div></li>` : "";
   const FOLDED = {waiting: "Waiting on someone else", working: "Working", quiet: "Quiet"};
   const ORDER = ["needs", "stuck", "waiting", "working", "quiet", "done"];

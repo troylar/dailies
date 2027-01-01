@@ -145,6 +145,24 @@ class Everything(Team):
         self.assertEqual(self.mia.get("/api/work", project="Gamma").status_code, 403)
         self.assertEqual(self.now(self.olive)["now"]["counts"]["needs_you"], 3)
 
+    def test_every_question_can_be_reached_not_only_the_oldest(self):
+        for number in range(live_board.NOW_ITEMS + 1):
+            key = f"Q-{number}"
+            self.work("Beta", "create_issue", key=key, title=f"Question {number}")
+            self.work("Beta", "add_tasks", issue=key, tasks=["One"])
+            self.work("Beta", "change_task", issue=key, task="1", action="start")
+            self.work(
+                "Beta", "change_task", issue=key, task="1", action="wait", text=QUESTION, waiting_on="Dana"
+            )
+        first = self.now(self.olive)["now"]
+        self.assertEqual(len(first["needs_you"]), live_board.NOW_ITEMS)
+        self.assertEqual(first["counts"]["needs_you"], live_board.NOW_ITEMS + 1)
+        every = self.now(self.olive, who="every")
+        self.assertEqual(len(every["now"]["needs_you"]), live_board.NOW_ITEMS + 1)
+        self.assertEqual(every["day"]["who"], "")
+        # A person who cannot see the project is sent none of them.
+        self.assertNotIn("Question 0", json.dumps(self.now(self.client, who="every")))
+
     def test_the_tag_moves_only_with_what_a_person_can_see(self):
         tag = self.mia.get("/api/work").headers["etag"]
 

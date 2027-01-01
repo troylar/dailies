@@ -882,7 +882,7 @@ class Folding(unittest.TestCase):
         found["tally"] = [["working", 70, 5], ["waiting", 9, 5]]
         html = calm(found)
         self.assertIn(("working", "Working · 70"), folds(html))
-        self.assertIn('id="load-working" data-lanes="100">Load 50 more of 67</button>', html)
+        self.assertIn('id="load-working" data-lanes="250">Load 50 more of 67</button>', html)
 
     def test_a_failure_with_its_own_lane_is_not_listed_twice(self):
         row = dict(key="S-9", project="Portal", title="Old one", text="Broke", at=5)
