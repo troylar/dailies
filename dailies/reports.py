@@ -39,15 +39,18 @@ def links(f):
 
 
 def task_clock(task, now):
+    # Work sent too late to time has no start or length to show.
+    unknown = task.untimed or (task.status == "active" and not task.timed)
     return dict(
-        started=task.started,
+        started=None if unknown else task.started,
         origin=task.origin,
-        finished=task.since if task.status == "done" else None,
+        finished=task.since if task.status == "done" and task.timed else None,
         paused_at=task.paused_at,
-        seconds=merged(task.intervals(now)),
+        seconds=None if unknown else merged(task.intervals(now)),
         expires=task.since + IDLE if task.status == "active" else None,
         waits=[
-            dict(w, seconds=(w["end"] if w["end"] is not None else now) - w["start"]) for w in task.waits
+            dict(w, seconds=None if w.get("untimed") else (w["end"] or now) - w["start"])
+            for w in task.waits
         ],
     )
 

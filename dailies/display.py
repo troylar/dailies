@@ -299,7 +299,7 @@ def lines(d, mode, w):
             yield "  TASK WAITS   /   wall time"
             for wait in d["waits"]:
                 end = clock(wait["end"], "%b %d %H:%M:%S") if wait["end"] is not None else "now"
-                yield f"  #{wait['task']}  {clock(wait['start'], '%b %d %H:%M:%S')} → {end}  {duration(wait['seconds'])}  {wait['on'] or 'Unassigned'} · {wait['reason']} · {wait.get('origin') or 'Source unknown'}"
+                yield f"  #{wait['task']}  {clock(wait['start'], '%b %d %H:%M:%S')} → {end}  {'time unknown' if wait['seconds'] is None else duration(wait['seconds'])}  {wait['on'] or 'Unassigned'} · {wait['reason']} · {wait.get('origin') or 'Source unknown'}"
         if d.get("observations"):
             yield "  ASSISTANT TOOLS   /   elapsed time · no test verdict"
             for item in d["observations"]:

@@ -280,6 +280,12 @@ class Access:
             key = self.store.key(caller.key) if caller.key else None
             return self._person(caller), key.name if key else ""
 
+    def person_id(self, email: str) -> str | None:
+        """Return the permanent ID of somebody a question names, if they are a person here."""
+        with self.store.reading():
+            person = self.store.person_by_email(email.casefold())
+        return person.id if person else None
+
     # Projects
 
     def add_project(

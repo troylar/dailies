@@ -94,6 +94,7 @@ class Caller:
     shared: bool = False  # Several people use this workspace, so nobody may speak for somebody else.
     # A shared server raises here if this caller may not end a question that is open for somebody.
     closing_question: Callable[[str, str], None] = lambda on, subject: None
+    stamp: Callable[[dict], dict] | None = None  # What a shared server adds to each new event.
 
     def keep(self, db: sqlite3.Connection, result: dict) -> dict:
         if self.saved:
@@ -121,7 +122,7 @@ def open_store(caller: Caller, *, read_only: bool) -> Store:
     store = Store(caller.path, read_only=read_only, existing=True, existing_timeout=8)
     if (key := os.environ.get("DAILIES_FEATURE")) and (session := os.environ.get("DAILIES_SESSION")):
         store.binding = (key, session)
-    store.origin = "MCP"
+    store.origin, store.stamp = "MCP", caller.stamp
     return store
 
 

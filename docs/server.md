@@ -147,7 +147,7 @@ Connect stops, and saves nothing, in a folder without a usable `origin` remote, 
 
 - **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `link`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
 - **A server issue can carry its pull request, Jira and GitHub addresses.** Use `dailies link KEY ADDRESS`, or `--ref ADDRESS` with `plan`. A Jira or GitHub status update then works on it. Labels, link types and task links stay local.
-- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
+- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. The computer says how long each change waited, so the server can keep when the work happened as well as when it arrived. A change that waited more than seven days, or whose computer clock moved backwards, is still saved. Its time is left unknown, task lengths that need it show no number, and the computer is told "sent late, time unknown".
 - **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
 - **A refused change stays in `dailies server status`** until you use `dailies server retry` or `dailies server drop`.
 - **A canceled or expired key loses nothing.** Unsent changes wait until you connect with a new key. Saved copies are removed.

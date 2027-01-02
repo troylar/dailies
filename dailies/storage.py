@@ -68,6 +68,7 @@ class Store:
     ):
         self.clock = clock or time.time
         self.origin = "Python"
+        self.stamp = None  # A server adds to each new event who wrote it and when the work happened.
         self.binding = None
         self.together = False  # True while one transaction covers several writes.
         self.workspace = None
@@ -342,7 +343,7 @@ class Store:
                 if receipt := writer_request.authorize(self, now, data):
                     return [receipt]
             feature = self.read(key)
-            feature.origin = self.origin
+            feature.origin, feature.stamp = self.origin, self.stamp
             if self.binding:
                 bound_key, sid = self.binding
                 require(

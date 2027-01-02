@@ -32,7 +32,7 @@ from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
-from . import client_view, commits, everywhere, sqlite_clients, sqlite_receipts
+from . import client_view, commits, everywhere, sqlite_clients, sqlite_receipts, stamps
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -141,12 +141,14 @@ class Projects:
         def closing_question(on: str, subject: str) -> None:
             self._may_close(caller, project, on, subject)
 
+        stamp = stamps.Stamp(person.id, person.email, caller.key, self.access.person_id)
         return mcp.Caller(
             str(path),
             person.email,
             key or person.email,
             project.name,
             shared=True,
+            stamp=stamp,
             closing_question=closing_question,
         )
 
@@ -168,7 +170,7 @@ class Projects:
     def _open(self, entry: mcp.Caller, *, write: bool = False) -> Iterator[Store]:
         with plain_errors():
             store = Store(entry.path, read_only=not write, existing=True, existing_timeout=8)
-            store.origin = ORIGIN
+            store.origin, store.stamp = ORIGIN, entry.stamp
             with closing(store.db):
                 yield store
 
@@ -258,7 +260,15 @@ class Projects:
             return chosen.run(entry, **arguments)
 
     def send(
-        self, caller: Caller, name: str, tool: str, arguments: dict, uid: str, *, days: int = RECEIPT_DAYS
+        self,
+        caller: Caller,
+        name: str,
+        tool: str,
+        arguments: dict,
+        uid: str,
+        *,
+        days: int = RECEIPT_DAYS,
+        age: object = stamps.NOT_SAID,
     ) -> dict:
         """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
         require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
@@ -271,7 +281,13 @@ class Projects:
             if known := sqlite_receipts.find(store.db, caller.person, uid, same):
                 return known
 
+            # Updates and commits carry their own time, so how long they waited says nothing more.
+            if tool not in (COMMIT, "send_update"):
+                entry.stamp.age = age
+
             def keep(db: sqlite3.Connection, answer: dict) -> None:
+                if entry.stamp.untimed:
+                    answer["time"] = stamps.UNKNOWN
                 sqlite_receipts.add(db, caller.person, uid, same, answer, store.clock(), days)
 
             if tool == COMMIT:

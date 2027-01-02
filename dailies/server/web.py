@@ -16,6 +16,7 @@ from starlette.routing import Route
 
 from ..mcp import UnknownIssue
 from ..tracker import Error, require
+from . import stamps
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
 from .passkeys import Passkeys
@@ -393,6 +394,7 @@ def assistant_send(desk: Desk, body: dict) -> dict:
         body["arguments"],
         text(body, "id"),
         days=desk.settings["limits.receipt_days"],
+        age=body.get("age", stamps.NOT_SAID),
     )
 
 

@@ -1,0 +1,9 @@
+title = "A shared server history you can check"
+
+[[change]]
+label = "Offline times"
+issue = 713
+fixes = [728]
+text = "Work done on a connected computer while the server was away now keeps the time it happened. If that time cannot be told, the change is still saved and shows no length. The server also keeps permanent IDs for each new entry and for the people and key behind it."
+command = "dailies server send"
+link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]

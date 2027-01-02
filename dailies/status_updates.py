@@ -331,7 +331,7 @@ def relabel(event: dict, item: dict) -> None:
 def append(store, key: str, update: dict, user: str) -> tuple[int, str]:
     """Add one event inside the caller's transaction. Reports never change task or delivery state."""
     feature = store.read(key)
-    feature.origin = f"{update['source']} · update"
+    feature.origin, feature.stamp = f"{update['source']} · update", store.stamp
     # A late report keeps its own happened_at. The history stays in the order Dailies learned things.
     at = max(store.clock(), feature.events[-1]["at"])
     if update["kind"] == "note":

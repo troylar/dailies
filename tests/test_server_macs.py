@@ -319,6 +319,39 @@ class Commands(Computer):
         super().setUp()
         self.connect()
 
+    def offline(self, days):
+        """Start a task while the server is away, then let that change grow older."""
+        self.fault = "down"
+        self.run_cli("start", "P-1", 1)
+        self.fault = None
+        with closing(outbox.Outbox(self.path)) as box:
+            box.db.execute("UPDATE changes SET at=at-?", (days * 86400,))
+        self.seen.clear()
+
+    def test_a_change_that_waited_says_how_long(self):
+        self.offline(1)
+        self.assertNotIn("time", self.json("start", "P-1", 2)["server"])
+        ages = [body["age"] for _, body, _ in self.seen if body and "age" in body]
+        self.assertAlmostEqual(ages[0], 86400, delta=60)
+        self.assertLess(ages[1], 60)
+
+    def test_the_sender_is_told_when_a_time_was_not_kept(self):
+        self.offline(8)
+        said = self.json("start", "P-1", 2)["server"]["time"]
+        self.assertIn("1 change(s) without their time: sent late, time unknown", said)
+        self.assertEqual(self.tasks()["One"], "active")
+
+    def test_send_says_when_a_time_was_not_kept(self):
+        self.offline(8)
+        said = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(said):
+            self.assertEqual(cli.main(["server", "send"]) or 0, 0)
+        self.assertIn("sent late, time unknown", said.getvalue())
+
+    def test_the_command_shows_that_a_time_was_not_kept(self):
+        self.offline(8)
+        self.assertIn("sent late, time unknown", self.run_cli("start", "P-1", 2))
+
     def test_each_command_reaches_the_server(self):
         self.assertEqual(self.json("start", "P-1", 1)["task"]["status"], "active")
         self.json("wait", "P-1", 1, "Blocked on a build")
@@ -970,7 +1003,17 @@ class Commits(Computer):
     def git(self, *args):
         env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         done = subprocess.run(
-            ["git", "-c", "user.name=Dana", "-c", "user.email=d@example.com", *args],
+            [
+                "git",
+                # Hooks this computer runs for every repository would record these commits themselves.
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                "-c",
+                "user.name=Dana",
+                "-c",
+                "user.email=d@example.com",
+                *args,
+            ],
             cwd=self.home,
             env=env,
             check=True,
