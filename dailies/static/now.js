@@ -104,7 +104,9 @@ const where = (row) => [detail === "full" ? row.key : null, report.project ? nul
 function card(row) {
   const who = people(row.who);
   // A quiet issue names its last sign of life. The others say when their state began or was confirmed.
-  const when = row.state === "quiet" ? "Last update " + age(row.at) : age(row.at);
+  // A change sent too late to time says when it arrived only as the last word heard.
+  const when = row.untimed ? row.state === "needs_you" ? "time unknown" : "Last heard " + age(row.at)
+    : row.state === "quiet" ? "Last update " + age(row.at) : age(row.at);
   const line = row.state === "needs_you" && who ? asks(who, row.text, row.question)
     : ["working", "quiet"].includes(row.state) && who ? `${who}: ${row.text}` : row.text;
   // Only a request keeps its time, because one issue can have several. Other times move with each
@@ -113,7 +115,7 @@ function card(row) {
   return `<li class="card${row.state === "needs_you" ? " needs" : ""}">
     <p class="state"><svg viewBox="0 0 20 20" aria-hidden="true">${
       shapes[row.state]
-    }</svg>${esc(row.label)}<span title="${esc(clock(row.at))}">${esc(when)}</span></p>
+    }</svg>${esc(row.label)}<span title="${esc(row.untimed ? when : clock(row.at))}">${esc(when)}</span></p>
     <h3 title="${esc(row.title)}">${row.key ? link(issueUrl(row.key), row.title, id) : esc(row.title)}</h3>
     ${where(row) ? `<p class="where">${esc(where(row))}</p>` : ""}
     ${row.team ? `<p class="where">For someone on the team. It asked for ${esc(nameOf(row.on))}.</p>` : ""}
@@ -143,10 +145,10 @@ function doneRow(row) {
     const kind = {task: "Finished", commit: "Commit", merged: "Merged", stage: "Confirmed", moved: "Moved"}[item.kind];
     const who = people([item]);
     return `<li><span><b>${kind}</b> ${item.url ? link(item.url, item.text) : esc(item.text)}${
-      detail === "full" && who ? ` <span class="quiet">${esc(who)}</span>` : ""}</span><span class="quiet">${esc(clock(item.at))}</span></li>`;
+      detail === "full" && who ? ` <span class="quiet">${esc(who)}</span>` : ""}</span><span class="quiet">${item.untimed ? "Time unknown" : esc(clock(item.at))}</span></li>`;
   }).join("");
   return `<li class="row"><h3>${link(issueUrl(row.key), row.title, "done-" + row.key)}</h3>
-    <span class="quiet time">${esc(clock(row.at))}</span>
+    <span class="quiet time">${row.untimed ? "Time unknown" : esc(clock(row.at))}</span>
     <p class="quiet">${detail === "full" ? esc(row.key) + " · " : ""}${esc(row.text)}${row.delivered ? " · Delivered" : ""}</p>
     <button type="button" class="more" id="more-${esc(row.key)}" data-key="${esc(row.key)}" aria-expanded="${open}" aria-label="${
       open ? "Hide" : "Show"} ${plural(updates, "update")} for ${esc(row.title)}">${open ? "Hide" : plural(updates, "update")}</button>

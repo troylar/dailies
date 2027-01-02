@@ -63,6 +63,8 @@ def status(row: dict, running: list, tools, viewer: str) -> dict:
             [],
         )
     state, text, at, who = found
+    if at in row.get("unknown_at", ()):
+        team["untimed"] = True
     return dict(state=state, label=LABELS[state], text=shorten(text), at=at, who=who, **team)
 
 

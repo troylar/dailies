@@ -20,3 +20,10 @@ issue = 718
 text = "Read one issue's part of a project journal, newest first if you like, and see which entries were corrected later. Live runs can be listed for one issue too."
 command = "dailies-server call journal --project Portal --with '{\"issue\": \"PORTAL-42\", \"newest\": true}'"
 link = ["Ask the server from a program", "server.md#ask-the-server-from-a-program"]
+
+[[change]]
+label = "Unknown times"
+issue = 714
+text = "Where the time of late work is not known, the pages say so. There is no zero, no running clock and no bar for it, and a total that leaves it out says that part of the time is not known."
+command = "dailies-server serve"
+link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]

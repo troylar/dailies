@@ -18,6 +18,7 @@ from .tracker import (
     session_status,
     step_expiry,
     task_eta,
+    unknown_times,
     web_url,
 )
 
@@ -184,6 +185,7 @@ def overview(f, t):
         "blocked": blocked,
         "steps": steps,
         "updated": f.events[-1]["at"],
+        **({"unknown_at": sorted(unknown)} if (unknown := unknown_times(f.events)) else {}),
     }
 
 

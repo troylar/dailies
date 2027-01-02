@@ -141,6 +141,8 @@ def finished(feature) -> list[dict]:
     for task in feature.leaves():
         if task.status == "done":
             add("task", task.since, task.name, task.actor, task.user)
+            if not task.timed:
+                rows[-1]["untimed"] = True
     for commit in status_updates.commits(feature.events):
         repository = commit["repository"]
         url = (
@@ -202,7 +204,10 @@ def pieces(feature) -> list[dict]:
         for (start, end), (actor, user) in zip(task.spans, task.held, strict=True):
             add("worked", task.name, start, end, dict(actor=actor, user=user))
         for wait in task.waits:
-            add("waiting", task.name, wait["start"], wait["end"], wait)
+            if not wait.get("untimed"):
+                add("waiting", task.name, wait["start"], wait["end"], wait)
+        if not task.timed:
+            continue  # Its time is when the change arrived, so it draws nothing.
         if task.status == "active":
             add("working", task.name, task.since, None, who, task.since + IDLE)
         elif task.status == "failed" or (task.status == "done" and not task.spans):
@@ -339,6 +344,7 @@ def done_section(store, rows, revisions, since, now, cache) -> dict:
                 title=changed[key]["title"],
                 project=changed[key]["project"],
                 at=recent[0]["at"],
+                **({"untimed": True} if recent[0].get("untimed") else {}),
                 delivered=changed[key]["status"] == "delivered",
                 counts=dict(counts),
                 text=done_text(counts),
@@ -519,6 +525,7 @@ def now_section(rows, originals, tools, viewer, every: bool = False) -> tuple[di
             text=shorten(text),
             at=at,
             who=who,
+            **({"untimed": True} if at in row.get("unknown_at", ()) else {}),
         )
 
     for row in rows:
@@ -863,7 +870,8 @@ def lines(report: dict) -> list[str]:
         # The section title already says that these need the viewer.
         label = None if item["state"] == "needs_you" else item["label"]
         parts = [label, item["key"], item["title"], names(item["who"]), item["text"]]
-        return " · ".join([*filter(None, parts), sources.age(now - item["at"])])
+        age = sources.age(now - item["at"])
+        return " · ".join([*filter(None, parts), f"last heard {age}" if item.get("untimed") else age])
 
     if happening["needs_you"]:
         section("Needs you", map(current, happening["needs_you"]), "")

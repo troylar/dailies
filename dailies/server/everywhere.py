@@ -114,11 +114,13 @@ def finished_bars(parts: list[Part]) -> dict:
     for part in parts:
         for bar in part.report["pictures"]["finished"]["bins"]:
             counts[bar["at"]] += bar["count"]
-    return dict(
+    unknown = sum(part.report["pictures"]["finished"].get("unknown", 0) for part in parts)
+    result = dict(
         step=max(part.report["pictures"]["finished"]["step"] for part in parts),
-        total=sum(counts.values()),
+        total=sum(counts.values()) + unknown,
         bins=[dict(at=at, count=counts[at]) for at in sorted(counts)],
     )
+    return result | {"unknown": unknown} if unknown else result
 
 
 def drawn(parts: list[Part], keys: Keys) -> dict:
