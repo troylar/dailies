@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import json
+import time
 import unittest
 from unittest.mock import patch
 
@@ -31,6 +32,8 @@ class Origins(Team):
     def setUp(self):
         super().setUp()
         # Task events are stamped by the store's own clock, which these lengths are counted from.
+        # The setup above used the real one, so a slow computer must not leave the test's clock behind it.
+        self.server.time = float(int(time.time()) + 1)
         self.enterContext(patch("time.time", lambda: self.server.time))
 
     def said(self, operation, origin=FROM, caller=None, /, uid=None, age=None, **arguments):
