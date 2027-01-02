@@ -70,6 +70,8 @@ def wrap(
     try:
         tell("run_start", dict(run=run, name=name) | here() | (about or {}), keep=True)
         try:
+            if stopping.is_set():  # Stopped while the start was being reported.
+                raise KeyboardInterrupt
             child = spawn(hooks.command(argv))
             waited = 0.0
             while not stopping.is_set():
