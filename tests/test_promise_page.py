@@ -238,6 +238,14 @@ class Words(unittest.TestCase):
         )
         self.assertEqual(found["left"], [dict(title="Check the step", note="Pat")])
 
+    def test_one_or_two_tasks_are_not_counted_with_all(self):
+        for count, said in ((1, "the task was"), (2, "both tasks were")):
+            with self.subTest(count=count):
+                doubted = issue(step_doubt=dict(at="2027-03-10T02:04:00Z", tasks=count))
+                found = view(answer(doubted))
+                self.assertIn(f"The step says Build, but {said} finished at 2:04 AM.", found["sentence"])
+                self.assertIn(f"{said[0].upper()}{said[1:]} finished", json.dumps(found))
+
     def test_the_answer_gives_the_strip_and_who_finished(self):
         full = issue(
             steps=[

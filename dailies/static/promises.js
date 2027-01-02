@@ -32,6 +32,7 @@
   /** "8:58 AM", or "yesterday at 8:58 AM" for another day. */
   const sinceTime = (iso, now) => atTime(iso, now).replace(/^at /, "");
   const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const everyTask = (count) => count === 1 ? "the task" : count === 2 ? "both tasks" : `all ${count} tasks`;
   function span(seconds) {
     const minutes = Math.max(0, Math.round(seconds / 60));
     if (minutes < 60) return `${minutes} min`;
@@ -134,7 +135,7 @@
         said.push(run ? `${checks}${when}, and ${agent(run.who)} is working on it.` : `${checks}${when}.`);
       } else if (doubted.length) {
         const {step_doubt: doubt, step} = doubted[0];
-        const count = `all ${plural(doubt.tasks, "task")} were`;
+        const count = `${everyTask(doubt.tasks)} ${doubt.tasks === 1 ? "was" : "were"}`;
         const finished = doubt.at ? ` ${atTime(doubt.at, now)}` : "";
         said.push(`The step says ${step.label}, but ${count} finished${finished}. ${capital(by)} needs to check it.`);
       } else if (heard.length) {
@@ -199,7 +200,7 @@
         when: doubt.at ? `Since ${daysBetween(at(doubt.at), at(now)) ? dayWord(doubt.at, now) : clock(doubt.at)}` : "",
         details: [
           detail(issue.since, `Moved to ${issue.step.label}`, "Nobody has changed it since.", issue),
-          detail(doubt.at, `All ${plural(doubt.tasks, "task")} were finished`, "Dailies shows both and doesn’t change the step itself"),
+          detail(doubt.at, `${capital(everyTask(doubt.tasks))} ${doubt.tasks === 1 ? "was" : "were"} finished`, "Dailies shows both and doesn’t change the step itself"),
         ],
       });
     }
@@ -215,7 +216,7 @@
         rest.push({
           key: `finished-${issue.key}`, at: finished.at, icon: "done", line: `${capital(agent(finished.by))} says the code is finished`,
           about: line(issue), when: finished.at ? moment(finished.at, now) : "",
-          details: [detail(finished.at, `Finished all ${plural(finished.tasks, "task")}`, "", finished)],
+          details: [detail(finished.at, `Finished ${everyTask(finished.tasks)}`, "", finished)],
         });
       }
       const passed = issue.results.filter((result) => result.result !== "failed");
