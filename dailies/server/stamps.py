@@ -40,6 +40,8 @@ class Stamp:
     key: str | None
     person_id: Callable[[str], str | None]
     age: object = NOT_SAID
+    # Where the sender says this came from: what is saved once, and what each update keeps.
+    sent_from: tuple[dict, dict] | None = None
     untimed: bool = field(default=False, init=False)  # Set when an event was saved without its time.
 
     def __call__(self, event: dict) -> dict:
@@ -51,5 +53,7 @@ class Stamp:
         if self.key:
             added["key_id"] = self.key
         added |= true_time(event["at"], self.age)
+        if self.sent_from:
+            added["sent_from"] = self.sent_from[1]
         self.untimed |= "time_unknown" in added
         return added

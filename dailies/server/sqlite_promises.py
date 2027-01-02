@@ -12,7 +12,17 @@ from datetime import date
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, sqlite_people, sqlite_rows, sqlite_runs, sqlite_steps, sqlite_visibility
+from . import (
+    journal,
+    sqlite_journal,
+    sqlite_origins,
+    sqlite_people,
+    sqlite_rows,
+    sqlite_runs,
+    sqlite_steps,
+    sqlite_times,
+    sqlite_visibility,
+)
 from .access import Caller
 
 PAGE = 50
@@ -91,7 +101,9 @@ def _write(
         basis="stated",
         data=data,
     )
-    return sqlite_journal.add(store.db, entry.project_id, given, now, person=entry.stamp.person_id)
+    return sqlite_journal.add(
+        store.db, entry.project_id, given, now, person=entry.stamp.person_id, sent=entry.stamp.sent_from
+    )
 
 
 def promise(
@@ -207,6 +219,22 @@ def _late(db: sqlite3.Connection, row: dict, issues: list[str], steps: list[dict
     return not all(step and step["meaning"] == "done" for step in standing)
 
 
+def _open_since(db: sqlite3.Connection, uid: str, now: float) -> dict:
+    """Say since when a promise has been open, and for how long. Withdrawing it stops the count."""
+    rows = db.execute(
+        f"SELECT {sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED} WHERE j.kind GLOB 'promise.*'"
+        " AND json_extract(j.body,'$.data.promise')=? ORDER BY j.number",
+        (uid,),
+    ).fetchall()
+    bodies = [sqlite_rows.load(*row) for row in rows]
+    since = journal.happened(bodies[0])[0] if bodies else None
+    until: str | float | None = now
+    for body in bodies:
+        if body["kind"] == "promise.withdrawn":
+            until = journal.happened(body)[0]
+    return dict(since=since, seconds=sqlite_times.seconds(since, until))
+
+
 def _told(db: sqlite3.Connection, row: dict, steps: list[dict], now: float) -> dict:
     issues = _issues(db, row["id"])
     return dict(
@@ -220,6 +248,7 @@ def _told(db: sqlite3.Connection, row: dict, steps: list[dict], now: float) -> d
         confirmed=bool(row["confirmed"]),
         withdrawn=bool(row["withdrawn"]),
         issues=issues,
+        **_open_since(db, row["id"], now),
     )
 
 
@@ -291,6 +320,7 @@ def _history(db: sqlite3.Connection, viewer: Viewer, uid: str) -> list[dict]:
             what=body["data"].get("what"),
             date=body["data"].get("date"),
             corrected_by=corrected.get(body["entry"], []),
+            **{"from": sqlite_origins.shown(db, body["sent_from"])},
         )
         for number, body in bodies
     ]
@@ -316,6 +346,7 @@ def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, numb
             sentence=event.get("detail") or "",
             finished=status_updates.utc(event.get("happened_at", event["at"])),
             received=status_updates.utc(event["at"]),
+            sent_from=event.get("sent_from"),
         )
     found = {
         field: body[field] for field in ("entry", "kind", "result", "sentence", "finished", "received")
@@ -330,18 +361,26 @@ def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, numb
             )
             corrected.append(uid)
             pending.append(uid)
-    return dict(name=name, **found, corrected_by=corrected)
+    origin = sqlite_origins.shown(db, body["sent_from"])
+    return dict(name=name, **found, corrected_by=corrected, **{"from": origin})
 
 
-def _tasks_left(db: sqlite3.Connection, store: Store, key: str) -> list[dict]:
+def _tasks_left(db: sqlite3.Connection, store: Store, key: str, now: float) -> list[dict]:
     feature = store.read(key)
     last: dict[int, str | None] = {}
+    since = {task["task"]: task["since"] for task in sqlite_times.tasks(store, key, now)}
     for (raw,) in db.execute("SELECT event FROM events WHERE feature=? ORDER BY seq", (key,)):
         event = json.loads(raw)
         if "id" in event:
             last[event["id"]] = event.get("entry")
     return [
-        dict(task=task.id, name=task.name, status=task.status, entry=last.get(task.id))
+        dict(
+            task=task.id,
+            name=task.name,
+            status=task.status,
+            entry=last.get(task.id),
+            since=since.get(task.id),
+        )
         for task in feature.tasks.values()
         if task.status not in ("done", "dropped")
     ]
@@ -362,12 +401,13 @@ def _behind(store: Store, viewer: Viewer, key: str, steps: list[dict], now: floa
     for run in running:
         begun = sqlite_steps.sent_before(db, run["run"], "test.started")
         run["entry"] = begun["entry"] if begun else None
-    left = _tasks_left(db, store, key)
+    left = _tasks_left(db, store, key, now)
     return dict(
         key=key,
         title=store.read(key).title,
         step=standing["step"],
         since=standing["since"],
+        seconds=sqlite_times.seconds(standing["since"], now),
         step_entry=moved[0] if moved else None,
         results=[_result(db, viewer, store, key, number, name) for number, name in latest],
         running=running,

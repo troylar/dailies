@@ -32,6 +32,7 @@ FIELDS = (
     "corrects",
     "run",
     "data",
+    "sent_from",
 )
 KINDS = (
     "task.started",
@@ -121,6 +122,26 @@ def checked(given: dict) -> dict:
     return entry
 
 
+UNKNOWN_START = "sent late, time unknown"
+NEVER_HEARD = "never reported back"
+# The kinds whose own start or end says when they happened. Others happened when the server got them.
+OWN_TIME = {
+    "test.started": "started",
+    "test.finished": "finished",
+    "ci.finished": "finished",
+    "step.moved": "started",
+}
+
+
+def happened(entry: dict) -> tuple[str | None, str | None]:
+    """Return when an entry took place, or why that is not known. It is worked out, never stored."""
+    if name := OWN_TIME.get(entry["kind"]):
+        if entry[name] is None:
+            return None, NEVER_HEARD if entry["source"] == "server" else UNKNOWN_START
+        return entry[name], None
+    return entry["finished"] or entry["started"] or entry["received"], None
+
+
 def _short(text: str) -> str:
     text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
     return text if len(text) <= SENTENCE else text[: SENTENCE - 1] + "…"
@@ -179,9 +200,10 @@ def from_event(feature, event: dict, issue: dict, earlier: list[dict]) -> dict:
         kind = "link.added" if event["kind"] == "link" else event["kind"]
         sentence = event.get("detail") or f"{event['actor']}: {kind}"
     at = status_updates.utc(event["at"])
-    when = None
-    if "state" in event and "time_unknown" not in event:
-        when = status_updates.utc(event.get("happened_at", event["at"]))
+    taken = None
+    if "time_unknown" not in event:
+        taken = status_updates.utc(event.get("happened_at", event["at"]))
+    when = taken if "state" in event else None
     return {
         "entry": event.get("entry"),
         "kind": kind,
@@ -206,4 +228,7 @@ def from_event(feature, event: dict, issue: dict, earlier: list[dict]) -> dict:
         "corrects": None,
         "run": None,
         "data": data,
+        "sent_from": event.get("sent_from"),
+        "happened": taken,
+        "happened_unknown": None if taken else UNKNOWN_START,
     }

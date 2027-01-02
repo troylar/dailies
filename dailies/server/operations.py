@@ -23,6 +23,7 @@ class Sent:
     uid: str = ""
     age: object = stamps.NOT_SAID
     days: int = 90
+    origin: object = None  # What was sent as `from`.
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,10 @@ def _inputs(title: str, fields: dict, required: tuple[str, ...] = ()) -> mcp.Too
 
 def _journal(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
     return projects.journal(caller, project, **arguments)
+
+
+def _times(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.times(caller, project, **arguments)
 
 
 def _ci_result(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
@@ -128,6 +133,8 @@ OPERATIONS = (
             "Read the journal",
             dict(
                 issue=ONE_ISSUE,
+                person=TEXT("Only what this person's work sent: their email address."),
+                branch=TEXT("Only what came from this branch."),
                 newest=dict(type="boolean", description="Newest first."),
                 after=NUMBER,
                 before=dict(type="integer", minimum=1, description="With newest, the last page's next."),
@@ -161,7 +168,23 @@ OPERATIONS = (
         _ci_result,
     ),
     Operation(
-        "runs", _inputs("See what is running", dict(issue=ONE_ISSUE)), Action.READ, "read", False, _runs
+        "runs",
+        _inputs(
+            "See what is running",
+            dict(issue=ONE_ISSUE, person=TEXT("Email address."), branch=TEXT("Branch name.")),
+        ),
+        Action.READ,
+        "read",
+        False,
+        _runs,
+    ),
+    Operation(
+        "times",
+        _inputs("See how long an issue has taken", dict(issue=ONE_ISSUE), ("issue",)),
+        Action.READ,
+        "read",
+        False,
+        _times,
     ),
     _report(
         "run_start",

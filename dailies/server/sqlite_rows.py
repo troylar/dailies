@@ -18,6 +18,8 @@ TABLE = """CREATE TABLE IF NOT EXISTS journal(
     entry TEXT,kind TEXT,source TEXT,source_id TEXT,context INTEGER,body TEXT)"""
 CONTEXTS = """CREATE TABLE IF NOT EXISTS contexts(
     id INTEGER PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL)"""
+ORIGINS = """CREATE TABLE IF NOT EXISTS origins(
+    hash TEXT PRIMARY KEY,body TEXT NOT NULL) WITHOUT ROWID"""
 INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS journal_seq ON journal(seq) WHERE seq IS NOT NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS journal_entry ON journal(entry) WHERE entry IS NOT NULL",
@@ -29,6 +31,8 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS journal_promise ON journal(json_extract(body,'$.data.promise'))"
     " WHERE kind GLOB 'promise.*'",
     "CREATE INDEX IF NOT EXISTS journal_steps ON journal(kind) WHERE kind='steps.set'",
+    "CREATE INDEX IF NOT EXISTS journal_moves ON journal(json_extract(body,'$.issue.key'))"
+    " WHERE kind='step.moved'",
 )
 # What reading an entry needs, from the journal as j and its context as c.
 COLUMNS = "j.entry,j.kind,j.source,j.source_id,c.body,j.body"
@@ -52,6 +56,7 @@ def create(db: sqlite3.Connection) -> None:
     refuse_preview(db)
     db.execute(TABLE)
     db.execute(CONTEXTS)
+    db.execute(ORIGINS)
     for index in INDEXES:
         db.execute(index)
 

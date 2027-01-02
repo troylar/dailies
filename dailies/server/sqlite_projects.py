@@ -38,10 +38,12 @@ from . import (
     commits,
     everywhere,
     operations,
+    origins,
     sqlite_backups,
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
+    sqlite_origins,
     sqlite_people,
     sqlite_promises,
     sqlite_receipts,
@@ -49,6 +51,7 @@ from . import (
     sqlite_runs,
     sqlite_state,
     sqlite_steps,
+    sqlite_times,
     sqlite_visibility,
     stamps,
 )
@@ -134,6 +137,11 @@ class Caches:
             return cache
 
 
+def sent_from(caller: Caller, origin: object) -> Caller:
+    """Return the caller with what this request says about where it came from. It adds no rights."""
+    return replace(caller, sent_from=sqlite_origins.split(origins.checked(origin)))
+
+
 class Projects:
     def __init__(self, access: Access, folder: Path, caches: Caches | None = None):
         self.access, self.folder = access, folder / "projects"
@@ -153,7 +161,8 @@ class Projects:
         def closing_question(on: str, subject: str) -> None:
             self._may_close(caller, project, on, subject)
 
-        stamp = stamps.Stamp(person.id, person.email, caller.key, self.access.person_id)
+        sent = caller.sent_from
+        stamp = stamps.Stamp(person.id, person.email, caller.key, self.access.person_id, sent_from=sent)
         return mcp.Caller(
             str(path),
             person.email,
@@ -162,7 +171,7 @@ class Projects:
             shared=True,
             stamp=stamp,
             closing_question=closing_question,
-            chain=lambda db, first: sqlite_chain.add(db, project.id, first),
+            chain=lambda db, first: sqlite_chain.add(db, project.id, first, sent),
             project_id=project.id,
         )
 
@@ -300,8 +309,10 @@ class Projects:
         issue: str | None = None,
         newest: bool = False,
         before: int | None = None,
+        person: str | None = None,
+        branch: str | None = None,
     ) -> dict:
-        """Return a page of the project's journal, or of one issue's part of it."""
+        """Return a page of the project's journal, or of one issue's, person's or branch's part of it."""
         entry = self._enter(caller, Action.READ, name)
         viewer = self._viewer(caller, entry)
         with plain_errors(), self._open(entry) as store:
@@ -309,7 +320,15 @@ class Projects:
             if issue is not None:
                 issue = mcp.one_issue(store.db, issue, entry.project)
             found = sqlite_journal.read(
-                store, after, limit, viewer=viewer, issue=issue, newest=newest, before=before
+                store,
+                after,
+                limit,
+                viewer=viewer,
+                issue=issue,
+                person=self._person(person),
+                branch=branch,
+                newest=newest,
+                before=before,
             )
         return self._named(found)
 
@@ -330,14 +349,19 @@ class Projects:
         require(not (chosen.person_only and caller.key), "Only a person can do this. Nothing changed.")
         if operation not in mcp.TOOLS:  # The tools check their own, after access.
             mcp.check_arguments(chosen.inputs, arguments)
-        return chosen.handler(self, caller, name, arguments, sent or operations.Sent())
+        sent = sent or operations.Sent()
+        return chosen.handler(self, sent_from(caller, sent.origin), name, arguments, sent)
+
+    def _person(self, email: str | None) -> str | None:
+        """Return the ID to narrow by. An address nobody has matches nothing."""
+        return None if email is None else self.access.person_id(email) or ""
 
     def steps(self, caller: Caller, name: str, issue: str | None = None) -> dict:
         """Return the project's steps, and the step one issue is on."""
         entry = self._enter(caller, Action.READ, name)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_steps.listing(store.db, entry.project, issue)
+            return sqlite_steps.listing(store.db, entry.project, self.access.clock(), issue)
 
     def set_steps(self, caller: Caller, name: str, steps: list[dict], uid: str) -> dict:
         """Set the project's ordered steps. A manager does this, signed in."""
@@ -448,14 +472,31 @@ class Projects:
             found = sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
         return self._named(found)
 
-    def runs(self, caller: Caller, name: str, issue: str | None = None) -> dict:
+    def times(self, caller: Caller, name: str, issue: str) -> dict:
+        """Return how long one issue and its tasks have taken."""
+        entry = self._enter(caller, Action.READ, name)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            key = mcp.one_issue(store.db, issue, entry.project)
+            return sqlite_times.issue(store, key, self.access.clock())
+
+    def runs(
+        self,
+        caller: Caller,
+        name: str,
+        issue: str | None = None,
+        person: str | None = None,
+        branch: str | None = None,
+    ) -> dict:
         """Return what is running in a project and when each was last heard."""
         entry = self._enter(caller, Action.READ, name)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
             if issue is not None:
                 issue = mcp.one_issue(store.db, issue, entry.project)
-            found = sqlite_runs.listing(store.db, self.access.clock(), issue)
+            found = sqlite_runs.listing(
+                store.db, self.access.clock(), issue, person=self._person(person), branch=branch
+            )
         return self._named(found)
 
     def ci_result(

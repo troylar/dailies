@@ -12,7 +12,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from .. import privacy
 from ..tracker import Error, require
@@ -69,6 +69,8 @@ class Caller:
     person: str
     key: str = ""
     session: str = ""  # The digest of a browser session. Empty for keys and the terminal.
+    # Where this one request says it came from. It gives no rights.
+    sent_from: tuple[dict, dict] | None = field(default=None, compare=False)
 
 
 def key_digest(secret: str) -> str:

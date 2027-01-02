@@ -26,7 +26,7 @@ def _p95(call) -> float:
 
 def _journal_bytes(path) -> float:
     """Return the bytes an entry takes with every table and index kept for it."""
-    ours = ("journal", "contexts", "issue_", "promise", "rules")
+    ours = ("journal", "contexts", "origins", "issue_", "promise", "rules")
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         db.execute("CREATE VIRTUAL TABLE temp.space USING dbstat(main)")
@@ -52,7 +52,17 @@ def check() -> dict:
         def ask(operation, **arguments):
             used[0] += 1
             server.time += 1
-            sent = operations.Sent(f"{operation}-{used[0]}")
+            # As a connected computer sends it, with a new commit each time.
+            origin = dict(
+                tool="claude",
+                session="s-8f2",
+                repository="https://github.com/example/portal",
+                worktree="portal-import",
+                branch="import-fix",
+                commit=f"{used[0]:040x}",
+                via="skill",
+            )
+            sent = operations.Sent(f"{operation}-{used[0]}", origin=origin)
             return work.operate(olive, "Portal", operation, arguments, sent)
 
         ask("create_issue", key="A-1", title="Made up", tasks=["One"])
@@ -68,6 +78,8 @@ def check() -> dict:
             read_ms=max(
                 _p95(lambda: ask("journal", newest=True, limit=50)),
                 _p95(lambda: ask("journal", issue="A-1", newest=True, limit=50)),
+                _p95(lambda: ask("journal", branch="import-fix", newest=True, limit=50)),
+                _p95(lambda: ask("times", issue="A-1")),
             ),
         )
     finally:

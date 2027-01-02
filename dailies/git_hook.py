@@ -301,7 +301,7 @@ def record_on_server(path, root: str, remote: str, commit: str | None, branch: s
             dict(facts(root, new, name, remote), replaces=old, recent=is_recent(root, old, now))
             for old, new in rewrites()
         ]
-    return connected.commits(path, remote, sent)
+    return connected.commits(path, remote, sent, root)
 
 
 def record(path, root: str, remote: str, commit: str | None, branch: str | None) -> list[dict]:

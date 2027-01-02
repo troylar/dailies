@@ -117,6 +117,7 @@ class Work(Base):
                 lambda who: self.work.run_finish(who, project, run=f"f-{who.person}", result="passed"),
             ),
             "runs": (Action.READ, lambda who: self.work.runs(who, project)),
+            "times": (Action.READ, lambda who: self.work.times(who, project, key)),
             "steps": (Action.READ, lambda who: self.work.steps(who, project)),
             "set_steps": (
                 Action.APPROVE,

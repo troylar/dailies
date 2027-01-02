@@ -58,10 +58,15 @@ class Journal(Home):
         added = self.written()
         found = [row for row in self.page()["entries"] if row["entry"] in {e["entry"] for e in added}]
         later = {entry["corrects"]: [entry["entry"]] for entry in added if entry["corrects"]}
-        expected = [
-            dict(number=3 + index, **entry, corrected_by=later.get(entry["entry"], []))
-            for index, entry in enumerate(added)
-        ]
+        with closing(sqlite3.connect(self.file)) as db:
+            expected = [
+                dict(
+                    number=3 + index,
+                    **sqlite_journal.told(db, entry),
+                    corrected_by=later.get(entry["entry"], []),
+                )
+                for index, entry in enumerate(added)
+            ]
         self.assertEqual(found, expected)
         for sent, kept in zip(TEN, added, strict=True):
             for name in ("kind", "kind_version", "sentence", "result", "actor", "for", "basis", "run"):
@@ -82,7 +87,8 @@ class Journal(Home):
         self.assertEqual((started["basis"], started["source"], started["task"]), ("stated", "person", 1))
         self.assertEqual(created["issue"]["key"], "A-1")
         self.assertEqual({row["issue"]["id"] for row in entries}, {created["issue"]["id"]})
-        self.assertTrue(all(set(journal.FIELDS) < set(row) for row in entries))
+        fields = set(journal.FIELDS) - {"sent_from"} | {"from", "happened", "happened_unknown", "seconds"}
+        self.assertTrue(all(fields < set(row) for row in entries))
 
     def test_an_answer_names_its_question(self):
         self.change("wait", text="Which?", waiting_on=OWNER)

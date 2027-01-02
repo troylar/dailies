@@ -824,7 +824,9 @@ class Server:
             from . import connected
 
             check_arguments(tool, arguments)
-            body = connected.with_desk(self.path, lambda desk: desk.tool(name, arguments, self.project))
+            body = connected.with_desk(
+                self.path, lambda desk: desk.tool(name, arguments, self.project, via="skill")
+            )
             if body is None:
                 body = tool.run(self.caller(client), **arguments)
                 if name == "find_issues" and not (self.project or arguments.get("project")):

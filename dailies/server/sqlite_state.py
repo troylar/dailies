@@ -9,13 +9,15 @@ import sqlite3
 from collections.abc import Callable
 
 from .. import status_updates
-from . import sqlite_people, sqlite_rows
+from . import sqlite_origins, sqlite_people, sqlite_rows
 
 # Raise this when a change here makes the same journal give other rows.
-RULES = 1
+RULES = 2
 # Each table's columns.
 TABLES = {
     "journal_issue": "issue TEXT NOT NULL,number INTEGER NOT NULL,PRIMARY KEY(issue,number)",
+    # The rows of each person ("p:" and their ID) and of each branch ("b:" and its name).
+    "journal_by": "name TEXT NOT NULL,number INTEGER NOT NULL,PRIMARY KEY(name,number)",
     "issue_step": "issue TEXT PRIMARY KEY,step TEXT NOT NULL,label TEXT NOT NULL,since TEXT,"
     "number INTEGER NOT NULL",
     "promise": "id TEXT PRIMARY KEY,what TEXT NOT NULL,by_email TEXT NOT NULL,to_name TEXT NOT NULL,"
@@ -27,7 +29,7 @@ TABLES = {
     "issue_latest": "issue TEXT NOT NULL,kind TEXT NOT NULL,name TEXT NOT NULL,number INTEGER NOT NULL,"
     "at TEXT NOT NULL,PRIMARY KEY(issue,kind,name)",
 }
-PAIRS = ("journal_issue",)
+PAIRS = ("journal_issue", "journal_by")
 INDEXES = (
     ("promise_by_number", "promise(number)"),
     ("promise_by_promiser", "promise(by_email,number)"),
@@ -267,9 +269,24 @@ def _of_issue(db: sqlite3.Connection, issue: str, upto: int, schema: str) -> Non
             KINDS[body["kind"]](db, number, body, schema)
 
 
+def _by(
+    db: sqlite3.Connection,
+    number: int,
+    person: str | None,
+    branch: str | None,
+    own: dict | None,
+    schema: str,
+) -> None:
+    branch = branch or sqlite_origins.branch(db, own)
+    names = [name for name, value in ((f"p:{person}", person), (f"b:{branch}", branch)) if value]
+    query = f"INSERT OR IGNORE INTO {schema}journal_by VALUES (?,?)"
+    db.executemany(query, [(name, number) for name in names])
+
+
 def apply_event(db: sqlite3.Connection, number: int, issue: str, event: dict, schema: str = "") -> None:
     """Bring the tables up to date with one chained row of history: only a test task's result counts."""
     _list(db, {issue}, number, schema)
+    _by(db, number, event.get("user_id"), None, event.get("sent_from"), schema)
     if body := _result(issue, event):
         _latest(db, number, body, schema)
 
@@ -278,6 +295,7 @@ def apply(db: sqlite3.Connection, number: int, body: dict, schema: str = "") -> 
     """Bring the tables up to date with one chained entry."""
     issues = _issues(db, number)
     _list(db, issues, number, schema)
+    _by(db, number, body["for"]["id"], body["branch"], body["sent_from"], schema)
     if body["kind"] != "correction":
         if handler := KINDS.get(body["kind"]):
             handler(db, number, body, schema)
@@ -347,14 +365,15 @@ def compare(db: sqlite3.Connection) -> tuple[list[tuple], set[str], set[str]] | 
     for name in TABLES:
         # A temporary table hides the real one of the same name, so both sides are named in full.
         made, kept = f"SELECT * FROM temp.{name}", f"SELECT * FROM main.{name}"
-        if name == "journal_issue":
+        if name in PAIRS:
             # Rows past the end point at nothing. Only a saved mark shows rows cut off the end.
             kept += f" WHERE number<={int(last)}"
         for present, query in ((1, f"{kept} EXCEPT {made}"), (0, f"{made} EXCEPT {kept}")):
             for row in db.execute(query).fetchall():
-                if name == "journal_issue":
-                    listed.append((present, *row))
-                    issues.add(row[0])
+                if name in PAIRS:
+                    listed.append((name, present, *row))
+                    if name == "journal_issue":
+                        issues.add(row[0])
                 elif name == "promise":
                     promises.add(row[0])
                 elif name == "promise_issue":
@@ -369,11 +388,12 @@ def compare(db: sqlite3.Connection) -> tuple[list[tuple], set[str], set[str]] | 
 def repair(db: sqlite3.Connection, wrong: tuple[list[tuple], set[str], set[str]]) -> None:
     """Put right what `compare` found, inside the caller's write transaction."""
     listed, issues, promises = wrong
-    for present, issue, number in listed:
+    for table, present, name, number in listed:
         if present:
-            db.execute("DELETE FROM journal_issue WHERE issue=? AND number=?", (issue, number))
+            column = "issue" if table == "journal_issue" else "name"
+            db.execute(f"DELETE FROM {table} WHERE {column}=? AND number=?", (name, number))
         else:
-            _list(db, {issue}, number, "")
+            db.execute(f"INSERT OR IGNORE INTO {table} VALUES (?,?)", (name, number))
     last = db.execute("SELECT coalesce(max(number),0) FROM journal").fetchone()[0]
     for uid in promises:
         _of_promise(db, uid, last, "")

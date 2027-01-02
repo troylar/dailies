@@ -104,6 +104,7 @@ class Table(Home):
             "journal": {},
             "ci_result": dict(source_id=f"{who}:1", result="passed"),
             "runs": {},
+            "times": dict(issue="A-1"),
             "run_start": dict(run=f"run-{who}", name="unit tests"),
             "run_heartbeat": dict(run=f"run-{who}"),
             "run_finish": dict(run=f"run-{who}", result="passed"),
@@ -185,6 +186,7 @@ class Table(Home):
             settings=None,
             key_file=None,
             json=True,
+            said="{}",
         )
         with redirect_stdout(io.StringIO()) as said:
             with patch.object(cli, "identity", return_value=self.olive):

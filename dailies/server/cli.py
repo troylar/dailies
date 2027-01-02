@@ -136,6 +136,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--project", required=True)
     c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="its arguments")
     c.add_argument("--id", default="", help="for a change: use the same one to try again")
+    c.add_argument(
+        "--from", dest="said", default="{}", metavar="JSON", help="where it came from, as the sender says"
+    )
     c.add_argument("--key-file", metavar="FILE", help="use this key. Use - to read it from input")
 
     saved = area("backup", "Make, check and restore encrypted backups")
@@ -355,10 +358,14 @@ def call(access: Access, args: argparse.Namespace) -> None:
     except (ValueError, RecursionError) as exc:
         raise Error("Use a JSON object with --with.") from exc
     require(isinstance(fields, dict), "Use a JSON object with --with.")
+    try:
+        origin = json.loads(args.said)
+    except (ValueError, RecursionError) as exc:
+        raise Error("Use a JSON object with --from.") from exc
     chosen = operations.BY_NAME[args.tool]
     uid = args.id or (str(uuid.uuid4()) if chosen.writes else "")
     result = work(access, args).operate(
-        identity(access, args), args.project, args.tool, fields, operations.Sent(uid)
+        identity(access, args), args.project, args.tool, fields, operations.Sent(uid, origin=origin)
     )
     print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
 

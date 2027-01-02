@@ -9,7 +9,7 @@ import uuid
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, sqlite_rows, sqlite_runs, sqlite_state, stamps
+from . import sqlite_journal, sqlite_rows, sqlite_runs, sqlite_state, sqlite_times, stamps
 from .access import Caller
 
 MEANINGS = ("not started", "active", "waiting", "done")
@@ -85,7 +85,9 @@ def set_steps(
             basis="stated",
             data=data,
         )
-        sqlite_journal.add(store.db, entry.project_id, given, now, person=entry.stamp.person_id)
+        sqlite_journal.add(
+            store.db, entry.project_id, given, now, person=entry.stamp.person_id, sent=entry.stamp.sent_from
+        )
         return data
 
 
@@ -167,13 +169,16 @@ def move(
                 **{"from": dict(id=row[0], label=row[1]) if row else None},
             ),
         )
-        added = sqlite_journal.add(db, entry.project_id, given, now, person=entry.stamp.person_id)
+        added = sqlite_journal.add(
+            db, entry.project_id, given, now, person=entry.stamp.person_id, sent=entry.stamp.sent_from
+        )
         return dict(standing(db, key, current["steps"]), entry=added["entry"], applied=not stale)
 
 
-def listing(db: sqlite3.Connection, project: str, issue: str | None = None) -> dict:
+def listing(db: sqlite3.Connection, project: str, now: float, issue: str | None = None) -> dict:
     """Return the steps, and where one issue is if it is named."""
     current = latest(db)
     if issue is None:
         return current
-    return dict(current, issue=standing(db, mcp.one_issue(db, issue, project), current["steps"]))
+    found = standing(db, mcp.one_issue(db, issue, project), current["steps"])
+    return dict(current, issue=dict(found, seconds=sqlite_times.seconds(found["since"], now)))

@@ -321,9 +321,15 @@ History written before this, moved in from a computer, or written by an older se
 
 **Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
 
+### Where an update came from
+
+A change or run report can say which piece of work it came from, so that a reader can find it again. Your `dailies` commands for server issues, `dailies time`, `dailies server report`, the assistant tools and the Git hook fill it in: the repository's `https` address without any user name or password, the worktree's folder name, the branch and the commit. Claude Code and Codex are named, with their session, only where their own environment says so. Each update also says whether the Git hook sent it, an assistant chose to, or somebody typed it. A change that waits offline keeps what was true when it was made. No full path, computer name, prompt or command line is sent, and the Git hook sends the branch only with `--commit-titles`.
+
+It is the sender's word. It never changes who an entry is by or what a key may do, and reads mark it `said_by: sender`.
+
 ## Ask the server from a program
 
-Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat`, `run_finish`, `steps`, `set_steps`, `move_issue`, `promise`, `confirm_promise`, `change_promise`, `withdraw_promise`, `promises` and `show_promise`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `times`, `run_start`, `run_heartbeat`, `run_finish`, `steps`, `set_steps`, `move_issue`, `promise`, `confirm_promise`, `change_promise`, `withdraw_promise`, `promises` and `show_promise`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
 
 ```sh
 curl -H "Authorization: Bearer $DAILIES_KEY" \
@@ -339,6 +345,21 @@ To read one issue, give `journal` or `runs` an `issue`. `journal` then lists onl
 curl -H "Authorization: Bearer $DAILIES_KEY" \
   "https://dailies.example.com/api/v1/journal?project=Portal&issue=PORTAL-42&newest=true&limit=50"
 ```
+
+`journal` and `runs` can also be narrowed by `person`, their email address, and by `branch`.
+
+A program says where a change came from with `from`, beside `arguments`. Every part may be left out, and what is left out stays unknown:
+
+```json
+{"project": "Portal", "id": "7f3a", "arguments": {"issue": "PORTAL-42", "task": "1", "action": "start"},
+ "from": {"tool": "claude", "session": "s-8f2", "repository": "https://github.com/example/portal",
+          "worktree": "portal-import", "branch": "import-fix", "commit": "4f2a9c1", "via": "skill",
+          "links": {"pull_request": "https://github.com/example/portal/pull/7"}}}
+```
+
+`mode` is `with-person` or `alone`, and reads "not said" unless you send it. `via` is `hook`, `skill` or `command`. The only links you can send are `session` and `pull_request`, each an `https` address with no user name in it. For a `github.com` repository, reads add links to the branch, the commit and the comparison, listed under `not_checked` because the server never asks GitHub whether they exist. Other hosts get no built links. With `dailies-server call`, give the same object to `--from`.
+
+Every entry says when it `happened`. Where that is not known, `happened` is empty and `happened_unknown` says why. Current states say `since` when, with the `seconds` so far by the server's clock at `now`. `times` gives one issue's time on each step, visit by visit and added up, and each task's active and waiting time apart. A total marked `at_least` is missing a length that is not known. A quiet run stops counting at its last word and says how long it has been quiet.
 
 When a page has a `next`, send it back as `before` with `newest=true`, or as `after` without it. Entries that arrive meanwhile move nothing. Newest means the latest the server learned of, so a result sent after a day offline is listed as new. An issue that does not exist, or that you may not see, is refused as `show_issue` refuses it.
 

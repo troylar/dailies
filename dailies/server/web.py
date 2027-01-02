@@ -24,7 +24,7 @@ from .providers import Providers
 from .roles import Action, Role
 from .settings import Settings
 from .sign_in import SignIn
-from .sqlite_projects import Caches, Projects
+from .sqlite_projects import Caches, Projects, sent_from
 from .sqlite_store import SqliteStore
 from .store import StoreError
 from .wire import group
@@ -397,7 +397,7 @@ def assistant_send(desk: Desk, body: dict) -> dict:
         return desk.projects.operate(desk.me(), project, tool, body["arguments"], sent(desk, body))
     # The Git hook and dailies link send these. They are not operations a person or assistant asks for.
     return desk.projects.send(
-        desk.me(),
+        sent_from(desk.me(), body.get("from")),
         project,
         tool,
         body["arguments"],
@@ -409,7 +409,9 @@ def assistant_send(desk: Desk, body: dict) -> dict:
 
 def sent(desk: Desk, body: dict) -> operations.Sent:
     age = body.get("age", stamps.NOT_SAID)
-    return operations.Sent(text(body, "id", ""), age, desk.settings["limits.receipt_days"])
+    return operations.Sent(
+        text(body, "id", ""), age, desk.settings["limits.receipt_days"], body.get("from")
+    )
 
 
 def operation_named(request: Request) -> operations.Operation:

@@ -7,7 +7,16 @@ from collections.abc import Callable
 from .. import status_updates
 from ..storage import Store
 from ..tracker import require
-from . import journal, sqlite_chain, sqlite_people, sqlite_rows, sqlite_visibility, stamps
+from . import (
+    journal,
+    sqlite_chain,
+    sqlite_origins,
+    sqlite_people,
+    sqlite_rows,
+    sqlite_times,
+    sqlite_visibility,
+    stamps,
+)
 
 PAGE = 200
 
@@ -18,8 +27,9 @@ def add(
     given: dict,
     now: float,
     *,
-    same: tuple[str, ...] = journal.FIELDS,
+    same: tuple[str, ...] = tuple(name for name in journal.FIELDS if name != "sent_from"),
     person: Callable[[str], str | None] = lambda email: None,
+    sent: tuple[dict, dict] | None = None,
 ) -> dict:
     """Write one entry inside the caller's write transaction and chain it.
 
@@ -27,6 +37,7 @@ def add(
     The same source, ID and kind returns the first entry if the fields named in `same` are equal.
     """
     entry = sqlite_people.encode(journal.checked(given), person)
+    entry["sent_from"] = sent[1] if sent else None
     sqlite_rows.create(db)
     if entry["source_id"]:
         first = sqlite_rows.find(
@@ -51,18 +62,27 @@ def add(
         require(target, "There is no entry with that ID to correct.")
     entry = dict(entry, entry=stamps.new_id(now), received=status_updates.utc(now))
     # History that has no chain row yet came first, so it is numbered first.
-    sqlite_chain.add(db, project)
+    sqlite_chain.add(db, project, sent=sent)
     sqlite_chain.add_entry(db, project, entry)
     return entry
 
 
-def _numbers(db: sqlite3.Connection, issue: str | None, newest: bool, edge: int, most: int) -> list[int]:
-    table, mine, values = ("journal_issue", "issue=? AND ", [issue]) if issue else ("journal", "", [])
+def _numbers(db: sqlite3.Connection, only: list[tuple], newest: bool, edge: int, most: int) -> list[int]:
+    """Return the next row numbers. `only` holds (table, column, value) for each way of narrowing."""
+    (table, column, value), *rest = only or [("journal", None, None)]
     if not sqlite_rows.has(db, table):
         return []
     side, order = ("<", "DESC") if newest else (">", "ASC")
-    query = f"SELECT number FROM {table} WHERE {mine}number{side}? ORDER BY number {order} LIMIT ?"
-    return [row[0] for row in db.execute(query, (*values, edge, most))]
+    wanted, values = [f"a.number{side}?"], [edge]
+    if column:
+        wanted.append(f"a.{column}=?")
+        values.append(value)
+    for other, name, needed in rest:
+        wanted.append(f"EXISTS(SELECT 1 FROM {other} b WHERE b.{name}=? AND b.number=a.number)")
+        values.append(needed)
+    condition = " AND ".join(wanted)
+    query = f"SELECT a.number FROM {table} a WHERE {condition} ORDER BY a.number {order} LIMIT ?"
+    return [row[0] for row in db.execute(query, (*values, most))]
 
 
 def corrections(
@@ -96,19 +116,19 @@ def _rows(db: sqlite3.Connection, numbers: list[int], newest: bool) -> list[tupl
 def _visible(
     db: sqlite3.Connection,
     viewer: sqlite_visibility.Viewer,
-    issue: str | None,
+    only: list[tuple],
     newest: bool,
     edge: int,
     most: int,
 ) -> list[tuple[int, int | None, str, str, dict | None]]:
     """Return up to `most` rows this reader gets, looking past those left out so that no page is short.
 
-    For one issue a hidden entry is left out, because a placeholder would say which issue it is about.
+    When narrowed, a hidden entry is left out, because a placeholder would say what it is about.
     Otherwise it keeps its place, with nothing in it.
     """
     found: list[tuple] = []
     while len(found) < most:
-        numbers = _numbers(db, issue, newest, edge, most)
+        numbers = _numbers(db, only, newest, edge, most)
         if not numbers:
             break
         for number, seq, key, raw, *columns in _rows(db, numbers, newest):
@@ -118,7 +138,7 @@ def _visible(
             body = sqlite_rows.load(*columns)
             if not sqlite_visibility.hidden(db, viewer, body):
                 found.append((number, None, None, None, body))
-            elif issue is None:
+            elif not only:
                 received = body["received"]
                 placeholder = dict(received=received, sentence=sqlite_visibility.HIDDEN, hidden=True)
                 found.append((number, None, None, "hidden", placeholder))
@@ -128,6 +148,15 @@ def _visible(
     return found[:most]
 
 
+def told(db: sqlite3.Connection, entry: dict) -> dict:
+    """Return an entry as a reader gets it: when it happened, how long it took and where it came from."""
+    found = sqlite_origins.told(db, dict(entry))
+    if "happened" not in found:
+        found["happened"], found["happened_unknown"] = journal.happened(found)
+    found["seconds"] = sqlite_times.seconds(found.get("started"), found.get("finished"))
+    return found
+
+
 def read(
     store: Store,
     after: int = 0,
@@ -135,6 +164,8 @@ def read(
     *,
     viewer: sqlite_visibility.Viewer,
     issue: str | None = None,
+    person: str | None = None,
+    branch: str | None = None,
     newest: bool = False,
     before: int | None = None,
 ) -> dict:
@@ -152,7 +183,14 @@ def read(
     )
     db = store.db
     edge = (before or 2**62) if newest else after
-    rows = _visible(db, viewer, issue, newest, edge, limit + 1)
+    narrowed = (
+        (("journal_by", "name", f"b:{branch}"), branch),
+        (("journal_issue", "issue", issue), issue),
+        (("journal_by", "name", f"p:{person}"), person),
+    )
+    # The narrowest first: it is the one that is walked.
+    only = [narrow for narrow, wanted in narrowed if wanted is not None]
+    rows = _visible(db, viewer, only, newest, edge, limit + 1)
     histories: dict = {}
     entries = []
     for number, seq, key, raw, written in rows[:limit]:
@@ -171,7 +209,7 @@ def read(
             feature, about, events = histories[key]
             earlier = [event for at, event in events if at < seq]
             found = journal.from_event(feature, json.loads(raw), about, earlier)
-        entries.append(dict(number=number, **found))
+        entries.append(dict(number=number, **told(db, found)))
     shown = [row for row in entries if not row.get("hidden")]
     corrected = corrections(db, viewer, [row["entry"] for row in shown if row["entry"]])
     for row in shown:

@@ -19,7 +19,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..tracker import Error, require
-from . import sqlite_backups, sqlite_rows, sqlite_state
+from . import sqlite_backups, sqlite_origins, sqlite_rows, sqlite_state
 from .sqlite_store import check_private
 
 START = ""
@@ -70,13 +70,16 @@ def _append(db: sqlite3.Connection, project: str, rows: Iterable[tuple], late: i
         sqlite_state.apply_event(db, number, feature, happened)
 
 
-def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
+def add(
+    db: sqlite3.Connection, project: str, first: int | None = None, sent: tuple[dict, dict] | None = None
+) -> None:
     """Chain new history inside the transaction that writes it.
 
     Rows from before `first` that have no chain row were written without one, by an older version or an
     import. They are marked late: the chain shows no change to them since now, not before.
     """
     sqlite_rows.create(db)
+    sqlite_origins.save(db, sent)  # Before anything that points at it is chained.
     sqlite_state.ensure(db)
     done = db.execute("SELECT coalesce(max(seq),0) FROM journal WHERE seq IS NOT NULL").fetchone()[0]
     unchained = "SELECT seq,feature,event FROM events WHERE seq>? AND seq<? ORDER BY seq"
@@ -166,6 +169,7 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
     wanted = _mark(seen) if seen else None
     number, done, previous, history = 0, 0, START, 0
     matched = wanted in (None, (0, START))
+    sets = sqlite_origins.sound(db)
     if sqlite_rows.has(db, "journal"):
         rows = db.execute(
             "SELECT j.number,j.seq,j.late,j.hash,j.key,e.feature,e.event,c.hash,"
@@ -180,13 +184,18 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
                     entry, context, body = columns[0], columns[4], columns[5]
                     require(context is not None and body is not None, changed)
                     require(sqlite_rows.context_hash(json.loads(context)) == sender, changed)
-                    ref, row = entry, _entry(sqlite_rows.load(*columns), sender)
+                    loaded = sqlite_rows.load(*columns)
+                    ref, row, own = entry, _entry(loaded, sender), loaded["sent_from"]
                 else:
                     require(seq > done and event is not None, changed)
                     require(columns == [None] * 6, changed)
-                    ref, row, done = seq, _history(feature, json.loads(event)), seq
+                    happened = json.loads(event)
+                    ref, row, done = seq, _history(feature, happened), seq
+                    own = happened.get("sent_from")
                     history += 1
                 expected = _digest(previous, project, found, ref, late, key, row)
+                if own and "set" in own:
+                    require(sets is not None and own["set"] in sets, changed)
             except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 raise Error(changed) from None
             require(saved == expected, changed)
@@ -194,6 +203,7 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
             matched = matched or wanted == (number, previous)
     before = db.execute("SELECT count(*) FROM events WHERE seq<=?", (done,)).fetchone()[0]
     require(before == history, "Rows were added to the history without the chain.")
+    require(sets is not None, "Where updates came from was changed.")
     require(matched, "The history no longer matches the entry you saved.")
     waiting = db.execute("SELECT count(*) FROM events WHERE seq>?", (done,)).fetchone()[0]
     return f"{number}:{previous}", waiting

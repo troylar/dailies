@@ -81,10 +81,11 @@ class Proof(Storage):
         with patch.dict(sqlite_state.KINDS, {"step.moved": other_rule}):
             self.assertEqual(self.check(), mark)
             self.assertEqual(len(self.repairs()), 1)
-        with patch.object(sqlite_state, "RULES", 2):
+        newer = sqlite_state.RULES + 1
+        with patch.object(sqlite_state, "RULES", newer):
             self.assertEqual(self.check(), mark)  # Made again by the new version, and that is no repair.
         self.assertEqual(len(self.repairs()), 1)
-        self.assertEqual(self.sql("SELECT version FROM rules"), [(2,)])
+        self.assertEqual(self.sql("SELECT version FROM rules"), [(newer,)])
 
     def test_a_changed_table_never_marks_a_backup_incomplete(self):
         self.move("Build")
