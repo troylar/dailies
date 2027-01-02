@@ -8,11 +8,12 @@ import hashlib
 import json
 import sqlite3
 
-from ..tracker import require
 from . import journal, sqlite_people
 
 # The version of what a hash covers. It is part of every hash.
 FORMAT = 1
+# Added to `late` on a row an earlier version hashed, which is checked the way it was made.
+EARLIER = 2
 TABLE = """CREATE TABLE IF NOT EXISTS journal(
     number INTEGER PRIMARY KEY,seq INTEGER,late INTEGER NOT NULL,hash TEXT NOT NULL,key BLOB NOT NULL,
     entry TEXT,kind TEXT,source TEXT,source_id TEXT,context INTEGER,body TEXT)"""
@@ -44,16 +45,7 @@ def has(db: sqlite3.Connection, table: str) -> bool:
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone())
 
 
-def refuse_preview(db: sqlite3.Connection) -> None:
-    """Files written by an unreleased preview have another layout, and nothing upgrades them."""
-    require(
-        not has(db, "chain"),
-        "This project's file was made by an unreleased preview of the team server. Start a new project.",
-    )
-
-
 def create(db: sqlite3.Connection) -> None:
-    refuse_preview(db)
     db.execute(TABLE)
     db.execute(CONTEXTS)
     db.execute(ORIGINS)
@@ -106,10 +98,12 @@ def split(entry: dict) -> tuple[dict, dict]:
 
 def load(entry: str, kind: str, source: str, source_id: str | None, context: str, body: str) -> dict:
     """Return the whole entry, with every field, from its columns."""
-    stored, sender = json.loads(body), json.loads(context)
+    stored = json.loads(body)
+    # An entry from an earlier version says in itself who sent it.
+    sender = stored if context is None else json.loads(context)
     columns = dict(kind=kind, source=source, source_id=source_id)
     found = {name: columns.get(name, stored.get(name)) for name in journal.FIELDS}
-    actor, person = sender.get("actor", {}), sender.get("for", {})
+    actor, person = sender.get("actor") or {}, sender.get("for") or {}
     found["actor"] = {name: actor.get(name) for name in ("type", "name", "key_id")}
     uid = person.get("id")
     found["for"] = dict(id=uid, email=person.get("email") or (sqlite_people.mark(uid) if uid else None))

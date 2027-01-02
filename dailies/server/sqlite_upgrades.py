@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import storage
 from ..tracker import Error, require
-from . import sqlite_backups
+from . import sqlite_backups, sqlite_earlier
 from .sqlite_store import APPLICATION_ID, BEFORE, SCHEMA_VERSION, check_private, end_access
 
 
@@ -49,6 +49,7 @@ def unreadable(folder: Path) -> list[str]:
         try:
             check_private(path)
             fine = version(path) == storage.SCHEMA_VERSION and sqlite_backups.sound(path, "quick_check")
+            fine = fine and not sqlite_earlier.found(path)
         except (OSError, Error):
             fine = False
         if not fine:
@@ -76,9 +77,16 @@ def outdated(folder: Path) -> list[tuple[dict, Path, int]]:
             f"A newer version of Dailies made the data for {project['name']}. Update Dailies, or restore"
             " the files from before that upgrade. See the server guide.",
         )
-        if has < storage.SCHEMA_VERSION:
+        if has < storage.SCHEMA_VERSION or _laid_out_earlier(path):
             found.append((project, path, has))
     return found
+
+
+def _laid_out_earlier(path: Path) -> bool:
+    try:
+        return sqlite_earlier.found(path)
+    except sqlite3.Error:
+        return False  # A damaged file is reported by health, and left alone.
 
 
 def keep(source: Path, target: Path, clean: Callable[[Path], None] = lambda _: None) -> None:
@@ -98,7 +106,9 @@ def upgrade(folder: Path) -> list[str]:
     old = outdated(folder)
     if not old:
         return []
-    copies = folder / BEFORE / f"format-{min(has for _, _, has in old)}-to-{storage.SCHEMA_VERSION}"
+    lowest = min(has for _, _, has in old)
+    step = f"format-{lowest}-to-{storage.SCHEMA_VERSION}"
+    copies = folder / BEFORE / (step if lowest < storage.SCHEMA_VERSION else "earlier-layout")
     name = "the access file"
     try:
         (folder / BEFORE).mkdir(mode=0o700, exist_ok=True)
@@ -118,7 +128,9 @@ def upgrade(folder: Path) -> list[str]:
         try:
             check_private(path)
             store = storage.Store(path)
-            store.db.close()
+            with closing(store.db), store.db:
+                store.db.execute("BEGIN IMMEDIATE")
+                sqlite_earlier.bring_up(store.db)
         except Exception as exc:
             raise Error(
                 f"The server did not start. {project['name']} could not be upgraded. The files from before"

@@ -43,6 +43,7 @@ from . import (
     sqlite_backups,
     sqlite_chain,
     sqlite_clients,
+    sqlite_earlier,
     sqlite_journal,
     sqlite_origins,
     sqlite_people,
@@ -202,7 +203,10 @@ class Projects:
             store = Store(entry.path, read_only=not write, existing=True, existing_timeout=8)
             store.origin, store.stamp, store.chain = ORIGIN, entry.stamp, entry.chain
             with closing(store.db):
-                sqlite_rows.refuse_preview(store.db)
+                require(
+                    not sqlite_earlier.needed(store.db),
+                    "This project was last written by an earlier version. Start the server once to upgrade it.",
+                )
                 yield store
 
     # Adding projects

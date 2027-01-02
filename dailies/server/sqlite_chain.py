@@ -19,7 +19,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..tracker import Error, require
-from . import sqlite_backups, sqlite_origins, sqlite_rows, sqlite_state
+from . import sqlite_backups, sqlite_earlier, sqlite_origins, sqlite_rows, sqlite_state
 from .sqlite_store import check_private
 
 START = ""
@@ -39,7 +39,9 @@ def _hidden(value: object, key: bytes, path: tuple) -> object:
 
 def _digest(previous: str, project: str, number: int, ref: int | str, late: int, key: bytes, row) -> str:
     content = _hidden(row, key, ())
-    fields = [sqlite_rows.FORMAT, previous, project, number, ref, late, content]
+    fields = [previous, project, number, ref, late & 1, content]
+    if not late & sqlite_rows.EARLIER:
+        fields.insert(0, sqlite_rows.FORMAT)
     return hashlib.sha384(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -165,7 +167,12 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
 
     The caller holds a read transaction, so that nothing moves underneath.
     """
-    sqlite_rows.refuse_preview(db)
+    if sqlite_earlier.needed(db):
+        # Check a private copy laid out as now, so that a backup made before the upgrade still checks.
+        with closing(sqlite3.connect("")) as copy:
+            db.backup(copy)
+            sqlite_earlier.bring_up(copy)
+            return verify(copy, project, seen)
     wanted = _mark(seen) if seen else None
     number, done, previous, history = 0, 0, START, 0
     matched = wanted in (None, (0, START))
@@ -179,8 +186,14 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
         for found, seq, late, saved, key, feature, event, sender, *columns in rows:
             changed = f"The history was changed at entry {number + 1}."
             require(found == number + 1, changed)
+            earlier = bool(late & sqlite_rows.EARLIER)
             try:
-                if seq is None:
+                if seq is None and earlier:
+                    body = json.loads(columns[5])
+                    named = [body["entry"], body["kind"], body["source"], body["source_id"]]
+                    require(sender is None and columns[:5] == [*named, None], changed)
+                    ref, row, own = columns[0], dict(entry=body), None
+                elif seq is None:
                     entry, context, body = columns[0], columns[4], columns[5]
                     require(context is not None and body is not None, changed)
                     require(sqlite_rows.context_hash(json.loads(context)) == sender, changed)
@@ -190,7 +203,8 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
                     require(seq > done and event is not None, changed)
                     require(columns == [None] * 6, changed)
                     happened = json.loads(event)
-                    ref, row, done = seq, _history(feature, happened), seq
+                    row = dict(feature=feature, event=happened) if earlier else _history(feature, happened)
+                    ref, done = seq, seq
                     own = happened.get("sent_from")
                     history += 1
                 expected = _digest(previous, project, found, ref, late, key, row)

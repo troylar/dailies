@@ -283,6 +283,8 @@ Computers connected with 0.7.1 keep working.
 
 The version that adds **View only** also changes `access.db`: it adds one table and changes no other. Version 0.9.0 and earlier answer `A newer version of Dailies made this server data. Update Dailies.` and change nothing. Coming from 0.9.0, the copy from before is in `before-upgrade`, in a folder named for the two formats, such as `format-2-to-4`. To go back, stop the server, install the old version, copy that `access.db` over the one in the data folder and delete `access.db-wal` and `access.db-shm`. Nobody is view only afterwards.
 
+A version that adds **View only** also changes how a project keeps its history, if an earlier version with a journal or a history check wrote it. When the server starts, it copies those projects into `before-upgrade/earlier-layout` and changes the copy it serves. Every entry, number and hash stays as it was, so a mark you saved still matches. A change to the history made before the upgrade still shows. To go back, put those copies back as described below.
+
 ### Go back to the old version
 
 1. Stop the server.
