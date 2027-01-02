@@ -319,7 +319,7 @@ History written before this, moved in from a computer, or written by an older se
 
 ## Ask the server from a program
 
-Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat` and `run_finish`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat`, `run_finish`, `steps`, `set_steps`, `move_issue`, `promise`, `confirm_promise`, `change_promise`, `withdraw_promise`, `promises` and `show_promise`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
 
 ```sh
 curl -H "Authorization: Bearer $DAILIES_KEY" \
@@ -360,6 +360,32 @@ dailies server report --id "$RUN_ID:$ATTEMPT" --name tests -- python -m unittest
 The same `--id` sent again adds nothing, and another result for it is refused. The server makes no calls to your CI system.
 
 While a run is alive it says so every two minutes. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
+
+## Steps
+
+A manager, signed in, gives a project its steps in order: 2 to 12, each with a label and one shared meaning, `not started`, `active`, `waiting` or `done`.
+
+```sh
+dailies-server --settings settings.toml --as max@example.com call set_steps --project Portal \
+  --with '{"steps": [{"label": "Build", "meaning": "active"}, {"label": "Released", "meaning": "done"}]}'
+dailies-server --settings settings.toml --as max@example.com call move_issue --project Portal \
+  --with '{"issue": "PORTAL-42", "to": "Released", "from": "Build"}'
+```
+
+A person or a key that may change things moves an issue by naming the step. Tasks, tests and CI results never move one. A move names the step it is moving `from`, left out for an issue on none; if the issue has moved since, the move is refused and says where it is. A move that arrives late is kept but does not undo a newer one, and one of unknown time does not replace a known one. Renaming a step keeps its ID: send the `id` with the new label. A removed step stays on old entries, and an issue still on it says so until somebody moves it. `steps` lists them, and with an `issue` also where it is and since when. A project without steps works as before.
+
+## Promises
+
+A promise says what was promised, who promised it, to whom, by what date if any, the issues behind it and, in one line, the meeting it came from.
+
+```sh
+dailies-server --settings settings.toml --as pat@example.com call promise --project Portal \
+  --with '{"what": "The import fix", "to": "dana@example.com", "date": "2027-03-01", "issues": ["PORTAL-42"]}'
+```
+
+**An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, marked as not confirmed, and no key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
+
+`promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
 
 ## Read a project's journal
 

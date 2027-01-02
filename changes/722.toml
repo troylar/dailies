@@ -1,0 +1,15 @@
+title = "See where a promise stands on a shared server"
+
+[[change]]
+label = "Project steps"
+issue = 722
+text = "A manager can give a team server project its own ordered steps, and people and assistants move issues between them. Task changes and test results never move an issue."
+command = "dailies-server call move_issue --project Portal --with '{\"issue\": \"PORTAL-42\", \"to\": \"Build\"}'"
+link = ["Use steps", "server.md#steps"]
+
+[[change]]
+label = "Promises"
+issue = 722
+text = "Record a promise on a team server and ask where it stands. The answer comes from steps, test and CI results, live runs and tasks. An assistant can only propose a promise until the person who promised, or a manager, confirms it."
+command = "dailies-server call show_promise --project Portal --with '{\"promise\": \"p-1a2b3c4d5e6f\"}'"
+link = ["Follow a promise", "server.md#promises"]

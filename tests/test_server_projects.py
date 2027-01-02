@@ -117,6 +117,29 @@ class Work(Base):
                 lambda who: self.work.run_finish(who, project, run=f"f-{who.person}", result="passed"),
             ),
             "runs": (Action.READ, lambda who: self.work.runs(who, project)),
+            "steps": (Action.READ, lambda who: self.work.steps(who, project)),
+            "set_steps": (
+                Action.APPROVE,
+                lambda who: self.work.set_steps(
+                    who, project, [dict(label=n, meaning="done") for n in ("A", "B")], f"st-{who.person}"
+                ),
+            ),
+            "promise": (
+                Action.CHANGE,
+                lambda who: self.work.promise(
+                    who, project, f"pr-{who.person}", what="Made up", to="a client", issues=[key]
+                ),
+            ),
+            "decide_promise": (
+                Action.CHANGE,
+                lambda who: self.work.decide_promise(who, project, "confirm", promise="p-none"),
+            ),
+            "promises": (Action.READ, lambda who: self.work.promises(who, project)),
+            "show_promise": (Action.READ, lambda who: self.work.show_promise(who, project, "p-none")),
+            "move_issue": (
+                Action.CHANGE,
+                lambda who: self.work.move_issue(who, project, key, "A", None, f"mv-{who.person}"),
+            ),
             "ci_result": (
                 Action.REPORT,
                 lambda who: self.work.ci_result(who, project, **result(who)),
@@ -220,7 +243,10 @@ class Work(Base):
                         except Refused:
                             self.fail("refused")
                         except Error:
-                            self.assertIn(name, ("draft_plan", "approve_plan", "answer"))
+                            self.assertIn(
+                                name,
+                                ("draft_plan", "approve_plan", "answer", "decide_promise", "show_promise"),
+                            )
                     else:
                         self.assertRaises(Refused, run, who)
 

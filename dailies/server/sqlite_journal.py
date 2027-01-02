@@ -7,7 +7,7 @@ import uuid
 from .. import status_updates
 from ..storage import Store
 from ..tracker import require
-from . import journal, sqlite_chain
+from . import journal, sqlite_chain, sqlite_visibility
 
 PAGE = 200
 TABLE = """CREATE TABLE IF NOT EXISTS journal(
@@ -17,6 +17,9 @@ ONCE = "CREATE UNIQUE INDEX IF NOT EXISTS journal_once ON journal(source,source_
 BY_ID = "CREATE INDEX IF NOT EXISTS journal_by_id ON journal(source_id,kind)"
 CORRECTS = """CREATE INDEX IF NOT EXISTS journal_corrects ON journal(json_extract(body,'$.corrects'))
     WHERE kind='correction'"""
+PROMISE = """CREATE INDEX IF NOT EXISTS journal_promise ON journal(json_extract(body,'$.data.promise'))
+    WHERE kind GLOB 'promise.*'"""
+STEPS = "CREATE INDEX IF NOT EXISTS journal_steps ON journal(kind) WHERE kind='steps.set'"
 
 
 def _exists(db: sqlite3.Connection, name: str) -> bool:
@@ -35,6 +38,8 @@ def add(
     db.execute(ONCE)
     db.execute(BY_ID)
     db.execute(CORRECTS)
+    db.execute(PROMISE)
+    db.execute(STEPS)
     if entry["source_id"]:
         found = db.execute(
             "SELECT body FROM journal WHERE source=? AND source_id=? AND kind=?",
@@ -74,20 +79,69 @@ def _numbers(db: sqlite3.Connection, issue: str | None, newest: bool, edge: int,
     return [row[0] for row in db.execute(query, (*values, edge, most))]
 
 
-def _corrections(db: sqlite3.Connection, entries: list[str]) -> dict[str, list[str]]:
+def corrections(
+    db: sqlite3.Connection, viewer: sqlite_visibility.Viewer, entries: list[str]
+) -> dict[str, list[str]]:
     """Return which entries were corrected, and by what, oldest first."""
     if not _exists(db, "journal"):
         return {}
     rows = db.execute(
-        "SELECT json_extract(j.body,'$.corrects'),j.entry FROM journal j JOIN chain c ON c.entry=j.entry"
+        "SELECT json_extract(j.body,'$.corrects'),j.entry,j.body FROM journal j JOIN chain c ON c.entry=j.entry"
         " WHERE j.kind='correction' AND json_extract(j.body,'$.corrects') IN (SELECT value FROM json_each(?))"
         " ORDER BY c.number",
         (json.dumps(entries),),
     )
     found: dict[str, list[str]] = {}
-    for target, entry in rows:
-        found.setdefault(target, []).append(entry)
+    for target, entry, body in rows:
+        if not sqlite_visibility.hidden(db, viewer, json.loads(body)):
+            found.setdefault(target, []).append(entry)
     return found
+
+
+def _rows(db: sqlite3.Connection, numbers: list[int], newest: bool) -> list[tuple]:
+    body = "j.body" if _exists(db, "journal") else "NULL"
+    join = " LEFT JOIN journal j ON j.entry=c.entry" if body != "NULL" else ""
+    return db.execute(
+        f"SELECT c.number,c.seq,e.feature,e.event,{body} FROM chain c"
+        f" LEFT JOIN events e ON e.seq=c.seq{join} WHERE c.number IN (SELECT value FROM json_each(?))"
+        f" ORDER BY c.number {'DESC' if newest else 'ASC'}",
+        (json.dumps(numbers),),
+    ).fetchall()
+
+
+def _visible(
+    db: sqlite3.Connection,
+    viewer: sqlite_visibility.Viewer,
+    issue: str | None,
+    newest: bool,
+    edge: int,
+    most: int,
+) -> list[tuple[int, int | None, str, str, dict | None]]:
+    """Return up to `most` rows this reader gets, looking past those left out so that no page is short.
+
+    For one issue a hidden entry is left out, because a placeholder would say which issue it is about.
+    Otherwise it keeps its place, with nothing in it.
+    """
+    found: list[tuple] = []
+    while len(found) < most:
+        numbers = _numbers(db, issue, newest, edge, most)
+        if not numbers:
+            break
+        for number, seq, key, raw, written in _rows(db, numbers, newest):
+            if seq is not None:
+                found.append((number, seq, key, raw, None))
+                continue
+            body = json.loads(written)
+            if not sqlite_visibility.hidden(db, viewer, body):
+                found.append((number, None, None, None, body))
+            elif issue is None:
+                received = body["received"]
+                placeholder = dict(received=received, sentence=sqlite_visibility.HIDDEN, hidden=True)
+                found.append((number, None, None, "hidden", placeholder))
+        if len(numbers) < most:
+            break
+        edge = numbers[-1]
+    return found[:most]
 
 
 def read(
@@ -95,6 +149,7 @@ def read(
     after: int = 0,
     limit: int = PAGE,
     *,
+    viewer: sqlite_visibility.Viewer,
     issue: str | None = None,
     newest: bool = False,
     before: int | None = None,
@@ -113,22 +168,15 @@ def read(
     )
     db = store.db
     edge = (before or 2**62) if newest else after
-    numbers = _numbers(db, issue, newest, edge, limit + 1)
-    if not numbers:
-        return dict(entries=[], next=None)
-    body = "j.body" if _exists(db, "journal") else "NULL"
-    join = " LEFT JOIN journal j ON j.entry=c.entry" if body != "NULL" else ""
-    rows = db.execute(
-        f"SELECT c.number,c.seq,e.feature,e.event,{body} FROM chain c"
-        f" LEFT JOIN events e ON e.seq=c.seq{join} WHERE c.number IN (SELECT value FROM json_each(?))"
-        f" ORDER BY c.number {'DESC' if newest else 'ASC'}",
-        (json.dumps(numbers[:limit]),),
-    ).fetchall()
+    rows = _visible(db, viewer, issue, newest, edge, limit + 1)
     histories: dict = {}
     entries = []
-    for number, seq, key, raw, written in rows:
+    for number, seq, key, raw, written in rows[:limit]:
+        if raw == "hidden":
+            entries.append(dict(number=number, **written))
+            continue
         if seq is None:
-            found = json.loads(written)
+            found = written
         else:
             if key not in histories:
                 detail = dict(key=key, tasks=[])
@@ -140,7 +188,8 @@ def read(
             earlier = [event for at, event in events if at < seq]
             found = journal.from_event(feature, json.loads(raw), about, earlier)
         entries.append(dict(number=number, **found))
-    corrected = _corrections(db, [row["entry"] for row in entries if row["entry"]])
-    for row in entries:
+    shown = [row for row in entries if not row.get("hidden")]
+    corrected = corrections(db, viewer, [row["entry"] for row in shown if row["entry"]])
+    for row in shown:
         row["corrected_by"] = corrected.get(row["entry"], [])
-    return dict(entries=entries, next=entries[-1]["number"] if len(numbers) > limit else None)
+    return dict(entries=entries, next=entries[-1]["number"] if len(rows) > limit else None)

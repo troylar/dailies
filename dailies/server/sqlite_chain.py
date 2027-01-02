@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..tracker import Error, require
-from . import sqlite_backups
+from . import sqlite_backups, sqlite_state
 from .sqlite_store import check_private
 
 TABLE = """CREATE TABLE IF NOT EXISTS chain(
@@ -66,10 +66,12 @@ def _append(db: sqlite3.Connection, project: str, rows: Iterable[tuple], late: i
     number, previous = _last(db)
     for seq, feature, event in rows:
         number, key = number + 1, os.urandom(16)
-        row = dict(feature=feature, event=json.loads(event))
+        happened = json.loads(event)
+        row = dict(feature=feature, event=happened)
         previous = _digest(previous, project, number, seq, late, key, row)
         db.execute("INSERT INTO chain VALUES (?,?,NULL,?,?,?)", (number, seq, key, late, previous))
         db.execute(IN_ISSUE, (feature, number))
+        sqlite_state.apply_event(db, number, feature, happened)
 
 
 def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
@@ -81,6 +83,7 @@ def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
     db.execute(TABLE)
     if not _has(db, "journal_issue"):
         _list_anew(db)
+    sqlite_state.ensure(db)
     done = db.execute("SELECT coalesce(max(seq),0) FROM chain").fetchone()[0]
     unchained = "SELECT seq,feature,event FROM events WHERE seq>? AND seq<? ORDER BY seq"
     end = first if first is not None else 2**62
@@ -113,12 +116,16 @@ def add_entry(db: sqlite3.Connection, project: str, entry: str) -> None:
     hashed = _digest(previous, project, number, entry, 0, key, dict(entry=body))
     db.execute("INSERT INTO chain VALUES (?,NULL,?,?,0,?)", (number, entry, key, hashed))
     _file(db, number, body, "journal_issue", IN_ISSUE)
+    sqlite_state.apply(db, number, body)
 
 
 def _file(db: sqlite3.Connection, number: int, body: dict, table: str, into: str) -> None:
     """List a journal entry under its issue. A correction also goes where the entry it corrects is."""
     if issue := body["issue"]:
         db.execute(into, (issue["key"], number))
+    if body["kind"].startswith("promise."):
+        # One promise can stand behind several issues, and each of them lists it.
+        db.executemany(into, [(key, number) for key in body["data"]["issues"]])
     if not body["corrects"]:
         return
     target = db.execute(
@@ -196,6 +203,7 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
     db.execute("DROP TABLE IF EXISTS temp.rebuilt")
     db.execute(REBUILT)
     db.execute(REBUILT_BY_NUMBER)
+    sqlite_state.start_rebuild(db)
     if _has(db, "chain"):
         body = "j.body,j.kind,j.source,j.source_id" if journalled else "NULL,NULL,NULL,NULL"
         join = " LEFT JOIN journal j ON j.entry=c.entry" if journalled else ""
@@ -221,8 +229,10 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
             try:
                 if seq is None:
                     _file(db, found, body, "rebuilt", IN_REBUILT)
+                    sqlite_state.apply(db, found, body, "temp.")
                 else:
                     db.execute(IN_REBUILT, (feature, found))
+                    sqlite_state.apply_event(db, found, feature, row["event"], "temp.")
             except (ValueError, TypeError, KeyError, AttributeError):
                 raise Error(changed) from None
             number, previous = found, saved
@@ -232,6 +242,7 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
     require(before == number - entries and not extra, "Rows were added to the history without the chain.")
     require(matched, "The history no longer matches the entry you saved.")
     _compare_lists(db, number)
+    require(not sqlite_state.differs(db), "What is current no longer matches the entries.")
     waiting = db.execute("SELECT count(*) FROM events WHERE seq>?", (done,)).fetchone()[0]
     return f"{number}:{previous}", waiting
 

@@ -590,6 +590,11 @@ class Access:
             )
             raise Refused(message, "the question is for somebody else", project=project.id, subject=subject)
 
+    def refuse_promise(self, caller: Caller, project: Project, message: str, subject: str) -> None:
+        """Record and refuse a change to a promise by somebody who did not make it."""
+        with self._request(caller, "promise.change"):
+            raise Refused(message, "the promise is somebody else's", project=project.id, subject=subject)
+
     def note_backup(self, detail: str, *, done: bool) -> None:
         with self.store.transaction():
             outcome = activity.DONE if done else activity.REFUSED

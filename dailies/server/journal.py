@@ -45,6 +45,13 @@ KINDS = (
     "assigned",
     "worktree.tied",
     "file.added",
+    "steps.set",
+    "step.moved",
+    "promise.proposed",
+    "promise.made",
+    "promise.confirmed",
+    "promise.changed",
+    "promise.withdrawn",
 )
 TEAM = re.compile(r"team\.[a-z][a-z0-9-]{0,39}")
 RESULTS = ("passed", "failed", "done", "cancelled", "unknown", None)

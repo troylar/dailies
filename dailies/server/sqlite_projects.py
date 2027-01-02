@@ -42,8 +42,11 @@ from . import (
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
+    sqlite_promises,
     sqlite_receipts,
     sqlite_runs,
+    sqlite_steps,
+    sqlite_visibility,
     stamps,
 )
 from .access import Access, Caller, checked_name
@@ -283,11 +286,14 @@ class Projects:
     ) -> dict:
         """Return a page of the project's journal, or of one issue's part of it."""
         entry = self._enter(caller, Action.READ, name)
+        viewer = self._viewer(caller, entry)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
             if issue is not None:
                 issue = mcp.one_issue(store.db, issue, entry.project)
-            return sqlite_journal.read(store, after, limit, issue=issue, newest=newest, before=before)
+            return sqlite_journal.read(
+                store, after, limit, viewer=viewer, issue=issue, newest=newest, before=before
+            )
 
     # Work
 
@@ -306,6 +312,87 @@ class Projects:
         if operation not in mcp.TOOLS:  # The tools check their own, after access.
             mcp.check_arguments(chosen.inputs, arguments)
         return chosen.handler(self, caller, name, arguments, sent or operations.Sent())
+
+    def steps(self, caller: Caller, name: str, issue: str | None = None) -> dict:
+        """Return the project's steps, and the step one issue is on."""
+        entry = self._enter(caller, Action.READ, name)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_steps.listing(store.db, entry.project, issue)
+
+    def set_steps(self, caller: Caller, name: str, steps: list[dict], uid: str) -> dict:
+        """Set the project's ordered steps. A manager does this, signed in."""
+        entry = self._enter(caller, Action.APPROVE, name)
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_steps.set_steps(
+                store, entry, caller, steps=steps, uid=uid, now=self.access.clock()
+            )
+
+    def move_issue(
+        self,
+        caller: Caller,
+        name: str,
+        issue: str,
+        to: str,
+        before: str | None,
+        uid: str,
+        age: object = stamps.NOT_SAID,
+    ) -> dict:
+        """Move an issue to a step, naming the one it was on."""
+        entry = self._enter(caller, Action.CHANGE, name)
+        with plain_errors(), self._open(entry, write=True) as store:
+            now = self.access.clock()
+            return sqlite_steps.move(
+                store, entry, caller, issue=issue, to=to, before=before, uid=uid, age=age, now=now
+            )
+
+    def _viewer(self, caller: Caller, entry: mcp.Caller) -> sqlite_visibility.Viewer:
+        """Say who is reading, for what only some may see."""
+        can = next(can for row, can in self.access.rights(caller) if row.id == entry.project_id)
+        return sqlite_visibility.Viewer(entry.user, Action.APPROVE in can, bool(caller.key))
+
+    def promise(self, caller: Caller, name: str, uid: str, /, **given) -> dict:
+        """Propose a promise, or make one that counts."""
+        entry = self._enter(caller, Action.CHANGE, name)
+        viewer = self._viewer(caller, entry)
+        people = self.access.answerers(caller).get(entry.project_id, frozenset())
+        with plain_errors(), self._open(entry, write=True) as store:
+            now = self.access.clock()
+            return sqlite_promises.promise(
+                store, entry, caller, viewer=viewer, people=people, uid=uid, now=now, **given
+            )
+
+    def decide_promise(self, caller: Caller, name: str, action: str, /, **given) -> dict:
+        """Confirm, change or withdraw a promise, signed in."""
+        entry = self._enter(caller, Action.CHANGE, name)
+        viewer = self._viewer(caller, entry)
+        project = self.access.permit(caller, Action.CHANGE, name)
+
+        def refuse(message: str, subject: str) -> None:
+            self.access.refuse_promise(caller, project, message, subject)
+
+        with plain_errors(), self._open(entry, write=True) as store:
+            now = self.access.clock()
+            return sqlite_promises.decide(
+                store, entry, caller, viewer=viewer, refuse=refuse, action=action, now=now, **given
+            )
+
+    def promises(self, caller: Caller, name: str, **given) -> dict:
+        """Return a page of the promises this reader may see."""
+        entry = self._enter(caller, Action.READ, name)
+        viewer = self._viewer(caller, entry)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            now = self.access.clock()
+            return sqlite_promises.listing(store.db, entry.project, viewer, now=now, **given)
+
+    def show_promise(self, caller: Caller, name: str, promise: str) -> dict:
+        """Return one promise and where it stands."""
+        entry = self._enter(caller, Action.READ, name)
+        viewer = self._viewer(caller, entry)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_promises.show(store, viewer, promise, self.access.clock())
 
     def run_start(self, caller: Caller, project: str, /, **given) -> dict:
         entry = self._enter(caller, Action.REPORT, project)

@@ -45,6 +45,7 @@ WORDS = {
     "key.list": "list keys",
     "client.share": "change what clients see",
     "task.answer": "answer a question",
+    "promise.change": "change a promise",
     "log.read": "read the log",
     "log.export": "export the log",
     "log.verify": "check the log",

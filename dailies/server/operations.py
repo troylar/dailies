@@ -65,6 +65,43 @@ def _runs(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -
     return projects.runs(caller, project, **arguments)
 
 
+def _steps(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.steps(caller, project, **arguments)
+
+
+def _set_steps(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.set_steps(caller, project, arguments["steps"], sent.uid)
+
+
+def _move_issue(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    before = arguments.get("from")
+    return projects.move_issue(
+        caller, project, arguments["issue"], arguments["to"], before, sent.uid, sent.age
+    )
+
+
+def _promise(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.promise(caller, project, sent.uid, **arguments)
+
+
+def _decide(action: str, name: str, title: str, fields: dict) -> Operation:
+    """Make one of the operations that only a signed-in person uses on a promise."""
+
+    def run(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+        return projects.decide_promise(caller, project, action, **arguments)
+
+    inputs = _inputs(title, dict(promise=TEXT("The promise's ID."), **fields), ("promise",))
+    return Operation(name, inputs, Action.CHANGE, "write", True, run)
+
+
+def _promises(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.promises(caller, project, **arguments)
+
+
+def _show_promise(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.show_promise(caller, project, arguments["promise"])
+
+
 def _report(method: str, title: str, fields: dict, required: tuple[str, ...]) -> Operation:
     """Make one of the operations that a timer sends. Sending one again adds nothing."""
 
@@ -155,6 +192,99 @@ OPERATIONS = (
             data=dict(type="object", description="Counts such as passed, failed and skipped."),
         ),
         ("run", "result"),
+    ),
+    Operation(
+        "steps",
+        _inputs("See the project's steps", dict(issue=ONE_ISSUE)),
+        Action.READ,
+        "read",
+        False,
+        _steps,
+    ),
+    Operation(
+        "set_steps",
+        _inputs(
+            "Set the project's steps",
+            dict(
+                steps=dict(
+                    type="array",
+                    items=dict(type="object"),
+                    description="In order. Each has label, meaning and, to keep it, id.",
+                )
+            ),
+            ("steps",),
+        ),
+        Action.APPROVE,
+        "write",
+        True,
+        _set_steps,
+    ),
+    Operation(
+        "move_issue",
+        _inputs(
+            "Move an issue to a step",
+            {
+                "issue": TEXT("Issue key."),
+                "to": TEXT("The step's label or ID."),
+                "from": TEXT("The step it is on now. Leave out if it is on none."),
+            },
+            ("issue", "to"),
+        ),
+        Action.CHANGE,
+        "write",
+        False,
+        _move_issue,
+    ),
+    Operation(
+        "promise",
+        _inputs(
+            "Record a promise",
+            dict(
+                what=TEXT("What was promised, in one line."),
+                by=TEXT("Email of who promised. Leave out for yourself."),
+                to=TEXT("Who it was promised to: an email address or a name."),
+                date=TEXT("By when, as YYYY-MM-DD."),
+                issues=dict(type="array", items=dict(type="string"), description="The issues behind it."),
+                meeting=TEXT("The meeting it came from, in one line."),
+            ),
+            ("what", "to", "issues"),
+        ),
+        Action.CHANGE,
+        "write",
+        False,
+        _promise,
+    ),
+    _decide("confirm", "confirm_promise", "Confirm a promise", {}),
+    _decide(
+        "change",
+        "change_promise",
+        "Change a promise",
+        dict(what=TEXT("The new words."), date=TEXT("The new date as YYYY-MM-DD, or none.")),
+    ),
+    _decide("withdraw", "withdraw_promise", "Withdraw a promise", {}),
+    Operation(
+        "promises",
+        _inputs(
+            "List promises",
+            dict(
+                mine=TEXT("Only yours.", enum=["to me", "by me"]),
+                issue=ONE_ISSUE,
+                after=NUMBER,
+                limit=dict(type="integer", minimum=1),
+            ),
+        ),
+        Action.READ,
+        "read",
+        False,
+        _promises,
+    ),
+    Operation(
+        "show_promise",
+        _inputs("See where a promise stands", dict(promise=TEXT("The promise's ID.")), ("promise",)),
+        Action.READ,
+        "read",
+        False,
+        _show_promise,
     ),
 )
 BY_NAME = {operation.name: operation for operation in OPERATIONS}

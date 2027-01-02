@@ -24,7 +24,7 @@ GONE = 24 * 3600  # Silence after which the server records that it never reporte
 NEVER = "Never reported back"
 
 
-def _moment(received: float, age: object) -> str | None:
+def moment_of(received: float, age: object) -> str | None:
     """Return when something happened, from how long its report waited on the way."""
     if age is stamps.NOT_SAID:
         return status_updates.utc(received)
@@ -32,13 +32,13 @@ def _moment(received: float, age: object) -> str | None:
     return None if found is None else status_updates.utc(found)
 
 
-def _actor(entry: mcp.Caller, caller: Caller, ci: bool) -> dict:
+def actor_of(entry: mcp.Caller, caller: Caller, ci: bool) -> dict:
     kind = "ci" if ci else "agent" if caller.key else "person"
     found = dict(type=kind, name=entry.actor, key_id=caller.key or None)
     return dict(actor=found, **{"for": dict(id=caller.person, email=entry.user)})
 
 
-def _source(caller: Caller, ci: bool) -> str:
+def source_of(caller: Caller, ci: bool) -> str:
     """The server says where a report came from, by the key that sent it."""
     return "ci" if ci else "assistant" if caller.key else "person"
 
@@ -94,14 +94,14 @@ def ci_result(
     with store.transaction():
         about = _named(store, entry, issue, ci)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             kind="ci.finished",
             sentence=f"{name} {result}",
             result=result,
             issue=about,
             branch=branch,
-            finished=_moment(now, age),
-            source=_source(caller, ci),
+            finished=moment_of(now, age),
+            source=source_of(caller, ci),
             source_id=source_id,
             basis="ci" if ci else "stated",
             evidence=evidence or None,
@@ -173,14 +173,14 @@ def start(
             _own(caller, first["actor"], first["for"])
             return _told(first, ci)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             kind="test.started",
             sentence=f"{entry.actor} started {name}",
             issue=_named(store, entry, issue, ci),
             worktree=_folder(worktree),
             branch=branch,
-            started=_moment(now, age),
-            source=_source(caller, ci),
+            started=moment_of(now, age),
+            source=source_of(caller, ci),
             source_id=run,
             basis="ci" if ci else "measured",
             run=run,
@@ -256,16 +256,16 @@ def finish(
         sentence = f"{name} {result}"
         found = dict(data or {}, name=name)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             issue=begun.get("issue"),
             worktree=begun.get("worktree"),
             branch=begun.get("branch"),
-            source=_source(caller, ci),
+            source=source_of(caller, ci),
             source_id=run,
             basis="ci" if ci else "measured",
             run=run,
         )
-        ended = _moment(now, age)
+        ended = moment_of(now, age)
         if closed:
             changes = dict(result=result, finished=ended, sentence=sentence, data=found)
             given |= dict(

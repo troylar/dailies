@@ -107,6 +107,17 @@ class Table(Home):
             "run_start": dict(run=f"run-{who}", name="unit tests"),
             "run_heartbeat": dict(run=f"run-{who}"),
             "run_finish": dict(run=f"run-{who}", result="passed"),
+            "steps": {},
+            "set_steps": dict(
+                steps=[dict(label=who, meaning="active"), dict(label="Done", meaning="done")]
+            ),
+            "move_issue": dict(issue="A-1", to="Done"),
+            "promise": dict(what=f"By {who}", to="a client", issues=["A-1"]),
+            "confirm_promise": dict(promise=self.promised),
+            "change_promise": dict(promise=self.promised, date="2027-03-01"),
+            "withdraw_promise": dict(promise=self.promised),
+            "promises": {},
+            "show_promise": dict(promise=self.promised),
         }[name]
 
     def test_a_key_and_a_person_get_what_the_table_says(self):
@@ -120,6 +131,13 @@ class Table(Home):
             "readkey": (self.access.use_key(reads), {"read"}),
             "resultskey": (self.access.use_key(results), {"results"}),
         }
+        steps = [dict(label="Doing", meaning="active"), dict(label="Done", meaning="done")]
+        for name in ("Portal", "Field"):
+            self.work.operate(self.olive, name, "set_steps", dict(steps=steps), operations.Sent(name))
+        made = dict(what="Made up", by="dana@example.com", to="a client", issues=["A-1"])
+        self.promised = self.work.operate(dana, "Portal", "promise", made, operations.Sent("made"))[
+            "promise"
+        ]
         for operation in operations.OPERATIONS:
             for who, (caller, may) in callers.items():
                 with self.subTest(operation=operation.name, who=who):
@@ -129,7 +147,12 @@ class Table(Home):
                         sent = operations.Sent(f"{who}-{operation.name}")
                         return self.work.operate(caller, "Portal", operation.name, arguments, sent)
 
-                    if operation.scope not in may:
+                    if operation.person_only and caller.key:
+                        self.assertRaisesRegex(Error, "Only a person", ask)
+                        continue
+                    # Dana is a member of the project, not a manager.
+                    refused = operation.scope not in may or operation.role == Action.APPROVE
+                    if refused:
                         self.assertRaises(Refused, ask)
                     else:
                         self.assertIsInstance(ask(), dict)
