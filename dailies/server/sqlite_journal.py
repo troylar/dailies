@@ -90,6 +90,18 @@ def _corrections(db: sqlite3.Connection, entries: list[str]) -> dict[str, list[s
     return found
 
 
+def _asked(db: sqlite3.Connection, key: str, seq: int, event: dict) -> list[dict]:
+    """Return the question that an answer replies to, without reading the rest of the history."""
+    if not event.get("answer"):
+        return []
+    found = db.execute(
+        "SELECT event FROM events WHERE feature=? AND seq<? AND json_extract(event,'$.id')=?"
+        " AND json_extract(event,'$.state')='waiting' ORDER BY seq DESC LIMIT 1",
+        (key, seq, event["id"]),
+    ).fetchone()
+    return [json.loads(found[0])] if found else []
+
+
 def read(
     store: Store,
     after: int = 0,
@@ -133,12 +145,10 @@ def read(
             if key not in histories:
                 detail = dict(key=key, tasks=[])
                 store.identify(detail)
-                events = db.execute("SELECT seq,event FROM events WHERE feature=? ORDER BY seq", (key,))
-                events = [(at, json.loads(event)) for at, event in events]
-                histories[key] = store.read(key), dict(key=key, id=detail["issue_id"]), events
-            feature, about, events = histories[key]
-            earlier = [event for at, event in events if at < seq]
-            found = journal.from_event(feature, json.loads(raw), about, earlier)
+                histories[key] = store.read(key), dict(key=key, id=detail["issue_id"])
+            feature, about = histories[key]
+            event = json.loads(raw)
+            found = journal.from_event(feature, event, about, _asked(db, key, seq, event))
         entries.append(dict(number=number, **found))
     corrected = _corrections(db, [row["entry"] for row in entries if row["entry"]])
     for row in entries:
