@@ -1,0 +1,367 @@
+[
+ {
+  "kind": "task.started",
+  "kind_version": 1,
+  "sentence": "Codex started “Check the expiry”",
+  "result": null,
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": "2027-01-01T08:52:00+00:00",
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": null,
+  "run": null,
+  "data": {}
+ },
+ {
+  "kind": "test.started",
+  "kind_version": 1,
+  "sentence": "Unit tests started",
+  "result": null,
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": "2027-01-01T08:53:00+00:00",
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "measured",
+  "evidence": null,
+  "corrects": null,
+  "run": "r_55",
+  "data": {
+   "name": "unit",
+   "total": 412
+  }
+ },
+ {
+  "kind": "test.finished",
+  "kind_version": 1,
+  "sentence": "398 unit tests passed",
+  "result": "passed",
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": "2027-01-01T08:55:00+00:00",
+  "source": "assistant",
+  "source_id": null,
+  "basis": "measured",
+  "evidence": null,
+  "corrects": null,
+  "run": "r_55",
+  "data": {
+   "passed": 398,
+   "failed": 0,
+   "skipped": 14
+  }
+ },
+ {
+  "kind": "ci.finished",
+  "kind_version": 1,
+  "sentence": "1 of 412 tests failed",
+  "result": "failed",
+  "actor": {
+   "type": "ci",
+   "name": "tests",
+   "key_id": null
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "github",
+  "source_id": "3318:1",
+  "basis": "ci",
+  "evidence": {
+   "commit": "7be3d10"
+  },
+  "corrects": null,
+  "run": null,
+  "data": {
+   "name": "tests"
+  }
+ },
+ {
+  "kind": "commit",
+  "kind_version": 1,
+  "sentence": "Fix the expiry check",
+  "result": null,
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "hook",
+  "source_id": "a1c9f02",
+  "basis": "measured",
+  "evidence": null,
+  "corrects": null,
+  "run": null,
+  "data": {
+   "files": 3
+  }
+ },
+ {
+  "kind": "question",
+  "kind_version": 1,
+  "sentence": "Codex asks Priya how long a link should last",
+  "result": null,
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": null,
+  "run": null,
+  "data": {
+   "to": "p_4"
+  }
+ },
+ {
+  "kind": "answer",
+  "kind_version": 1,
+  "sentence": "Priya: 7 days, not 30",
+  "result": null,
+  "actor": {
+   "type": "person",
+   "name": "Priya",
+   "key_id": null
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": null,
+  "run": null,
+  "data": {
+   "question": "<entry>"
+  }
+ },
+ {
+  "kind": "team.load-test",
+  "kind_version": 2,
+  "sentence": "Load test passed: 500 people, slowest page 0.8 s",
+  "result": "passed",
+  "actor": {
+   "type": "agent",
+   "name": "Codex",
+   "key_id": "k_91"
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": null,
+  "run": null,
+  "data": {
+   "people": 500,
+   "slowest_page": 0.8
+  }
+ },
+ {
+  "kind": "correction",
+  "kind_version": 1,
+  "sentence": "Sam corrected the result: failed",
+  "result": null,
+  "actor": {
+   "type": "person",
+   "name": "Sam",
+   "key_id": null
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "assistant",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": "<entry>",
+  "run": null,
+  "data": {
+   "set": {
+    "result": "failed"
+   },
+   "reason": "Wrong run"
+  }
+ },
+ {
+  "kind": "test.finished",
+  "kind_version": 1,
+  "sentence": "Never reported back",
+  "result": "unknown",
+  "actor": {
+   "type": "server",
+   "name": "server",
+   "key_id": null
+  },
+  "for": {
+   "id": "p_4",
+   "email": "priya@example.com"
+  },
+  "issue": {
+   "key": "PORTAL-42",
+   "id": "9a07c1de-0000-4000-8000-000000000042"
+  },
+  "task": 3,
+  "worktree": {
+   "id": "w_7",
+   "name": "portal-invite"
+  },
+  "branch": "invite-link",
+  "started": null,
+  "finished": null,
+  "source": "server",
+  "source_id": null,
+  "basis": "stated",
+  "evidence": null,
+  "corrects": null,
+  "run": "r_57",
+  "data": {}
+ }
+]

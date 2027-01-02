@@ -83,6 +83,10 @@ def parser() -> argparse.ArgumentParser:
         "--leave-out", action="store_true", help="skip issues with text that looks like a password or key"
     )
     command(projects, "list", project_list, "List the projects you can open")
+    c = command(projects, "journal", project_journal, "Show what happened in a project, oldest first")
+    c.add_argument("name")
+    c.add_argument("--after", type=int, default=0, help="only entries numbered above this")
+    c.add_argument("--limit", type=count, default=50, help="how many, up to 200")
     command(
         projects, "remove", project_remove, "Remove a project and everyone's access to it"
     ).add_argument("name")
@@ -190,6 +194,16 @@ def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> No
     found = access.projects(caller)
     names = "\n".join(project.name for project in found) or "No projects yet."
     shown(args, [asdict(project) for project in found], names)
+
+
+def project_journal(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    page = work(access, args).journal(caller, args.name, args.after, args.limit)
+    lines = [
+        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}" for row in page["entries"]
+    ]
+    if page["next"]:
+        lines.append(f"More: --after {page['next']}")
+    shown(args, page, "\n".join(lines) or "Nothing yet.")
 
 
 def project_remove(access: Access, args: argparse.Namespace, caller: Caller) -> None:

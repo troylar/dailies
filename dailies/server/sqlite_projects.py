@@ -38,6 +38,7 @@ from . import (
     everywhere,
     sqlite_chain,
     sqlite_clients,
+    sqlite_journal,
     sqlite_receipts,
     stamps,
 )
@@ -268,6 +269,13 @@ class Projects:
         with self._open(entry) as store:
             store.db.execute("BEGIN")
             return sqlite_chain.verify(store.db, project.id, seen)
+
+    def journal(self, caller: Caller, name: str, after: int = 0, limit: int = sqlite_journal.PAGE) -> dict:
+        """Return a page of the project's journal, oldest first."""
+        entry = self._enter(caller, Action.READ, name)
+        with self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_journal.read(store, after, limit)
 
     # Work
 

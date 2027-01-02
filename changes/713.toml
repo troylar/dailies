@@ -14,3 +14,10 @@ issue = 715
 text = "A server's project history is now chained row by row, and dailies-server log verify says if a row was later edited, removed or added. It prints a mark for each project to save somewhere else."
 command = "dailies-server log verify"
 link = ["Check history", "server.md#check-that-history-was-not-changed"]
+
+[[change]]
+label = "Project journal"
+issue = 716
+text = "Read what happened in a server project as one ordered journal, with who, when, the result and how it is known. The history check covers it too."
+command = "dailies-server project journal Portal"
+link = ["Read the journal", "server.md#read-a-projects-journal"]

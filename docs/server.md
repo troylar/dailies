@@ -312,3 +312,14 @@ dailies-server --settings settings.toml log verify --project Portal --seen NUMBE
 Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
 
 History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on. Backups copy the chain, but making one does not check it.
+
+## Read a project's journal
+
+```sh
+dailies-server --settings settings.toml project journal Portal
+dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
+```
+
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
+
+Task and issue changes appear as entries. Nothing sends other kinds of entry to the server yet, and entries do not yet name a milestone, worktree or branch.

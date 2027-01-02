@@ -126,7 +126,8 @@ class Restoring(Home):
     def test_a_failed_restore_leaves_an_empty_folder(self):
         made = self.backups.make()
         path = self.away / made.name
-        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        sealed = path.read_bytes()
+        path.write_bytes(sealed[:-1] + bytes([sealed[-1] ^ 1]))  # Always a different last byte.
         fresh = self.moved()
         with self.assertRaisesRegex(Error, "damaged or was changed"):
             backups.Backups(fresh).restore(None)
