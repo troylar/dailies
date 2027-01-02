@@ -1,8 +1,17 @@
-"""Check the team server's journal for size and speed on made-up data. It takes a few seconds."""
+"""Check the team server's journal for size and speed on made-up data. It takes about a minute at most.
 
+A save waits for the disk, which on a shared runner varies several times over from one run to the next, so
+what every run refuses is what the code controls. On the machine that will run the server, add --strict
+to hold the whole save to 5 ms, and name a folder on the disk that will hold the data:
+
+    python -B -m tools.server_scale --strict --folder /path/on/that/disk
+"""
+
+import argparse
 import json
 import sqlite3
 import statistics
+import tempfile
 import time
 import unittest
 from contextlib import closing, contextmanager
@@ -13,8 +22,11 @@ from dailies.server.sqlite_projects import Projects
 from tests.server_kit import OWNER, Server
 
 ENTRIES, CALLS, SAVES = 3000, 100, 1000
-# What docs/server.md does not promise but a change must not lose: bytes on disk, and p95 in milliseconds.
+# What docs/server.md does not promise but a change must not lose: bytes on disk, and milliseconds.
 BYTES, WRITE_MS, READ_MS = 1024, 5, 50
+# The p95 of a save outside its commit and close. It measured 1.0 to 2.2 ms on a Mac and on ubuntu-24.04
+# runners, while the p95 of the whole save ranged from 1.6 to 19 ms with the disk.
+OWN_MS = 3.5
 
 
 def _p95(call) -> float:
@@ -100,66 +112,51 @@ class _Bare:
             db.close()
 
 
-def _figures(took: dict) -> dict:
-    found = {}
-    for name, times in took.items():
-        found[f"{name}_median_ms"] = round(statistics.median(times), 3)
-        found[f"{name}_p95_ms"] = round(statistics.quantiles(times, n=20)[-1], 3)
-    return found
-
-
 def _saves(path: Path, save) -> dict:
     """Time saves next to bare commits, and split each save into waiting for the disk and the rest."""
     written = _frames(path, save)
     with closing(sqlite3.connect(path)) as db:
         pages = db.execute("PRAGMA page_count").fetchone()[0]
     bare = _Bare(path.with_name("bare.db"), written, pages)
-    held = _Bare(path.with_name("held.db"), written, pages)
-    names = "save own disk commit close cpu bare bare_commit bare_close held".split()
-    took: dict = {name: [] for name in names}
+    took: dict = {name: [] for name in ("save", "own", "disk", "bare")}
 
-    def clock(call, *given) -> tuple[float, dict]:
+    def clock(call) -> tuple[float, float]:
         waits = dict(commit=0.0, close=0.0)
         with _disk_waits(waits):
             began = time.perf_counter()
-            call(*given)
-            return (time.perf_counter() - began) * 1000, waits
+            call()
+            return (time.perf_counter() - began) * 1000, sum(waits.values())
 
     def ours() -> None:
-        cpu = time.thread_time()
-        spent, waits = clock(save)
-        took["cpu"].append((time.thread_time() - cpu) * 1000)
+        spent, waited = clock(save)
         took["save"].append(spent)
-        took["commit"].append(waits["commit"])
-        took["close"].append(waits["close"])
-        took["disk"].append(waits["commit"] + waits["close"])
-        took["own"].append(spent - took["disk"][-1])
+        took["disk"].append(waited)
+        took["own"].append(spent - waited)
 
     def theirs() -> None:
-        spent, waits = clock(bare.open_and_write)
-        took["bare"].append(spent)
-        took["bare_commit"].append(waits["commit"])
-        took["bare_close"].append(waits["close"])
+        took["bare"].append(clock(bare.open_and_write)[0])
 
-    with closing(sqlite3.connect(held.path, timeout=8)) as db:
-        db.execute("PRAGMA synchronous=FULL")
+    for number in range(SAVES):
+        # In turn and in a changing order, so that a slow spell of the disk falls on both alike.
+        for turn in (ours, theirs) if number % 2 else (theirs, ours):
+            turn()
+    found = dict(pages=written, file_pages=pages, saves=SAVES)
+    for name, times in took.items():
+        found[f"{name}_median_ms"] = round(statistics.median(times), 3)
+        found[f"{name}_p95_ms"] = round(statistics.quantiles(times, n=20)[-1], 3)
+    return found
 
-        def kept() -> None:
-            took["held"].append(clock(held.write, db)[0])
 
-        turns = [ours, theirs, kept]
-        for number in range(SAVES):
-            # In turn and in a changing order, so that a slow spell of the disk falls on all of them alike.
-            for turn in turns[number % 3 :] + turns[: number % 3]:
-                turn()
-    found = dict(pages=written, file_pages=pages, saves=SAVES) | _figures(took)
-    # The same saves while another connection keeps the file open, so that none folds the log away.
-    took = dict(open_save=[])
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("SELECT count(*) FROM sqlite_master").fetchone()
-        for _ in range(SAVES):
-            took["open_save"].append(clock(save)[0])
-    return found | _figures(took)
+def refused(found: dict, *, strict: bool) -> list[str]:
+    """Name what is over its limit."""
+    limits = dict(bytes=BYTES, save_median_ms=WRITE_MS, own_p95_ms=OWN_MS, read_p95_ms=READ_MS)
+    if strict:
+        limits["save_p95_ms"] = WRITE_MS
+    return [
+        f"{name} is {found[name]:.2f}, limit {limit}"
+        for name, limit in limits.items()
+        if found[name] >= limit
+    ]
 
 
 def _journal_bytes(path) -> float:
@@ -176,7 +173,7 @@ def _journal_bytes(path) -> float:
     )
 
 
-def check() -> dict:
+def check(*, strict: bool = False) -> dict:
     """Write a small journal through the server and refuse it if it grew bigger or slower."""
     case = unittest.TestCase()
     try:
@@ -212,12 +209,9 @@ def check() -> dict:
             result()
         path = server.settings.folder / "projects" / f"{portal.id}.db"
         size = _journal_bytes(path)
-        split = _saves(path, result)
-        print("Team server save, in ms:", json.dumps(split))
-        found = dict(
+        found = _saves(path, result) | dict(
             bytes=size,
-            write_ms=split["save_p95_ms"],
-            read_ms=max(
+            read_p95_ms=max(
                 _p95(lambda: ask("journal", newest=True, limit=50)),
                 _p95(lambda: ask("journal", issue="A-1", newest=True, limit=50)),
                 _p95(lambda: ask("journal", branch="import-fix", newest=True, limit=50)),
@@ -226,7 +220,31 @@ def check() -> dict:
         )
     finally:
         case.doCleanups()
-    assert found["bytes"] < BYTES, found
-    assert found["write_ms"] < WRITE_MS, found
-    assert found["read_ms"] < READ_MS, found
+    print("Team server save, in ms:", json.dumps(found))
+    assert not (wrong := refused(found, strict=strict)), "; ".join(wrong)
     return found
+
+
+def summary(found: dict) -> str:
+    return (
+        f"Team server journal: {found['bytes']:.0f} bytes an entry,"
+        f" save p95 {found['save_p95_ms']:.2f} ms next to a bare commit's p95 {found['bare_p95_ms']:.2f} ms,"
+        f" save median {found['save_median_ms']:.2f} ms, own work p95 {found['own_p95_ms']:.2f} ms,"
+        f" first page p95 {found['read_p95_ms']:.2f} ms"
+    )
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("--strict", action="store_true", help="also hold the p95 of a whole save to 5 ms")
+    parser.add_argument("--folder", type=Path, help="make the temporary data here, on the disk to measure")
+    args = parser.parse_args(argv)
+    if not __debug__:
+        parser.error("The check requires Python assertions. Disable optimization.")
+    if args.folder:
+        tempfile.tempdir = str(args.folder.resolve(strict=True))
+    print(summary(check(strict=args.strict)))
+
+
+if __name__ == "__main__":
+    main()

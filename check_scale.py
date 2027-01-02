@@ -524,11 +524,7 @@ def server_journal() -> None:
     except ModuleNotFoundError as missing:
         print(f"Team server journal not checked: {missing.name} is not installed.")
         return
-    found = server_scale.check()
-    print(
-        f"Team server journal: {found['bytes']:.0f} bytes an entry, write p95 {found['write_ms']:.2f} ms,"
-        f" first page p95 {found['read_ms']:.2f} ms"
-    )
+    print(server_scale.summary(server_scale.check()))
 
 
 def main(argv=None):

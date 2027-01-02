@@ -130,3 +130,29 @@ class ScaleReport(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("requires Python assertions", result.stderr)
+
+
+class TeamServerLimits(unittest.TestCase):
+    def setUp(self):
+        try:
+            from tools import server_scale
+        except ModuleNotFoundError as missing:
+            self.skipTest(f"needs the server parts: {missing.name}")
+        self.judge = server_scale.refused
+        self.fine = dict(bytes=800, save_median_ms=3.7, own_p95_ms=2.2, read_p95_ms=4, save_p95_ms=4.3)
+
+    def test_a_slow_disk_is_refused_only_when_strict(self):
+        slow = self.fine | dict(save_p95_ms=17.1)
+        self.assertEqual(self.judge(slow, strict=False), [])
+        self.assertEqual(self.judge(slow, strict=True), ["save_p95_ms is 17.10, limit 5"])
+
+    def test_what_the_code_controls_is_always_refused(self):
+        for name, value in (
+            ("own_p95_ms", 3.5),
+            ("save_median_ms", 5),
+            ("bytes", 1024),
+            ("read_p95_ms", 50),
+        ):
+            with self.subTest(name):
+                (wrong,) = self.judge(self.fine | {name: value}, strict=False)
+                self.assertIn(name, wrong)
