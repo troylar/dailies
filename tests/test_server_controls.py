@@ -83,6 +83,8 @@ class Controlled(unittest.TestCase):
         self.server = Server(
             self, **{"limits__sign_ins": "1000", "limits__refusals": "1000"} | self.options
         )
+        # A key saves its first use of each day, so no step a test takes may carry the clock past midnight.
+        self.server.time = self.server.time // 86400 * 86400 + 12 * 3600
         self.folder = self.server.settings.folder
         self.access = self.server.access(self)
         self.terminal = self.access.act_as(OWNER)
