@@ -171,6 +171,12 @@ class Proof(Storage):
         with closing(sqlite3.connect(self.file)) as db:
             self.assertIsNone(sqlite_rows.find(db, "j.entry=?", "x"))
 
+    def test_a_preview_file_is_refused(self):
+        self.sql("CREATE TABLE chain(number INTEGER)")
+        for read in (lambda: self.ask("journal"), self.check, lambda: self.move("Build")):
+            with self.assertRaisesRegex(Error, "unreleased preview"):
+                read()
+
 
 class Corrected(Storage):
     def test_a_corrected_step_move_moves_the_issue(self):

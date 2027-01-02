@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import storage
 from ..tracker import Error, require
-from . import sqlite_backups, sqlite_earlier
+from . import sqlite_backups, sqlite_rows
 from .sqlite_store import APPLICATION_ID, BEFORE, SCHEMA_VERSION, check_private, end_access
 
 
@@ -22,6 +22,15 @@ def version(path: Path) -> int | None:
             return db.execute("PRAGMA user_version").fetchone()[0] or None
     except sqlite3.Error:
         return None
+
+
+def _preview(path: Path) -> bool:
+    """Say whether an unreleased preview laid out this file, without changing it."""
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
+            return sqlite_rows.has(db, "chain")
+    except sqlite3.Error:
+        return False  # A damaged file is reported by health, and left alone.
 
 
 def access_readable(path: Path) -> bool:
@@ -49,7 +58,7 @@ def unreadable(folder: Path) -> list[str]:
         try:
             check_private(path)
             fine = version(path) == storage.SCHEMA_VERSION and sqlite_backups.sound(path, "quick_check")
-            fine = fine and not sqlite_earlier.found(path)
+            fine = fine and not _preview(path)
         except (OSError, Error):
             fine = False
         if not fine:
@@ -77,16 +86,14 @@ def outdated(folder: Path) -> list[tuple[dict, Path, int]]:
             f"A newer version of Dailies made the data for {project['name']}. Update Dailies, or restore"
             " the files from before that upgrade. See the server guide.",
         )
-        if has < storage.SCHEMA_VERSION or _laid_out_earlier(path):
+        require(
+            not _preview(path),
+            f"The server did not start. An unreleased preview of the team server made the file for"
+            f" {project['name']}. Nothing was changed. Go back to that preview, or use a new data folder.",
+        )
+        if has < storage.SCHEMA_VERSION:
             found.append((project, path, has))
     return found
-
-
-def _laid_out_earlier(path: Path) -> bool:
-    try:
-        return sqlite_earlier.found(path)
-    except sqlite3.Error:
-        return False  # A damaged file is reported by health, and left alone.
 
 
 def keep(source: Path, target: Path, clean: Callable[[Path], None] = lambda _: None) -> None:
@@ -106,9 +113,7 @@ def upgrade(folder: Path) -> list[str]:
     old = outdated(folder)
     if not old:
         return []
-    lowest = min(has for _, _, has in old)
-    step = f"format-{lowest}-to-{storage.SCHEMA_VERSION}"
-    copies = folder / BEFORE / (step if lowest < storage.SCHEMA_VERSION else "earlier-layout")
+    copies = folder / BEFORE / f"format-{min(has for _, _, has in old)}-to-{storage.SCHEMA_VERSION}"
     name = "the access file"
     try:
         (folder / BEFORE).mkdir(mode=0o700, exist_ok=True)
@@ -128,9 +133,7 @@ def upgrade(folder: Path) -> list[str]:
         try:
             check_private(path)
             store = storage.Store(path)
-            with closing(store.db), store.db:
-                store.db.execute("BEGIN IMMEDIATE")
-                sqlite_earlier.bring_up(store.db)
+            store.db.close()
         except Exception as exc:
             raise Error(
                 f"The server did not start. {project['name']} could not be upgraded. The files from before"
