@@ -315,7 +315,9 @@ class Questions(Team):
         self.assertNotIn("team", need)
         self.assertEqual(self.waiting(self.lee), [])
         self.assertEqual(self.now(self.lee)["now"]["items"][0]["state"], "waiting")
-        reply = self.answer(self.lee, need=need)
+        # Lee is a manager, who may answer it from the issue's page. Another member may not.
+        other = self.person("maxine", Role.MEMBER, "Alpha")
+        reply = self.answer(other, need=need)
         self.assertEqual(reply.status_code, 400)
         self.assertIn("This question is for", reply.json()["error"])
 

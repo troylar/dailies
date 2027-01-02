@@ -182,6 +182,7 @@
       <h2 id="answer-title">${word === "Answer" ? word : "Reply to"} ${esc(nameOf(who))}</h2>
       <blockquote>${esc(ask.question)}</blockquote>
       <p>${esc(ask.key)} · #${ask.task} ${esc(ask.name + behalf)}</p>
+      ${ask.other ? `<p>This was asked of ${esc(nameOf(ask.on))}. Your ${noun} is saved under your name.</p>` : ""}
       <label for="answer-text">Your ${noun}</label>
       <textarea id="answer-text" rows="3" maxlength="2000" required>${esc(drafts.get(draft))}</textarea>
       ${ask.can ? "" : "<p>Nothing is saved from this page. Run this command in your terminal.</p><pre></pre>"}

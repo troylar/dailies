@@ -564,7 +564,10 @@ class Leaks(Controlled):
         self.assertEqual(self.people["manager"].post("/api/task", body).status_code, 200)
         wait = body | dict(action="wait", text="Well?", waiting_on=self.email("member"))
         self.assertEqual(self.people["manager"].post("/api/task", wait).status_code, 200)
-        self.assertEqual((asks("manager"), asks("member")), ([1], [1, 2]))
+        self.assertEqual((asks("manager"), asks("member")), ([1, 2], [1, 2]))
+        # A manager may answer it too, but it is marked as somebody else's.
+        rows = self.people["manager"].get("/api/issue", **fields).json()["asks"]
+        self.assertEqual([row.get("other", False) for row in rows], [False, True])
 
     def test_a_missing_issue_is_worded_for_who_asked(self):
         reply = self.people["member"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))

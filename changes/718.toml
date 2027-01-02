@@ -34,3 +34,10 @@ issue = 723
 text = "On a team server, work sent late shows when it happened in today's lanes and in the issue's recent list, not when it arrived. Work from an earlier day is not listed as today's."
 command = "dailies-server serve"
 link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]
+
+[[change]]
+label = "Managers answer for the team"
+issue = 721
+text = "On the team server, a manager or owner can answer a question asked of somebody else from the issue's page. The page says who was asked, and the answer is saved under the manager's name."
+command = "dailies-server serve"
+link = ["Answer a question", "server.md#answer-a-question"]

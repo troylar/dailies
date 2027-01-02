@@ -569,6 +569,8 @@ class Projects:
         entry = self._enter(caller, Action.CHANGE, name)
         project = self.access.permit(caller, Action.CHANGE, name)
         may = self.access.answerers(caller).get(project.id, frozenset())
+        # A manager may answer for anybody, so for them no name counts as somebody else's.
+        others = frozenset() if self._manages(caller, project) else may
         with self._open(entry, write=True) as store:
             # The text box takes several lines. An answer is one paragraph, like the question.
             store.write(
@@ -579,12 +581,15 @@ class Projects:
                 id=task,
                 asked=asked,
                 detail=" ".join(words.split()),
-                others=may,
+                others=others,
             )
         self.access.note_answer(caller, name, f"{issue} #{task}")
 
     def asks(self, caller: Caller, name: str, issue: str) -> list[dict]:
-        """List the open questions on one issue that this person is asked, as Now would."""
+        """List the open questions on one issue that this person is asked, as Now would.
+
+        A manager also gets those asked of somebody else, marked as other and with the name asked.
+        """
         entry = self._enter(caller, Action.READ, name)
         project = self.access.permit(caller, Action.READ, name)
         _, can = next(row for row in self.access.rights(caller) if row[0].id == project.id)
@@ -592,6 +597,7 @@ class Projects:
             return []
         may = self.access.answerers(caller).get(project.id, frozenset())
         viewer = live_board.Viewer(entry.user, may)
+        manages = self._manages(caller, project)
         with self._open(entry) as store:
             store.db.execute("BEGIN")
             feature = store.read(mcp.one_issue(store.db, issue, project.name))
@@ -600,21 +606,28 @@ class Projects:
                 return []
             tasks = issue_report.detail(store, feature, entry.user, now)["tasks"]
         waits = [(task, task["waits"][-1]) for task in tasks if task["status"] == "waiting"]
-        return sorted(
-            (
-                dict(
-                    task=task["id"],
-                    name=task["name"],
-                    at=wait["start"],
-                    question=wait["reason"],
-                    actor=wait["actor"],
-                    user=wait["user"],
+        found = []
+        for task, wait in waits:
+            on = wait["on"] or ""
+            mine = live_board.is_for(on, viewer)
+            if mine or (manages and on):
+                found.append(
+                    dict(
+                        task=task["id"],
+                        name=task["name"],
+                        at=wait["start"],
+                        question=wait["reason"],
+                        actor=wait["actor"],
+                        user=wait["user"],
+                        **({} if mine else dict(on=on, other=True)),
+                    )
                 )
-                for task, wait in waits
-                if live_board.is_for(wait["on"] or "", viewer)
-            ),
-            key=lambda ask: ask["at"],
-        )
+        return sorted(found, key=lambda ask: ask["at"])
+
+    def _manages(self, caller: Caller, project: Project) -> bool:
+        """Tell whether a signed-in manager or owner is acting. A key never counts as one."""
+        rights = next(can for row, can in self.access.rights(caller) if row.id == project.id)
+        return not caller.key and Action.APPROVE in rights
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:
         """Read the approved milestones, their history, or the newest draft compared with them."""

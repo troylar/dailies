@@ -183,13 +183,18 @@
     // The same button, words and rules as on Now. The oldest question leads the page.
     const answer = (question) => h("button", {type: "button", class: "answer", id: `answer-issue-${question.task}`,
       "aria-label": `${answerWord(question.question)}: ${question.question}`, "data-ask": JSON.stringify({...question, key: found.key, project, viewer: found.viewer, can: true})}, answerWord(question.question));
-    const needs = found.asks.length ? h("section", {class: "needs-card", "aria-label": "Needs you"}, found.asks.map((question) => h("div", {},
+    const mine = found.asks.filter(({other}) => !other);
+    // A manager can answer these too. They wait for somebody else, so they stay out of Needs you.
+    const theirs = found.asks.filter(({other}) => other);
+    const needs = mine.length ? h("section", {class: "needs-card", "aria-label": "Needs you"}, mine.map((question) => h("div", {},
       h("div", {}, h("h2", {}, question.question),
         h("p", {}, [`${nameOf(question.actor || question.user)} ${/[?？]\s*$/.test(question.question) ? "asks" : "says"}`, `#${question.task} ${question.name}`].join(", on "))),
       answer(question)))) : null;
     return [found.title,
       h("p", {class: "quiet"}, dotted([found.key, project, state(found.status), !needs && found.next_step ? "Next: " + found.next_step : null])),
       needs,
+      ...(theirs.length ? [h("h2", {}, "Asked of someone else"), list(theirs.map((question) => row(question.question,
+        dotted([h("span", {}, "Asked of ", person(question.on)), `#${question.task} ${question.name}`]), answer(question))))] : []),
       found.description ? h("p", {}, found.description) : null,
       h("h2", {}, "Tasks"), box,
       list(found.task_list.map((task) => row(task.name, dotted([`#${task.id}`, state(task.status), asked.has(task.id) ? null : task.result]),

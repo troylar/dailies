@@ -174,7 +174,9 @@ Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer
 
 `--on` is for a person only. A wait that names one is a question, and it stays open until that person answers it, or a manager closes it. While it is open, nobody else can start, finish, pause, drop or rewrite that task, and no key can, not even their own. A question that names nobody who may answer is for any person on the project, and still not for a key. A wait that names nobody is not a question and any member or key can end it, so leave `--on` out while you wait for a CI run, a build or a service.
 
-The person asked answers on the server's page. The page does not yet let a manager answer somebody else's question. A manager closes it on the server instead, here by pausing task 1 of `PORTAL-42`:
+A manager or owner can also answer a question that was asked of somebody else, on the issue's page. It is listed under **Asked of someone else** with the name of the person asked, never under **Needs you**, and the answer is saved under the manager's own name. A key cannot do this.
+
+A manager can also close a question from a terminal on the server instead, here by pausing task 1 of `PORTAL-42`:
 
 ```sh
 dailies-server --settings settings.toml --as max@example.com call change_task \
