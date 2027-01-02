@@ -223,6 +223,13 @@ class FromCi(Home):
         for row in rows:
             self.assertEqual((row["source"], row["basis"], row["actor"]["type"]), ("ci", "ci", "ci"))
 
+    def test_a_job_may_send_a_result_again_with_or_without_its_issue(self):
+        report = dict(source_id="job-2", result="passed")
+        told = self.ask("ci_result", **report)
+        for issue in ("A-1", "NOPE-1"):
+            with self.subTest(issue=issue):
+                self.assertEqual(self.ask("ci_result", issue=issue, **report), told)
+
 
 class Many(Home):
     """200 agents report for ten minutes while some of them die."""

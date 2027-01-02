@@ -108,7 +108,8 @@ def ci_result(
             data=dict(data or {}, name=name),
         )
         project = entry.project_id
-        return _told(sqlite_journal.add(store.db, project, given, now, same=SAME), ci)
+        same = tuple(name for name in SAME if not (ci and name == "issue"))
+        return _told(sqlite_journal.add(store.db, project, given, now, same=same), ci)
 
 
 def _heard(now: float, age: object) -> float:
