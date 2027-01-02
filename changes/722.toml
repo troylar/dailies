@@ -3,7 +3,7 @@ title = "See where a promise stands on a shared server"
 [[change]]
 label = "Project steps"
 issue = 722
-fixes = [714, 718, 719, 724, 725]
+fixes = [713, 714, 715, 716, 717, 718, 719, 721, 723, 724, 725, 728]
 text = "A manager can give a team server project its own ordered steps, and people and assistants move issues between them. Task changes and test results never move an issue."
 command = "dailies-server call move_issue --project Portal --with '{\"issue\": \"PORTAL-42\", \"to\": \"Build\"}'"
 link = ["Use steps", "server.md#steps"]
