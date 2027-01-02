@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..tracker import Error
+from . import activity
 from .sqlite_store import check_private
 
 ACCESS = "access.db"
@@ -76,6 +77,16 @@ def projects(access: Path) -> list[dict]:
     with closing(sqlite3.connect(f"{access.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
         rows = db.execute("SELECT id,name FROM projects WHERE removed IS NULL ORDER BY name").fetchall()
     return [dict(id=str(uuid.UUID(row[0])), name=row[1]) for row in rows]
+
+
+def marks(access: Path) -> dict[str, str]:
+    """Return the last mark the activity log holds for each project's history."""
+    wanted = ",".join("?" * len(activity.MARKS))
+    # The names come from the constant above; every value is a parameter.
+    query = f"SELECT project,detail FROM activity WHERE action IN ({wanted}) AND outcome=? AND detail<>?"
+    with closing(sqlite3.connect(f"{access.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
+        found = db.execute(f"{query} ORDER BY number", (*activity.MARKS, activity.DONE, activity.START))
+        return dict(found.fetchall())
 
 
 def check(folder: Path, names: list[str], left_out: list[str]) -> None:

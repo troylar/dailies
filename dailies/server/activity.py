@@ -11,6 +11,8 @@ from .store import AccessStore, Entry
 DONE, REFUSED = "done", "refused"
 ANCHOR = "log.anchor"  # The last entry that was dropped, as NUMBER:HASH. The chain continues from it.
 START = "0:"
+# Entries whose detail is the mark of one project's history.
+MARKS = ("history.mark", "history.restore", "history.import")
 PAGE = 2000
 WORDS = {
     "server.start": "set up the server",
@@ -23,6 +25,9 @@ WORDS = {
     "account.link": "tie an account to a person",
     "server.backup": "make a backup",
     "server.restore": "restore a backup",
+    "history.mark": "check a project's history",
+    "history.restore": "restore a project's history",
+    "history.import": "import a project's history",
     "request": "send a request",
     "session.start": "sign in",
     "session.end": "sign out",

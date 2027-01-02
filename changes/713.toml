@@ -21,3 +21,10 @@ issue = 716
 text = "Read what happened in a server project as one ordered journal, with who, when, the result and how it is known. The history check covers it too."
 command = "dailies-server project journal Portal"
 link = ["Read the journal", "server.md#read-a-projects-journal"]
+
+[[change]]
+label = "History checked in backups"
+issue = 717
+text = "A backup now checks each project's history and records its mark in the log. A project whose history does not check stays in the backup, and the backup is marked incomplete and names it."
+command = "dailies-server backup make"
+link = ["Check that history was not changed", "server.md#check-that-history-was-not-changed"]

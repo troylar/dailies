@@ -311,7 +311,9 @@ dailies-server --settings settings.toml log verify --project Portal --seen NUMBE
 
 Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
 
-History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on. Backups copy the chain, but making one does not check it.
+History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
+
+**Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
 
 ## Read a project's journal
 

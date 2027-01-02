@@ -91,7 +91,7 @@ class Restoring(Home):
         self.assertTrue(old["sessions"])
         self.assertEqual([new[table] for table in ("sessions", "invites", "flows")], [[], [], []])
         self.assertEqual([row for row in new["activity"] if row in old["activity"]], old["activity"])
-        self.assertEqual(len(new["activity"]), len(old["activity"]) + 1)
+        self.assertEqual(len(new["activity"]), len(old["activity"]) + 3)  # The restore and two projects.
         for path in fresh.folder.rglob("*"):
             self.assertEqual(path.stat().st_mode & 0o077, 0, path)
         with closing(SqliteStore(fresh.folder / "access.db")) as store:

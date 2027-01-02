@@ -260,6 +260,8 @@ class Projects:
                 with source.db as db:
                     server_link.unmark(db, uid)
             raise
+        mark = sqlite_chain.check(self._path(project), project.id)
+        self.access.note_history("history.import", [(project.id, mark)], caller)
         return project, report
 
     def check_history(self, caller: Caller, name: str, seen: str | None = None) -> tuple[str, int]:

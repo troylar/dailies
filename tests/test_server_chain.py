@@ -1,5 +1,6 @@
 """A change made to a server project's history afterwards shows."""
 
+import argparse
 import io
 import json
 import sqlite3
@@ -8,6 +9,7 @@ import threading
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from dailies.storage import Store
 from dailies.tracker import Error
@@ -178,6 +180,93 @@ class Chain(Home):
         copy = fresh.folder / "projects" / self.file.name
         with closing(sqlite3.connect(copy)) as db:
             self.assertEqual(sqlite_chain.verify(db, self.portal.id, mark), (mark, 0))
+
+    def backup_command(self):
+        with patch.object(cli, "settings", return_value=self.settings):
+            with patch.object(backups, "Backups", return_value=self.backups):
+                cli.backup_make(argparse.Namespace(json=False))
+
+    def entries(self, action):
+        entries, names = self.access.log(self.olive, 100)
+        return [(names[e.project], e.outcome, e.detail) for e in entries if e.action == action]
+
+    def test_a_backup_records_each_projects_mark(self):
+        self.history()
+        made = self.backups.make()
+        self.assertEqual((made.incomplete, made.changed), (False, ()))
+        found = self.entries("history.mark")
+        self.assertEqual([row[:2] for row in found], [("Field", "done"), ("Portal", "done")])
+        self.assertEqual(found[1][2], self.check()[0])
+
+    def test_a_history_that_does_not_check_is_reported_and_kept(self):
+        self.history()
+        self.server.time += 60
+        self.backups.make()
+        self.sql("DELETE FROM events WHERE seq=2")
+        self.server.time += 60
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(Error, "history does not check for Portal"):
+                self.backup_command()
+        found = self.backups.list()
+        self.assertEqual([each.incomplete for each in found], [False, True])
+        contents = self.backups.check(found[-1].name)[1]
+        self.assertEqual([row["name"] for row in contents.changed], ["Portal"])
+        self.assertEqual((len(contents.names), contents.left_out), (3, []))
+        outcomes = [row[:2] for row in self.entries("history.mark")][-2:]
+        self.assertEqual(outcomes, [("Field", "done"), ("Portal", "refused")])
+
+    def test_a_history_cut_short_since_the_last_backup_is_reported(self):
+        self.history()
+        self.backups.make()
+        self.sql("DELETE FROM events WHERE seq=(SELECT max(seq) FROM events)")
+        self.sql("DELETE FROM chain WHERE number=(SELECT max(number) FROM chain)")
+        self.check()
+        self.server.time += 60
+        self.assertEqual(self.backups.make().changed, ("Portal",))
+        # The last good mark still counts, so it is not forgotten after one report.
+        self.server.time += 60
+        self.assertEqual(self.backups.make().changed, ("Portal",))
+
+    def test_a_scheduled_backup_says_which_history_does_not_check(self):
+        self.history()
+        self.sql("DELETE FROM events WHERE seq=2")
+        with redirect_stdout(io.StringIO()) as said:
+            backups.make_if_due(self.settings, self.server.clock)
+        self.assertIn("incomplete, history does not check for Portal", said.getvalue())
+
+    def test_checking_a_backup_names_the_history_that_does_not_check(self):
+        self.sql("DELETE FROM events WHERE seq=1")
+        name, contents = self.backups.check(self.backups.make().name)
+        self.assertIn("The history does not check for Portal", cli.described(name, contents))
+
+    def test_a_backup_is_still_made_when_the_mark_cannot_be_recorded(self):
+        with patch.object(Access, "note_history", side_effect=Error("busy")):
+            with redirect_stdout(io.StringIO()) as said:
+                made = self.backups.make()
+        self.assertEqual([each.name for each in self.backups.list()], [made.name])
+        self.assertIn("could not record the history check", said.getvalue())
+
+    def test_a_restore_adds_an_entry_for_each_project(self):
+        self.history()
+        mark = self.check()[0]
+        self.sql("DELETE FROM events WHERE seq=2")
+        self.backups.make()
+        fresh = self.moved()
+        _, contents = backups.Backups(fresh, clock=self.server.clock).restore(None)
+        self.assertEqual([row["name"] for row in contents.changed], ["Portal"])
+        with closing(SqliteStore(fresh.folder / "access.db")) as store:
+            entries = [e for e in store.entries(0, 100) if e.action == "history.restore"]
+        self.assertEqual([e.outcome for e in entries], ["done", "refused"])
+        self.assertNotIn(mark, [e.detail for e in entries])
+
+    def test_an_import_adds_an_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            local = Store(Path(folder) / "local.db")
+            with closing(local.db):
+                local.write("W-1", "plan", "dana", user="dana", title="Made up", project="Web")
+                project, _ = self.work.bring_in(self.olive, "Web", local)
+        mark = self.work.check_history(self.olive, project.name)[0]
+        self.assertEqual(self.entries("history.import"), [("Web", "done", mark)])
 
     def command(self, *args):
         out, err = io.StringIO(), io.StringIO()

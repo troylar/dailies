@@ -27,7 +27,7 @@ from typing import BinaryIO, Protocol
 
 from .. import __version__
 from ..tracker import Error, require
-from . import sqlite_backups
+from . import sqlite_backups, sqlite_chain
 from .access import Access
 from .settings import Settings, read_secret
 from .sqlite_store import SqliteStore
@@ -91,6 +91,7 @@ def file_name(key: bytes, made: int, incomplete: bool = False) -> str:
 
 # Named here because Backups has a method called list, which hides the built-in inside the class.
 LeftOut = list[dict]
+History = list[tuple[dict, str | None]]
 
 
 class StorageError(Error):
@@ -282,6 +283,7 @@ class Backup:
     made: int
     incomplete: bool = False
     left_out: tuple[str, ...] = ()  # Projects that could not be copied, known when it is made.
+    changed: tuple[str, ...] = ()  # Copied, but their history does not check.
 
 
 @dataclass(frozen=True)
@@ -290,6 +292,7 @@ class Contents:
     version: str
     names: list[str]
     left_out: list[dict] = field(default_factory=list)
+    changed: list[dict] = field(default_factory=list)
 
 
 class Backups:
@@ -319,10 +322,13 @@ class Backups:
         made = datetime.strptime(match[1], STAMP).replace(tzinfo=timezone.utc)
         return Backup(name, int(made.timestamp()), incomplete)
 
-    def _seal(self, work: Path, made: int) -> tuple[Path, LeftOut]:
+    def _seal(self, work: Path, made: int) -> tuple[Path, LeftOut, History]:
         names, left_out = sqlite_backups.copy(self.settings.folder, work / "data")
+        history = sqlite_chain.check_all(work / "data")
+        changed = [row for row, mark in history if not mark]
         facts = dict(made=made, version=__version__, files=names)
-        about = json.dumps(facts | (dict(left_out=left_out) if left_out else {})).encode()
+        facts |= dict(left_out=left_out) if left_out else {}
+        about = json.dumps(facts | (dict(changed=changed) if changed else {})).encode()
         path = work / "sealed"
         with open(path, "xb") as file:
             sealed = Sealed(file, self.key)
@@ -337,7 +343,7 @@ class Backups:
                         archive.addfile(row, source)
             sealed.finish()
         shutil.rmtree(work / "data")
-        return path, left_out
+        return path, left_out, history
 
     def open(self, sealed: Path, target: Path) -> Contents:
         """Decrypt a backup into an empty folder and check every database in it."""
@@ -366,9 +372,9 @@ class Backups:
             except (tarfile.TarError, EOFError, ValueError) as exc:
                 raise Error("This backup cannot be read. A newer Dailies may have made it.") from exc
         require(names == about.get("files"), "This backup is not complete.")
-        left_out = about.get("left_out", [])
+        left_out, changed = about.get("left_out", []), about.get("changed", [])
         sqlite_backups.check(target, names, [row["id"] for row in left_out])
-        return Contents(about["made"], about["version"], names, left_out)
+        return Contents(about["made"], about["version"], names, left_out, changed)
 
     def make(self, unproven: set[str] | None = None) -> Backup:
         """Copy, encrypt and send everything, read it back if asked, then drop the oldest ones.
@@ -380,9 +386,12 @@ class Backups:
             now, taken = int(self.clock()), {each.made for each in self.list()}
             while now in taken:  # Names order by second. Two in one second would have no order.
                 now += 1
-            sealed, left_out = self._seal(work, now)
+            sealed, left_out, history = self._seal(work, now)
+            self._note(history)
             names = tuple(row["name"] for row in left_out)
-            made = Backup(file_name(self.key, now, bool(names)), now, bool(names), names)
+            changed = tuple(row["name"] for row, mark in history if not mark)
+            short = bool(names or changed)
+            made = Backup(file_name(self.key, now, short), now, short, names, changed)
             unproven.add(made.name)
             self.place.put(sealed, made.name)
             sealed.unlink()
@@ -399,6 +408,14 @@ class Backups:
         unproven.discard(made.name)
         self._drop_old(made)
         return made
+
+    def _note(self, history: History) -> None:
+        try:
+            with closing(SqliteStore(self.settings.folder / sqlite_backups.ACCESS)) as store:
+                access = Access(store, via="server", clock=self.clock, rules=self.settings.rules)
+                access.note_history("history.mark", [(row["id"], mark) for row, mark in history])
+        except Error:
+            print("dailies-server: could not record the history check.", flush=True)
 
     def _drop_old(self, made: Backup) -> None:
         """Keep the chosen number of each kind, so an incomplete backup never pushes out a complete one."""
@@ -430,7 +447,8 @@ class Backups:
         require(
             contents.made == chosen.made, "This file holds a backup from another time than its name says."
         )
-        require(bool(contents.left_out) == chosen.incomplete, "This file does not match its name.")
+        short = bool(contents.left_out or contents.changed)
+        require(short == chosen.incomplete, "This file does not match its name.")
         # A restore refuses a changed activity log, so a backup that holds one does not count as good.
         with closing(SqliteStore(work / "data" / sqlite_backups.ACCESS)) as store:
             Access(store, via="check", clock=self.clock, rules=self.settings.rules).check_chain()
@@ -449,6 +467,8 @@ class Backups:
             with closing(SqliteStore(data / sqlite_backups.ACCESS)) as store:
                 access = Access(store, via="restore", clock=self.clock, rules=self.settings.rules)
                 access.restored(chosen.name, keep_keys=keep_keys)
+                history = sqlite_chain.check_all(data)
+                access.note_history("history.restore", [(row["id"], mark) for row, mark in history])
             sqlite_backups.ready(data, contents.names)
             try:
                 # Claim both names first. This fails if anything took one of them in the meantime.
@@ -497,6 +517,12 @@ def clear_unfinished(folder: Path, now: float) -> None:
             shutil.rmtree(path, ignore_errors=True)
 
 
+def shortfall(made: Backup) -> str:
+    without = [f"without {', '.join(made.left_out)}"] if made.left_out else []
+    changed = [f"history does not check for {', '.join(made.changed)}"] if made.changed else []
+    return "; ".join(without + changed)
+
+
 def make_if_due(
     settings: Settings,
     clock: Callable[[], float] = time.time,
@@ -517,7 +543,7 @@ def make_if_due(
             made = backups.make(unproven)
             detail, done, wait = made.name, not made.incomplete, every
             if made.incomplete:
-                detail = f"incomplete, without {', '.join(made.left_out)}"
+                detail = f"incomplete, {shortfall(made)}"
                 print(f"dailies-server: the backup is {detail}. Run dailies-server health.", flush=True)
                 wait = RETRY
         else:

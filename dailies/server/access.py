@@ -583,6 +583,16 @@ class Access:
             outcome = activity.DONE if done else activity.REFUSED
             self._record(None, "server.backup", outcome=outcome, detail=detail)
 
+    def note_history(
+        self, action: str, marks: Iterable[tuple[str, str | None]], caller: Caller | None = None
+    ) -> None:
+        """Record the mark of each project's history, or that it does not check."""
+        with self.store.transaction():
+            for project, mark in marks:
+                outcome = activity.DONE if mark else activity.REFUSED
+                detail = mark or "the history does not check"
+                self._record(caller, action, outcome=outcome, project=project, detail=detail)
+
     def check_chain(self) -> str:
         """Check the log without recording that, for a copy that nobody uses yet."""
         with self.store.reading():

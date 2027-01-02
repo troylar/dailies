@@ -533,11 +533,11 @@ def backup_make(args: argparse.Namespace) -> None:
         made = backups.make()
         tried = " It was fetched again and can be opened." if backups.settings["backups.check"] else ""
         shown(args, asdict(made), f"Made {made.name}.{tried}")
-        require(
-            not made.left_out,
-            f"This backup is incomplete. Could not copy {', '.join(made.left_out)}."
-            " Complete backups from before are kept. Run dailies-server health.",
-        )
+        wrong = [f" Could not copy {', '.join(made.left_out)}."] if made.left_out else []
+        if made.changed:
+            wrong.append(f" The history does not check for {', '.join(made.changed)}.")
+        kept = " Complete backups from before are kept. Run dailies-server health."
+        require(not wrong, "This backup is incomplete." + "".join(wrong) + kept)
 
     with_backups(args, make)
 
@@ -559,6 +559,9 @@ def described(name: str, contents) -> str:
     if contents.left_out:
         lacking = ", ".join(f"{row['name']} ({row['id']})" for row in contents.left_out)
         text += f". It is incomplete and lacks {lacking}"
+    if contents.changed:
+        names = ", ".join(row["name"] for row in contents.changed)
+        text += f". The history does not check for {names}"
     return text
 
 

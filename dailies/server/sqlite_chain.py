@@ -101,6 +101,29 @@ def seal_all(folder: Path) -> None:
             print(f"dailies-server: could not chain the history of {row['name']}.", flush=True)
 
 
+def check(path: Path, project: str, seen: str | None = None) -> str | None:
+    """Return the mark of a project's history, or None if it does not check."""
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=8)) as db:
+            db.execute("BEGIN")
+            return verify(db, project, seen)[0]
+    except (sqlite3.Error, Error):
+        return None
+
+
+def check_all(folder: Path) -> list[tuple[dict, str | None]]:
+    """Check each project in a copy of the data against the last mark its log holds."""
+    access = folder / sqlite_backups.ACCESS
+    seen = sqlite_backups.marks(access)
+    found = []
+    for row in sqlite_backups.projects(access):
+        path = folder / "projects" / f"{row['id']}.db"
+        # A file that is not there could not be copied, which is reported on its own.
+        if path.exists():
+            found.append((row, check(path, row["id"], seen.get(row["id"]))))
+    return found
+
+
 def _mark(text: str) -> tuple[int, str]:
     number, _, last = text.strip().partition(":")
     require(number.isdecimal() and len(last) == 96, "Use the NUMBER:HASH that an earlier check printed.")
