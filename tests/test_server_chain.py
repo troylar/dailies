@@ -121,6 +121,7 @@ class Chain(Home):
     def test_history_without_a_chain_is_chained_before_the_server_answers(self):
         self.sql("DROP TABLE journal")
         self.assertEqual(self.check(), ("0:", 2))
+        self.assertEqual(self.check("0:"), ("0:", 2))  # The mark it printed is accepted.
         other = next(p for p in self.access.projects(self.olive) if p.name == "Field")
         (self.settings.folder / "projects" / f"{other.id}.db").write_bytes(b"damaged")
         with redirect_stdout(io.StringIO()) as said:

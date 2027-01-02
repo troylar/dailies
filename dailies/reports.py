@@ -68,7 +68,8 @@ def outdated(row: dict) -> bool:
     """
     gate = row.get("gate")
     return (
-        "requests" not in row
+        "marks_unknown_times" not in row
+        or "requests" not in row
         or any("last" not in step for step in row["steps"])
         or bool(gate and "block_changes" not in gate)
     )
@@ -161,6 +162,7 @@ def overview(f, t):
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
         "signals": signals,
+        "marks_unknown_times": True,  # Lets outdated() find summaries that predate the marks.
         **({"untimed_signals": untimed} if untimed else {}),
         "delivery": f.delivery.summary(),
         "gate": evaluate(f.profile, f.prs.values(), t),

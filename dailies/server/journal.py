@@ -151,6 +151,8 @@ def _change(event: dict, task: str) -> tuple[str, str | None, str]:
     """Return the kind, result and sentence of a change to a task's state."""
     actor, state, detail = event["actor"], event["state"], event.get("detail", "")
     tested = event.get("kind") == "result"
+    if event.get("kind") == "reopen":
+        return "task.reopened", None, f"{actor} reopened “{task}”"
     if event.get("answer"):
         return "answer", None, f"{event.get('user') or actor}: {detail}"
     if state == "waiting":

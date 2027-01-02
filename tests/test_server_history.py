@@ -4,7 +4,7 @@ import json
 import unittest
 from contextlib import closing
 
-from dailies import storage
+from dailies import day, storage
 from dailies.reports import task_clock
 from dailies.storage import Store
 from dailies.tracker import IDLE
@@ -123,6 +123,29 @@ class History(Web):
         store = Store(self.file, read_only=True, existing=True)
         with closing(store.db):
             self.assertEqual(store.read("A-1").times(self.server.clock() + DAY)["waiting"], 0)
+
+    def test_a_question_sent_late_is_named_by_the_same_time_in_both_views(self):
+        self.send("wait", "a", text="Ship it?", waiting_on=OWNER, age=600)
+        store = Store(self.file, read_only=True, existing=True)
+        with closing(store.db):
+            feature = store.read("A-1")
+        lane = next(lane for lane in day.facts(feature)["lanes"].values() if lane["waits"])
+        self.assertEqual(lane["waits"][0]["start"], feature.tasks[1].waits[-1]["start"])
+        self.assertLess(lane["waits"][0]["start"], feature.events[-1]["at"])
+
+    def test_a_stored_summary_from_before_the_marks_is_worked_out_again(self):
+        self.send("start", "a", age=8 * DAY)
+        store = Store(self.file, existing=True)
+        with closing(store.db):
+            current = {}
+            store.refresh(current)
+            with store.transaction():
+                store.db.execute(
+                    "UPDATE summaries SET body=json_remove(body,'$.marks_unknown_times','$.last_untimed')"
+                )
+            rebuilt = {}
+            store.refresh(rebuilt)
+        self.assertTrue(current["A-1"]["last_untimed"] and rebuilt["A-1"]["last_untimed"])
 
     def test_the_same_change_sent_again_is_added_once_with_the_same_answer(self):
         first = self.send("start", "a", age=8 * DAY)

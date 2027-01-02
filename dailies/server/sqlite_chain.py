@@ -158,7 +158,11 @@ def check_all(folder: Path) -> list[tuple[dict, str | None]]:
 
 def _mark(text: str) -> tuple[int, str]:
     number, _, last = text.strip().partition(":")
-    require(number.isdecimal() and len(last) == 96, "Use the NUMBER:HASH that an earlier check printed.")
+    empty = (number, last) == ("0", START)
+    require(
+        number.isdecimal() and (len(last) == 96 or empty),
+        "Use the NUMBER:HASH that an earlier check printed.",
+    )
     return int(number), last
 
 

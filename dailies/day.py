@@ -89,7 +89,7 @@ def facts(feature) -> dict:
                 say(who, at, f"Started {task.name}")
             elif state == "waiting":
                 wait = dict(
-                    start=at,
+                    start=event.get("happened_at", at),  # The same start that an answer names.
                     end=None,
                     on=event.get("on") or "",
                     reason=shorten(event.get("detail") or ""),

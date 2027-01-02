@@ -185,6 +185,18 @@ class Reporting(Computer):
             self.assertEqual(reporting.wrap(["x"], send, "x", spawn=stopped), 143)
         self.assertEqual((sent[-1], signal.getsignal(signal.SIGTERM)), ("cancelled", before))
 
+    def test_a_command_stopped_while_its_start_is_reported_never_starts(self):
+        sent, spawned = [], []
+
+        def send(tool, arguments, *, keep=False):
+            sent.append((tool, arguments.get("result")))
+            if tool == "run_start":
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        with redirect_stderr(io.StringIO()):
+            code = reporting.wrap(["x"], send, "x", spawn=spawned.append)
+        self.assertEqual((code, spawned, sent[-1]), (143, [], ("run_finish", "cancelled")))
+
     def test_a_command_killed_by_a_signal_or_missing_has_failed(self):
         def send(tool, arguments, *, keep=False):
             if tool == "run_finish":
