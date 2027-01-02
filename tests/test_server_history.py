@@ -117,6 +117,13 @@ class History(Web):
         self.send("start", "b", age=0)
         self.assertEqual([wait["seconds"] for wait in self.clock()["waits"]], [None])
 
+    def test_a_total_leaves_out_a_wait_with_a_missing_time(self):
+        self.send("wait", "a", text="Ci", age=8 * DAY)
+        self.send("start", "b", age=0)
+        store = Store(self.file, read_only=True, existing=True)
+        with closing(store.db):
+            self.assertEqual(store.read("A-1").times(self.server.clock() + DAY)["waiting"], 0)
+
     def test_the_same_change_sent_again_is_added_once_with_the_same_answer(self):
         first = self.send("start", "a", age=8 * DAY)
         count = len(self.events())
