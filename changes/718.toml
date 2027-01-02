@@ -17,7 +17,7 @@ link = ["See what is running", "server.md#see-what-is-running"]
 [[change]]
 label = "One issue's journal"
 issue = 718
-fixes = [716]
+fixes = [713, 715, 716, 717, 728]
 text = "Read one issue's part of a project journal, newest first if you like, and see which entries were corrected later. Live runs can be listed for one issue too."
 command = "dailies-server call journal --project Portal --with '{\"issue\": \"PORTAL-42\", \"newest\": true}'"
 link = ["Ask the server from a program", "server.md#ask-the-server-from-a-program"]
