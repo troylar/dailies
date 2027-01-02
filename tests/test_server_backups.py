@@ -91,7 +91,7 @@ class Restoring(Home):
         self.assertTrue(old["sessions"])
         self.assertEqual([new[table] for table in ("sessions", "invites", "flows")], [[], [], []])
         self.assertEqual([row for row in new["activity"] if row in old["activity"]], old["activity"])
-        self.assertEqual(len(new["activity"]), len(old["activity"]) + 1)
+        self.assertEqual(len(new["activity"]), len(old["activity"]) + 3)  # The restore and two projects.
         for path in fresh.folder.rglob("*"):
             self.assertEqual(path.stat().st_mode & 0o077, 0, path)
         with closing(SqliteStore(fresh.folder / "access.db")) as store:
@@ -126,7 +126,8 @@ class Restoring(Home):
     def test_a_failed_restore_leaves_an_empty_folder(self):
         made = self.backups.make()
         path = self.away / made.name
-        path.write_bytes(path.read_bytes()[:-1] + b"x")
+        sealed = path.read_bytes()
+        path.write_bytes(sealed[:-1] + bytes([sealed[-1] ^ 1]))  # Always a different last byte.
         fresh = self.moved()
         with self.assertRaisesRegex(Error, "damaged or was changed"):
             backups.Backups(fresh).restore(None)

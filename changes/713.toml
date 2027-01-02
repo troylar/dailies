@@ -1,0 +1,30 @@
+title = "A shared server history you can check"
+
+[[change]]
+label = "Offline times"
+issue = 713
+fixes = [728]
+text = "Work done on a connected computer while the server was away now keeps the time it happened. If that time cannot be told, the change is still saved and shows no length. The server also keeps permanent IDs for each new entry and for the people and key behind it."
+command = "dailies server send"
+link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]
+
+[[change]]
+label = "History check"
+issue = 715
+text = "A server's project history is now chained row by row, and dailies-server log verify says if a row was later edited, removed or added. It prints a mark for each project to save somewhere else."
+command = "dailies-server log verify"
+link = ["Check history", "server.md#check-that-history-was-not-changed"]
+
+[[change]]
+label = "Project journal"
+issue = 716
+text = "Read what happened in a server project as one ordered journal, with who, when, the result and how it is known. The history check covers it too."
+command = "dailies-server project journal Portal"
+link = ["Read the journal", "server.md#read-a-projects-journal"]
+
+[[change]]
+label = "History checked in backups"
+issue = 717
+text = "A backup now checks each project's history and records its mark in the log. A project whose history does not check stays in the backup, and the backup is marked incomplete and names it."
+command = "dailies-server backup make"
+link = ["Check that history was not changed", "server.md#check-that-history-was-not-changed"]

@@ -280,6 +280,12 @@ class Access:
             key = self.store.key(caller.key) if caller.key else None
             return self._person(caller), key.name if key else ""
 
+    def person_id(self, email: str) -> str | None:
+        """Return the permanent ID of somebody a question names, if they are a person here."""
+        with self.store.reading():
+            person = self.store.person_by_email(email.casefold())
+        return person.id if person else None
+
     # Projects
 
     def add_project(
@@ -576,6 +582,16 @@ class Access:
         with self.store.transaction():
             outcome = activity.DONE if done else activity.REFUSED
             self._record(None, "server.backup", outcome=outcome, detail=detail)
+
+    def note_history(
+        self, action: str, marks: Iterable[tuple[str, str | None]], caller: Caller | None = None
+    ) -> None:
+        """Record the mark of each project's history, or that it does not check."""
+        with self.store.transaction():
+            for project, mark in marks:
+                outcome = activity.DONE if mark else activity.REFUSED
+                detail = mark or "the history does not check"
+                self._record(caller, action, outcome=outcome, project=project, detail=detail)
 
     def check_chain(self) -> str:
         """Check the log without recording that, for a copy that nobody uses yet."""

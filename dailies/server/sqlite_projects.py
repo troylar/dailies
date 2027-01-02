@@ -32,7 +32,16 @@ from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
-from . import client_view, commits, everywhere, sqlite_clients, sqlite_receipts
+from . import (
+    client_view,
+    commits,
+    everywhere,
+    sqlite_chain,
+    sqlite_clients,
+    sqlite_journal,
+    sqlite_receipts,
+    stamps,
+)
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -141,13 +150,16 @@ class Projects:
         def closing_question(on: str, subject: str) -> None:
             self._may_close(caller, project, on, subject)
 
+        stamp = stamps.Stamp(person.id, person.email, caller.key, self.access.person_id)
         return mcp.Caller(
             str(path),
             person.email,
             key or person.email,
             project.name,
             shared=True,
+            stamp=stamp,
             closing_question=closing_question,
+            chain=lambda db, first: sqlite_chain.add(db, project.id, first),
         )
 
     def _may_close(self, caller: Caller, project: Project, on: str, subject: str) -> None:
@@ -168,7 +180,7 @@ class Projects:
     def _open(self, entry: mcp.Caller, *, write: bool = False) -> Iterator[Store]:
         with plain_errors():
             store = Store(entry.path, read_only=not write, existing=True, existing_timeout=8)
-            store.origin = ORIGIN
+            store.origin, store.stamp, store.chain = ORIGIN, entry.stamp, entry.chain
             with closing(store.db):
                 yield store
 
@@ -230,21 +242,42 @@ class Projects:
             # From here folder sync is refused, so nobody can turn it on during the copy.
             marked = server_link.mark(db, uid, source.clock(), source.origin)
         report: dict = {}
+
+        def brought(project: Project, store: Store) -> None:
+            report.update(copy_project(source, store, uid, name, leave_out))
+            # Imported rows are chained here, which shows no change to them since now, not before.
+            sqlite_chain.seal(self._path(project), project.id)
+
         try:
             project = self.access.add_project(
                 caller,
                 name,
                 id=uid,
-                prepare=lambda project: self._create(
-                    project, lambda store: report.update(copy_project(source, store, uid, name, leave_out))
-                ),
+                prepare=lambda project: self._create(project, lambda store: brought(project, store)),
             )
         except BaseException:
             if marked:
                 with source.db as db:
                     server_link.unmark(db, uid)
             raise
+        mark = sqlite_chain.check(self._path(project), project.id)
+        self.access.note_history("history.import", [(project.id, mark)], caller)
         return project, report
+
+    def check_history(self, caller: Caller, name: str, seen: str | None = None) -> tuple[str, int]:
+        """Recalculate one project's chain. Return its newest mark and how many rows have none yet."""
+        entry = self._enter(caller, Action.READ, name)
+        project = self.access.permit(caller, Action.READ, name)
+        with self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_chain.verify(store.db, project.id, seen)
+
+    def journal(self, caller: Caller, name: str, after: int = 0, limit: int = sqlite_journal.PAGE) -> dict:
+        """Return a page of the project's journal, oldest first."""
+        entry = self._enter(caller, Action.READ, name)
+        with self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_journal.read(store, after, limit)
 
     # Work
 
@@ -258,7 +291,15 @@ class Projects:
             return chosen.run(entry, **arguments)
 
     def send(
-        self, caller: Caller, name: str, tool: str, arguments: dict, uid: str, *, days: int = RECEIPT_DAYS
+        self,
+        caller: Caller,
+        name: str,
+        tool: str,
+        arguments: dict,
+        uid: str,
+        *,
+        days: int = RECEIPT_DAYS,
+        age: object = stamps.NOT_SAID,
     ) -> dict:
         """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
         require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
@@ -271,7 +312,13 @@ class Projects:
             if known := sqlite_receipts.find(store.db, caller.person, uid, same):
                 return known
 
+            # Updates and commits carry their own time, so how long they waited says nothing more.
+            if tool not in (COMMIT, "send_update"):
+                entry.stamp.age = age
+
             def keep(db: sqlite3.Connection, answer: dict) -> None:
+                if entry.stamp.untimed:
+                    answer["time"] = stamps.UNKNOWN
                 sqlite_receipts.add(db, caller.person, uid, same, answer, store.clock(), days)
 
             if tool == COMMIT:

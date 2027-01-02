@@ -29,8 +29,12 @@ VERBS = {verb: name for name, (verb, _) in mcp.ACTIONS.items() if verb != "resul
 COMMON = {"user", "agent", "detail", "id"}
 
 
-def answer_note(project: str, *, sent: bool, waiting: int = 0, as_of: float | None = None) -> dict:
+def answer_note(
+    project: str, *, sent: bool, waiting: int = 0, as_of: float | None = None, untimed: int = 0
+) -> dict:
     note: dict = dict(project=project, sent=sent)
+    if untimed:
+        note["time"] = f"The server saved {untimed} change(s) without their time: sent late, time unknown."
     if waiting:
         note["waiting"] = waiting
     if as_of is not None:
@@ -45,6 +49,7 @@ class Desk:
 
     def __init__(self, box: Outbox, path: str, directory: str = "."):
         self.box, self.path, self.directory = box, path, directory
+        self.untimed = 0  # Changes the server saved without their time.
         self.lines: dict[str, Line] = {}
         self.down: dict[str, Error] = {}
 
@@ -63,8 +68,10 @@ class Desk:
                 raise Unreachable(str(error)) from error
         return self.lines[row.project]
 
-    def _ask(self, row: Connection, tool: str, arguments: dict, uid: str) -> dict:
+    def _ask(self, row: Connection, tool: str, arguments: dict, uid: str, age: float | None = None) -> dict:
         body = dict(id=uid, project=row.project, tool=tool, arguments=arguments)
+        if age is not None:
+            body["age"] = age  # How long it waited here. The server's own clock does the rest.
         try:
             if trouble := self.down.get(row.project):
                 raise trouble  # Do not wait for the same silence again in one command.
@@ -84,7 +91,8 @@ class Desk:
     def _deliver(self, row: Connection, change: Change) -> dict | None:
         """Send one change. Return its answer, or None if the server refused it for good."""
         try:
-            answer = self._ask(row, change.tool, change.arguments, change.id)
+            age = time.time() - change.at
+            answer = self._ask(row, change.tool, change.arguments, change.id, age)
         except Declined as error:
             self.box.refuse(change.id, str(error))
             return None
@@ -94,6 +102,7 @@ class Desk:
                 return None
             raise
         self.box.sent(change.id)
+        self.untimed += "time" in answer
         self.learn(row, answer)
         return answer
 
@@ -128,10 +137,11 @@ class Desk:
             return dict(result="saved here", server=dict(note, reason=str(error)))
         if answer is None:
             if not watched:
-                return dict(result="refused", reason=refused, server=answer_note(row.project, sent=True))
+                note = answer_note(row.project, sent=True, untimed=self.untimed)
+                return dict(result="refused", reason=refused, server=note)
             self.box.sent(uid)
             raise Error(f"{refused} Nothing changed on the server.")
-        return dict(answer, server=answer_note(row.project, sent=True))
+        return dict(answer, server=answer_note(row.project, sent=True, untimed=self.untimed))
 
     def _refusal(self, row: Connection, uid: str) -> str | None:
         rows = self.box.changes(row.project, refused=True)
@@ -156,7 +166,7 @@ class Desk:
             waiting = len(self.box.changes(row.project, refused=False))
             require(saved, f"{error} There is no saved copy of this. {waiting} changes wait to be sent.")
             answer, at = saved
-            note = answer_note(row.project, sent=True, waiting=waiting, as_of=at)
+            note = answer_note(row.project, sent=True, waiting=waiting, as_of=at, untimed=self.untimed)
             return dict(answer, server=dict(note, reason=str(error)))
         self.box.copy(row, request, answer)
         self.learn(row, answer)
@@ -404,6 +414,8 @@ def described(answer: dict) -> str:
         parts += [f"{each['id']}. {each['name']}" for each in tasks]
         parts += [f"{task['id']}. {task['name']} · {task['status']}"] if task else []
         lines = [" · ".join([*parts, f"{server['project']} on the server"])]
+    if "time" in server:
+        lines.append(server["time"])
     if "copy_from" in server:
         lines.append(f"Saved copy from {server['copy_from']}. {server['reason']}")
     return "\n".join(lines)
@@ -690,6 +702,8 @@ def send(box: Outbox, path: str) -> bool:
                 desk.flush(row)
             except (Unreachable, BadKey):
                 clear = False
+        if desk.untimed:
+            print(answer_note("", sent=True, untimed=desk.untimed)["time"], file=sys.stderr)
     return clear
 
 

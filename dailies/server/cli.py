@@ -83,6 +83,10 @@ def parser() -> argparse.ArgumentParser:
         "--leave-out", action="store_true", help="skip issues with text that looks like a password or key"
     )
     command(projects, "list", project_list, "List the projects you can open")
+    c = command(projects, "journal", project_journal, "Show what happened in a project, oldest first")
+    c.add_argument("name")
+    c.add_argument("--after", type=int, default=0, help="only entries numbered above this")
+    c.add_argument("--limit", type=count, default=50, help="how many, up to 200")
     command(
         projects, "remove", project_remove, "Remove a project and everyone's access to it"
     ).add_argument("name")
@@ -146,6 +150,7 @@ def parser() -> argparse.ArgumentParser:
     command(log, "export", log_export, "Print every entry as one JSON object per line")
     c = command(log, "verify", log_verify, "Check that no entry was changed")
     c.add_argument("--seen", metavar="NUMBER:HASH", help="also match an entry from an earlier check")
+    c.add_argument("--project", help="check one project's history, and match --seen against it")
     c = command(log, "keep", log_keep, "Set how long entries are kept and drop older ones")
     c.add_argument("days", type=count, help=f"{LOG_DAYS_LEAST} or more")
     command(log, "prune", log_prune, "Drop entries older than the log keeps")
@@ -189,6 +194,16 @@ def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> No
     found = access.projects(caller)
     names = "\n".join(project.name for project in found) or "No projects yet."
     shown(args, [asdict(project) for project in found], names)
+
+
+def project_journal(access: Access, args: argparse.Namespace, caller: Caller) -> None:
+    page = work(access, args).journal(caller, args.name, args.after, args.limit)
+    lines = [
+        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}" for row in page["entries"]
+    ]
+    if page["next"]:
+        lines.append(f"More: --after {page['next']}")
+    shown(args, page, "\n".join(lines) or "Nothing yet.")
 
 
 def project_remove(access: Access, args: argparse.Namespace, caller: Caller) -> None:
@@ -360,9 +375,23 @@ def log_export(access: Access, args: argparse.Namespace, caller: Caller) -> None
 
 
 def log_verify(access: Access, args: argparse.Namespace, caller: Caller) -> None:
-    mark = access.verify_log(caller, args.seen)
+    mark = access.verify_log(caller, None if args.project else args.seen)
     text = f"No entry was changed. Save this somewhere else to check against later:\n{mark}"
-    shown(args, {"verified": True, "newest": mark}, text)
+    found, broken, lines = {}, [], []
+    names = [args.project] if args.project else [project.name for project in access.projects(caller)]
+    projects = work(access, args)
+    for name in names:
+        try:
+            newest, waiting = projects.check_history(caller, name, args.seen if args.project else None)
+        except Error as error:
+            broken.append(f"{name}: {error}")
+            continue
+        found[name] = dict(newest=newest, waiting=waiting)
+        late = f" · {waiting} not chained yet" if waiting else ""
+        lines.append(f"{name} {newest}{late}")
+    require(not broken, " ".join(broken))
+    text = "\n".join([text, *lines])
+    shown(args, {"verified": True, "newest": mark, "projects": found}, text)
 
 
 def log_keep(access: Access, args: argparse.Namespace, caller: Caller) -> None:
@@ -504,11 +533,11 @@ def backup_make(args: argparse.Namespace) -> None:
         made = backups.make()
         tried = " It was fetched again and can be opened." if backups.settings["backups.check"] else ""
         shown(args, asdict(made), f"Made {made.name}.{tried}")
-        require(
-            not made.left_out,
-            f"This backup is incomplete. Could not copy {', '.join(made.left_out)}."
-            " Complete backups from before are kept. Run dailies-server health.",
-        )
+        wrong = [f" Could not copy {', '.join(made.left_out)}."] if made.left_out else []
+        if made.changed:
+            wrong.append(f" The history does not check for {', '.join(made.changed)}.")
+        kept = " Complete backups from before are kept. Run dailies-server health."
+        require(not wrong, "This backup is incomplete." + "".join(wrong) + kept)
 
     with_backups(args, make)
 
@@ -530,6 +559,9 @@ def described(name: str, contents) -> str:
     if contents.left_out:
         lacking = ", ".join(f"{row['name']} ({row['id']})" for row in contents.left_out)
         text += f". It is incomplete and lacks {lacking}"
+    if contents.changed:
+        names = ", ".join(row["name"] for row in contents.changed)
+        text += f". The history does not check for {names}"
     return text
 
 

@@ -1,0 +1,47 @@
+"""Who wrote each new piece of server history, and when the work happened.
+
+These are extra keys on an event. History written before them stays as it is and replays the same.
+"""
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+# The oldest offline change whose time is kept. Older ones are still saved.
+LATE = 7 * 86400
+UNKNOWN = "sent late, time unknown"
+# A computer that says nothing about a change's age is not claiming anything about its time.
+NOT_SAID = object()
+
+
+def true_time(received: float, age: object) -> dict:
+    """Work the time out from how long a change waited, on the server's clock only."""
+    if age is NOT_SAID:
+        return {}
+    if type(age) in (int, float) and 0 <= age <= LATE:
+        return dict(happened_at=received - age)
+    return dict(time_unknown=UNKNOWN)
+
+
+@dataclass
+class Stamp:
+    """The facts about one request that its events keep."""
+
+    person: str
+    email: str
+    key: str | None
+    person_id: Callable[[str], str | None]
+    age: object = NOT_SAID
+    untimed: bool = field(default=False, init=False)  # Set when an event was saved without its time.
+
+    def __call__(self, event: dict) -> dict:
+        added: dict = dict(entry=str(uuid.uuid4()))
+        if event.get("user", "").casefold() == self.email.casefold():
+            added["user_id"] = self.person
+        if (on := event.get("on")) and (found := self.person_id(on)):
+            added["on_id"] = found
+        if self.key:
+            added["key_id"] = self.key
+        added |= true_time(event["at"], self.age)
+        self.untimed |= "time_unknown" in added
+        return added

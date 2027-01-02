@@ -147,7 +147,7 @@ Connect stops, and saves nothing, in a folder without a usable `origin` remote, 
 
 - **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `link`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
 - **A server issue can carry its pull request, Jira and GitHub addresses.** Use `dailies link KEY ADDRESS`, or `--ref ADDRESS` with `plan`. A Jira or GitHub status update then works on it. Labels, link types and task links stay local.
-- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. Task changes get the time at which the server received them.
+- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. The computer says how long each change waited, so the server can keep when the work happened as well as when it arrived. A change that waited more than seven days, or whose computer clock moved backwards, is still saved. Its time is left unknown, task lengths that need it show no number, and the computer is told "sent late, time unknown".
 - **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
 - **A refused change stays in `dailies server status`** until you use `dailies server retry` or `dailies server drop`.
 - **A canceled or expired key loses nothing.** Unsent changes wait until you connect with a new key. Saved copies are removed.
@@ -301,3 +301,27 @@ The log records every sign-in, access change and refusal, and the first use of e
 `log verify` finds entries that were changed or removed. Someone who can rewrite the whole file could also rebuild the checks, so save the line it prints somewhere else. Later, `dailies-server log verify --seen NUMBER:HASH` tells you whether the log still contains that entry.
 
 Removed people stay in the log by email address until their entries are too old to keep. Their record stays in the server's data so older entries still have a name.
+
+## Check that history was not changed
+
+```sh
+dailies-server --settings settings.toml log verify
+dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
+```
+
+Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+
+History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
+
+**Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
+
+## Read a project's journal
+
+```sh
+dailies-server --settings settings.toml project journal Portal
+dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
+```
+
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
+
+Task and issue changes appear as entries. Nothing sends other kinds of entry to the server yet, and entries do not yet name a milestone, worktree or branch.

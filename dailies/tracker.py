@@ -97,6 +97,13 @@ def band(samples):
     return [seq[floor(0.25 * n)], median(seq), seq[ceil(0.75 * n)]]
 
 
+def happened(event):
+    """When the work happened. None if it was sent too late to tell."""
+    if "time_unknown" in event:
+        return None
+    return event.get("happened_at", event["at"])
+
+
 @dataclass
 class Task:
     id: int
@@ -116,21 +123,32 @@ class Task:
     paused_at: float | None = None
     origin: str | None = None
     answer: dict | None = None  # Set until the task moves on.
+    timed: bool = True  # Whether since is the time the work happened, not only when it arrived.
+    untimed: bool = False  # Whether some work on this task has no known duration.
 
     def stale(self, t):
         return self.status == "active" and t - self.since > IDLE
 
     def intervals(self, t):
-        return self.spans + ([(self.since, min(t, self.since + IDLE))] if self.status == "active" else [])
+        running = self.status == "active" and self.timed
+        return self.spans + ([(self.since, min(t, self.since + IDLE))] if running else [])
 
     def change(self, event):
-        t = event["at"]
+        known = happened(event)
+        t = event["at"] if known is None else known
+        # A length needs both ends, in order. Otherwise it is unknown, never a number.
+        measured = self.timed and known is not None and known >= self.since
         self.origin = event.get("origin")
         if self.status == "active":
-            self.spans.append((self.since, min(t, self.since + IDLE)))
-            self.held.append((self.actor, self.user))
+            if measured:
+                self.spans.append((self.since, min(t, self.since + IDLE)))
+                self.held.append((self.actor, self.user))
+            else:
+                self.untimed = True
         if self.status == "waiting":
             self.waits[-1].update(end=t, end_origin=self.origin)
+            if not measured:
+                self.waits[-1]["untimed"] = True
         self.answer = None
         if event.get("answer"):
             wait = self.waits[-1]
@@ -154,12 +172,13 @@ class Task:
                     reason=event["detail"],
                     actor=event["actor"],
                     user=event.get("user", ""),
+                    **({} if known is not None else {"untimed": True}),
                 )
             )
         if event["state"] == "active" and self.started is None:
             self.started = t
         self.paused_at = t if event.get("kind") == "pause" and self.status == "active" else None
-        self.since = t
+        self.since, self.timed = t, known is not None
         self.status = event["state"]
         self.actor = event["actor"]
         self.user = event.get("user", "")
@@ -281,6 +300,7 @@ class Delivery:
 class Feature:
     def __init__(self, events=()):
         self.origin = "Python"
+        self.stamp = None
         self.key = self.title = self.project = ""
         self.paused = False
         self.refs = []
@@ -443,7 +463,9 @@ class Feature:
             if e.get("attachment"):
                 self.links[e.get("id")].append(e["attachment"])
         if kind == "add":
-            task = Task(e["id"], e["name"], e["parent"], e["test"], since=e["at"])
+            when = happened(e)
+            since = e["at"] if when is None else when
+            task = Task(e["id"], e["name"], e["parent"], e["test"], since=since, timed=when is not None)
             task.origin = e.get("origin")
             self.tasks[task.id] = task
             if not task.parent or self.tasks[task.parent].children:
@@ -501,7 +523,10 @@ class Feature:
         def emit(*, event_kind=kind, **fields):
             if sid:
                 fields.setdefault("session", sid)
-            self.apply(dict(at=at, actor=actor, user=user, kind=event_kind, origin=self.origin, **fields))
+            event = dict(at=at, actor=actor, user=user, kind=event_kind, origin=self.origin, **fields)
+            if self.stamp:
+                event.update(self.stamp(event))
+            self.apply(event)
 
         if kind == "plan":
             require(not self.key, "Feature already exists. Use link or add.")
@@ -998,12 +1023,14 @@ class Feature:
                 paused_at = None
             if "state" not in e:
                 continue
-            i = e["id"]
+            i, when = e["id"], happened(e)
             if i in held:
-                waiting.append((held.pop(i), e["at"]))
+                start = held.pop(i)
+                if start is not None and when is not None and when >= start:
+                    waiting.append((start, when))
             if e["state"] == "waiting":
-                held[i] = e["at"]
-        waiting.extend((start, t) for start in held.values())
+                held[i] = when
+        waiting.extend((start, t) for start in held.values() if start is not None)
         if paused_at is not None:
             pauses.append((paused_at, t))
         reviews.extend((at, t) for at in reviewing.values())
@@ -1070,7 +1097,12 @@ def flow_eta(f, lane, t, samples):
 
 def task_sample(task):
     """Ignore bookkeeping clicks and idle-capped intervals."""
-    if task.status == "done" and task.spans and all(y - x < IDLE for x, y in task.spans):
+    if (
+        task.status == "done"
+        and not task.untimed
+        and task.spans
+        and all(y - x < IDLE for x, y in task.spans)
+    ):
         seconds = merged(task.spans)
         if seconds >= 1:
             return seconds

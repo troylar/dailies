@@ -68,6 +68,8 @@ class Store:
     ):
         self.clock = clock or time.time
         self.origin = "Python"
+        self.stamp = None  # A server adds to each new event who wrote it and when the work happened.
+        self.chain = None  # A server chains new history in the transaction that writes it.
         self.binding = None
         self.together = False  # True while one transaction covers several writes.
         self.workspace = None
@@ -342,7 +344,7 @@ class Store:
                 if receipt := writer_request.authorize(self, now, data):
                     return [receipt]
             feature = self.read(key)
-            feature.origin = self.origin
+            feature.origin, feature.stamp = self.origin, self.stamp
             if self.binding:
                 bound_key, sid = self.binding
                 require(
@@ -579,6 +581,8 @@ class Store:
             [(feature.key, json.dumps(e)) for e in changes],
         )
         seq = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        if self.chain:
+            self.chain(self.db, seq - len(changes) + 1)
         self.publish(feature, seq)
         return seq
 

@@ -1,0 +1,304 @@
+{
+ "events": [
+  {
+   "at": 1800000000.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "plan",
+   "origin": "Python",
+   "key": "MADE-1",
+   "profile": {},
+   "project": "Portal",
+   "title": "Made-up issue",
+   "refs": []
+  },
+  {
+   "at": 1800000060.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "add",
+   "origin": "Python",
+   "id": 1,
+   "name": "Build",
+   "test": false,
+   "parent": 0
+  },
+  {
+   "at": 1800000120.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "add",
+   "origin": "Python",
+   "id": 2,
+   "name": "Ask",
+   "test": false,
+   "parent": 0
+  },
+  {
+   "at": 1800000180.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "add",
+   "origin": "Python",
+   "id": 3,
+   "name": "Check",
+   "test": true,
+   "parent": 0
+  },
+  {
+   "at": 1800000240.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "add",
+   "origin": "Python",
+   "id": 4,
+   "name": "Drop",
+   "test": false,
+   "parent": 0
+  },
+  {
+   "at": 1800000300.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "start",
+   "origin": "Python",
+   "id": 1,
+   "state": "active",
+   "detail": "",
+   "outcome": null
+  },
+  {
+   "at": 1800001020.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "done",
+   "origin": "Python",
+   "id": 1,
+   "state": "done",
+   "detail": "",
+   "outcome": null
+  },
+  {
+   "at": 1800001080.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "start",
+   "origin": "Python",
+   "id": 2,
+   "state": "active",
+   "detail": "",
+   "outcome": null
+  },
+  {
+   "at": 1800001380.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "wait",
+   "origin": "Python",
+   "id": 2,
+   "state": "waiting",
+   "detail": "Which one?",
+   "outcome": null,
+   "on": "pat"
+  },
+  {
+   "at": 1800003180.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "start",
+   "origin": "Python",
+   "id": 2,
+   "state": "active",
+   "detail": "",
+   "outcome": null,
+   "wait_seconds": 1800.0
+  },
+  {
+   "at": 1800015180.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "done",
+   "origin": "Python",
+   "id": 2,
+   "state": "done",
+   "detail": "",
+   "outcome": null
+  },
+  {
+   "at": 1800015240.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "start",
+   "origin": "Python",
+   "id": 3,
+   "state": "active",
+   "detail": "",
+   "outcome": null
+  },
+  {
+   "at": 1800015480.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "suspend",
+   "origin": "Python"
+  },
+  {
+   "at": 1800016020.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "resume",
+   "origin": "Python"
+  },
+  {
+   "at": 1800016200.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "result",
+   "origin": "Python",
+   "id": 3,
+   "state": "done",
+   "detail": "",
+   "outcome": "pass"
+  },
+  {
+   "at": 1800016260.0,
+   "actor": "dana",
+   "user": "dana",
+   "kind": "drop",
+   "origin": "Python",
+   "id": 4,
+   "state": "dropped",
+   "detail": "Not needed",
+   "outcome": null
+  }
+ ],
+ "replay": {
+  "overview": {
+   "key": "MADE-1",
+   "title": "Made-up issue",
+   "project": "Portal",
+   "team": null,
+   "revision": null,
+   "profile_digest": null,
+   "refs": [],
+   "requests": [],
+   "users": [
+    "dana"
+   ],
+   "prs": [],
+   "signals": [],
+   "delivery": {
+    "done": 0,
+    "total": 0,
+    "finished": false,
+    "next": null,
+    "since": null,
+    "waiting": null,
+    "finished_at": null
+   },
+   "gate": null,
+   "sessions": [],
+   "done": 3,
+   "total": 3,
+   "left": 0,
+   "status": "tasks done",
+   "running": [],
+   "working": [],
+   "blocked": [],
+   "steps": [],
+   "updated": 1800016260.0
+  },
+  "times": {
+   "paused": 540.0,
+   "active": 6840.0,
+   "workflow": 0,
+   "waiting": 1800.0,
+   "elapsed": 19860.0,
+   "wait_only": 1800.0,
+   "untracked": 10680.0,
+   "review_wait": 0.0,
+   "stage_wait": 0.0
+  },
+  "tasks": {
+   "1": {
+    "started": 1800000300.0,
+    "origin": "Python",
+    "finished": 1800001020.0,
+    "paused_at": null,
+    "seconds": 720.0,
+    "expires": null,
+    "waits": []
+   },
+   "2": {
+    "started": 1800001080.0,
+    "origin": "Python",
+    "finished": 1800015180.0,
+    "paused_at": null,
+    "seconds": 5700.0,
+    "expires": null,
+    "waits": [
+     {
+      "task": 2,
+      "origin": "Python",
+      "name": "Ask",
+      "start": 1800001380.0,
+      "end": 1800003180.0,
+      "on": "pat",
+      "reason": "Which one?",
+      "actor": "dana",
+      "user": "dana",
+      "end_origin": "Python",
+      "seconds": 1800.0
+     }
+    ]
+   },
+   "3": {
+    "started": 1800015240.0,
+    "origin": "Python",
+    "finished": 1800016200.0,
+    "paused_at": null,
+    "seconds": 420.0,
+    "expires": null,
+    "waits": []
+   },
+   "4": {
+    "started": null,
+    "origin": "Python",
+    "finished": null,
+    "paused_at": null,
+    "seconds": 0,
+    "expires": null,
+    "waits": []
+   }
+  },
+  "spans": {
+   "1": [
+    [
+     1800000300.0,
+     1800001020.0
+    ]
+   ],
+   "2": [
+    [
+     1800001080.0,
+     1800001380.0
+    ],
+    [
+     1800003180.0,
+     1800008580.0
+    ]
+   ],
+   "3": [
+    [
+     1800015240.0,
+     1800015480.0
+    ],
+    [
+     1800016020.0,
+     1800016200.0
+    ]
+   ],
+   "4": []
+  }
+ }
+}
