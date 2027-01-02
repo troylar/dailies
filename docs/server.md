@@ -126,7 +126,7 @@ dailies-server check change --project Portal --key-file ~/laptop.dailies-key
 ```
 
 - **A key can do only what its maker can do now,** on the projects you name. If Dana becomes a client, her key can no longer change anything.
-- **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work.
+- **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work. For a CI job, add `--results-only` with one `--project`: that key adds test and CI results to that project and can do nothing else, not even read it.
 - **Every key expires,** after 30 days unless you choose 1 to 365 with `--days`.
 - **The key is shown once.** The server keeps only a SHA-384 hash of it, so make a new key if you lose one.
 
@@ -147,7 +147,7 @@ Connect stops, and saves nothing, in a folder without a usable `origin` remote, 
 
 - **These commands work:** `show`, `list --project` with one `--status`, `plan`, `add`, `link`, `start`, `done`, `wait`, `pause`, `drop`, `reopen`, `result`, `note` and `post`. Another command, or an option that the server cannot keep yet, is refused and changes nothing.
 - **A server issue can carry its pull request, Jira and GitHub addresses.** Use `dailies link KEY ADDRESS`, or `--ref ADDRESS` with `plan`. A Jira or GitHub status update then works on it. Labels, link types and task links stay local.
-- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. The computer says how long each change waited, so the server can keep when the work happened as well as when it arrived. A change that waited more than seven days, or whose computer clock moved backwards, is still saved. Its time is left unknown, task lengths that need it show no number, and the computer is told "sent late, time unknown".
+- **Without a connection, changes wait on your computer** and are sent in order by your next command or `dailies server send`. A change counts once, even if its answer got lost. The computer says how long each change waited, so the server can keep when the work happened as well as when it arrived. The pages show when it happened, and work from an earlier day is not listed as today's. A change that waited more than seven days, or whose computer clock moved backwards, is still saved. Its time is left unknown, task lengths that need it show no number, and the computer is told "sent late, time unknown". The pages say the time is unknown. Running work says "Last heard" and has no clock, a wait gets no bar or age, a finished task is counted but put in no hour, and a total that leaves work out says that part of the time is not known.
 - **You can still read** what you opened before, marked with the time of the copy. Add `--no-copies` to keep none.
 - **A refused change stays in `dailies server status`** until you use `dailies server retry` or `dailies server drop`.
 - **A canceled or expired key loses nothing.** Unsent changes wait until you connect with a new key. Saved copies are removed.
@@ -174,7 +174,9 @@ Members, managers and owners can press **Yes**, **No**, **Say more** or **Answer
 
 `--on` is for a person only. A wait that names one is a question, and it stays open until that person answers it, or a manager closes it. While it is open, nobody else can start, finish, pause, drop or rewrite that task, and no key can, not even their own. A question that names nobody who may answer is for any person on the project, and still not for a key. A wait that names nobody is not a question and any member or key can end it, so leave `--on` out while you wait for a CI run, a build or a service.
 
-The person asked answers on the server's page. The page does not yet let a manager answer somebody else's question. A manager closes it on the server instead, here by pausing task 1 of `PORTAL-42`:
+A manager or owner can also answer a question that was asked of somebody else, on the issue's page. It is listed under **Asked of someone else** with the name of the person asked, never under **Needs you**, and the answer is saved under the manager's own name. A key cannot do this.
+
+A manager can also close a question from a terminal on the server instead, here by pausing task 1 of `PORTAL-42`:
 
 ```sh
 dailies-server --settings settings.toml --as max@example.com call change_task \
@@ -250,7 +252,7 @@ Try a restore now and then with another `storage.folder`.
 
 ## Upgrade the server
 
-Your settings file stays as it is. If a new version stores project data in a newer format, the server copies each project file into `before-upgrade` in its data folder and upgrades it when it starts. It does not start if one cannot be upgraded, and says which. Keep free disk space for those copies, and remove them once you are sure you will not go back.
+Your settings file stays as it is. If a new version stores project data or access data in a newer format, the server copies each file it changes into `before-upgrade` in its data folder and upgrades it when it starts. **The version that stores what a key is for does this to `access.db`. Older versions cannot open it afterwards. Going back means restoring a backup, and work saved after that backup is lost.** It does not start if one cannot be upgraded, and says which. Keep free disk space for those copies, and remove them once you are sure you will not go back.
 
 1. Make a backup with `dailies-server --settings settings.toml backup make`. If you have not [set up backups](#back-up-the-server), do that first.
 2. Stop the server.
@@ -309,11 +311,55 @@ dailies-server --settings settings.toml log verify
 dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
 ```
 
-Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, or if the list of entries by issue no longer matches them, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
 
 History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
 
 **Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
+
+## Ask the server from a program
+
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat` and `run_finish`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+
+```sh
+curl -H "Authorization: Bearer $DAILIES_KEY" \
+  "https://dailies.example.com/api/v1/journal?project=Portal&after=0&limit=200"
+curl -H "Authorization: Bearer $DAILIES_KEY" -H "Content-Type: application/json" \
+  -d '{"project":"Portal","arguments":{"source_id":"3318:1","result":"passed","name":"tests","commit":"4f2a9c1"}}' \
+  https://dailies.example.com/api/v1/ci_result
+```
+
+To read one issue, give `journal` or `runs` an `issue`. `journal` then lists only that issue's task changes, results and corrections, and `newest=true` puts the latest first:
+
+```sh
+curl -H "Authorization: Bearer $DAILIES_KEY" \
+  "https://dailies.example.com/api/v1/journal?project=Portal&issue=PORTAL-42&newest=true&limit=50"
+```
+
+When a page has a `next`, send it back as `before` with `newest=true`, or as `after` without it. Entries that arrive meanwhile move nothing. Newest means the latest the server learned of, so a result sent after a day offline is listed as new. An issue that does not exist, or that you may not see, is refused as `show_issue` refuses it.
+
+Reads use `GET`. Changes use `POST` with `project` and `arguments`; the issue and task operations also need an `id`, so that sending one twice changes nothing more. `ci_result` is recognized by its `source_id`: use the CI system's run number and attempt. Sending it again with another result is refused. On the server itself, `dailies-server call NAME --project Portal --with JSON` does the same.
+
+## See what is running
+
+On a connected computer, time a command for a server issue as you would a local one:
+
+```sh
+dailies time PORTAL-42 "unit tests" -- python -m unittest
+```
+
+The server shows it as running, with the worktree's folder name and branch, never a path or the computer's name. The command's words are not sent, only the name you gave. Its output and exit code do not change, and a server that cannot be reached is only mentioned. The start and the end wait on your computer and are sent later with their true times.
+
+**From a CI job,** make a key with `key add ci --project Portal --results-only`, save it as a CI secret, and set `DAILIES_SERVER`, `DAILIES_PROJECT` and `DAILIES_KEY`. Then report a result, or run a command and report it while it runs:
+
+```sh
+dailies server report --id "$RUN_ID:$ATTEMPT" --result passed --name tests --commit "$COMMIT"
+dailies server report --id "$RUN_ID:$ATTEMPT" --name tests -- python -m unittest
+```
+
+The same `--id` sent again adds nothing, and another result for it is refused. The server makes no calls to your CI system.
+
+While a run is alive it says so every two minutes. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
 
 ## Read a project's journal
 
@@ -322,6 +368,6 @@ dailies-server --settings settings.toml project journal Portal
 dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
 ```
 
-The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`.
 
-Task and issue changes appear as entries. Nothing sends other kinds of entry to the server yet, and entries do not yet name a milestone, worktree or branch.
+Task and issue changes appear as entries, and so do the CI results and runs that programs send. Entries do not yet name a milestone.

@@ -151,7 +151,7 @@
         const asked = part.team ? "asks the team" : said[part.kind];
         const verb = who.includes(" and ") ? asked?.replace("is ", "are ").replace("asks", "ask") : asked;
         const line = part.done ? [who, part.done].filter(Boolean).join(": ") : who ? `${who} ${verb}` : alone[part.kind] || "";
-        return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${esc(when(part.at))}` : ""}</small>`;
+        return `<small>${esc(line)}${entry.lines.length > 1 ? ` · ${part.untimed ? "time unknown" : esc(when(part.at))}` : ""}</small>`;
       }).join("") + (entry.others ? `<small>And ${entry.others.toLocaleString()} more</small>` : "");
       const rest = entry.kind === "working" && entry.lines.length === 1 && ++going === 4 && working
         ? `<li><a class="entry" id="feed-more-working" ${to.people}><span class="badge working">${mark("working")}</span><span><b>${working.toLocaleString()} more being worked on</b></span></a></li>` : "";
@@ -159,7 +159,7 @@
       const [element, opens] = entry.key ? ["a", `id="feed-${esc(entry.key)}" ${to.issue(entry.key)}`] : ["div", 'id="feed-unlinked"'];
       return `${heading}<li><${element} class="entry" ${opens} title="${esc([entry.title, entry.text].filter(Boolean).join(": "))}">
         <span class="badge ${entry.kind}">${mark(markOf[entry.kind] || entry.kind)}</span><span><b>${esc(entry.title)}</b>${lines}</span>
-        <time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time></${element}></li>${rest}`;
+        ${entry.untimed ? "<span>Time unknown</span>" : `<time datetime="${new Date(entry.at * 1000).toISOString()}">${esc(when(entry.at))}</time>`}</${element}></li>${rest}`;
     }).join("");
     const earlier = entries.length > shown ? `<button type="button" class="button" id="feed-earlier">${earlierLabel}</button>`
       : more ? `<p class="none">${many(more, "earlier update")}. Choose a shorter time to see them.</p>` : "";
@@ -211,7 +211,7 @@
     return tile("people", title, `${pattern}<ul class="lanes">${lanes}</ul>${clock}${pieceKeys}${seeAll}`, "wide");
   }
 
-  function finished({total, bins: all, step}, {label, hour, day, to}) {
+  function finished({total, bins: all, step, unknown = 0}, {label, hour, day, to}) {
     // Empty hours before the first finished task say nothing. The heading names the whole period.
     const bins = all.slice(Math.max(0, all.findIndex((bin) => bin.count)));
     const top = Math.max(3, ...bins.map((bin) => bin.count));
@@ -224,7 +224,12 @@
       const words = `${many(bin.count, "task")} finished, ${name}`;
       return `<li class="${last ? "last" : ""} ${bin.count ? "" : "zero"}">${link ? `<a id="bar-${bin.at}" ${link} aria-label="${esc(words)}">${inside}</a>` : `<div role="img" aria-label="${esc(words)}">${inside}</div>`}</li>`;
     }).join("");
-    return tile("finished", `${icon("moon")}${many(total, "task")} finished ${esc(label)}`, `<ul class="bars ${bins.length > 5 ? "lots" : ""} ${top > 99 ? "big" : ""}">${bars}</ul>`, "wide dark");
+    // A task with no known time is not claimed for the period. It gets its own count beside the total.
+    const known = total - unknown;
+    const chart = known ? `<ul class="bars ${bins.length > 5 ? "lots" : ""} ${top > 99 ? "big" : ""}">${bars}</ul>` : "";
+    const missing = known && unknown ? `<p class="keys">${unknown.toLocaleString()} more with no known time</p>` : "";
+    const heading = known ? `${many(known, "task")} finished ${esc(label)}` : `${many(unknown, "task")} finished, time unknown`;
+    return tile("finished", `${icon("moon")}${heading}`, chart + missing, "wide dark");
   }
 
   const stops = {draft: "branch", review: "search", approved: "check", merged: "flag"};
@@ -328,7 +333,8 @@
       // The bar holds everybody's time on the task, so a handoff names who had it first.
       const before = (task.before || []).map((one) => [...new Set([one.user, one.actor].filter(Boolean).map(nameOf))].join(" with "));
       const who = [names.join(" with ") || "Nobody yet", ...(before.length ? [`after ${before.join(" and ")}`] : [])].join(", ");
-      const facts = [task.state === "done" && task.stop ? when(task.stop) : "", task.seconds >= 60 ? (task.state === "done" ? "took " : "worked ") + span(task.seconds) : ""];
+      const facts = [task.state === "done" && task.stop ? when(task.stop) : "",
+        task.seconds === null ? "time unknown" : task.seconds >= 60 ? (task.state === "done" ? "took " : "worked ") + span(task.seconds) : ""];
       return `<li class="step" data-focus-task="${task.id}" data-state="${task.state}" tabindex="-1"><span class="who">${names.length ? face(names[0]) : '<span class="face nobody" aria-hidden="true"></span>'}<span><b title="${esc(task.name)}">${esc(task.name)}</b><small>${
         esc(who)}</small></span></span>
         <svg class="lane" aria-hidden="true"><line x1="0" x2="100%" y1="24" y2="24"/>${drawn}</svg>

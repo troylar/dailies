@@ -51,11 +51,15 @@ class Key:
     name: str
     person: str
     projects: frozenset[str]
-    read_only: bool
+    scope: str  # read, write or results.
     created: int
     expires: int
     removed: int | None = None
     last_used: int | None = None
+
+    @property
+    def read_only(self) -> bool:
+        return self.scope == "read"
 
 
 @dataclass(frozen=True)

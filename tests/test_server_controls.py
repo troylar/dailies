@@ -58,7 +58,7 @@ VIEW = dict(
     items=[dict(kind="issue", id="A-1", title="Faster pages", summary="", date=None)],
 )
 PEOPLE = ("owner", "manager", "member", "client", "outsider")
-KEYS = ("read key", "write key", "other key")
+KEYS = ("read key", "write key", "other key", "results key")
 CALLERS = ("nobody", *PEOPLE, *KEYS)
 
 
@@ -117,9 +117,13 @@ class Controlled(unittest.TestCase):
             ("read key", "member", MINE, True),
             ("write key", "member", MINE, False),
             ("other key", "outsider", OTHER, False),
+            ("results key", "member", MINE, False),
         ):
             caller = self.access.act_as(self.email(maker))
-            key, self.secrets[name] = self.access.add_key(caller, name, [place], read_only=read)
+            only = name == "results key"
+            key, self.secrets[name] = self.access.add_key(
+                caller, name, [place], read_only=read, results_only=only
+            )
             self.ids[name] = key.id
             self.access.use_key(self.secrets[name])  # Its first use each day is saved.
 
@@ -157,6 +161,12 @@ class Controlled(unittest.TestCase):
         for project in projects:
             for mark in MARKS[project]:
                 self.assertNotIn(mark.casefold(), reply.text.casefold())
+
+
+def real(method: str, path: str) -> str:
+    """Fill in a route's blanks with something that exists."""
+    name = "journal" if method == "GET" else "ci_result"
+    return path.replace("{provider}", "github").replace("{name}", name)
 
 
 def by(owner=200, manager=200, member=200, client=403, outsider=403, nobody=401, keys=401) -> dict:
@@ -212,7 +222,16 @@ ROUTES: dict[tuple[str, str], tuple[dict, dict]] = {
     ("POST", "/api/sign-out"): ({}, SIGNED_IN),
     ("POST", "/api/assistant"): (
         PROJECT | dict(tool="add_tasks", arguments=dict(issue="A-1", tasks=["Four"]), id="u-1"),
-        by(401, 401, 401, 401, 401, 401) | {"read key": 403, "write key": 200, "other key": 403},
+        by(401, 401, 401, 401, 401, 401)
+        | {"read key": 403, "write key": 200, "other key": 403, "results key": 403},
+    ),
+    ("GET", "/api/v1/{name}"): (
+        PROJECT,
+        TEAM | {"read key": 200, "write key": 200, "other key": 403, "results key": 403},
+    ),
+    ("POST", "/api/v1/{name}"): (
+        PROJECT | dict(arguments=dict(source_id="1:1", result="passed")),
+        TEAM | {"read key": 403, "write key": 200, "other key": 403, "results key": 200},
     ),
 } | {("GET", path): ({}, ANYONE) for path in FILES}
 # These answer with 200 and save nothing.
@@ -275,7 +294,7 @@ class EveryRoute(Controlled):
                 with self.subTest(route=route, who=who):
                     home = self.fresh()
                     cookies = dict(self.people[who].cookies) if who in self.people else None
-                    reply = self.send(who, method, path.replace("{provider}", "github"), self.body(route))
+                    reply = self.send(who, method, real(method, path), self.body(route))
                     if cookies is not None:
                         for name, value in cookies.items():
                             self.people[who].cookies.set(name, value, domain="dailies.test", path="/")
@@ -287,7 +306,7 @@ class EveryRoute(Controlled):
                         self.clean(reply, MINE)
                     elif who != "owner":
                         self.clean(reply, OTHER)
-                    if who in ("nobody", "client"):
+                    if who in ("nobody", "client", "results key"):
                         self.clean(reply, MINE)
                     shutil.rmtree(home)
 
@@ -545,7 +564,10 @@ class Leaks(Controlled):
         self.assertEqual(self.people["manager"].post("/api/task", body).status_code, 200)
         wait = body | dict(action="wait", text="Well?", waiting_on=self.email("member"))
         self.assertEqual(self.people["manager"].post("/api/task", wait).status_code, 200)
-        self.assertEqual((asks("manager"), asks("member")), ([1], [1, 2]))
+        self.assertEqual((asks("manager"), asks("member")), ([1, 2], [1, 2]))
+        # A manager may answer it too, but it is marked as somebody else's.
+        rows = self.people["manager"].get("/api/issue", **fields).json()["asks"]
+        self.assertEqual([row.get("other", False) for row in rows], [False, True])
 
     def test_a_missing_issue_is_worded_for_who_asked(self):
         reply = self.people["member"].get("/api/issue", **PROJECT | dict(issue="NOPE-1"))
@@ -1011,7 +1033,7 @@ class OwnerPasskey(Controlled):
         super().setUp()
         self.owner = self.people["owner"]
         self.changes = [
-            (path, fields | dict(draft=self.draft, id=self.ids["write key"], asked=1.0))
+            (real(method, path), fields | dict(draft=self.draft, id=self.ids["write key"], asked=1.0))
             for (method, path), (fields, _) in ROUTES.items()
             if method == "POST"
             and "passkey" not in path
@@ -1043,7 +1065,7 @@ class OwnerPasskey(Controlled):
         for (method, path), (fields, _) in ROUTES.items():
             open_to_all = path in ("/api/session", "/api/sign-in", "/api/assistant", "/sign-in/{provider}")
             if method == "GET" and path not in FILES and not open_to_all:
-                reply = unconfirmed.get(path, **fields)
+                reply = unconfirmed.get(real(method, path), **fields)
                 self.assertEqual(reply.status_code, 403, path)
                 self.clean(reply, MINE, OTHER)
 

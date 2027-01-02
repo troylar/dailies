@@ -481,6 +481,8 @@ def time_bars(t, w):
             + ink("┄" * (size - n), "rule")
             + ink("  " + duration(t[key]), fg)
         )
+    if t.get("partial"):
+        yield ink("Part of the time is not known", "muted")
     yield ink(
         f"Workflow {duration(t['workflow'])}  ·  PR review {duration(t['review_wait'])}  ·  Stage waits {duration(t['stage_wait'])}  (may overlap)",
         "muted",

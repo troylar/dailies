@@ -9,6 +9,7 @@ import json
 import sqlite3
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -31,15 +32,18 @@ from .. import projects as registry
 from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
-from ..tracker import require
+from ..tracker import Error, require
 from . import (
     client_view,
     commits,
     everywhere,
+    operations,
+    sqlite_backups,
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
     sqlite_receipts,
+    sqlite_runs,
     stamps,
 )
 from .access import Access, Caller, checked_name
@@ -48,15 +52,8 @@ from .sqlite_store import check_private
 from .store import Project, StoreError
 
 ORIGIN = "Server"
-# What each assistant tool needs. A tool that is not listed here cannot be used through the server.
-TOOLS = {
-    "find_issues": Action.READ,
-    "show_issue": Action.READ,
-    "create_issue": Action.CHANGE,
-    "add_tasks": Action.CHANGE,
-    "change_task": Action.CHANGE,
-    "send_update": Action.CHANGE,
-}
+# What each assistant tool needs. A tool that is not in the table cannot be used through the server.
+TOOLS = {name: operation.role for name, operation in operations.BY_NAME.items() if name in mcp.TOOLS}
 COMMIT = "record_commit"  # Sent by the Git hook on somebody's own computer.
 LINK = "link_issue"  # Sent by dailies link.
 RECEIPT_DAYS = 90
@@ -160,6 +157,7 @@ class Projects:
             stamp=stamp,
             closing_question=closing_question,
             chain=lambda db, first: sqlite_chain.add(db, project.id, first),
+            project_id=project.id,
         )
 
     def _may_close(self, caller: Caller, project: Project, on: str, subject: str) -> None:
@@ -272,14 +270,86 @@ class Projects:
             store.db.execute("BEGIN")
             return sqlite_chain.verify(store.db, project.id, seen)
 
-    def journal(self, caller: Caller, name: str, after: int = 0, limit: int = sqlite_journal.PAGE) -> dict:
-        """Return a page of the project's journal, oldest first."""
+    def journal(
+        self,
+        caller: Caller,
+        name: str,
+        after: int = 0,
+        limit: int = sqlite_journal.PAGE,
+        *,
+        issue: str | None = None,
+        newest: bool = False,
+        before: int | None = None,
+    ) -> dict:
+        """Return a page of the project's journal, or of one issue's part of it."""
         entry = self._enter(caller, Action.READ, name)
-        with self._open(entry) as store:
+        with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_journal.read(store, after, limit)
+            if issue is not None:
+                issue = mcp.one_issue(store.db, issue, entry.project)
+            return sqlite_journal.read(store, after, limit, issue=issue, newest=newest, before=before)
 
     # Work
+
+    def operate(
+        self,
+        caller: Caller,
+        name: str,
+        operation: str,
+        arguments: dict,
+        sent: operations.Sent | None = None,
+    ) -> dict:
+        """Run one operation from the table. Every way in goes through here."""
+        require(operation in operations.BY_NAME, "Unknown operation.")
+        chosen = operations.BY_NAME[operation]
+        require(not (chosen.person_only and caller.key), "Only a person can do this. Nothing changed.")
+        if operation not in mcp.TOOLS:  # The tools check their own, after access.
+            mcp.check_arguments(chosen.inputs, arguments)
+        return chosen.handler(self, caller, name, arguments, sent or operations.Sent())
+
+    def run_start(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        given["ci"] = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.start(store, entry, caller, now=self.access.clock(), **given)
+
+    def run_heartbeat(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.heartbeat(store, caller, now=self.access.clock(), **given)
+
+    def run_finish(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        given["ci"] = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
+
+    def runs(self, caller: Caller, name: str, issue: str | None = None) -> dict:
+        """Return what is running in a project and when each was last heard."""
+        entry = self._enter(caller, Action.READ, name)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            if issue is not None:
+                issue = mcp.one_issue(store.db, issue, entry.project)
+            return sqlite_runs.listing(store.db, self.access.clock(), issue)
+
+    def ci_result(
+        self,
+        caller: Caller,
+        project: str,
+        /,
+        *,
+        source_id: str,
+        result: str,
+        age: object = stamps.NOT_SAID,
+        **given,
+    ) -> dict:
+        """Add a CI result. The same run sent again adds nothing."""
+        entry = self._enter(caller, Action.REPORT, project)
+        ci = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            given |= dict(source_id=source_id, result=result, age=age)
+            return sqlite_runs.ci_result(store, entry, caller, ci=ci, now=self.access.clock(), **given)
 
     def call(self, caller: Caller, name: str, tool: str, arguments: dict) -> dict:
         """Run one assistant tool on one project, with the same rules as local Dailies."""
@@ -301,10 +371,8 @@ class Projects:
         days: int = RECEIPT_DAYS,
         age: object = stamps.NOT_SAID,
     ) -> dict:
-        """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
+        """Run one change for a computer that may have to ask twice. The same uid changes work only once."""
         require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
-        if TOOLS.get(tool) == Action.READ:
-            return self.call(caller, name, tool, arguments)
         require(status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
         entry = self._enter(caller, Action.CHANGE, name)
         same = sqlite_receipts.digest(tool, arguments)
@@ -501,6 +569,8 @@ class Projects:
         entry = self._enter(caller, Action.CHANGE, name)
         project = self.access.permit(caller, Action.CHANGE, name)
         may = self.access.answerers(caller).get(project.id, frozenset())
+        # A manager may answer for anybody, so for them no name counts as somebody else's.
+        others = frozenset() if self._manages(caller, project) else may
         with self._open(entry, write=True) as store:
             # The text box takes several lines. An answer is one paragraph, like the question.
             store.write(
@@ -511,12 +581,15 @@ class Projects:
                 id=task,
                 asked=asked,
                 detail=" ".join(words.split()),
-                others=may,
+                others=others,
             )
         self.access.note_answer(caller, name, f"{issue} #{task}")
 
     def asks(self, caller: Caller, name: str, issue: str) -> list[dict]:
-        """List the open questions on one issue that this person is asked, as Now would."""
+        """List the open questions on one issue that this person is asked, as Now would.
+
+        A manager also gets those asked of somebody else, marked as other and with the name asked.
+        """
         entry = self._enter(caller, Action.READ, name)
         project = self.access.permit(caller, Action.READ, name)
         _, can = next(row for row in self.access.rights(caller) if row[0].id == project.id)
@@ -524,6 +597,7 @@ class Projects:
             return []
         may = self.access.answerers(caller).get(project.id, frozenset())
         viewer = live_board.Viewer(entry.user, may)
+        manages = self._manages(caller, project)
         with self._open(entry) as store:
             store.db.execute("BEGIN")
             feature = store.read(mcp.one_issue(store.db, issue, project.name))
@@ -532,21 +606,28 @@ class Projects:
                 return []
             tasks = issue_report.detail(store, feature, entry.user, now)["tasks"]
         waits = [(task, task["waits"][-1]) for task in tasks if task["status"] == "waiting"]
-        return sorted(
-            (
-                dict(
-                    task=task["id"],
-                    name=task["name"],
-                    at=wait["start"],
-                    question=wait["reason"],
-                    actor=wait["actor"],
-                    user=wait["user"],
+        found = []
+        for task, wait in waits:
+            on = wait["on"] or ""
+            mine = live_board.is_for(on, viewer)
+            if mine or (manages and on):
+                found.append(
+                    dict(
+                        task=task["id"],
+                        name=task["name"],
+                        at=wait["start"],
+                        question=wait["reason"],
+                        actor=wait["actor"],
+                        user=wait["user"],
+                        **({} if mine else dict(on=on, other=True)),
+                    )
                 )
-                for task, wait in waits
-                if live_board.is_for(wait["on"] or "", viewer)
-            ),
-            key=lambda ask: ask["at"],
-        )
+        return sorted(found, key=lambda ask: ask["at"])
+
+    def _manages(self, caller: Caller, project: Project) -> bool:
+        """Tell whether a signed-in manager or owner is acting. A key never counts as one."""
+        rights = next(can for row, can in self.access.rights(caller) if row.id == project.id)
+        return not caller.key and Action.APPROVE in rights
 
     def plan(self, caller: Caller, name: str, operation: str = "show") -> dict:
         """Read the approved milestones, their history, or the newest draft compared with them."""
@@ -656,6 +737,20 @@ class Projects:
                 lambda: self.access.note_client_view(caller, name, detail),
             )
         return dict(version=saved, page=found)
+
+
+def close_silent(folder: Path, clock: Callable[[], float] = time.time) -> None:
+    """Close the silent runs of every project. No person asks for this, so no access check applies."""
+    for row in sqlite_backups.projects(folder / sqlite_backups.ACCESS):
+        path = folder / "projects" / f"{row['id']}.db"
+        try:
+            check_private(path)
+            store = Store(path, existing=True, existing_timeout=8)
+            with closing(store.db):
+                sqlite_runs.close_silent(store, row["id"], clock())
+        except (sqlite3.Error, OSError, Error):
+            # One damaged project must not keep the others from being closed.
+            print(f"dailies-server: could not close silent runs in {row['name']}.", flush=True)
 
 
 def _link(store: Store, entry: mcp.Caller, arguments: dict, keep: Callable) -> dict:

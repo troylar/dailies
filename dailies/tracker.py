@@ -1055,6 +1055,14 @@ class Feature:
                 review_wait=merged(reviews + pauses, lo, t) - paused,
                 stage_wait=merged(stage_waits + pauses, lo, t) - paused,
             )
+        # Every total above leaves out work whose time is not known, so each says that it does.
+        if any(
+            task.untimed
+            or (not task.timed and task.status in ("active", "waiting"))
+            or any(wait.get("untimed") for wait in task.waits)
+            for task in self.tasks.values()
+        ):
+            times["partial"] = True
         return times
 
 

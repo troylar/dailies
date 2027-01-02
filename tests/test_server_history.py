@@ -133,6 +133,20 @@ class History(Web):
         self.assertEqual(lane["waits"][0]["start"], feature.tasks[1].waits[-1]["start"])
         self.assertLess(lane["waits"][0]["start"], feature.events[-1]["at"])
 
+    def test_a_stored_summary_from_before_the_marks_is_worked_out_again(self):
+        self.send("start", "a", age=8 * DAY)
+        store = Store(self.file, existing=True)
+        with closing(store.db):
+            current = {}
+            store.refresh(current)
+            with store.transaction():
+                store.db.execute(
+                    "UPDATE summaries SET body=json_remove(body,'$.marks_unknown_times','$.last_untimed')"
+                )
+            rebuilt = {}
+            store.refresh(rebuilt)
+        self.assertTrue(current["A-1"]["last_untimed"] and rebuilt["A-1"]["last_untimed"])
+
     def test_the_same_change_sent_again_is_added_once_with_the_same_answer(self):
         first = self.send("start", "a", age=8 * DAY)
         count = len(self.events())

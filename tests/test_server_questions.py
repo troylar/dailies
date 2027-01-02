@@ -173,6 +173,44 @@ class Questions(Web):
         )
         self.assertEqual(again["result"], "already so")
 
+    def asks(self, browser):
+        return browser.get("/api/issue", project="Portal", issue="A-1").json()["asks"]
+
+    def answer(self, browser, task, asked, words):
+        body = dict(project="Portal", key="A-1", task=int(task), asked=asked, text=words)
+        return browser.post("/api/answer", body)
+
+    def test_a_manager_sees_who_was_asked_apart_from_what_needs_them(self):
+        self.question()
+        [ask] = self.asks(self.max)
+        self.assertEqual((ask["on"], ask["other"]), (ASKED, True))
+        self.assertEqual(self.max.get("/api/work", view="now").json()["now"]["needs_you"], [])
+        self.assertEqual(self.asks(self.mel), [])
+        [own] = self.asks(self.pat)
+        self.assertNotIn("other", own)
+
+    def test_a_managers_answer_is_theirs_and_the_first_one_stands(self):
+        task = self.question()
+        [ask] = self.asks(self.max)
+        self.assertEqual(self.answer(self.mel, task, ask["at"], "No").status_code, 400)
+        self.assertEqual(self.answer(self.max, task, ask["at"], "Yes").status_code, 200)
+        store = Store(self.file, read_only=True, existing=True)
+        with closing(store.db):
+            saved = store.read("A-1").tasks[int(task)].answer
+        self.assertEqual((saved["by"], saved["text"]), (MANAGER, "Yes"))
+        late = self.answer(self.pat, task, ask["at"], "No")
+        self.assertIn(f"{MANAGER} already answered this", late.json()["error"])
+        self.assertEqual(self.asks(self.max), [])
+
+    def test_no_managers_key_answers_or_is_told_of_anothers_question(self):
+        task = self.question()
+        [ask] = self.asks(self.max)
+        caller = self.access.use_key(self.keys[MANAGER])
+        self.assertEqual(self.work.asks(caller, "Portal", "A-1"), [])
+        with self.assertRaisesRegex(Exception, "This question is for pat@example.com"):
+            self.work.answer(caller, "Portal", "A-1", int(task), ask["at"], "Yes")
+        self.assertEqual(self.status(task), "waiting")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ from itertools import pairwise
 
 from . import live_board, pages, status_updates
 from .live_board import TOOL_QUIET, shorten
-from .tracker import IDLE, require, scoped_eta, task_history
+from .tracker import IDLE, happened, require, scoped_eta, task_history
 
 LANES = 50  # Lanes sent before the page offers more.
 MOST = 2000  # The most lanes one request can ask for.
@@ -45,22 +45,31 @@ def facts(feature) -> dict:
     held: list[tuple[tuple, dict]] = []
     held_steps: dict[str, tuple[tuple, dict]] = {}
 
+    late = False  # Whether the change being replayed was sent too late to time.
+
     def say(who, at, text):
-        lanes[who]["said"].append((at, shorten(text)))
+        lanes[who]["said"].append((at, shorten(text), late))
 
     def begin(who, at, name, **more):
         piece = dict(start=at, end=None, name=name, signs=[], own=False, failed=False, **more)
+        if late:
+            piece["untimed"] = True
         lanes[who]["work"].append(piece)
         return piece
 
     def close(who, piece, at, by):
         # Somebody else's report ends the work, but says nothing about how long it went on.
         piece.update(end=at, own=who == by)
+        if late or at < piece["start"]:
+            piece["untimed"] = True
 
     for event in feature.events:
-        kind, at = event["kind"], event["at"]
+        kind, when = event["kind"], happened(event)
+        late = when is None
+        # With no known time, the arrival only keeps the change in its place. It is never shown or drawn.
+        at = event["at"] if late else when
         who = (event.get("user") or "", event.get("actor") or "")
-        if who[1]:
+        if who[1] and not late:
             lanes[who]["signs"].append(at)
         if "state" in event and event.get("id") is not None:
             number, state = event["id"], event["state"]
@@ -71,7 +80,10 @@ def facts(feature) -> dict:
                 if state == "failed":
                     piece.update(failed=True, detail=shorten(event.get("detail") or ""))
             if number in open_waits:
-                open_waits.pop(number)["end"] = at
+                ended = open_waits.pop(number)
+                ended["end"] = at
+                if late or at < ended["start"]:
+                    ended["untimed"] = True
             if state == "active":
                 open_tasks[number] = who, begin(who, at, task.name, task=number)
                 say(who, at, f"Started {task.name}")
@@ -83,6 +95,7 @@ def facts(feature) -> dict:
                     reason=shorten(event.get("detail") or ""),
                     task=number,
                     name=task.name,
+                    **({"untimed": True} if late else {}),
                 )
                 lanes[who]["waits"].append(wait)
                 open_waits[number] = wait
@@ -122,12 +135,12 @@ def facts(feature) -> dict:
         elif kind == "record" and event.get("topic") == status_updates.TOPIC:
             update = event["payload"]
             if update["kind"] == "commit":
-                happened = status_updates.seconds(update["happened_at"])
-                lanes[who]["signs"].append(happened)
-                lanes[who]["marks"].append((happened, "commit", "Commit"))
+                committed = status_updates.seconds(update["happened_at"])
+                lanes[who]["signs"].append(committed)
+                lanes[who]["marks"].append((committed, "commit", "Commit"))
                 say(
                     who,
-                    happened,
+                    committed,
                     "Commit: " + (update["data"].get("subject") or update["data"]["commit"][:7]),
                 )
         elif kind == "pr":
@@ -210,7 +223,8 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
         if found["paused"] and piece["end"] is None:
             continue
         cut, on = segments(piece, mine["signs"], now)
-        bars += [part for part in cut if part[1] >= day]
+        if not piece.get("untimed"):  # A bar would show hours that nobody knows.
+            bars += [part for part in cut if part[1] >= day]
         if on:
             live.append(piece)
         if piece["end"] is None:
@@ -223,10 +237,14 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
     asked = [wait for wait in open_waits if live_board.is_for(wait["on"], viewer)]
     for wait in mine["waits"]:
         end = wait["end"] if wait["end"] is not None else now
-        if end >= day:
+        if end >= day and not wait.get("untimed"):
             bars.append([wait["start"], end, "ask" if wait["end"] is None and wait in asked else "wait"])
     marks = [mark for mark in mine["marks"] if day <= mark[0] <= now]
-    if not (bars or marks or going or open_waits):
+    gaps = any(
+        item.get("untimed") and (item["end"] is None or item["end"] >= day)
+        for item in (*mine["work"], *mine["waits"])
+    )
+    if not (bars or marks or going or open_waits or gaps):
         return None
     user, actor = who
     last = max(
@@ -239,18 +257,23 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
     row = dict(actor=actor or user, user=user, heard=last, eta=None, ask=None, failed=False)
     if asked:
         wait = min(asked, key=lambda item: item["start"])
+        row["untimed"] = bool(wait.get("untimed"))
         row.update(state="needs", text=wait["reason"], at=wait["start"])
         row["ask"] = dict(task=wait["task"], name=wait["name"], at=wait["start"], question=wait["reason"])
         if live_board.for_team(wait["on"], viewer):
             row["ask"].update(team=True, on=wait["on"])
     elif live:
         piece = max(live, key=lambda item: item["start"])
-        row.update(state="working", text=piece["name"], at=piece["start"], eta=estimate(found, piece, now))
+        row["untimed"] = bool(piece.get("untimed"))
+        eta = None if row["untimed"] else estimate(found, piece, now)
+        row.update(state="working", text=piece["name"], at=piece["start"], eta=eta)
     elif failed and not any(piece["start"] >= failed["end"] for piece in mine["work"]):
         text = failed.get("detail") or f"{failed['name']} failed"
+        row["untimed"] = bool(failed.get("untimed"))
         row.update(state="stuck", text=text, at=failed["end"], failed=True)
     elif open_waits:
         wait = max(open_waits, key=lambda item: item["start"])
+        row["untimed"] = bool(wait.get("untimed"))
         row.update(state="waiting", text=wait["reason"] or wait["name"], at=wait["start"], on=wait["on"])
     elif going:
         piece = max(going, key=lambda item: item["start"])
@@ -261,7 +284,8 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
         merged = [mark for mark in marks if mark[1] == "merged"]
         if closed:
             piece = max(closed, key=lambda item: item["end"])
-            done = piece["name"] in (text.removeprefix("Finished ") for _, text in mine["said"])
+            row["untimed"] = bool(piece.get("untimed"))
+            done = piece["name"] in (text.removeprefix("Finished ") for _, text, _ in mine["said"])
             row.update(
                 state="done", text=("Finished " if done else "Was on ") + piece["name"], at=piece["end"]
             )
@@ -272,7 +296,13 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
             return None
     row["bars"] = joined(bars)
     row["marks"] = [list(mark) for mark in marks]
-    row["said"] = [list(item) for item in sorted(mine["said"], reverse=True)[:SAID]]
+    today = [item for item in mine["said"] if item[2] or item[0] >= day]
+    said = sorted(today, key=lambda item: item[:2], reverse=True)[:SAID]
+    row["said"] = [[None if late else at, text] for at, text, late in said]
+    if gaps:
+        row["gaps"] = True
+    if not row.get("untimed"):
+        row.pop("untimed", None)
     return row
 
 

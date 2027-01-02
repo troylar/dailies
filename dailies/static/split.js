@@ -63,7 +63,7 @@
   // Stuck work says where to look, one press away.
   const see = (row, id, to) => `<a class="link" id="${esc(id)}" ${to.issue(row.key)}>See where</a>`;
   function ahead(row, day, to, terse) {
-    if (terse && row.state === "working" && !row.eta) return "";
+    if (terse && row.state === "working" && !row.eta && !row.untimed) return "";
     if (row.state === "stuck") return `<span class="say"><b>Stuck</b> ${see(row, "see-" + laneId(row), to)}</span>`;
     if (row.state === "working" && row.eta) {
       const [low, high] = row.eta.map(minutes);
@@ -76,10 +76,11 @@
         <rect class="may" x="${x(sure)}" y="7" width="${wide(sure, high)}" height="14" fill="url(#split-may)"/>
         <text x="${x(high)}" dx="8" y="19">${esc(label)}</text></svg>`;
     }
-    const text = row.state === "working" ? "No estimate"
+    // Work with no known start gets no clock. What is known is when the server last heard of it.
+    const text = row.state === "working" ? row.untimed ? `Last heard ${time(row.heard)}` : "No estimate"
       : row.state === "quiet" ? `Last heard ${time(row.heard)}`
       : row.state === "waiting" ? row.on ? `Waiting for ${nameOf(row.on)}` : "Waiting"
-      : row.state === "done" ? "Done" : "";
+      : row.state === "done" ? row.untimed ? "Done, time unknown" : "Done" : "";
     return `<span class="say">${esc(text)}</span>`;
   }
 
@@ -105,7 +106,7 @@
     const who = (row) => nameOf(row.who[0]?.actor || row.who[0]?.user) || "Somebody";
     // A wait that names nobody who may answer is shown to everyone who may, with the name it used.
     const about = (row) => `${row.team ? "For someone on the team. " : ""}${esc(who(row))} ${/[?？]\s*$/.test(row.question) ? "asks" : "says"}${row.team ? " " + esc(nameOf(row.on)) : ""}, on
-      <a id="about-${esc(id(row))}" ${to.issue(row.key)}>${esc(row.title)}</a>, ${past(row.at, now)} ago`;
+      <a id="about-${esc(id(row))}" ${to.issue(row.key)}>${esc(row.title)}</a>, ${row.untimed ? "time unknown" : `${past(row.at, now)} ago`}`;
     const shown = open ? rest.slice(0, rows - 1) : needs.length <= 4 ? rest : rest.slice(0, 2);
     const list = shown.map((row) => `<li><span><b>${esc(row.question)}</b><small>${about(row)}</small></span><div>${actions(row, id(row), ask)}</div></li>`).join("");
     const more = open && needs.length > rows ? `<button type="button" class="button fold" id="more-questions">Show ${Math.min(50, needs.length - rows)} more</button> ` : "";
@@ -122,15 +123,15 @@
     const asking = row.state === "needs";
     // The server words a wait with the address it was asked of. Pages show the account name.
     const told = row.on ? row.text.replace(`Waiting for ${row.on}:`, () => `Waiting for ${nameOf(row.on)}:`) : row.text;
-    const second = asking ? `${row.ask.team ? `For the team, asked ${nameOf(row.ask.on)}: ` : ""}${row.title}, ${past(row.ask.at, day.until)}` : told;
+    const second = asking ? `${row.ask.team ? `For the team, asked ${nameOf(row.ask.on)}: ` : ""}${row.title}, ${row.untimed ? "time unknown" : past(row.ask.at, day.until)}` : told;
     // The shape says the state on sight. The word is there for a screen reader and in the open row.
     const state = asking ? "" : `<span class="sr">${words[row.state]}: </span>`;
     const behalf = row.user && row.user !== row.actor && !row.actor.startsWith(row.user) ? ` for ${nameOf(row.user)}` : "";
-    const said = row.said.map(([at, text]) => `<li><small>${esc(time(at))}</small><span>${esc(text)}</span></li>`).join("");
+    const said = row.said.map(([at, text]) => `<li><small>${at === null ? "Time unknown" : esc(time(at))}</small><span>${esc(text)}</span></li>`).join("");
     const basis = row.state === "needs" ? "Nothing more happens on this until you answer."
       : row.eta ? "The time left comes from finished tasks on this issue."
       : row.state === "quiet" ? "The bar fades where nothing was heard. Nothing says this is still running."
-      : row.state === "working" ? "Not enough finished tasks on this issue to say how long." : "";
+      : row.state === "working" ? row.untimed ? "Its start time is unknown, so there is no estimate." : "Not enough finished tasks on this issue to say how long." : "";
     return `<li class="ln ${row.state}" data-lane-row="${esc(id)}">
       <div class="r">
         <div class="p"><button type="button" class="nm" id="${esc(name)}" data-lane="${esc(id)}" aria-expanded="${shown}" title="${esc(`${nameOf(row.actor)}${behalf}: ${asking ? "" : words[row.state] + ". "}${second}`)}">
@@ -139,7 +140,7 @@
       </div>
       <div class="r op" data-op="${esc(id)}"${shown ? "" : " hidden"}>
         <div class="p"><p class="st"><b>${words[row.state]}</b> ${esc(told)}</p>${said ? `<ol>${said}</ol>` : "<p>Nothing was written down for this.</p>"}
-          <p class="src">${esc(spoken(row))}</p></div>
+          ${row.gaps ? "<p>Some of this work has no known time, so no bar is drawn for it.</p>" : ""}<p class="src">${esc(spoken(row))}</p></div>
         <div class="f">${basis ? `<p>${esc(basis)}</p>` : ""}
           <p class="src">${esc(row.kind === "assistant" ? "Assistant" : "Person")}${esc(behalf)}. Times come from Dailies on this computer. Pull request times are when Dailies was told.</p>
           <a class="bt" id="go-${esc(id)}" ${options.to.issue(row.key)}>Open the issue</a></div>

@@ -685,7 +685,7 @@ class Work(Web):
         mia = self.mia
         self.assertEqual(
             mia.get("/api/projects").json()["projects"],
-            [dict(name="Alpha", can=["change", "client-view", "read"])],
+            [dict(name="Alpha", can=["change", "client-view", "read", "report"])],
         )
         self.assertEqual(mia.get("/api/issues", project="Alpha", query="secret").json()["total"], 1)
         task = dict(project="Alpha", issue="A-1", task="1", action="start")

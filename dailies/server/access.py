@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from .. import privacy
 from ..tracker import Error, require
 from . import activity
-from .roles import KEY_ALLOWED, KEY_READ_ONLY, MEANING, Action, Role, allowed
+from .roles import KEY_READ_ONLY, KEY_SCOPES, MEANING, Action, Role, allowed
 from .store import AccessStore, Entry, Key, Membership, Person, Project
 
 DAY = 86400
@@ -197,7 +197,7 @@ class Access:
             raise hidden(name, "not on the project", project.id)
         if key and project.id not in key.projects:
             raise hidden(name, "key does not cover the project", project.id)
-        if key and action not in (KEY_READ_ONLY if key.read_only else KEY_ALLOWED):
+        if key and action not in KEY_SCOPES.get(key.scope, frozenset()):
             raise Refused(f"This key cannot {MEANING[action]}.", f"key cannot {action}", project=project.id)
         if role == Role.CLIENT and not person.owner and action != Action.CLIENT_VIEW:
             # A client must not learn that they guessed the project's internal name.
@@ -269,6 +269,11 @@ class Access:
                 self._record(caller, "key.use", subject=key.id)
         return caller
 
+    def scope(self, caller: Caller) -> str | None:
+        """Return what the caller's key is for, or None for a person."""
+        key = self.store.key(caller.key) if caller.key else None
+        return None if key is None else key.scope
+
     def permit(self, caller: Caller, action: Action, project: str) -> Project:
         """Return the project if the caller may do this right now. Otherwise record and refuse it."""
         with self._request(caller, f"project.{action}", write=False):
@@ -323,7 +328,7 @@ class Access:
         with self._request(caller, "project.list", write=False):
             person = self._person(caller)
             key = self._working_key(self.store.key(caller.key)) if caller.key else None
-            limit = frozenset(Action) if key is None else KEY_READ_ONLY if key.read_only else KEY_ALLOWED
+            limit = frozenset(Action) if key is None else KEY_SCOPES.get(key.scope, frozenset())
             limit -= frozenset() if self.rules.clients else {Action.CLIENT_VIEW}
             return [
                 (project, limit & allowed(person.owner, self.store.role(person.id, project.id)))
@@ -492,6 +497,7 @@ class Access:
         *,
         days: int | None = None,
         read_only: bool = False,
+        results_only: bool = False,
     ) -> tuple[Key, str]:
         """Make a key and return it with its secret, which cannot be read again."""
         name = checked_name(name)
@@ -500,16 +506,22 @@ class Access:
         require(wanted, "Choose at least one project for the key.")
         days, most = self.rules.key_days if days is None else days, self.rules.key_days_most
         require(1 <= days <= most, f"A key can last 1 to {most} days.")
+        require(not (read_only and results_only), "A key is read-only or for results only, not both.")
+        require(not results_only or len(wanted) == 1, "A results-only key is for one project.")
+        scope, need = "write", Action.CHANGE
+        if read_only:
+            scope, need = "read", Action.READ
+        if results_only:
+            scope, need = "results", Action.REPORT
         secret = KEY_PREFIX + secrets.token_urlsafe(32)
         with self._request(caller, "key.add"):
             person = self._human(caller)
-            need = Action.READ if read_only else Action.CHANGE
             places = frozenset(self._permit(caller, need, project).id for project in wanted)
             now = self.now()
-            key = Key(uuid.uuid4().hex[:12], name, person.id, places, read_only, now, now + days * DAY)
+            key = Key(uuid.uuid4().hex[:12], name, person.id, places, scope, now, now + days * DAY)
             self.store.add_key(key, key_digest(secret))
             for place in sorted(places):
-                detail = f"{'read' if read_only else 'change'}, {days} days"
+                detail = f"{'change' if scope == 'write' else scope}, {days} days"
                 self._record(caller, "key.add", project=place, subject=key.id, detail=detail)
         return key, secret
 

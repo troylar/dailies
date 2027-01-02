@@ -170,7 +170,7 @@ def time_summary(times):
             ("untracked", "Untracked"),
             ("elapsed", "Elapsed"),
         )
-    )
+    ) + ("   ·   part of the time is not known" if times.get("partial") else "")
 
 
 def lines(d, mode, w):

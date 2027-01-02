@@ -1232,7 +1232,7 @@ def main(args):
     offset = (
         2 if args[:1] and args[0] == "--origin" else int(bool(args) and args[0].startswith("--origin="))
     )
-    if len(args) > offset and args[offset] in ("time", "hook", "run") and "--" in args:
+    if len(args) > offset and args[offset] in ("time", "hook", "run", "server") and "--" in args:
         cut = args.index("--")
         args, argv = args[:cut], args[cut + 1 :]
     opts = vars(parser().parse_args(args or ["list"]))
@@ -1300,11 +1300,13 @@ def main(args):
     if action == "sync":
         return sync.command(path, opts, as_json)
     if action == "server":
-        return connected.command(path, opts, as_json)
+        return connected.command(path, opts | ({"argv": argv} if argv else {}), as_json)
     sync_background.revive(path)
     if person:
         path = sync.reading(path, person, time.time())
     elif key or action == "list":
+        if action == "time" and (code := connected.time_command(path, key, opts, argv)) is not None:
+            return code
         if (code := connected.issue_command(path, action, key, opts, as_json)) is not None:
             return code
     if action == "git-hook":

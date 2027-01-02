@@ -19,7 +19,7 @@ from typing import Any
 from . import __version__, issue_report, policy, projects, settings, status_updates, vault
 from .reports import STATUS_FILTERS, choose, last_change, overview, status_selection
 from .storage import Store
-from .tracker import Error, Feature, Task, require
+from .tracker import Error, Feature, Task, happened, require
 
 MODERN = "2026-07-28"  # Every request names its version.
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")  # One handshake for each process.
@@ -96,6 +96,7 @@ class Caller:
     closing_question: Callable[[str, str], None] = lambda on, subject: None
     stamp: Callable[[dict], dict] | None = None  # What a shared server adds to each new event.
     chain: Callable[[sqlite3.Connection, int], None] | None = None  # How it chains new history.
+    project_id: str = ""  # A shared server's ID for that project.
 
     def keep(self, db: sqlite3.Connection, result: dict) -> dict:
         if self.saved:
@@ -250,6 +251,14 @@ def by_need(tasks: list[dict], events: list[dict]) -> list[dict]:
     return first + sorted(rest, key=lambda task: (-last.get(task["id"], 0), task["id"]))
 
 
+def work_time(event: dict) -> dict:
+    """Say when the work happened, only where that is not when the change arrived."""
+    when = happened(event)
+    if when is None:
+        return dict(time_unknown=True)
+    return {} if when == event["at"] else dict(happened_at=exact_time(when))
+
+
 def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
     store = open_store(caller, read_only=True)
     with closing(store.db) as db:
@@ -277,6 +286,7 @@ def show_issue(caller: Caller, *, issue: str, task_offset: int = 0) -> dict:
         recent=[
             dict(
                 at=exact_time(event["at"]),
+                **work_time(event),
                 by=event["actor"],
                 kind=event["kind"],
                 text=short(event.get("detail") or event.get("name") or event.get("title") or ""),

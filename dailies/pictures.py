@@ -206,7 +206,7 @@ def lanes(work: pages.Workspace, pieces: dict, calls: list[dict], only: str = ""
         )
     now_on = {}
     for row in open_rows(work):
-        for _, who, _ in live_board.workers(row, work.tools.get(row["key"], ())):
+        for _, who, *_ in live_board.workers(row, work.tools.get(row["key"], ())):
             if not only or only in who.values():
                 now_on.setdefault(
                     owner(who), who["actor"] if who["user"] and who["user"] != who["actor"] else ""
@@ -253,12 +253,17 @@ def finished_by_time(done: dict, since: float, now: float) -> dict:
         while (following := (midnight + timedelta(days=len(edges) * step // DAY)).timestamp()) <= now:
             edges.append(following)
     counts = [0] * len(edges)
+    unknown = 0  # Finished, but sent too late to say in which hour.
     for items in done.values():
         for item in items:
             if item["kind"] == "task" and since <= item["at"] <= now:
-                counts[bisect(edges, item["at"]) - 1] += 1
+                if item.get("untimed"):
+                    unknown += 1
+                else:
+                    counts[bisect(edges, item["at"]) - 1] += 1
     bins = [dict(at=at, count=count) for at, count in zip(edges, counts, strict=True)]
-    return dict(step=step, total=sum(counts), bins=bins)
+    result = dict(step=step, total=sum(counts) + unknown, bins=bins)
+    return result | {"unknown": unknown} if unknown else result
 
 
 def changes_asked(pull: dict) -> bool:
@@ -310,12 +315,17 @@ def finished_lines(items: list[dict], since: float, now: float) -> list[dict]:
     lines = []
     for mine in people.values():
         counts = Counter(live_board.COUNTED[item["kind"]] for item in mine)
+        # The line takes its time from the newest work whose time is known, and counts the rest apart.
+        timed = [item for item in mine if not item.get("untimed")]
+        missing = len(mine) - len(timed)
+        text = live_board.done_text(counts)
         lines.append(
             dict(
                 kind="merged" if counts["merged"] else "done",
-                at=mine[0]["at"],
+                at=(timed or mine)[0]["at"],
                 who=[live_board.person(mine[0])],
-                done=live_board.done_text(counts),
+                done=f"{text}, {missing} at an unknown time" if timed and missing else text,
+                **({} if timed else {"untimed": True}),
             )
         )
     return lines
@@ -340,14 +350,18 @@ def entries(
         if going and theirs and busy:
             kind, text = now["state"], now["text"]
             team = {"team": True} if now.get("team") else {}
+            if now.get("untimed"):
+                team["untimed"] = True
             lines.insert(0, dict(kind=kind, at=now["at"], who=who[:2], done="", **team))
         if lines:
+            timed = [line for line in lines if not line.get("untimed")]
             found.append(
                 dict(
                     key=row["key"],
                     title=row["title"],
                     kind=kind,
-                    at=max(line["at"] for line in lines),
+                    at=max(line["at"] for line in timed or lines),
+                    **({} if timed else {"untimed": True}),
                     text=text,
                     lines=lines[:ACTORS],
                     others=max(0, len(lines) - ACTORS),
@@ -425,7 +439,7 @@ def stuck(work: pages.Workspace) -> list[dict]:
     for row in open_rows(work):
         # An issue that needs the viewer is listed once, with its question.
         if work.status[row["key"]]["state"] != "needs_you" and (failure := live_board.trouble(row)):
-            text, at = failure
+            text, at, _ = failure
             task, _, reason = live_board.shorten(text).partition(" · ")
             rows.append(
                 dict(key=row["key"], title=row["title"], at=at, text=reason or task, task=reason and task)

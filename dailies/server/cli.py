@@ -5,6 +5,7 @@ import getpass
 import json
 import os
 import sys
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict
@@ -13,11 +14,12 @@ from pathlib import Path
 
 from ..storage import Store
 from ..tracker import Error, require
+from . import operations
 from . import settings as options
 from .access import KEY_DAYS, KEY_DAYS_MOST, LOG_DAYS_LEAST, Access, Caller, Rules
 from .activity import WORDS
 from .roles import MEANING, Action, Role
-from .sqlite_projects import TOOLS, Projects
+from .sqlite_projects import Projects
 from .sqlite_store import SqliteStore
 from .store import Entry, Key, Membership
 
@@ -115,7 +117,11 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("name", help="what the key is for, such as laptop-claude")
     c.add_argument("--project", action="append", required=True, help="repeat to choose more")
     c.add_argument("--days", type=count, help=f"1 to {KEY_DAYS_MOST} (default: {KEY_DAYS})")
-    c.add_argument("--read-only", action="store_true")
+    only = c.add_mutually_exclusive_group()
+    only.add_argument("--read-only", action="store_true")
+    only.add_argument(
+        "--results-only", action="store_true", help="only add test and CI results, for one project"
+    )
     c.add_argument("--to", metavar="FILE", help="save the key to a new private file instead of showing it")
     command(keys, "list", key_list, "List keys that have not been removed")
     command(keys, "remove", key_remove, "Cancel a key").add_argument("id")
@@ -125,10 +131,11 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--project", required=True)
     c.add_argument("--key-file", metavar="FILE", help="check this key. Use - to read it from input")
 
-    c = command(areas, "call", call, "Run one assistant tool on a project, as a person or with a key")
-    c.add_argument("tool", choices=list(TOOLS))
+    c = command(areas, "call", call, "Run one operation on a project, as a person or with a key")
+    c.add_argument("tool", choices=list(operations.BY_NAME))
     c.add_argument("--project", required=True)
-    c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="the tool's arguments")
+    c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="its arguments")
+    c.add_argument("--id", default="", help="for a change: use the same one to try again")
     c.add_argument("--key-file", metavar="FILE", help="use this key. Use - to read it from input")
 
     saved = area("backup", "Make, check and restore encrypted backups")
@@ -199,7 +206,9 @@ def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> No
 def project_journal(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     page = work(access, args).journal(caller, args.name, args.after, args.limit)
     lines = [
-        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}" for row in page["entries"]
+        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}"
+        + ("  (corrected later)" if row["corrected_by"] else "")
+        for row in page["entries"]
     ]
     if page["next"]:
         lines.append(f"More: --after {page['next']}")
@@ -271,12 +280,19 @@ def person_sign_out(access: Access, args: argparse.Namespace, caller: Caller) ->
 
 
 def key_data(key: Key) -> dict:
-    return asdict(key) | {"projects": sorted(key.projects)}
+    return asdict(key) | {"projects": sorted(key.projects), "read_only": key.read_only}
 
 
 def key_add(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     def make() -> tuple[Key, str]:
-        return access.add_key(caller, args.name, args.project, days=args.days, read_only=args.read_only)
+        return access.add_key(
+            caller,
+            args.name,
+            args.project,
+            days=args.days,
+            read_only=args.read_only,
+            results_only=args.results_only,
+        )
 
     if not args.to:
         key, secret = make()
@@ -308,7 +324,9 @@ def key_list(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     def line(key: Key) -> str:
         state = "expired" if key.expires <= now else "works until"
         used = f"last used {moment(key.last_used)}" if key.last_used else "never used"
-        limit = "read only" if key.read_only else "can change work"
+        limit = {"read": "read only", "write": "can change work", "results": "adds results only"}.get(
+            key.scope
+        )
         return f"{key.id}  {key.name}  {limit}  {state} {moment(key.expires)}  {used}"
 
     lines = "\n".join(map(line, found)) or "No keys yet."
@@ -337,7 +355,11 @@ def call(access: Access, args: argparse.Namespace) -> None:
     except (ValueError, RecursionError) as exc:
         raise Error("Use a JSON object with --with.") from exc
     require(isinstance(fields, dict), "Use a JSON object with --with.")
-    result = work(access, args).call(identity(access, args), args.project, args.tool, fields)
+    chosen = operations.BY_NAME[args.tool]
+    uid = args.id or (str(uuid.uuid4()) if chosen.writes else "")
+    result = work(access, args).operate(
+        identity(access, args), args.project, args.tool, fields, operations.Sent(uid)
+    )
     print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
 
 

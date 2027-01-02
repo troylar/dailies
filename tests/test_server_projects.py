@@ -62,6 +62,10 @@ class Work(Base):
     def requests(self, project: str, key: str) -> dict:
         """Everything the server can do with a project's work, and what each one needs."""
         call = self.work.call
+
+        def result(who):
+            return dict(source_id=f"{who.person}:{who.key}", result="passed")
+
         return {
             "find_issues": (Action.READ, lambda who: call(who, project, "find_issues", {})),
             "show_issue": (Action.READ, lambda who: call(who, project, "show_issue", dict(issue=key))),
@@ -95,6 +99,27 @@ class Work(Base):
                 lambda who: self.work.send(
                     who, project, "add_tasks", dict(issue=key, tasks=["Sent"]), f"s-{who.person}"
                 ),
+            ),
+            "operate": (
+                Action.REPORT,
+                lambda who: self.work.operate(who, project, "ci_result", result(who)),
+            ),
+            "run_start": (
+                Action.REPORT,
+                lambda who: self.work.run_start(who, project, run=f"s-{who.person}", name="tests"),
+            ),
+            "run_heartbeat": (
+                Action.REPORT,
+                lambda who: self.work.run_heartbeat(who, project, run=f"none-{who.person}"),
+            ),
+            "run_finish": (
+                Action.REPORT,
+                lambda who: self.work.run_finish(who, project, run=f"f-{who.person}", result="passed"),
+            ),
+            "runs": (Action.READ, lambda who: self.work.runs(who, project)),
+            "ci_result": (
+                Action.REPORT,
+                lambda who: self.work.ci_result(who, project, **result(who)),
             ),
             "check_history": (Action.READ, lambda who: self.work.check_history(who, project)),
             "journal": (Action.READ, lambda who: self.work.journal(who, project)),
@@ -182,8 +207,8 @@ class Work(Base):
 
     def test_each_role_can_do_exactly_what_it_should(self):
         rights = {
-            self.mona: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.APPROVE},
-            self.dana: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE},
+            self.mona: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT, Action.APPROVE},
+            self.dana: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT},
             self.carl: {Action.CLIENT_VIEW},
         }
         for who, may in rights.items():

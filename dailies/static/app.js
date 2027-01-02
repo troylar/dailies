@@ -1627,20 +1627,22 @@ function waitHistory(task) {
   const currentLabel = latest.on?.toLowerCase() === data.viewer?.toLowerCase() && latest.on
     ? "Needs you" : latest.on ? "Waiting on " + latest.on : "Waiting";
   const total = waits.reduce((seconds, wait) => seconds + wait.seconds, 0);
+  const partial = waits.some(wait => wait.seconds === null);
+  const length = (seconds, open) => seconds === null ? "unknown" : stopwatch(seconds, open);
   const rows = waits.map(wait => {
     const open = wait.end == null;
     const title = wait.on ? "Assigned to " + wait.on : "Unassigned";
     const dates = `Began ${instant(wait.start)}${open ? " · Still waiting" : " · Ended " + instant(wait.end)}`;
     return `<li><div class="wait-title"><strong>${open ? "Current wait" : "Earlier wait"}</strong>
-      <span>${stopwatch(wait.seconds,open)}</span></div>
+      <span>${length(wait.seconds,open)}</span></div>
       <div class="wait-person">${esc(title)}</div>
       <div class="wait-dates">${dates}</div>
       ${updateEvidence(wait.reason, "wait-"+task.id+"-"+wait.start)}
       <small>${esc([wait.actor, wait.origin || "Source unknown"].filter(Boolean).join(" · "))}</small></li>`;
   }).join("");
   return `<div class="wait-status">
-    ${current ? `<span>${esc(currentLabel)} · ${stopwatch(latest.seconds,true)} this wait</span>` : ""}
-    <span>${stopwatch(total,current)} total waiting</span></div>
+    ${current ? `<span>${esc(currentLabel)} · ${latest.seconds === null ? "time unknown" : stopwatch(latest.seconds,true) + " this wait"}</span>` : ""}
+    <span>${partial ? `${stopwatch(total,false)} known waiting · part of the time is not known` : `${stopwatch(total,current)} total waiting`}</span></div>
     <details class="wait-history" data-wait="${task.id}">
       <summary data-wait-toggle="${task.id}">Wait history <span>${waits.length} ${waits.length===1 ? "wait" : "waits"}</span></summary>
       <ol>${rows}</ol></details>`;
@@ -1676,7 +1678,7 @@ function taskRow(t, scoped, indent) {
   return `<div class="task tracked ${tone(t.status)}" data-focus-task="${t.id}" tabindex="-1">${indent}${statusMark(t.status)}
     <div class="task-body">
       <div class="task-first"><span title="Task #${t.id}">${esc(t.name)}</span>
-        <strong>${esc(state)}${t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
+        <strong>${esc(state)}${t.seconds===null ? " · time unknown" : t.started!=null ? " · "+stopwatch(t.seconds,active,Math.max(0,t.expires-(data.issue?.at || data.now)))+(waiting ? " active" : "") : ""}</strong>
       </div>
       ${t.answer ? `<small>${esc(t.answer.question)}</small><small>${esc(t.answer.by)} answered: ${esc(t.detail)}</small>` : t.detail ? "<small>"+esc(t.detail)+"</small>" : ""}
       ${clock.length ? '<small class="task-dates">'+clock.join(" · ")+"</small>" : ""}
@@ -1762,7 +1764,7 @@ function activity(issue) {
     )
     .join("");
   return (
-    `<p>Active ${duration(issue.times.active)} · Paused ${duration(issue.times.paused)} · Waiting ${esc(timerText(issue.times.waiting))} · Elapsed ${duration(issue.times.elapsed)}</p>` +
+    `<p>Active ${duration(issue.times.active)} · Paused ${duration(issue.times.paused)} · Waiting ${esc(timerText(issue.times.waiting))} · Elapsed ${duration(issue.times.elapsed)}${issue.times.partial ? " · Part of the time is not known" : ""}</p>` +
     reviewChecklist(issue.gate) +
     (stages || '<p class="quiet">No delivery stages configured.</p>') +
     steps
