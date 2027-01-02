@@ -195,6 +195,13 @@ SETTINGS = (
         "limits.assistant_calls", 240, 10, 10000, "Requests allowed for each assistant key every minute."
     ),
     number(
+        "limits.signs_of_life",
+        120,
+        10,
+        10000,
+        "Signs of life from running commands allowed for each key every minute, counted apart.",
+    ),
+    number(
         "limits.receipt_days",
         90,
         7,

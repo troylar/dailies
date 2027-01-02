@@ -1,5 +1,6 @@
 """Start the web server: check the settings, prepare the data and answer over TLS."""
 
+import multiprocessing
 import os
 import ssl
 import threading
@@ -58,6 +59,22 @@ def close_runs_forever(settings: Settings, stop: threading.Event) -> None:
     """Record runs that never reported back."""
     while not stop.wait(SILENT_LOOK):
         sqlite_projects.close_silent(settings.folder)
+
+
+def backups_apart(settings: Settings, stop: threading.Event, context=None) -> None:
+    """Keep a process that makes backups. Checking and packing a large history there holds nobody up."""
+    context = context or multiprocessing.get_context("spawn")
+    done = context.Event()
+    while True:
+        child = context.Process(target=backups.make_apart, args=(settings, done), daemon=True)
+        child.start()
+        while child.is_alive():
+            if stop.wait(1):
+                done.set()
+                child.join(10)  # One that is still working is ended with the server.
+                return
+        if stop.wait(SILENT_LOOK):
+            return
 
 
 def configure(settings: Settings, clock: Callable[[], float] = time.time) -> uvicorn.Config:
@@ -139,7 +156,7 @@ def run(settings: Settings) -> None:
     threading.Thread(target=tidy_forever, args=(settings, stop), daemon=True).start()
     threading.Thread(target=close_runs_forever, args=(settings, stop), daemon=True).start()
     if settings["backups.to"]:
-        threading.Thread(target=backups.make_forever, args=(settings, stop), daemon=True).start()
+        threading.Thread(target=backups_apart, args=(settings, stop), daemon=True).start()
     try:
         uvicorn.Server(config).run()
     finally:

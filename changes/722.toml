@@ -1,0 +1,30 @@
+title = "See where a promise stands on a shared server"
+
+[[change]]
+label = "Project steps"
+issue = 722
+fixes = [713, 714, 715, 716, 717, 718, 719, 721, 723, 724, 725, 728]
+text = "A manager can give a team server project its own ordered steps, and people and assistants move issues between them. Task changes and test results never move an issue."
+command = "dailies-server call move_issue --project Portal --with '{\"issue\": \"PORTAL-42\", \"to\": \"Build\"}'"
+link = ["Use steps", "server.md#steps"]
+
+[[change]]
+label = "Promises"
+issue = 722
+text = "Record a promise on a team server and ask where it stands. The answer comes from steps, test and CI results, live runs and tasks. An assistant can only propose a promise until the person who promised, or a manager, confirms it."
+command = "dailies-server call show_promise --project Portal --with '{\"promise\": \"p-1a2b3c4d5e6f\"}'"
+link = ["Follow a promise", "server.md#promises"]
+
+[[change]]
+label = "View only"
+issue = 727
+text = "On a team server, a manager can make somebody view only on a project. They read the promises made to them there and nothing else."
+command = "dailies-server person add vera@example.com --project Portal --role viewer"
+link = ["About view only", "server.md#view-only"]
+
+[[change]]
+label = "Promise pages"
+issue = 726
+text = "On a team server, /promises lists what was promised to you, and each promise has a page that says whether it is ready, how that is known and what is left."
+command = "dailies-server call promises --project Portal"
+link = ["About the promise pages", "server.md#pages"]

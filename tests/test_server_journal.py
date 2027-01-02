@@ -58,10 +58,15 @@ class Journal(Home):
         added = self.written()
         found = [row for row in self.page()["entries"] if row["entry"] in {e["entry"] for e in added}]
         later = {entry["corrects"]: [entry["entry"]] for entry in added if entry["corrects"]}
-        expected = [
-            dict(number=3 + index, **entry, corrected_by=later.get(entry["entry"], []))
-            for index, entry in enumerate(added)
-        ]
+        with closing(sqlite3.connect(self.file)) as db:
+            expected = [
+                dict(
+                    number=3 + index,
+                    **sqlite_journal.told(db, entry),
+                    corrected_by=later.get(entry["entry"], []),
+                )
+                for index, entry in enumerate(added)
+            ]
         self.assertEqual(found, expected)
         for sent, kept in zip(TEN, added, strict=True):
             for name in ("kind", "kind_version", "sentence", "result", "actor", "for", "basis", "run"):
@@ -82,7 +87,8 @@ class Journal(Home):
         self.assertEqual((started["basis"], started["source"], started["task"]), ("stated", "person", 1))
         self.assertEqual(created["issue"]["key"], "A-1")
         self.assertEqual({row["issue"]["id"] for row in entries}, {created["issue"]["id"]})
-        self.assertTrue(all(set(journal.FIELDS) < set(row) for row in entries))
+        fields = set(journal.FIELDS) - {"sent_from"} | {"from", "happened", "happened_unknown", "seconds"}
+        self.assertTrue(all(fields < set(row) for row in entries))
 
     def test_an_answer_names_its_question(self):
         self.change("wait", text="Which?", waiting_on=OWNER)
@@ -147,7 +153,7 @@ class Journal(Home):
         self.assertEqual((found["source"], found["source_id"], found["basis"]), (None, None, None))
 
     def test_history_from_before_entry_ids_keeps_its_unknowns(self):
-        self.sql("DROP TABLE chain")
+        self.sql("DROP TABLE journal")
         seq, raw = self.sql("SELECT seq,event FROM events ORDER BY seq LIMIT 1")[0]
         old = {k: v for k, v in json.loads(raw).items() if k not in ("entry", "user_id", "key_id")}
         self.sql("UPDATE events SET event=? WHERE seq=?", json.dumps(old), seq)
@@ -213,24 +219,29 @@ class Journal(Home):
         self.assertEqual(self.check(), before)
 
     def test_a_changed_or_slipped_in_entry_is_caught(self):
-        added = self.add(TEN[3])
-        saved = self.sql("SELECT body FROM journal")[0][0]
+        self.add(TEN[3])
+        saved = self.sql("SELECT body,source_id FROM journal WHERE seq IS NULL")[0]
         for statement, value in (
-            ("UPDATE journal SET body=?", json.dumps(dict(added, result="passed"))),
-            ("UPDATE journal SET source_id=?", "1:1"),
-            ("UPDATE journal SET body=?", "not json"),
+            ("body=?", saved[0].replace('"failed"', '"passed"')),
+            ("source_id=?", "1:1"),
+            ("body=?", "not json"),
+            ("kind=?", "commit"),
+            ("context=?", 99),
         ):
-            with self.subTest(value):
-                self.sql(statement, value)
+            with self.subTest(statement, value=value):
+                self.sql(f"UPDATE journal SET {statement} WHERE seq IS NULL", value)
                 with self.assertRaisesRegex(Error, "changed at entry 3"):
                     self.check()
-                self.sql("UPDATE journal SET body=?,source_id='3318:1'", saved)
+                restore = "UPDATE journal SET body=?,source_id=?,kind='ci.finished',context=1"
+                self.sql(f"{restore} WHERE seq IS NULL", *saved)
                 self.check()
-        self.sql("INSERT INTO journal VALUES ('z','commit','hook',NULL,'{}')")
-        with self.assertRaisesRegex(Error, "without the chain"):
-            self.check()
-        self.sql("DELETE FROM journal")
+        sender = self.sql("SELECT body FROM contexts")[0][0]
+        self.sql("UPDATE contexts SET body=?", sender.replace('"ci"', '"agent"'))
         with self.assertRaisesRegex(Error, "changed at entry 3"):
+            self.check()
+        self.sql("UPDATE contexts SET body=?", sender)
+        self.sql("INSERT INTO journal(number,late,hash,key,entry) VALUES (9,0,'x',x'00','z')")
+        with self.assertRaisesRegex(Error, "changed at entry 4"):
             self.check()
 
     def test_pages_follow_the_number(self):

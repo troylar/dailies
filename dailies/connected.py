@@ -15,8 +15,10 @@ from contextlib import closing
 from pathlib import Path
 
 from . import (
+    branch_distance,
     git_hook,
     mcp,
+    privacy,
     projects,
     reporting,
     server_link,
@@ -54,12 +56,62 @@ def answer_note(
     return note
 
 
+def _git(directory: str, *args: str) -> str | None:
+    try:
+        return branch_distance.read(directory, *args)
+    except Error:
+        return None
+
+
+def _session() -> dict:
+    """Name the assistant and its session where its own environment does. Nothing is inferred."""
+    if os.environ.get("CLAUDECODE") == "1":
+        return dict(tool="claude", session=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    if thread := os.environ.get("CODEX_THREAD_ID"):
+        return dict(tool="codex", session=thread)
+    return {}
+
+
+def _sendable(name: str, value: str | None) -> bool:
+    """Say whether the server will keep this part. One it refuses would take the whole change with it."""
+    longest = dict(branch=200, repository=300).get(name, 100)
+    if not value or len(value) > longest or not value.isprintable():
+        return False
+    if name == "worktree" and (value in (".", "..") or {"/", "\\"} & set(value)):
+        return False
+    if name == "branch" and (value.startswith("/") or "\\" in value):
+        return False
+    try:
+        privacy.screen({name: value}, "from")
+    except Error:
+        return False
+    return True
+
+
+def came_from(directory: str, arguments: dict, via: str = "") -> dict:
+    """Return what this computer knows about where a change is being made: names, never a path."""
+    found = _session()
+    # An assistant that runs a command chose to send it. Anything else was typed.
+    via = via or ("skill" if found else "command")
+    if remote := current_remote(directory):
+        found["repository"] = f"https://{remote}"
+    if top := _git(directory, "rev-parse", "--show-toplevel"):
+        found["worktree"] = Path(top).name
+        found["branch"] = _git(directory, "symbolic-ref", "--short", "-q", "HEAD")
+        found["commit"] = _git(directory, "rev-parse", "--verify", "-q", "HEAD")
+    named = arguments.get("branch")
+    if named and named != found.get("branch"):
+        found["branch"], found["commit"] = named, None
+    return dict({name: value for name, value in found.items() if _sendable(name, value)}, via=via)
+
+
 class Desk:
     """Everything one command needs to use the connected projects."""
 
     def __init__(self, box: Outbox, path: str, directory: str = "."):
         self.box, self.path, self.directory = box, path, directory
         self.untimed = 0  # Changes the server saved without their time.
+        self.about: dict = {}  # What every report of one run says about itself, such as its branch.
         self.lines: dict[str, Line] = {}
         self.down: dict[str, Error] = {}
 
@@ -79,7 +131,11 @@ class Desk:
         return self.lines[row.project]
 
     def _ask(self, row: Connection, tool: str, arguments: dict, uid: str, age: float | None = None) -> dict:
+        arguments = dict(arguments)
+        origin = arguments.pop("_from", None)  # Kept with a waiting change, as it was when it was made.
         body = dict(id=uid, project=row.project, tool=tool, arguments=arguments)
+        if origin:
+            body["from"] = origin
         if age is not None:
             body["age"] = age  # How long it waited here. The server's own clock does the rest.
         try:
@@ -128,13 +184,23 @@ class Desk:
                 return answer
         return None
 
-    def change(self, row: Connection, tool: str, arguments: dict, *, watched: bool = True) -> dict:
+    def change(
+        self,
+        row: Connection,
+        tool: str,
+        arguments: dict,
+        *,
+        watched: bool = True,
+        via: str = "",
+        origin: dict | None = None,
+    ) -> dict:
         """Save one change here, then send it with everything that waits before it.
 
         A refusal is raised if somebody is watching. Otherwise it stays in the list of refused changes.
         """
         bound = os.environ.get("DAILIES_FEATURE") if os.environ.get("DAILIES_SESSION") else None
         require(not bound, f"This assistant session works on {bound} only. Nothing changed.")
+        arguments = dict(arguments, _from=origin or came_from(self.directory, self.about | arguments, via))
         uid = self.box.add(row, tool, arguments)
         try:
             answer = self.flush(row, uid)
@@ -271,7 +337,7 @@ class Desk:
             return self.box.connection(self.here()), rest
         return None, rest
 
-    def tool(self, tool: str, arguments: dict, limit: str | None = None) -> dict | None:
+    def tool(self, tool: str, arguments: dict, limit: str | None = None, via: str = "") -> dict | None:
         """Run an assistant tool on a server, or return None if it belongs to this computer."""
         if tool not in TOOLS:
             return None
@@ -284,7 +350,7 @@ class Desk:
             if rest.get("kind", "note") == "note":
                 rest.setdefault("happened_at", status_updates.utc(time.time()))
             require(status_updates.short(rest.get("id"), 100), "Use an id of up to 100 characters.")
-        return self.change(row, tool, rest)
+        return self.change(row, tool, rest, via=via)
 
 
 def current_remote(directory: str = ".") -> str | None:
@@ -426,13 +492,14 @@ def time_command(path: str, key: str, opts: dict, argv: list[str]) -> int | None
         return reporting.wrap(argv, sender(desk, row), opts["name"], about=dict(issue=key))
 
 
-def direct(line: Line, project: str) -> reporting.Send:
+def direct(line: Line, project: str, about: dict | None = None) -> reporting.Send:
     """Send run reports with a key alone, as a CI job does. Nothing is kept if they cannot be sent."""
 
     def send(tool: str, arguments: dict, *, keep: bool = False) -> dict:
-        return line.ask(
-            "POST", dict(id=os.urandom(16).hex(), project=project, tool=tool, arguments=arguments)
-        )
+        body = dict(id=os.urandom(16).hex(), project=project, tool=tool, arguments=arguments)
+        if tool != "run_heartbeat":
+            body["from"] = came_from(".", (about or {}) | arguments)
+        return line.ask("POST", body)
 
     return send
 
@@ -466,12 +533,13 @@ def report(path: str, opts: dict, as_json: bool) -> int:
         require(secret, "Put the key in DAILIES_KEY, or name a private file with --key-file.")
         certificate = opts.get("certificate") or ""
         with closing(Line(server_wire.checked_url(address), secret, certificate)) as line:
-            return work(direct(line, project))
+            return work(direct(line, project, opts))
     require(exists(path), "Name the server with --server or DAILIES_SERVER.")
     with closing(Outbox(path)) as box, closing(Desk(box, path)) as desk:
         row = box.connection(project)
         require(row, f"{project} is not connected here. Name the server with --server.")
-        return work(sender(desk, row) if argv else direct(desk.line(row), project))
+        desk.about = {"branch": opts.get("branch")}
+        return work(sender(desk, row) if argv else direct(desk.line(row), project, opts))
 
 
 def described(answer: dict) -> str:
@@ -538,7 +606,7 @@ def repository_project(path: str, remote: str) -> str | None:
         return row.project if row else None
 
 
-def commits(path: str, remote: str, sent: list[dict]) -> list[dict] | None:
+def commits(path: str, remote: str, sent: list[dict], root: str = ".") -> list[dict] | None:
     """Save reported commits for the server that this repository belongs to."""
 
     def work(desk: Desk) -> dict | None:
@@ -551,7 +619,15 @@ def commits(path: str, remote: str, sent: list[dict]) -> list[dict] | None:
                 fields = {
                     name: value for name, value in fields.items() if name not in ("subject", "branch")
                 }
-            answer = desk.change(row, "record_commit", dict(fields, repository=remote), watched=False)
+            origin = came_from(root, {}, "hook")
+            origin["commit"] = fields["commit"]
+            # The branch is part of what stays here unless this connection sends titles.
+            origin.pop("branch", None)
+            if _sendable("branch", fields.get("branch")):
+                origin["branch"] = fields["branch"]
+            answer = desk.change(
+                row, "record_commit", dict(fields, repository=remote), watched=False, origin=origin
+            )
             rows.append(dict(dict(project=row.project, issue=None, reason=""), **answer))
         return dict(rows=rows)
 

@@ -136,6 +136,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--project", required=True)
     c.add_argument("--with", dest="fields", default="{}", metavar="JSON", help="its arguments")
     c.add_argument("--id", default="", help="for a change: use the same one to try again")
+    c.add_argument(
+        "--from", dest="said", default="{}", metavar="JSON", help="where it came from, as the sender says"
+    )
     c.add_argument("--key-file", metavar="FILE", help="use this key. Use - to read it from input")
 
     saved = area("backup", "Make, check and restore encrypted backups")
@@ -206,8 +209,8 @@ def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> No
 def project_journal(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     page = work(access, args).journal(caller, args.name, args.after, args.limit)
     lines = [
-        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}"
-        + ("  (corrected later)" if row["corrected_by"] else "")
+        f"{row['number']}  {row['received']}  {row.get('kind', '-')}  {row['sentence']}"
+        + ("  (corrected later)" if row.get("corrected_by") else "")
         for row in page["entries"]
     ]
     if page["next"]:
@@ -234,7 +237,7 @@ def person_add(access: Access, args: argparse.Namespace, caller: Caller) -> None
     shown(
         args,
         {"email": args.address, "project": args.project, "role": args.role, "changed": changed},
-        f"{args.address} {word} a {args.role} on {args.project}.",
+        f"{args.address} {word} {'' if args.role is Role.VIEWER else 'a '}{args.role.words} on {args.project}.",
     )
 
 
@@ -242,7 +245,7 @@ def membership_text(item: Membership) -> str:
     if item.person.owner:
         place = "owner"
     elif item.project:
-        place = f"{item.role} on {item.project.name}"
+        place = f"{item.role.words} on {item.project.name}"
     else:
         place = "no projects"
     return f"{item.person.email}  {item.person.name}  {place}"
@@ -355,10 +358,14 @@ def call(access: Access, args: argparse.Namespace) -> None:
     except (ValueError, RecursionError) as exc:
         raise Error("Use a JSON object with --with.") from exc
     require(isinstance(fields, dict), "Use a JSON object with --with.")
+    try:
+        origin = json.loads(args.said)
+    except (ValueError, RecursionError) as exc:
+        raise Error("Use a JSON object with --from.") from exc
     chosen = operations.BY_NAME[args.tool]
     uid = args.id or (str(uuid.uuid4()) if chosen.writes else "")
     result = work(access, args).operate(
-        identity(access, args), args.project, args.tool, fields, operations.Sent(uid)
+        identity(access, args), args.project, args.tool, fields, operations.Sent(uid, origin=origin)
     )
     print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
 

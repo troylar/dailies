@@ -77,7 +77,7 @@
       if (error.status === 401) return choose();
       throw error;
     }
-    if (me.confirmed) location.replace("/now");
+    if (me.confirmed) location.replace(me.view_only ? "/promises" : "/now");
     else if (me.passkeys.length) show("Confirm it’s you", `Owners use a passkey. You are signed in as ${me.email}.`, [["Use your passkey", confirm], ["Sign out", leave]]);
     else if (me.can_add_passkey) show("Make a passkey", "Owners confirm each sign-in with a passkey, such as your fingerprint or a security key.", [["Make a passkey", enroll], ["Sign out", leave]]);
     else show("Passkey needed", "You have no passkey, and this sign-in cannot add one. Ask another owner for a new invite, or run dailies-server person invite on the server.", [["Sign out", leave]]);

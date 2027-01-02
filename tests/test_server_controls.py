@@ -31,7 +31,7 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
-from dailies.server import backups, serve, settings
+from dailies.server import backups, operations, serve, settings
 from dailies.server.access import Refused, checked_email
 from dailies.server.roles import Role
 from dailies.server.sqlite_projects import TOOLS, Projects
@@ -57,7 +57,9 @@ VIEW = dict(
     summary="Opening soon",
     items=[dict(kind="issue", id="A-1", title="Faster pages", summary="", date=None)],
 )
-PEOPLE = ("owner", "manager", "member", "client", "outsider")
+# "viewer" is view only on the first project, "elsewhere" on the second. "mixed" is both: a member of
+# the second and view only on the first.
+PEOPLE = ("owner", "manager", "member", "client", "outsider", "viewer", "elsewhere", "mixed")
 KEYS = ("read key", "write key", "other key", "results key")
 CALLERS = ("nobody", *PEOPLE, *KEYS)
 
@@ -105,12 +107,23 @@ class Controlled(unittest.TestCase):
         self.people: dict[str, Browser] = {"nobody": self.server.browser("192.0.2.99")}
         self.people["owner"] = self.enter(OWNER, 1)
         self.assertEqual(self.people["owner"].add_passkey(self.device).status_code, 200)
-        places = dict(manager=MINE, member=MINE, client=MINE, outsider=OTHER)
-        for id, (name, place) in enumerate(places.items(), 2):
-            role = Role.MEMBER if name == "outsider" else Role(name)
-            self.access.set_role(self.terminal, self.email(name), place, role)
+        places = dict(
+            manager=[(MINE, Role.MANAGER)],
+            member=[(MINE, Role.MEMBER)],
+            client=[(MINE, Role.CLIENT)],
+            outsider=[(OTHER, Role.MEMBER)],
+            viewer=[(MINE, Role.VIEWER)],
+            elsewhere=[(OTHER, Role.VIEWER)],
+            mixed=[(OTHER, Role.MEMBER), (MINE, Role.VIEWER)],
+        )
+        for id, (name, held) in enumerate(places.items(), 2):
+            for place, role in held:
+                self.access.set_role(self.terminal, self.email(name), place, role)
             self.people[name] = self.enter(self.email(name), id)
         self.access.set_role(self.terminal, self.email("nina"), MINE, Role.MEMBER)
+        arguments = dict(what="Faster pages", to=self.email("viewer"), issues=["A-1"])
+        made = self.work.operate(self.terminal, MINE, "promise", arguments, operations.Sent("promised"))
+        self.promise = made["promise"]
         self.secrets: dict[str, str] = {}
         self.ids: dict[str, str] = {}
         for name, maker, place, read in (
@@ -166,17 +179,23 @@ class Controlled(unittest.TestCase):
 def real(method: str, path: str) -> str:
     """Fill in a route's blanks with something that exists."""
     name = "journal" if method == "GET" else "ci_result"
-    return path.replace("{provider}", "github").replace("{name}", name)
+    return path.replace("{provider}", "github").replace("{name}", name).replace("{promise:path}", "x")
 
 
-def by(owner=200, manager=200, member=200, client=403, outsider=403, nobody=401, keys=401) -> dict:
-    """Write down one answer for each caller. Keys never count on the pages' own routes."""
+def by(owner=200, manager=200, member=200, client=403, outsider=403, nobody=401, keys=401, viewer=403):
+    """Write down one answer for each caller. Keys never count on the pages' own routes.
+
+    Being view only on a project adds nothing to these routes, so "mixed" is answered as "outsider" is.
+    """
     people = dict(owner=owner, manager=manager, member=member, client=client, outsider=outsider)
+    people |= dict(mixed=outsider, viewer=viewer, elsewhere=viewer)
     return dict(people, nobody=nobody) | dict.fromkeys(KEYS, keys)
 
 
 ANYONE = dict.fromkeys(CALLERS, 200)
 SIGNED_IN = by(client=200, outsider=200)
+# Their own session, which a view-only person may also read and end.
+SESSIONS = by(client=200, outsider=200, viewer=200)
 TEAM, LEADS = by(), by(member=403)
 OWNERS = by(manager=403, member=403)
 PROJECT = dict(project=MINE)
@@ -186,7 +205,7 @@ FULL = by(
 )  # Signed in, with a step nobody made.
 # Every route, what a correct request to it holds, and the answer for each caller.
 ROUTES: dict[tuple[str, str], tuple[dict, dict]] = {
-    ("GET", "/api/session"): ({}, SIGNED_IN),
+    ("GET", "/api/session"): ({}, SESSIONS),
     ("GET", "/api/projects"): ({}, SIGNED_IN),
     ("GET", "/api/issue"): (PROJECT | dict(issue="A-1"), TEAM),
     ("GET", "/api/issues"): (PROJECT, TEAM),
@@ -198,8 +217,16 @@ ROUTES: dict[tuple[str, str], tuple[dict, dict]] = {
     ("GET", "/api/log"): ({}, OWNERS),
     ("GET", "/api/work"): (PROJECT, by(client=200)),
     ("GET", "/api/project"): (PROJECT, TEAM),
+    # The list holds only what was promised to whoever asks, so anybody signed in gets one.
+    ("GET", "/api/promises"): ({}, by(client=200, outsider=200, viewer=200)),
+    # One promise, made on the first project to "viewer". Others on the team may read it; nobody else.
+    ("GET", "/api/promise"): (
+        dict(promise="p-000000000000"),
+        by(client=400, outsider=400, viewer=200) | dict(elsewhere=400, mixed=400),
+    ),
+    ("GET", "/promises/{promise:path}"): ({}, ANYONE),
     ("GET", "/api/sign-in"): ({}, ANYONE),
-    ("GET", "/api/assistant"): ({}, by(401, 401, 401, 401, 401, 401, 200)),
+    ("GET", "/api/assistant"): ({}, by(401, 401, 401, 401, 401, 401, 200, viewer=401)),
     ("GET", "/sign-in/{provider}"): (dict(state="x", code="x"), dict.fromkeys(CALLERS, 303)),
     ("POST", "/api/projects"): (dict(name="New"), OWNERS),
     ("POST", "/api/task"): (PROJECT | dict(issue="A-1", task="2", action="start"), TEAM),
@@ -219,10 +246,10 @@ ROUTES: dict[tuple[str, str], tuple[dict, dict]] = {
     ("POST", "/api/passkey/ask"): ({}, SIGNED_IN),
     ("POST", "/api/passkey/use"): (BOGUS, FULL),
     ("POST", "/api/sign-in"): (dict(provider="github"), ANYONE),
-    ("POST", "/api/sign-out"): ({}, SIGNED_IN),
+    ("POST", "/api/sign-out"): ({}, SESSIONS),
     ("POST", "/api/assistant"): (
         PROJECT | dict(tool="add_tasks", arguments=dict(issue="A-1", tasks=["Four"]), id="u-1"),
-        by(401, 401, 401, 401, 401, 401)
+        by(401, 401, 401, 401, 401, 401, viewer=401)
         | {"read key": 403, "write key": 200, "other key": 403, "results key": 403},
     ),
     ("GET", "/api/v1/{name}"): (
@@ -257,6 +284,8 @@ class EveryRoute(Controlled):
             "/api/plan/approve": dict(draft=self.draft),
             "/api/keys/remove": dict(id=self.ids["write key"]),
         }
+        if route == ("GET", "/api/promise"):
+            return dict(promise=self.promise)
         return ROUTES[route][0] | (extra.get(route[1], {}) if route[0] == "POST" else {})
 
     def fresh(self) -> Path:
@@ -302,13 +331,23 @@ class EveryRoute(Controlled):
                     changed = rows(home) != self.before
                     writes = method == "POST" and reply.status_code == 200 and route not in READ_ONLY
                     self.assertEqual(changed, writes, "saved something" if changed else "saved nothing")
-                    if who in ("outsider", "other key"):
+                    if who in ("outsider", "other key", "mixed", "elsewhere"):
                         self.clean(reply, MINE)
                     elif who != "owner":
                         self.clean(reply, OTHER)
                     if who in ("nobody", "client", "results key"):
                         self.clean(reply, MINE)
+                    if who == "viewer":
+                        self.viewed(route, reply)
                     shutil.rmtree(home)
+
+    def viewed(self, route: tuple[str, str], reply) -> None:
+        """A viewer gets the work behind their own promise, and never what was noted or asked on it."""
+        if route[1] not in ("/api/promises", "/api/promise"):
+            self.clean(reply, MINE)
+            return
+        for mark in MARKS[MINE][2:]:
+            self.assertNotIn(mark.casefold(), reply.text.casefold())
 
     def test_reading(self):
         self.check([route for route in ROUTES if route[0] == "GET"])
@@ -365,7 +404,7 @@ class Leaks(Controlled):
             if fields.get("project") != MINE or route[1] == "/api/assistant":
                 continue
             fields = fields | dict(asked=1.0, draft=self.draft)
-            for who in ("client", "outsider"):
+            for who in ("client", "outsider", "viewer", "mixed"):
                 with self.subTest(route=route, who=who):
                     real = self.send(who, *route, fields)
                     guess = self.send(who, *route, fields | dict(project="Nowhere"))
@@ -442,6 +481,9 @@ class Leaks(Controlled):
             for who, browser in (*self.people.items(), ("both", both)):
                 if who in ("nobody", "owner"):
                     continue
+                if who in ("viewer", "elsewhere"):
+                    self.assertEqual(browser.get("/api/work").status_code, 403)
+                    continue
                 for query in ({}, dict(who="needs"), dict(since="7d")):
                     reply = browser.get("/api/work", **query)
                     self.assertEqual(reply.status_code, 200)
@@ -454,7 +496,9 @@ class Leaks(Controlled):
 
     def seen(self, who: str, reply) -> None:
         report = reply.json()
-        expected = dict(manager=[MINE], member=[MINE], outsider=[OTHER], both=[MINE, OTHER], client=[])
+        expected = dict(
+            manager=[MINE], member=[MINE], outsider=[OTHER], mixed=[OTHER], both=[MINE, OTHER], client=[]
+        )
         self.assertEqual(report["projects"], expected[who])
         for place in (MINE, OTHER):
             if place not in expected[who]:
@@ -1064,6 +1108,9 @@ class OwnerPasskey(Controlled):
         self.refused(unconfirmed)
         for (method, path), (fields, _) in ROUTES.items():
             open_to_all = path in ("/api/session", "/api/sign-in", "/api/assistant", "/sign-in/{provider}")
+            open_to_all = (
+                open_to_all or path == "/promises/{promise:path}"
+            )  # The page itself holds nothing.
             if method == "GET" and path not in FILES and not open_to_all:
                 reply = unconfirmed.get(real(method, path), **fields)
                 self.assertEqual(reply.status_code, 403, path)
@@ -1240,7 +1287,12 @@ class Odd(Controlled):
 
 
 class Counted(Controlled):
-    options = dict(limits__sign_ins="40", limits__assistant_calls="10", limits__refusals="12")
+    options = dict(
+        limits__sign_ins="40",
+        limits__assistant_calls="10",
+        limits__signs_of_life="10",
+        limits__refusals="12",
+    )
 
     def test_many_sign_in_tries(self):
         stranger = self.server.browser("203.0.113.5")
@@ -1260,6 +1312,39 @@ class Counted(Controlled):
         outsider = self.people["outsider"]
         codes = [outsider.get("/api/issues", project=f"guess {n}").status_code for n in range(14)]
         self.assertEqual((codes[0], codes[-1]), (403, 429))
+
+    def test_signs_of_life_and_results_never_use_up_each_others_room(self):
+        def alive(path):
+            arguments = dict(run="r1")
+            if path == "/api/assistant":
+                body = dict(project=MINE, tool="run_heartbeat", arguments=arguments, id="s")
+            else:
+                body = dict(project=MINE, arguments=arguments)
+            return self.send("write key", "POST", path, body).status_code
+
+        def result():
+            body = dict(project=MINE, arguments=dict(source_id="1:1", result="passed"))
+            return self.send("write key", "POST", "/api/v1/ci_result", body).status_code
+
+        for path in ("/api/assistant", "/api/v1/run_heartbeat"):
+            with self.subTest(path):
+                self.server.time += 60
+                codes = [alive(path) for _ in range(12)]
+                self.assertEqual((codes[0], codes[-1]), (200, 429))
+                self.assertEqual(result(), 200)
+                codes = [result() for _ in range(12)]
+                self.assertEqual(codes[-1], 429)
+        self.server.time += 60
+        for _ in range(12):
+            result()
+        self.assertEqual(alive("/api/assistant"), 200)
+        for _ in range(12):
+            alive("/api/assistant")
+        self.assertEqual(alive("/api/assistant"), 429)  # Both are full, so it is not even read.
+
+    def test_a_body_that_says_nothing_is_counted_too(self):
+        codes = [self.send("write key", "POST", "/api/assistant", []).status_code for _ in range(12)]
+        self.assertEqual((codes[0], codes[-1]), (400, 429))
 
     def test_many_calls_and_guesses_with_keys(self):
         codes = [self.send("write key", "GET", "/api/assistant", {}).status_code for _ in range(12)]

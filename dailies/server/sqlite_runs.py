@@ -10,7 +10,7 @@ import sqlite3
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, stamps
+from . import sqlite_journal, sqlite_origins, sqlite_rows, sqlite_times, stamps
 from .access import Caller
 
 # What a second report of the same result must repeat. Times are left out, because they are worked out
@@ -18,13 +18,13 @@ from .access import Caller
 SAME = ("result", "sentence", "issue", "branch", "evidence", "data")
 TABLE = """CREATE TABLE IF NOT EXISTS runs(
     run TEXT PRIMARY KEY,issue TEXT,who TEXT NOT NULL,what TEXT NOT NULL,started TEXT,heard REAL NOT NULL,
-    progress TEXT)"""
+    progress TEXT,sent_from TEXT,branch TEXT)"""
 QUIET = 10 * 60  # Silence after which a run is no longer said to be running.
 GONE = 24 * 3600  # Silence after which the server records that it never reported back.
 NEVER = "Never reported back"
 
 
-def _moment(received: float, age: object) -> str | None:
+def moment_of(received: float, age: object) -> str | None:
     """Return when something happened, from how long its report waited on the way."""
     if age is stamps.NOT_SAID:
         return status_updates.utc(received)
@@ -32,21 +32,21 @@ def _moment(received: float, age: object) -> str | None:
     return None if found is None else status_updates.utc(found)
 
 
-def _actor(entry: mcp.Caller, caller: Caller, ci: bool) -> dict:
+def actor_of(entry: mcp.Caller, caller: Caller, ci: bool) -> dict:
     kind = "ci" if ci else "agent" if caller.key else "person"
     found = dict(type=kind, name=entry.actor, key_id=caller.key or None)
     return dict(actor=found, **{"for": dict(id=caller.person, email=entry.user)})
 
 
-def _source(caller: Caller, ci: bool) -> str:
+def source_of(caller: Caller, ci: bool) -> str:
     """The server says where a report came from, by the key that sent it."""
     return "ci" if ci else "assistant" if caller.key else "person"
 
 
-def _told(entry: dict, ci: bool) -> dict:
+def _told(db: sqlite3.Connection, entry: dict, ci: bool) -> dict:
     """A results-only key reads nothing, so it learns only that its report was kept."""
     if not ci:
-        return entry
+        return sqlite_journal.told(db, entry)
     return {name: entry[name] for name in ("entry", "kind", "result", "run", "source_id")}
 
 
@@ -94,14 +94,14 @@ def ci_result(
     with store.transaction():
         about = _named(store, entry, issue, ci)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             kind="ci.finished",
             sentence=f"{name} {result}",
             result=result,
             issue=about,
             branch=branch,
-            finished=_moment(now, age),
-            source=_source(caller, ci),
+            finished=moment_of(now, age),
+            source=source_of(caller, ci),
             source_id=source_id,
             basis="ci" if ci else "stated",
             evidence=evidence or None,
@@ -109,7 +109,16 @@ def ci_result(
         )
         project = entry.project_id
         same = tuple(name for name in SAME if not (ci and name == "issue"))
-        return _told(sqlite_journal.add(store.db, project, given, now, same=same), ci)
+        written = sqlite_journal.add(
+            store.db,
+            project,
+            given,
+            now,
+            same=same,
+            person=entry.stamp.person_id,
+            sent=entry.stamp.sent_from,
+        )
+        return _told(store.db, written, ci)
 
 
 def _heard(now: float, age: object) -> float:
@@ -120,11 +129,8 @@ def _heard(now: float, age: object) -> float:
 
 
 def _entry(db: sqlite3.Connection, run: str, kind: str, *, server: bool = False) -> dict | None:
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='journal'").fetchone():
-        return None
-    query = "SELECT body FROM journal WHERE source_id=? AND kind=? AND (source='server')=?"
-    found = db.execute(query, (run, kind, server)).fetchone()
-    return None if found is None else json.loads(found[0])
+    where = "j.source_id=? AND j.kind=? AND (j.source='server')=?"
+    return sqlite_rows.find(db, where, run, kind, server)
 
 
 def _own(caller: Caller, actor: dict, person: dict) -> None:
@@ -165,6 +171,11 @@ def start(
     worktree: str | None = None,
     total: int | None = None,
 ) -> dict:
+    said = entry.stamp.sent_from[0] if entry.stamp.sent_from else {}
+    for field, given_here in (("branch", branch), ("worktree", worktree)):
+        agreed = given_here is None or said.get(field) in (None, given_here)
+        require(agreed, f"{field} and from.{field} differ. Send one of them, or the same in both.")
+    branch, worktree = branch or said.get("branch"), worktree or said.get("worktree")
     require(branch is None or not (branch.startswith("/") or "\\" in branch), "Send a branch name.")
     data = dict(name=name) if total is None else dict(name=name, total=total)
     with store.transaction():
@@ -172,29 +183,43 @@ def start(
         db.execute(TABLE)
         if first := _entry(db, run, "test.started"):
             _own(caller, first["actor"], first["for"])
-            return _told(first, ci)
+            return _told(db, first, ci)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             kind="test.started",
             sentence=f"{entry.actor} started {name}",
             issue=_named(store, entry, issue, ci),
             worktree=_folder(worktree),
             branch=branch,
-            started=_moment(now, age),
-            source=_source(caller, ci),
+            started=moment_of(now, age),
+            source=source_of(caller, ci),
             source_id=run,
             basis="ci" if ci else "measured",
             run=run,
             data=data,
         )
-        written = sqlite_journal.add(db, entry.project_id, given, now)
+        sent = entry.stamp.sent_from
+        written = sqlite_journal.add(
+            db, entry.project_id, given, now, person=entry.stamp.person_id, sent=sent
+        )
         # A start that arrives after its end is history only.
         if not _entry(db, run, "test.finished"):
             who = dict(written["actor"], **{"for": written["for"]})
             shown = written["issue"] and written["issue"]["key"]
-            row = (run, shown, json.dumps(who), name, written["started"], _heard(now, age), None)
-            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?)", row)
-    return _told(written, ci)
+            own = json.dumps(sent[1]) if sent else None
+            row = (
+                run,
+                shown,
+                json.dumps(who),
+                name,
+                written["started"],
+                _heard(now, age),
+                None,
+                own,
+                branch,
+            )
+            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?)", row)
+    return _told(db, written, ci)
 
 
 def heartbeat(
@@ -252,21 +277,21 @@ def finish(
             require(
                 said == result, "This run already ended differently. Nothing changed. Add a correction."
             )
-            return _told(first, ci)
+            return _told(db, first, ci)
         name = name or begun.get("data", {}).get("name") or "a run"
         sentence = f"{name} {result}"
         found = dict(data or {}, name=name)
         given = dict(
-            _actor(entry, caller, ci),
+            actor_of(entry, caller, ci),
             issue=begun.get("issue"),
             worktree=begun.get("worktree"),
             branch=begun.get("branch"),
-            source=_source(caller, ci),
+            source=source_of(caller, ci),
             source_id=run,
             basis="ci" if ci else "measured",
             run=run,
         )
-        ended = _moment(now, age)
+        ended = moment_of(now, age)
         if closed:
             changes = dict(result=result, finished=ended, sentence=sentence, data=found)
             given |= dict(
@@ -282,7 +307,10 @@ def finish(
                 finished=ended,
                 data=found,
             )
-        return _told(sqlite_journal.add(db, entry.project_id, given, now), ci)
+        written = sqlite_journal.add(
+            db, entry.project_id, given, now, person=entry.stamp.person_id, sent=entry.stamp.sent_from
+        )
+        return _told(db, written, ci)
 
 
 def close_silent(store: Store, project: str, now: float) -> int:
@@ -315,23 +343,44 @@ def close_silent(store: Store, project: str, now: float) -> int:
     return len(silent)
 
 
-def listing(db: sqlite3.Connection, now: float, issue: str | None = None) -> dict:
+def listing(
+    db: sqlite3.Connection,
+    now: float,
+    issue: str | None = None,
+    *,
+    person: str | None = None,
+    branch: str | None = None,
+) -> dict:
     """Return what is running, longest first. The page says "No word since" for a quiet one."""
     runs = []
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='runs'").fetchone():
         query = "SELECT * FROM runs WHERE ?1 IS NULL OR issue=?1 ORDER BY started,run"
         rows = db.execute(query, (issue,)).fetchall()
-        for run, issue, who, what, started, heard, progress in rows:
+        for run, issue, who, what, started, heard, progress, sent, on in rows:
+            who = json.loads(who)
+            own = None if sent is None else json.loads(sent)
+            origin = sqlite_origins.shown(db, own)
+            if person is not None and who["for"]["id"] != person:
+                continue
+            if branch is not None and on != branch:
+                continue
+            quiet = now - heard >= QUIET
+            # A quiet run stopped counting at its last word.
+            counted = sqlite_times.seconds(started, heard if quiet else now)
             runs.append(
                 dict(
                     run=run,
                     issue=issue,
-                    who=json.loads(who),
+                    who=who,
                     what=what,
                     started=started,
+                    since=started,
+                    seconds=counted,
                     last_heard=status_updates.utc(heard),
-                    quiet=now - heard >= QUIET,
+                    quiet=quiet,
+                    quiet_seconds=max(0, int(now - heard)),
                     progress=None if progress is None else json.loads(progress),
+                    **{"from": origin},
                 )
             )
     return dict(now=status_updates.utc(now), runs=runs)

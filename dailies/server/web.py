@@ -1,6 +1,7 @@
 """The server's web pages and their requests. Rules live in Access, SignIn and Projects, never here."""
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from starlette.routing import Route
 
 from ..mcp import UnknownIssue
 from ..tracker import Error, require
-from . import operations, stamps
+from . import operations, sqlite_promises, stamps
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
 from .passkeys import Passkeys
@@ -24,7 +25,7 @@ from .providers import Providers
 from .roles import Action, Role
 from .settings import Settings
 from .sign_in import SignIn
-from .sqlite_projects import Caches, Projects
+from .sqlite_projects import Caches, Projects, sent_from
 from .sqlite_store import SqliteStore
 from .store import StoreError
 from .wire import group
@@ -35,6 +36,9 @@ FILES = {
     "/": ("server.html", "text/html"),
     "/project": ("project.html", "text/html"),
     "/now": ("now.html", "text/html"),
+    "/promises": ("promises.html", "text/html"),
+    "/promises.js": ("promises.js", "text/javascript"),
+    "/promises.css": ("promises.css", "text/css"),
     "/sign-in": ("sign-in.html", "text/html"),
     "/invite": ("sign-in.html", "text/html"),
     "/server.js": ("server.js", "text/javascript"),
@@ -65,6 +69,11 @@ HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
+
+# All that somebody who is view only everywhere may ask for, besides signing in and the pages' files.
+VIEWER_ROUTES = frozenset(
+    {"/api/session", "/api/sign-in", "/api/sign-out", "/api/promises", "/api/promise"}
+)
 
 NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY = "no key", "assistant keys are off", "unknown key"
 
@@ -105,6 +114,10 @@ class Limit:
         with self.lock:
             if self._count(address) >= self.most:
                 raise Busy("Too many tries. Wait a minute.")
+
+    def full(self, address: str) -> bool:
+        with self.lock:
+            return self._count(address) >= self.most
 
     def add(self, address: str) -> None:
         with self.lock:
@@ -148,7 +161,8 @@ def text(body: dict, name: str, default: str | None = None) -> str:
 
 
 def session_state(desk: Desk, body: dict) -> dict:
-    return desk.passkeys.state(desk.me())
+    me = desk.me()
+    return dict(desk.passkeys.state(me), view_only=desk.access.view_only(me))
 
 
 def list_projects(desk: Desk, body: dict) -> dict:
@@ -255,6 +269,80 @@ def share_client_view(desk: Desk, body: dict) -> dict:
     return desk.projects.client_share(desk.me(), text(body, "project"), document, body["version"])
 
 
+PROMISES = 6  # On one page. Each is shown with where it stands, which is what keeps the page small.
+
+
+ADDRESS = re.compile(r"""[^\s@<>()\[\]"',;:]+@[^\s@<>()\[\]"',;:]+\.[\w-]+""")
+UNNAMED = "a team member"
+
+
+def _shown(value: object, names: dict[str, str]) -> object:
+    """Put a person's display name wherever an answer holds an address. None goes to these pages."""
+    if isinstance(value, dict):
+        return {key: _shown(found, names) for key, found in value.items()}
+    if isinstance(value, list):
+        return [_shown(found, names) for found in value]
+    if not isinstance(value, str):
+        return value
+
+    def name(found: re.Match) -> str:
+        # A name two people share comes with an address in it, which goes too.
+        return ADDRESS.sub("", names.get(found[0].casefold(), "")).replace("()", "").strip() or UNNAMED
+
+    return ADDRESS.sub(name, value)
+
+
+def _promise_reader(desk: Desk) -> tuple[list[str], dict]:
+    """Return the projects to look for promises on, and who the promise pages are for."""
+    me = desk.me()
+    rights = desk.access.rights(me)
+    person = desk.access.describe(me)[0]
+    about = dict(
+        viewer=_shown(person.name, {}),
+        # Only a team member has somewhere else to go from these pages.
+        team=any(Action.CHANGE in can for _, can in rights),
+    )
+    readable = [project for project, can in rights if Action.READ in can] + desk.access.viewing(me)
+    return list(dict.fromkeys(project.name for project in readable)), about
+
+
+def _urgency(found: tuple[str, dict]) -> tuple:
+    """Put what is late or due next first, then what has no date, then what is over."""
+    row = found[1]
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    finished = row["date"] is not None and row["date"] < today and not row["late"]
+    return row["withdrawn"], finished, row["date"] or "9999"
+
+
+def list_promises(desk: Desk, body: dict) -> dict:
+    """List what was promised to the signed-in person on every project, a page at a time."""
+    page = text(body, "page", "0")
+    require(page.isdecimal() and len(page) < 5, "Use a number for page.")
+    start = int(page) * PROMISES
+    projects, about = _promise_reader(desk)
+    me, rows = desk.me(), []
+    for name in projects:
+        rows += [(name, row) for row in desk.projects.promised_to(me, name)]
+    rows.sort(key=_urgency)
+    shown = [desk.projects.show_promise(me, name, row["promise"]) for name, row in rows[start:][:PROMISES]]
+    shown = _shown(shown, desk.access.names(me))
+    return dict(about, promises=shown, next=int(page) + 1 if len(rows) > start + PROMISES else None)
+
+
+def one_promise(desk: Desk, body: dict) -> dict:
+    """Answer where one promise stands. Its address does not name the project, so look through them."""
+    uid = text(body, "promise")
+    projects, about = _promise_reader(desk)
+    for name in projects:
+        try:
+            found = desk.projects.show_promise(desk.me(), name, uid)
+            return dict(_shown(found, desk.access.names(desk.me())), **about)
+        except Error as error:
+            if str(error) != sqlite_promises.UNKNOWN:
+                raise
+    raise Error(sqlite_promises.UNKNOWN)
+
+
 def list_people(desk: Desk, body: dict) -> dict:
     rows = desk.access.people(desk.me())  # Empty for anyone who manages no project.
     return dict(
@@ -278,7 +366,7 @@ def set_person(desk: Desk, body: dict) -> dict:
         # An owner needs a passkey, and only an invite lets somebody make their first one.
         return dict(changed=True, link=invite_link(desk.settings, desk.sign_in.invite(desk.me(), email)))
     role = text(body, "role")
-    require(role in list(Role), "Choose client, member or manager.")
+    require(role in list(Role), "Choose client, member, manager or viewer.")
     return dict(changed=desk.access.set_role(desk.me(), email, text(body, "project"), Role(role), name))
 
 
@@ -393,7 +481,7 @@ def assistant_send(desk: Desk, body: dict) -> dict:
         return desk.projects.operate(desk.me(), project, tool, body["arguments"], sent(desk, body))
     # The Git hook and dailies link send these. They are not operations a person or assistant asks for.
     return desk.projects.send(
-        desk.me(),
+        sent_from(desk.me(), body.get("from")),
         project,
         tool,
         body["arguments"],
@@ -405,7 +493,9 @@ def assistant_send(desk: Desk, body: dict) -> dict:
 
 def sent(desk: Desk, body: dict) -> operations.Sent:
     age = body.get("age", stamps.NOT_SAID)
-    return operations.Sent(text(body, "id", ""), age, desk.settings["limits.receipt_days"])
+    return operations.Sent(
+        text(body, "id", ""), age, desk.settings["limits.receipt_days"], body.get("from")
+    )
 
 
 def operation_named(request: Request) -> operations.Operation:
@@ -434,6 +524,8 @@ def asked(operation: operations.Operation, query: dict) -> dict:
 READS = {
     "/api/session": session_state,
     "/api/projects": list_projects,
+    "/api/promises": list_promises,
+    "/api/promise": one_promise,
     "/api/issue": show_issue,
     "/api/issues": find_issues,
     "/api/plan": show_plan,
@@ -472,14 +564,17 @@ class Site:
     def __init__(self, settings: Settings, *, clock: Callable[[], float] = time.time, transport=None):
         self.settings, self.clock = settings, clock
         self.providers = Providers(settings.providers, settings.url, transport=transport, clock=clock)
-        self.sign_ins, self.failures, self.calls = (
-            Limit(settings[f"limits.{name}"], clock) for name in ("sign_ins", "refusals", "assistant_calls")
+        # Signs of life are counted apart, so that they can never use up the room for results.
+        self.sign_ins, self.failures, self.calls, self.signs = (
+            Limit(settings[f"limits.{name}"], clock)
+            for name in ("sign_ins", "refusals", "assistant_calls", "signs_of_life")
         )
         self.noted, self.notes = Limit(1, clock), Limit(NOTES, clock)
         self.caches = Caches(settings["limits.projects_in_memory"])
         self.authority = settings.url.removeprefix("https://")
         self.pages = {path: self._page(name) for path, (name, _) in FILES.items()}
         routes = [Route(path, self.file, methods=["GET"]) for path in FILES]
+        routes += [Route("/promises/{promise:path}", self.promise_page, methods=["GET"])]
         routes += [Route(path, self.read, methods=["GET"]) for path in READS]
         routes += [Route(path, self.change, methods=["POST"]) for path in CHANGES]
         routes += [
@@ -498,7 +593,12 @@ class Site:
         body = (STATIC / name).read_bytes()
         # The shared Now page draws the server's own menu when it finds this mark.
         shared = name in ("now.html", "project.html")
-        return body.replace(b"<html ", b"<html data-server ", 1) if shared else body
+        body = body.replace(b"<html ", b"<html data-server ", 1) if shared else body
+        if shared or name == "server.html":
+            # Only a shared server has promises, so only its menus name them.
+            projects = b'<a href="/#view=portfolio"'
+            body = body.replace(projects, b'<a href="/promises">Promises</a>\n          ' + projects, 1)
+        return body
 
     async def __call__(self, scope, receive, send) -> None:
         """Check the host and add the security headers to every answer, including errors."""
@@ -580,6 +680,8 @@ class Site:
             self.failures.check(request.state.who)
             if not entering:
                 desk.me()
+                if path not in VIEWER_ROUTES:
+                    access.refuse_view_only(desk.me())
             if request.scope["path"] == "/api/answer":
                 # Answers share the allowance that each assistant key has, counted here for each person.
                 self.calls.check(desk.me().person)
@@ -609,9 +711,15 @@ class Site:
             caller = access.use_key(secret.strip())
         except Refused as error:
             raise BadKey(str(error), error.detail) from None
-        if not getattr(request.state, "counted", False):
-            self.calls.check(caller.key)
-            self.calls.add(caller.key)
+        if getattr(request.state, "later", False):
+            # What it sends is not read yet. It is counted once that says what it is.
+            if self.calls.full(caller.key) and self.signs.full(caller.key):
+                raise Busy("Too many tries. Wait a minute.")
+        elif not getattr(request.state, "counted", False):
+            sign = request.scope["path"] == "/api/v1/run_heartbeat"
+            room = getattr(request.state, "room", self.signs if sign else self.calls)
+            room.check(caller.key)
+            room.add(caller.key)
             request.state.counted = True
         return caller
 
@@ -686,6 +794,10 @@ class Site:
     async def file(self, request: Request) -> Response:
         return Response(self.pages[request.url.path], media_type=FILES[request.url.path][1])
 
+    async def promise_page(self, request: Request) -> Response:
+        """Serve the same page for every promise. Its script asks for the one the address names."""
+        return Response(self.pages["/promises"], media_type="text/html")
+
     async def read(self, request: Request) -> Response:
         query = dict(request.query_params)
         return await self._answer(request, lambda desk: READS[request.url.path](desk, query))
@@ -701,12 +813,17 @@ class Site:
         if request.method == "GET":
             return await self._answer(request, assistant_projects)
         # Refuse a wrong key before reading what it sent.
+        request.state.later = True
         first = await self._answer(request, lambda desk: {})
         if first.status_code != 200:
             return first
         body = await self._body(request, page=False)
+        request.state.later = False
         if isinstance(body, Response):
-            return body
+            counted = await self._answer(request, lambda desk: {})
+            return body if counted.status_code == 200 else counted
+        if body.get("tool") == "run_heartbeat":
+            request.state.room = self.signs
         return await self._answer(request, lambda desk: assistant_send(desk, body))
 
     async def operation(self, request: Request) -> Response:

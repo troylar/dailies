@@ -138,6 +138,12 @@ class AccessStore(Protocol):
     def drop_roles(self, person: str, project: str | None = None, *, keys: bool = True) -> None:
         """Take the person off one project or all of them, and the keys they made unless told otherwise."""
 
+    # Viewers. Somebody has a role on a project or is a viewer of it, never both.
+    def set_viewer(self, person: str, project: str, *, keys: bool = True) -> None: ...
+    def views(self, person: str, project: str) -> bool: ...
+    def viewed(self, person: str) -> list[Project]:
+        """List the projects this person is a viewer of."""
+
     def emails_with(self, roles: list[Role]) -> dict[str, list[str]]:
         """List, for each project, the emails of the people who have one of these roles on it."""
 

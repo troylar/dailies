@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from .. import privacy, status_updates
 from ..tracker import require
+from . import sqlite_people
 
 FIELDS = (
     "kind",
@@ -31,6 +32,7 @@ FIELDS = (
     "corrects",
     "run",
     "data",
+    "sent_from",
 )
 KINDS = (
     "task.started",
@@ -45,6 +47,13 @@ KINDS = (
     "assigned",
     "worktree.tied",
     "file.added",
+    "steps.set",
+    "step.moved",
+    "promise.proposed",
+    "promise.made",
+    "promise.confirmed",
+    "promise.changed",
+    "promise.withdrawn",
 )
 TEAM = re.compile(r"team\.[a-z][a-z0-9-]{0,39}")
 RESULTS = ("passed", "failed", "done", "cancelled", "unknown", None)
@@ -69,8 +78,10 @@ def moment(value: object, name: str) -> str | None:
 
 
 def _line(value: object, name: str, most: int = SENTENCE) -> str | None:
+    # A person's mark stands for their address, and counts as one character.
+    said = sqlite_people.MARK.sub("@", value) if isinstance(value, str) else None
     require(
-        value is None or isinstance(value, str) and 0 < len(value) <= most and value.isprintable(),
+        value is None or said is not None and 0 < len(said) <= most and said.isprintable(),
         f"Send {name} as one line of up to {most} characters.",
     )
     return value
@@ -109,6 +120,26 @@ def checked(given: dict) -> dict:
         require(changes.get("result") in RESULTS, "Unknown result.")
     privacy.screen(entry, "journal entry")
     return entry
+
+
+UNKNOWN_START = "sent late, time unknown"
+NEVER_HEARD = "never reported back"
+# The kinds whose own start or end says when they happened. Others happened when the server got them.
+OWN_TIME = {
+    "test.started": "started",
+    "test.finished": "finished",
+    "ci.finished": "finished",
+    "step.moved": "started",
+}
+
+
+def happened(entry: dict) -> tuple[str | None, str | None]:
+    """Return when an entry took place, or why that is not known. It is worked out, never stored."""
+    if name := OWN_TIME.get(entry["kind"]):
+        if entry[name] is None:
+            return None, NEVER_HEARD if entry["source"] == "server" else UNKNOWN_START
+        return entry[name], None
+    return entry["finished"] or entry["started"] or entry["received"], None
 
 
 def _short(text: str) -> str:
@@ -171,9 +202,10 @@ def from_event(feature, event: dict, issue: dict, earlier: list[dict]) -> dict:
         kind = "link.added" if event["kind"] == "link" else event["kind"]
         sentence = event.get("detail") or f"{event['actor']}: {kind}"
     at = status_updates.utc(event["at"])
-    when = None
-    if "state" in event and "time_unknown" not in event:
-        when = status_updates.utc(event.get("happened_at", event["at"]))
+    taken = None
+    if "time_unknown" not in event:
+        taken = status_updates.utc(event.get("happened_at", event["at"]))
+    when = taken if "state" in event else None
     return {
         "entry": event.get("entry"),
         "kind": kind,
@@ -198,4 +230,7 @@ def from_event(feature, event: dict, issue: dict, earlier: list[dict]) -> dict:
         "corrects": None,
         "run": None,
         "data": data,
+        "sent_from": event.get("sent_from"),
+        "happened": taken,
+        "happened_unknown": None if taken else UNKNOWN_START,
     }

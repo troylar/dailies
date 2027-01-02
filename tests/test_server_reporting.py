@@ -136,6 +136,12 @@ class Reporting(Computer):
             reporting.wrap(["x"], send, "x", spawn=lambda argv: Child(), every=2)
         self.assertEqual(beats, ["run_start", "run_heartbeat", "run_finish"])
 
+    def test_signs_of_life_are_at_least_a_minute_apart_at_slightly_random_moments(self):
+        self.assertGreaterEqual(reporting.EVERY, 60)
+        waits = {reporting.pause(reporting.EVERY) for _ in range(20)}
+        self.assertGreater(len(waits), 1)
+        self.assertTrue(all(reporting.EVERY <= each <= reporting.EVERY * 1.25 for each in waits))
+
     def test_a_stopped_command_is_reported_as_cancelled(self):
         sent = []
 

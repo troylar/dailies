@@ -1,258 +1,249 @@
-"""Time server access at ten times a large team, and try every way into another project.
+"""Check the team server's journal for size and speed on made-up data. It takes about a minute at most.
 
-Run python -m tools.server_scale. The defaults are 500 people, 200 projects, 5,000 keys and
-1,000,000 log entries, and 50 projects with work, the first of them with 10,000 issues.
-It uses a temporary folder and made-up names only.
+A save waits for the disk, which on a shared runner varies several times over from one run to the next, so
+what every run refuses is what the code controls. On the machine that will run the server, add --strict
+to hold the whole save to 5 ms, and name a folder on the disk that will hold the data:
+
+    python -B -m tools.server_scale --strict --folder /path/on/that/disk
 """
 
 import argparse
 import json
-import os
-import random
 import sqlite3
-import sys
+import statistics
 import tempfile
 import time
-import uuid
-from contextlib import closing
-from dataclasses import replace
+import unittest
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from dailies.server import access, activity, backups, settings
-from dailies.server.access import DAY, Access, Caller, Refused
-from dailies.server.roles import Action, Role
+from dailies.server import operations
 from dailies.server.sqlite_projects import Projects
-from dailies.server.sqlite_store import SqliteStore
-from dailies.server.store import Entry, Key, Person, Project
-from dailies.storage import Store
-from dailies.tracker import Error
-from tools.sync_scale import fill as fill_issues
+from tests.server_kit import OWNER, Server
+
+ENTRIES, CALLS, SAVES = 3000, 100, 1000
+# What docs/server.md does not promise but a change must not lose: bytes on disk, and milliseconds.
+BYTES, WRITE_MS, READ_MS = 1024, 5, 50
+# The p95 of a save outside its commit and close. It measured 1.0 to 2.2 ms on a Mac and on ubuntu-24.04
+# runners, while the p95 of the whole save ranged from 1.6 to 19 ms with the disk.
+OWN_MS = 3.5
 
 
-def fill(store: SqliteStore, people: int, projects: int, keys: int, entries: int, now: int) -> dict:
-    """Write directly to the store. One in fifty people is an owner; the rest are on four projects."""
-    chance = random.Random(1)
-    persons = [
-        Person(str(uuid.uuid4()), f"person{n}@example.com", f"Person {n}", n % 50 == 0, now)
-        for n in range(people)
+def _p95(call) -> float:
+    took = []
+    for _ in range(CALLS):
+        began = time.perf_counter()
+        call()
+        took.append((time.perf_counter() - began) * 1000)
+    return statistics.quantiles(took, n=20)[-1]
+
+
+@contextmanager
+def _disk_waits(spent: dict):
+    """Add up the time connections take to commit and to close, which is when SQLite meets the disk."""
+
+    def timed(name, call, *given):
+        began = time.perf_counter()
+        try:
+            return call(*given)
+        finally:
+            spent[name] += (time.perf_counter() - began) * 1000
+
+    class Timed(sqlite3.Connection):
+        def __exit__(self, *failure):
+            return timed("commit", super().__exit__, *failure)
+
+        def commit(self):
+            return timed("commit", super().commit)
+
+        def close(self):
+            return timed("close", super().close)
+
+    connect = sqlite3.connect
+    sqlite3.connect = lambda *given, **more: connect(*given, factory=Timed, **more)
+    try:
+        yield
+    finally:
+        sqlite3.connect = connect
+
+
+def _frames(path: Path, save) -> int:
+    """Return how many pages one save writes, from how much it adds to the write-ahead log."""
+    log = Path(f"{path}-wal")
+    # A second connection keeps the log from being folded away when the save closes its own.
+    with closing(sqlite3.connect(path)) as held:
+        page = held.execute("PRAGMA page_size").fetchone()[0]
+        held.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        save()
+        return round((log.stat().st_size - 32) / (page + 24))
+
+
+class _Bare:
+    """A commit of the same number of pages, into a file of the same size, with the same settings."""
+
+    def __init__(self, path: Path, written: int, pages: int):
+        self.path, self.written, self.rows, self.made = path, written, pages, 0
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            with db:
+                db.execute("CREATE TABLE t(id INTEGER PRIMARY KEY,body BLOB)")
+                # Each row fills most of a page, so each row changed writes one page.
+                self.size = db.execute("PRAGMA page_size").fetchone()[0] * 3 // 4
+                db.executemany(
+                    "INSERT INTO t VALUES (?,zeroblob(?))", [(n, self.size) for n in range(pages)]
+                )
+
+    def write(self, db: sqlite3.Connection) -> None:
+        self.made += 1
+        # Spread over the file, as a table and its indexes are, and elsewhere each time.
+        step = self.rows // self.written
+        ids = [(self.made + n * step) % self.rows for n in range(self.written)]
+        body = self.made.to_bytes(8, "big") * (self.size // 8)
+        with db:
+            db.executemany("UPDATE t SET body=? WHERE id=?", [(body, n) for n in ids])
+
+    def open_and_write(self) -> None:
+        """Open, commit and close, which is what a save does."""
+        db = sqlite3.connect(self.path, timeout=8)
+        try:
+            db.execute("PRAGMA synchronous=FULL")
+            self.write(db)
+        finally:
+            db.close()
+
+
+def _saves(path: Path, save) -> dict:
+    """Time saves next to bare commits, and split each save into waiting for the disk and the rest."""
+    written = _frames(path, save)
+    with closing(sqlite3.connect(path)) as db:
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+    bare = _Bare(path.with_name("bare.db"), written, pages)
+    took: dict = {name: [] for name in ("save", "own", "disk", "bare")}
+
+    def clock(call) -> tuple[float, float]:
+        waits = dict(commit=0.0, close=0.0)
+        with _disk_waits(waits):
+            began = time.perf_counter()
+            call()
+            return (time.perf_counter() - began) * 1000, sum(waits.values())
+
+    def ours() -> None:
+        spent, waited = clock(save)
+        took["save"].append(spent)
+        took["disk"].append(waited)
+        took["own"].append(spent - waited)
+
+    def theirs() -> None:
+        took["bare"].append(clock(bare.open_and_write)[0])
+
+    for number in range(SAVES):
+        # In turn and in a changing order, so that a slow spell of the disk falls on both alike.
+        for turn in (ours, theirs) if number % 2 else (theirs, ours):
+            turn()
+    found = dict(pages=written, file_pages=pages, saves=SAVES)
+    for name, times in took.items():
+        found[f"{name}_median_ms"] = round(statistics.median(times), 3)
+        found[f"{name}_p95_ms"] = round(statistics.quantiles(times, n=20)[-1], 3)
+    return found
+
+
+def refused(found: dict, *, strict: bool) -> list[str]:
+    """Name what is over its limit."""
+    limits = dict(bytes=BYTES, save_median_ms=WRITE_MS, own_p95_ms=OWN_MS, read_p95_ms=READ_MS)
+    if strict:
+        limits["save_p95_ms"] = WRITE_MS
+    return [
+        f"{name} is {found[name]:.2f}, limit {limit}"
+        for name, limit in limits.items()
+        if found[name] >= limit
     ]
-    places = [Project(str(uuid.uuid4()), f"Project {n}", now) for n in range(projects)]
-    roles: dict[str, dict[str, Role]] = {}
-    secrets: list[tuple[Key, str]] = []
-    with store.transaction():
-        for person in persons:
-            store.add_person(person)
-        for place in places:
-            store.add_project(place)
-        for person in persons:
-            mine = (
-                {} if person.owner else {p.id: chance.choice(list(Role)) for p in chance.sample(places, 4)}
-            )
-            roles[person.id] = mine
-            for place, role in mine.items():
-                store.set_role(person.id, place, role)
-        for n in range(keys):
-            person = persons[n % people]
-            chosen = list(roles[person.id])[:2] or [places[0].id]
-            key = Key(
-                uuid.uuid4().hex[:12], f"key {n}", person.id, frozenset(chosen), False, now, now + DAY
-            )
-            store.add_key(key, access.key_digest(f"secret-{n}"))
-            secrets.append((key, f"secret-{n}"))
-        previous = ""
-        for number in range(1, entries + 1):
-            entry = Entry(
-                number, now - entries + number, persons[number % people].id, "", "scale", "key.use",
-                "done", places[number % projects].id, "", "", "",
-            )  # fmt: skip
-            previous = activity.digest(previous, entry)
-            store.add_entry(replace(entry, hash=previous))
-    return dict(persons=persons, places=places, roles=roles, secrets=secrets)
 
 
-def measure(work, items: list) -> dict:
-    times = []
-    for item in items:
-        started = time.perf_counter()
-        work(item)
-        times.append((time.perf_counter() - started) * 1000)
-    times.sort()
-    return {
-        "median_ms": round(times[len(times) // 2], 2),
-        "p95_ms": round(times[int(len(times) * 0.95)], 2),
-    }
-
-
-def cross_checks(server: Access, made: dict) -> dict:
-    """Ask for every project as every person, read only, and compare with the roles written above."""
-    wrong = tried = 0
-    for person in made["persons"]:
-        with server.store.reading():
-            for place in made["places"]:
-                tried += 1
-                role = made["roles"][person.id].get(place.id)
-                expected = person.owner or role in (Role.MEMBER, Role.MANAGER)
-                try:
-                    server._permit(Caller(person.id), Action.READ, place.name)
-                    found = True
-                except Refused:
-                    found = False
-                wrong += found != expected
-    return {"tried": tried, "wrong": wrong}
-
-
-def work_checks(server: Access, folder: Path, issues: int, files: int) -> dict:
-    """Time requests on one large project, then try each of the others with a key for that one."""
-    work = Projects(server, folder)
-    owner = server.act_as("person0@example.com")
-    with tempfile.TemporaryDirectory() as home:
-        source = Path(home) / "work.db"
-        fill_issues(source, issues, 1)
-        local = Store(source)
-        with closing(local.db):
-            started = time.perf_counter()
-            work.bring_in(owner, "Project 0", local)
-            result = {"import_s": round(time.perf_counter() - started, 1)}
-    for number in range(1, files):
-        work.add(owner, f"Other {number}")
-        work.call(owner, f"Other {number}", "create_issue", dict(key="O-1", title=f"Secret {number}"))
-    caller = server.use_key(server.add_key(owner, "scale", ["Project 0"])[1])
-    keys = [f"WEB-{n}" for n in random.Random(3).sample(range(issues), min(100, issues))]
-
-    def run(tool: str, **fields):
-        return lambda key: work.call(caller, "Project 0", tool, {k: v or key for k, v in fields.items()})
-
-    def send(key: str) -> dict:
-        change = dict(issue=key, tasks=[f"Sent for {key}"])
-        return work.send(caller, "Project 0", "add_tasks", change, f"scale-{key}", days=90)
-
-    result["find_issues"] = measure(run("find_issues", query=""), keys[:20])
-    result["show_issue"] = measure(run("show_issue", issue=""), keys)
-    result["add_tasks"] = measure(run("add_tasks", issue="", tasks=["One more"]), keys)
-    result["now"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:10])
-    result["send"] = measure(send, keys)
-    result["send_again"] = measure(send, keys)
-    item = dict(kind="issue", title="Ready soon", summary="Plain words", date=None)
-    goals = [
-        dict(
-            id=f"goal-{n}", name=f"Goal {n}", goal="Ship it",
-            tasks={f"WEB-{i}": [1, 2, 3] for i in range(n, issues, 20)},
-        )
-        for n in range(20)
-    ]  # fmt: skip
-    draft = work.draft_plan(owner, "Project 0", dict(version=1, project="Project 0", milestones=goals))
-    work.approve_plan(owner, "Project 0", draft["draft"])
-    items = [item | dict(id=key) for key in keys[:10]]
-    items += [item | dict(kind="milestone", id=goal["id"]) for goal in goals]
-    view = dict(title="Your project", summary="", items=items)
-    started = time.perf_counter()
-    work.client_share(owner, "Project 0", view, 0)
-    result["client_share_s"] = round(time.perf_counter() - started, 2)
-    server.set_role(owner, "client@example.com", "Project 0", Role.CLIENT)
-    client = server.act_as("client@example.com")
-    result["client_page"] = measure(lambda _: work.client_page(client, "Project 0"), keys[:20])
-
-    def changed_page(key: str) -> dict:
-        run("add_tasks", issue="", tasks=["Another"])(key)
-        return work.client_page(client, "Project 0")
-
-    result["client_page_after_a_change"] = measure(changed_page, keys[:20])
-    result["plan"] = measure(lambda _: work.plan(caller, "Project 0"), keys[:20])
-    result["now_again"] = measure(lambda _: work.now(caller, "Project 0", {}), keys[:20])
-    leaked = 0
-    for number in range(1, files):
-        for name, key in ((f"Other {number}", "O-1"), ("Project 0", "O-1")):
-            try:
-                work.call(caller, name, "show_issue", dict(issue=key))
-                leaked += 1
-            except Error:
-                pass
-    repeated = 0
-    for key in keys:
-        shown = work.call(caller, "Project 0", "show_issue", dict(issue=key))["task_list"]
-        repeated += sum(task["name"] == f"Sent for {key}" for task in shown) > 1
-    return result | {"other_files_tried": 2 * (files - 1), "leaked": leaked, "sent_twice": repeated}
-
-
-def backup_checks(home: Path, projects: list[str]) -> dict:
-    """Time a backup of the large access data, and a restore of it onto an empty server."""
-    for name in ("away", "secrets"):
-        (home / name).mkdir()
-    (home / "secrets" / "github").write_text("secret")
-    backups.new_key(home / "secrets" / "key")
-    lines = (
-        '[address]\nowner = "person0@example.com"\nurl = "https://dailies.test"',
-        '[sign_in.github]\nenabled = true\nclient_id = "id"\nclient_secret_file = "secrets/github"',
-        '[backups]\nto = "away"\nkey_file = "secrets/key"\ncheck = false',
+def _journal_bytes(path) -> float:
+    """Return the bytes an entry takes with every table and index kept for it."""
+    ours = ("journal", "contexts", "origins", "issue_", "promise", "rules")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        db.execute("CREATE VIRTUAL TABLE temp.space USING dbstat(main)")
+        pages = db.execute("SELECT name,sum(pgsize) FROM temp.space GROUP BY name").fetchall()
+        entries = db.execute("SELECT count(*) FROM journal WHERE seq IS NULL").fetchone()[0]
+    return (
+        sum(size for name, size in pages if name.removeprefix("sqlite_autoindex_").startswith(ours))
+        / entries
     )
-    (home / "settings.toml").write_text("\n".join(lines))
-    (home / "data" / "projects").mkdir()
-    for id in projects:
-        with closing(sqlite3.connect(home / "data" / "projects" / f"{id}.db")) as db:
-            db.execute("CREATE TABLE empty(id)")
-    result = {}
-
-    def timed(name: str, run) -> None:
-        started = time.perf_counter()
-        run()
-        result[name] = round(time.perf_counter() - started, 1)
-
-    saved = backups.Backups(settings.load(home / "settings.toml", {}))
-    timed("make_s", saved.make)
-    result["file_mb"] = round(next((home / "away").iterdir()).stat().st_size / 1e6)
-    moved = {settings.BY_NAME["storage.folder"].variable: "restored"}
-    timed("restore_s", lambda: backups.Backups(settings.load(home / "settings.toml", moved)).restore(None))
-    return result
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name, size in (
-        ("people", 500),
-        ("projects", 200),
-        ("keys", 5000),
-        ("entries", 1_000_000),
-        ("issues", 10_000),
-        ("files", 50),
-    ):
-        parser.add_argument(f"--{name}", type=int, default=size)
-    args = parser.parse_args()
-    now = int(time.time())
-    with tempfile.TemporaryDirectory() as home:
-        os.umask(0o077)
-        path = Path(home) / "data" / "access.db"
-        with closing(SqliteStore(path, create=True)) as store:
-            made = fill(store, args.people, args.projects, args.keys, args.entries, now)
-            server = Access(store, via="scale")
-            owner = Caller(made["persons"][0].id)
-            chance = random.Random(2)
-            asked = [(key, secret) for key, secret in chance.sample(made["secrets"], min(500, args.keys))]
-            names = {place.id: place.name for place in made["places"]}
+def check(*, strict: bool = False) -> dict:
+    """Write a small journal through the server and refuse it if it grew bigger or slower."""
+    case = unittest.TestCase()
+    try:
+        server = Server(case)
+        access = server.access(case)
+        olive = access.act_as(OWNER)
+        work = Projects(access, server.settings.folder)
+        portal = work.add(olive, "Portal")
+        used = [0]
 
-            def request(item):
-                key, secret = item
-                caller = server.use_key(secret)
-                server.permit(caller, Action.CLIENT_VIEW, names[min(key.projects)])
+        def ask(operation, **arguments):
+            used[0] += 1
+            server.time += 1
+            # As a connected computer sends it, with a new commit each time.
+            origin = dict(
+                tool="claude",
+                session="s-8f2",
+                repository="https://github.com/example/portal",
+                worktree="portal-import",
+                branch="import-fix",
+                commit=f"{used[0]:040x}",
+                via="skill",
+            )
+            sent = operations.Sent(f"{operation}-{used[0]}", origin=origin)
+            return work.operate(olive, "Portal", operation, arguments, sent)
 
-            result = {"sizes": vars(args), "file_mb": round(path.stat().st_size / 1e6)}
-            result["first_key_request_today"] = measure(request, asked)
-            result["key_request"] = measure(request, asked)
-            result["list_people"] = measure(lambda _: server.people(owner), [0] * 20)
-            result["list_keys"] = measure(lambda _: server.keys(owner), [0] * 20)
-            result["newest_log"] = measure(lambda _: server.log(owner, 50), [0] * 20)
-            result["refused_log"] = measure(lambda _: server.log(owner, 50, refused=True), [0] * 20)
-            started = time.perf_counter()
-            server.verify_log(owner)
-            result["verify_log_s"] = round(time.perf_counter() - started, 1)
-            result["other_projects"] = cross_checks(server, made)
-            result["backup"] = backup_checks(Path(home), [place.id for place in made["places"]])
-        with closing(SqliteStore(Path(home) / "work" / "access.db", create=True)) as store:
-            server = Access(store, via="scale")
-            server.start("person0@example.com", "")
-            result["work"] = work_checks(server, Path(home) / "work", args.issues, args.files)
-    print(json.dumps(result, indent=2))
-    wrong = result["other_projects"]["wrong"], result["work"]["leaked"], result["work"]["sent_twice"]
-    sys.exit(1 if any(wrong) else 0)
+        ask("create_issue", key="A-1", title="Made up", tasks=["One"])
+
+        def result():
+            ask("ci_result", source_id=f"{used[0]}:1", result="passed", name="tests", issue="A-1")
+
+        for _ in range(ENTRIES):
+            result()
+        path = server.settings.folder / "projects" / f"{portal.id}.db"
+        size = _journal_bytes(path)
+        found = _saves(path, result) | dict(
+            bytes=size,
+            read_p95_ms=max(
+                _p95(lambda: ask("journal", newest=True, limit=50)),
+                _p95(lambda: ask("journal", issue="A-1", newest=True, limit=50)),
+                _p95(lambda: ask("journal", branch="import-fix", newest=True, limit=50)),
+                _p95(lambda: ask("times", issue="A-1")),
+            ),
+        )
+    finally:
+        case.doCleanups()
+    print("Team server save, in ms:", json.dumps(found))
+    assert not (wrong := refused(found, strict=strict)), "; ".join(wrong)
+    return found
+
+
+def summary(found: dict) -> str:
+    return (
+        f"Team server journal: {found['bytes']:.0f} bytes an entry,"
+        f" save p95 {found['save_p95_ms']:.2f} ms next to a bare commit's p95 {found['bare_p95_ms']:.2f} ms,"
+        f" save median {found['save_median_ms']:.2f} ms, own work p95 {found['own_p95_ms']:.2f} ms,"
+        f" first page p95 {found['read_p95_ms']:.2f} ms"
+    )
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("--strict", action="store_true", help="also hold the p95 of a whole save to 5 ms")
+    parser.add_argument("--folder", type=Path, help="make the temporary data here, on the disk to measure")
+    args = parser.parse_args(argv)
+    if not __debug__:
+        parser.error("The check requires Python assertions. Disable optimization.")
+    if args.folder:
+        tempfile.tempdir = str(args.folder.resolve(strict=True))
+    print(summary(check(strict=args.strict)))
 
 
 if __name__ == "__main__":

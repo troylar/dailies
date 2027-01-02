@@ -792,7 +792,10 @@ def check_arguments(tool: Tool, arguments: dict) -> None:
             require(value >= rule["minimum"], f"{name} must be {rule['minimum']} or more.")
             require(value <= rule.get("maximum", value), f"{name} must be {rule.get('maximum')} or less.")
         if rule["type"] == "array":
-            require(all(type(item) is str for item in value), f"Every item of {name} must be a string.")
+            kind = rule.get("items", {}).get("type", "string")
+            require(
+                all(type(item) is TYPES[kind] for item in value), f"Every item of {name} must be a {kind}."
+            )
         if rule["type"] == "string":
             require(value.strip(), f"{name} must not be empty.")
 
@@ -821,7 +824,9 @@ class Server:
             from . import connected
 
             check_arguments(tool, arguments)
-            body = connected.with_desk(self.path, lambda desk: desk.tool(name, arguments, self.project))
+            body = connected.with_desk(
+                self.path, lambda desk: desk.tool(name, arguments, self.project, via="skill")
+            )
             if body is None:
                 body = tool.run(self.caller(client), **arguments)
                 if name == "find_issues" and not (self.project or arguments.get("project")):

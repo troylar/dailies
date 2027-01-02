@@ -7,6 +7,12 @@ class Role(StrEnum):
     CLIENT = "client"
     MEMBER = "member"
     MANAGER = "manager"
+    # Not on the team: they only follow what was promised to them. Saved apart from the other roles.
+    VIEWER = "viewer"
+
+    @property
+    def words(self) -> str:
+        return "view only" if self is Role.VIEWER else self.value
 
 
 class Action(StrEnum):
@@ -31,7 +37,10 @@ ALLOWED = {
     Role.CLIENT: frozenset({Action.CLIENT_VIEW}),
     Role.MEMBER: frozenset({Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT}),
     Role.MANAGER: frozenset(Action),
+    # Nothing here. The operations in VIEWER_MAY are all that a view-only person can ask for.
+    Role.VIEWER: frozenset(),
 }
+VIEWER_MAY = frozenset({"promises", "show_promise"})
 
 # Approvals and access stay with people, even when a manager or an owner made the key.
 KEY_ALLOWED = frozenset({Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT})

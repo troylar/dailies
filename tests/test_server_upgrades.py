@@ -128,6 +128,29 @@ class Upgrading(unittest.TestCase):
                     self.upgrade()
         self.assertEqual(self.formats(), dict(Field=NEWER - 1, Portal=NEWER - 1))
 
+    def test_a_preview_file_stops_the_server_and_stays_as_it_was(self):
+        with closing(sqlite3.connect(self.files["Portal"])) as db, db:
+            db.execute("CREATE TABLE chain(number INTEGER)")
+        before = {name: path.read_bytes() for name, path in self.files.items()}
+        self.assertEqual(upgrades.unreadable(self.folder), ["Portal"])
+        refusal = "did not start. An unreleased preview .* Portal. Nothing was changed"
+        for schema in (storage.SCHEMA_VERSION, NEWER):
+            with (
+                self.subTest(schema=schema),
+                patch.object(storage, "SCHEMA_VERSION", schema),
+                patch.object(serve.tls, "available", return_value=True),
+                patch.object(serve.uvicorn, "Server") as listening,
+            ):
+                with self.assertRaisesRegex(Error, refusal):
+                    serve.run(self.server.settings)
+                listening.assert_not_called()
+        self.assertEqual({name: path.read_bytes() for name, path in self.files.items()}, before)
+        self.assertFalse((self.folder / "before-upgrade").exists())
+
+    def test_a_file_that_is_not_a_database_is_not_taken_for_a_preview(self):
+        self.files["Field"].write_bytes(b"not a database" * 100)
+        self.assertFalse(upgrades._preview(self.files["Field"]))
+
     def test_a_file_from_a_newer_version_stops_the_server(self):
         with closing(sqlite3.connect(self.files["Portal"])) as db:
             db.execute(f"PRAGMA user_version={NEWER}")

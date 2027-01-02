@@ -96,13 +96,18 @@ class Upgrade(Home):
     """A server that stored no scope yet, as format 2 did."""
 
     def setUp(self):
-        with patch.multiple(sqlite_store, STEPS=sqlite_store.STEPS[:2], SCHEMA_VERSION=2):
+        # Today's code also asks who is view only, so that table is there while the server is filled.
+        filling = (*sqlite_store.STEPS[:2], sqlite_store.STEPS[3])
+        with patch.multiple(sqlite_store, STEPS=filling, SCHEMA_VERSION=2):
             with patch.object(SqliteStore, "add_key", self.old_add_key):
                 super().setUp()
                 _, self.reader = self.access.add_key(self.olive, "reader", ["Portal"], read_only=True)
                 self.access.store.close()
         self.file = self.settings.folder / "access.db"
-        self.copy = self.settings.folder / "before-upgrade" / "format-2-to-3" / "access.db"
+        with closing(sqlite3.connect(self.file)) as db, db:
+            db.execute("DROP TABLE viewers")
+        self.new = sqlite_store.SCHEMA_VERSION
+        self.copy = self.settings.folder / "before-upgrade" / f"format-2-to-{self.new}" / "access.db"
 
     @staticmethod
     def old_add_key(store, key, digest):
@@ -157,7 +162,7 @@ class Upgrade(Home):
         self.assertEqual(self.sql(self.file, "PRAGMA user_version"), [(2,)])
         self.assertNotIn("scope", [row[1] for row in self.sql(self.file, "PRAGMA table_info(keys)")])
         self.open()
-        self.assertEqual(self.sql(self.file, "PRAGMA user_version"), [(3,)])
+        self.assertEqual(self.sql(self.file, "PRAGMA user_version"), [(self.new,)])
 
     def test_it_stays_as_it_was_when_the_copy_cannot_be_made(self):
         (self.settings.folder / "before-upgrade").write_text("in the way")

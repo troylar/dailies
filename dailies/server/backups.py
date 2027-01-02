@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import io
 import json
+import multiprocessing
 import os
 import re
 import secrets
@@ -559,6 +560,17 @@ def make_if_due(
     except Error:
         print("dailies-server: could not record the backup.", flush=True)
     return min(wait, RETRY)
+
+
+def make_apart(settings: Settings, stop: threading.Event) -> None:
+    """Make backups in a process of its own, and end it if the server is gone."""
+    server = multiprocessing.parent_process()
+
+    class Stop:
+        def wait(self, seconds: float) -> bool:
+            return stop.wait(seconds) or server is not None and not server.is_alive()
+
+    make_forever(settings, Stop())
 
 
 def make_forever(settings: Settings, stop: threading.Event) -> None:

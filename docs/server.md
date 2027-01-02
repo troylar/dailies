@@ -113,10 +113,23 @@ Each project has its own database file on the server. A request is checked again
 | Member | Yes | Yes | Yes | No | No |
 | Manager | Yes | Yes | Yes | Yes | Members and clients |
 | Owner | Yes | Yes | Yes | Yes | Everyone |
+| View only | No | No | No | No | No |
 
 A client, member or manager has that role on one project at a time. An owner has the whole server. Only an owner can add projects, managers and other owners. Add a second owner before you remove the only one. A new owner needs a new invite link, even if they already sign in, so that they can make a passkey.
 
 Someone who is not on a project gets the same answer as if it did not exist.
+
+### View only
+
+**View only** is for somebody who was promised something and is not on the team. Signing in takes them to [`/promises`](#pages), which is all they have. On that project they can read the promises made to them that were confirmed, and where each one stands, by name. They see no addresses, no other issue or promise, no journal and no Now page, and they hold no assistant key.
+
+A person has a role on a project or is view only there, never both: saving one replaces the other. A manager adds, changes and removes view-only people signed in, and each change is in the activity log. People lists them as **View only**. From a terminal the role is `viewer`:
+
+```sh
+dailies-server --settings settings.toml person add vera@example.com --name Vera --project Portal --role viewer
+```
+
+Removing the person, taking them off the project or removing the project ends what they can open on their next request, including on a page that is already open.
 
 ## Give an assistant a key
 
@@ -268,6 +281,8 @@ Your settings file stays as it is. If a new version stores project data or acces
 
 Computers connected with 0.7.1 keep working.
 
+The version that adds **View only** also changes `access.db`: it adds one table and changes no other. Version 0.9.0 and earlier answer `A newer version of Dailies made this server data. Update Dailies.` and change nothing. Coming from 0.9.0, the copy from before is in `before-upgrade`, in a folder named for the two formats, such as `format-2-to-4`. To go back, stop the server, install the old version, copy that `access.db` over the one in the data folder and delete `access.db-wal` and `access.db-shm`. Nobody is view only afterwards.
+
 ### Go back to the old version
 
 1. Stop the server.
@@ -311,15 +326,25 @@ dailies-server --settings settings.toml log verify
 dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
 ```
 
-Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, or if the list of entries by issue no longer matches them, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+Each new history row and journal entry is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. The hashes cover what each row says, with a format version, so a later release can store it differently without breaking the check. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+
+The server makes its backups, and checks each history on the way, in a process of its own, so that a large project does not slow the people using the server.
+
+What is current, such as the step each issue is on, its promises and the list of entries by issue, is made from the chain and is not part of the proof. A release with new rules makes it again. Checking one project's history also compares it, and if it differs, makes it again and notes that in the activity log. That is never reported as altered history and never marks a backup incomplete.
 
 History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
 
 **Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
 
+### Where an update came from
+
+A change or run report can say which piece of work it came from, so that a reader can find it again. Your `dailies` commands for server issues, `dailies time`, `dailies server report`, the assistant tools and the Git hook fill it in: the repository's `https` address without any user name or password, the worktree's folder name, the branch and the commit. Claude Code and Codex are named, with their session, only where their own environment says so. Each update also says whether the Git hook sent it, an assistant chose to, or somebody typed it. A change that waits offline keeps what was true when it was made. No full path, computer name, prompt or command line is sent, and the Git hook sends the branch only with `--commit-titles`.
+
+It is the sender's word. It never changes who an entry is by or what a key may do, and reads mark it `said_by: sender`.
+
 ## Ask the server from a program
 
-Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat` and `run_finish`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `times`, `run_start`, `run_heartbeat`, `run_finish`, `steps`, `set_steps`, `move_issue`, `promise`, `confirm_promise`, `change_promise`, `withdraw_promise`, `promises` and `show_promise`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
 
 ```sh
 curl -H "Authorization: Bearer $DAILIES_KEY" \
@@ -335,6 +360,21 @@ To read one issue, give `journal` or `runs` an `issue`. `journal` then lists onl
 curl -H "Authorization: Bearer $DAILIES_KEY" \
   "https://dailies.example.com/api/v1/journal?project=Portal&issue=PORTAL-42&newest=true&limit=50"
 ```
+
+`journal` and `runs` can also be narrowed by `person`, their email address, and by `branch`.
+
+A program says where a change came from with `from`, beside `arguments`. Every part may be left out, and what is left out stays unknown:
+
+```json
+{"project": "Portal", "id": "7f3a", "arguments": {"issue": "PORTAL-42", "task": "1", "action": "start"},
+ "from": {"tool": "claude", "session": "s-8f2", "repository": "https://github.com/example/portal",
+          "worktree": "portal-import", "branch": "import-fix", "commit": "4f2a9c1", "via": "skill",
+          "links": {"pull_request": "https://github.com/example/portal/pull/7"}}}
+```
+
+`mode` is `with-person` or `alone`, and reads "not said" unless you send it. `via` is `hook`, `skill` or `command`. The only links you can send are `session` and `pull_request`, each an `https` address with no user name in it. For a `github.com` repository, reads add links to the branch, the commit and the comparison, listed under `not_checked` because the server never asks GitHub whether they exist. Other hosts get no built links. With `dailies-server call`, give the same object to `--from`.
+
+Every entry says when it `happened`. Where that is not known, `happened` is empty and `happened_unknown` says why. Current states say `since` when, with the `seconds` so far by the server's clock at `now`. `times` gives one issue's time on each step, visit by visit and added up, and each task's active and waiting time apart. A total marked `at_least` is missing a length that is not known. A quiet run stops counting at its last word and says how long it has been quiet.
 
 When a page has a `next`, send it back as `before` with `newest=true`, or as `after` without it. Entries that arrive meanwhile move nothing. Newest means the latest the server learned of, so a result sent after a day offline is listed as new. An issue that does not exist, or that you may not see, is refused as `show_issue` refuses it.
 
@@ -359,7 +399,41 @@ dailies server report --id "$RUN_ID:$ATTEMPT" --name tests -- python -m unittest
 
 The same `--id` sent again adds nothing, and another result for it is refused. The server makes no calls to your CI system.
 
-While a run is alive it says so every two minutes. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
+While a run is alive it says so about every two minutes, at a slightly random moment. Signs of life have their own limit for each key, `limits.signs_of_life`, so they never use up the room for results. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
+
+## Steps
+
+A manager, signed in, gives a project its steps in order: 2 to 12, each with a label and one shared meaning, `not started`, `active`, `waiting` or `done`.
+
+```sh
+dailies-server --settings settings.toml --as max@example.com call set_steps --project Portal \
+  --with '{"steps": [{"label": "Build", "meaning": "active"}, {"label": "Released", "meaning": "done"}]}'
+dailies-server --settings settings.toml --as max@example.com call move_issue --project Portal \
+  --with '{"issue": "PORTAL-42", "to": "Released", "from": "Build"}'
+```
+
+A person or a key that may change things moves an issue by naming the step. Tasks, tests and CI results never move one. A move names the step it is moving `from`, left out for an issue on none; if the issue has moved since, the move is refused and says where it is. A move that arrives late is kept but does not undo a newer one, and one of unknown time does not replace a known one. Renaming a step keeps its ID: send the `id` with the new label. A removed step stays on old entries, and an issue still on it says so until somebody moves it. `steps` lists them, and with an `issue` also where it is and since when. A project without steps works as before.
+
+## Promises
+
+A promise says what was promised, who promised it, to whom, by what date if any, the issues behind it and, in one line, the meeting it came from.
+
+```sh
+dailies-server --settings settings.toml --as pat@example.com call promise --project Portal \
+  --with '{"what": "The import fix", "to": "dana@example.com", "date": "2027-03-01", "issues": ["PORTAL-42"]}'
+```
+
+**An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, and the person who proposed it if they did so signed in, marked as not confirmed. No key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
+
+`promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the steps it has been on and those still to come, whether every task is finished on a step that says otherwise, and who finished the last one. It gives people by name, and each part says where it came from. For each issue it also gives the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
+
+### Pages
+
+`/promises` lists what was promised to you on every project you can read, six to a page. The promise that is late or due next and not done leads. `/promises/ID` answers where one stands: **Not ready yet**, the label of the step that means done, **We can't tell yet** (with what is missing) or **Withdrawn**, then a strip of steps by how long each took, **How we know** and **What's left**. A run with no word for ten minutes turns the yellow card into a dashed outline and gives the last time heard. **Copy a question** copies one sentence and the page's address; nothing is sent or saved.
+
+While a page is open and visible it asks again every 30 seconds, and at once when you come back to it. Open rows and your place stay as they are. If the server does not answer, the page keeps what it shows, draws the card as a dashed outline and says **Not updated since** the time of the last answer.
+
+Due days are days on your own calendar: something is late only once its due day has ended where you are. These pages show people by name and never send you their email addresses.
 
 ## Read a project's journal
 
@@ -368,6 +442,8 @@ dailies-server --settings settings.toml project journal Portal
 dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
 ```
 
-The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`.
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`. What is current follows corrections: results, the step an issue is on and promises.
+
+New entries keep a person's ID and not their email address. Reading looks the address up, and says "(removed)" after the address of somebody who has been removed. History written for tasks and issues keeps what it held.
 
 Task and issue changes appear as entries, and so do the CI results and runs that programs send. Entries do not yet name a milestone.

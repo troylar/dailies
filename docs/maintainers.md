@@ -11,6 +11,12 @@ python -B check_scale.py --budgets tools/scale-budgets.yaml
 python -B check_scale.py --budgets tools/scale-budgets.yaml --format json > scale.json
 ```
 
+Where the server parts are installed, the fixture also checks the team server's journal. Every run refuses a median save of 5 ms or more, and 3.5 ms or more of the save's own work outside its commit and close, at p95. It prints the p95 of a whole save next to that of a bare commit on the same disk and does not refuse it, because the disk of a shared runner varies too much. On the machine that will run the server, hold the whole save to 5 ms as well, with the data on the disk it will use:
+
+```sh
+python -B -m tools.server_scale --strict --folder /path/on/that/disk
+```
+
 Use `--format markdown` for a table. Both structured formats send progress logs to standard error. Read the exit status before consuming a report. A correctness failure can stop the fixture before it produces any report. The runner refuses optimized Python because disabling assertions would skip checks.
 
 | Metric | Scope | Advisory target |
