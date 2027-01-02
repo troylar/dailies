@@ -119,6 +119,19 @@ class Filled(Computer):
         (origin,) = self.origins("ci.")
         self.assertEqual((origin["via"], origin["commit"]), ("command", self.commit))
 
+    def test_a_sign_of_life_sends_nothing_about_where_it_came_from(self):
+        asked = []
+
+        class Line:
+            def ask(self, method, body):
+                asked.append(body)
+                return {}
+
+        send = connected.direct(Line(), "Portal")
+        send("run_heartbeat", dict(run="r1"))
+        send("run_finish", dict(run="r1", result="passed"))
+        self.assertEqual(["from" in body for body in asked], [False, True])
+
     def test_a_named_branch_wins_over_the_one_checked_out(self):
         self.run_cli(
             "server", "report", "--project", "Portal", "--id", "r1", "--branch", "other", "--", *OK
