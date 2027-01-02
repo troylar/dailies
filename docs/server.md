@@ -311,7 +311,11 @@ dailies-server --settings settings.toml log verify
 dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
 ```
 
-Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, or if the list of entries by issue no longer matches them, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+Each new history row and journal entry is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. The hashes cover what each row says, with a format version, so a later release can store it differently without breaking the check. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+
+The server makes its backups, and checks each history on the way, in a process of its own, so that a large project does not slow the people using the server.
+
+What is current, such as the step each issue is on, its promises and the list of entries by issue, is made from the chain and is not part of the proof. A release with new rules makes it again. Checking one project's history also compares it, and if it differs, makes it again and notes that in the activity log. That is never reported as altered history and never marks a backup incomplete.
 
 History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
 
@@ -359,7 +363,7 @@ dailies server report --id "$RUN_ID:$ATTEMPT" --name tests -- python -m unittest
 
 The same `--id` sent again adds nothing, and another result for it is refused. The server makes no calls to your CI system.
 
-While a run is alive it says so every two minutes. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
+While a run is alive it says so about every two minutes, at a slightly random moment. Signs of life have their own limit for each key, `limits.signs_of_life`, so they never use up the room for results. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
 
 ## Steps
 
@@ -383,7 +387,7 @@ dailies-server --settings settings.toml --as pat@example.com call promise --proj
   --with '{"what": "The import fix", "to": "dana@example.com", "date": "2027-03-01", "issues": ["PORTAL-42"]}'
 ```
 
-**An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, marked as not confirmed, and no key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
+**An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, and the person who proposed it if they did so signed in, marked as not confirmed. No key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
 
 `promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
 
@@ -394,6 +398,8 @@ dailies-server --settings settings.toml project journal Portal
 dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
 ```
 
-The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`.
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`. What is current follows corrections: results, the step an issue is on and promises.
+
+New entries keep a person's ID and not their email address. Reading looks the address up, and says "(removed)" after the address of somebody who has been removed. History written for tasks and issues keeps what it held.
 
 Task and issue changes appear as entries, and so do the CI results and runs that programs send. Entries do not yet name a milestone.

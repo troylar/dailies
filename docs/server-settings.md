@@ -95,6 +95,7 @@ People need an invite, owners need a passkey, and keys never approve milestone p
 | `limits.connections` | `1000` | Connections to handle at once. More are asked to wait. 10 to 10000. |
 | `limits.connections_each` | `100` | Connections that one address can hold. Raise it if many people share one. 5 to 10000. |
 | `limits.assistant_calls` | `240` | Requests allowed for each assistant key every minute. 10 to 10000. |
+| `limits.signs_of_life` | `120` | Signs of life from running commands allowed for each key every minute, counted apart. 10 to 10000. |
 | `limits.receipt_days` | `90` | Days to recognize a change that a computer sends again. Longer than anyone stays offline. 7 to 3650. |
 | `limits.projects_in_memory` | `20` | Projects to keep in memory, so that their pages open faster. Fewer use less memory. 1 to 10000. |
 

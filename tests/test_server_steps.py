@@ -8,7 +8,7 @@ from contextlib import closing
 from dailies.tracker import Error
 
 try:
-    from dailies.server import operations, sqlite_chain
+    from dailies.server import operations
     from dailies.server.access import Refused
     from dailies.server.roles import Role
     from tests.test_server_backups import Home
@@ -50,6 +50,19 @@ class Team(Home):
 
     def check(self):
         return self.work.check_history(self.olive, "Portal")
+
+    def repairs(self):
+        return [e for e in self.access.log(self.olive, 100)[0] if e.action == "history.repair"]
+
+    def assert_repaired(self, statement, *tables):
+        """The history still checks, the tables are as they were, and the log says they were rebuilt."""
+        before = [self.sql(f"SELECT * FROM {name} ORDER BY 1,2") for name in tables]
+        logged = len(self.repairs())
+        mark = self.check()
+        self.sql(statement)
+        self.assertEqual(self.check(), mark)
+        self.assertEqual([self.sql(f"SELECT * FROM {name} ORDER BY 1,2") for name in tables], before)
+        return len(self.repairs()) - logged
 
 
 class Steps(Team):
@@ -172,27 +185,16 @@ class Steps(Team):
         with self.assertRaisesRegex(Error, "unique id"):
             self.work.operate(self.olive, "Portal", "move_issue", dict(issue="A-1", to="Build"))
 
-    def test_the_history_check_compares_where_issues_are(self):
+    def test_a_changed_step_table_is_repaired_and_never_called_altered_history(self):
         self.move("Build")
-        self.check()
         for statement in (
             "UPDATE issue_step SET label='Released'",
             "INSERT INTO issue_step VALUES ('B-9','s','Build',NULL,1)",
             "DELETE FROM issue_step",
-            "DROP TABLE issue_step",
         ):
             with self.subTest(statement):
-                whole = self.file.read_bytes()
-                self.sql(statement)
-                with self.assertRaisesRegex(Error, "no longer matches the entries"):
-                    self.check()
-                self.file.write_bytes(whole)
-        rows = self.sql("SELECT * FROM issue_step")
-        self.sql("DROP TABLE issue_step")
-        self.assertIsNone(self.ask("steps", issue="A-1")["issue"]["step"])  # Until it is chained again.
-        sqlite_chain.seal(self.file, self.portal.id)
-        self.assertEqual(self.sql("SELECT * FROM issue_step"), rows)
-        self.check()
+                self.assertEqual(self.assert_repaired(statement, "issue_step"), 1)
+        self.assertEqual(self.assert_repaired("DROP TABLE issue_step", "issue_step"), 0)
         json.dumps(self.ask("steps", issue="A-1"))
 
 

@@ -12,13 +12,13 @@ from datetime import date
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, sqlite_runs, sqlite_steps, sqlite_visibility
+from . import sqlite_journal, sqlite_people, sqlite_rows, sqlite_runs, sqlite_steps, sqlite_visibility
 from .access import Caller
 
 PAGE = 50
 WORDS, LINE, ISSUES, LISTED = 300, 100, 20, 20
 UNKNOWN = "There is no promise with that ID."
-FIELDS = "id,what,by_email,to_name,date,meeting,confirmed,withdrawn,number"
+FIELDS = "id,what,by_email,to_name,date,meeting,confirmed,withdrawn,proposer,number"
 Viewer = sqlite_visibility.Viewer
 
 
@@ -54,7 +54,10 @@ def _row(db: sqlite3.Connection, uid: str) -> dict | None:
 def seen(db: sqlite3.Connection, viewer: Viewer, uid: str) -> dict:
     """Return a promise this reader may see. One they may not looks the same as one that is not there."""
     row = _row(db, uid)
-    require(row and sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"]), UNKNOWN)
+    require(
+        row and sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"], row["proposer"]),
+        UNKNOWN,
+    )
     return row
 
 
@@ -81,14 +84,14 @@ def _write(
     given = dict(
         sqlite_runs.actor_of(entry, caller, False),
         kind=kind,
-        sentence=mcp.short(sentence, 200),
+        sentence=sqlite_people.whole(mcp.short(sentence, 200)),
         issue=issue,
         source=sqlite_runs.source_of(caller, False),
         source_id=source_id,
         basis="stated",
         data=data,
     )
-    return sqlite_journal.add(store.db, entry.project_id, given, now)
+    return sqlite_journal.add(store.db, entry.project_id, given, now, person=entry.stamp.person_id)
 
 
 def promise(
@@ -114,6 +117,12 @@ def promise(
     when = _date(date)
     by = (by or viewer.email).casefold()
     require(by in people, "Name somebody on this project, by email address, as who promised.")
+    # Compared and saved as entries name people.
+    by, to, what = sqlite_people.encode(
+        [by, to.casefold() if "@" in to else to, what], entry.stamp.person_id
+    )
+    if meeting is not None:
+        meeting = sqlite_people.encode(meeting, entry.stamp.person_id)
     require(1 <= len(issues) <= ISSUES, f"Name 1 to {ISSUES} issues behind it.")
     with store.transaction():
         db = store.db
@@ -125,12 +134,12 @@ def promise(
                 same = (found["what"], found["to"], found["by"], found["issues"]) == (what, to, by, keys)
                 require(same, "This id was already used for another change. Nothing changed.")
                 return dict(promise=found["promise"], confirmed=kind == "promise.made")
-        counts = sqlite_visibility.shows(viewer, False, by)
+        counts = sqlite_visibility.decides(viewer, by)
         data = dict(
             promise=f"p-{uuid.uuid4().hex[:12]}",
             what=what,
             by=by,
-            to=to.casefold() if "@" in to else to,
+            to=to,
             date=when,
             meeting=meeting,
             issues=keys,
@@ -157,7 +166,7 @@ def decide(
     with store.transaction():
         db = store.db
         row = seen(db, viewer, promise)
-        if not sqlite_visibility.shows(viewer, False, row["by_email"]):
+        if not sqlite_visibility.decides(viewer, row["by_email"]):
             refuse(f"Only {row['by_email']} or a manager can do that. Nothing changed.", promise)
         require(not row["withdrawn"] or action == "withdraw", "This promise was withdrawn.")
         if action == "confirm" and row["confirmed"] or action == "withdraw" and row["withdrawn"]:
@@ -165,7 +174,9 @@ def decide(
         data = dict(promise=promise, issues=_issues(db, promise))
         if action == "change":
             require(what is not None or date is not None, "Give new words, a new date or both.")
-            new = row["what"] if what is None else _line(what, "what was promised", WORDS)
+            new = row["what"]
+            if what is not None:
+                new = sqlite_people.encode(_line(what, "what was promised", WORDS), entry.stamp.person_id)
             when = row["date"] if date is None else _date(date)
             if (new, when) == (row["what"], row["date"]):
                 return dict(promise=promise, result="already so")
@@ -235,8 +246,13 @@ def listing(
         where.append("i.issue=?")
         values.append(mcp.one_issue(db, issue, project))
     if mine is not None:
-        where.append("p.to_name=?" if mine == "to me" else "p.by_email=?")
-        values.append(viewer.email.casefold())
+        if mine == "to me":
+            # A promise made to an address before its person joined still holds the address.
+            where.append("p.to_name IN (?,?)")
+            values += [viewer.me, viewer.email.casefold()]
+        else:
+            where.append("p.by_email=?")
+            values.append(viewer.me)
     names = ",".join(f"p.{name}" for name in FIELDS.split(","))
     condition = " AND ".join([*where, f"{order}>?"])
     query = f"SELECT {names} FROM {tables} WHERE {condition} ORDER BY {order} LIMIT ?"
@@ -246,7 +262,7 @@ def listing(
         rows = db.execute(query, (*values, edge, limit + 1)).fetchall()
         for row in rows:
             row = dict(zip(FIELDS.split(","), row, strict=True))
-            if sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"]):
+            if sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"], row["proposer"]):
                 found.append(row)
         if len(rows) <= limit:
             break
@@ -259,11 +275,11 @@ def listing(
 def _history(db: sqlite3.Connection, viewer: Viewer, uid: str) -> list[dict]:
     """Return what was said about one promise, oldest first, with any correction of it."""
     rows = db.execute(
-        "SELECT c.number,j.body FROM journal j JOIN chain c ON c.entry=j.entry"
-        " WHERE j.kind GLOB 'promise.*' AND json_extract(j.body,'$.data.promise')=? ORDER BY c.number",
+        f"SELECT j.number,{sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED}"
+        " WHERE j.kind GLOB 'promise.*' AND json_extract(j.body,'$.data.promise')=? ORDER BY j.number",
         (uid,),
     ).fetchall()
-    bodies = [(number, json.loads(body)) for number, body in rows]
+    bodies = [(number, sqlite_rows.load(*columns)) for number, *columns in rows]
     corrected = sqlite_journal.corrections(db, viewer, [body["entry"] for _, body in bodies])
     return [
         dict(
@@ -282,14 +298,13 @@ def _history(db: sqlite3.Connection, viewer: Viewer, uid: str) -> list[dict]:
 
 def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, number: int, name: str) -> dict:
     """Return one newest result as it stands now, after any correction."""
-    row = db.execute(
-        "SELECT c.seq,e.event,j.body FROM chain c LEFT JOIN events e ON e.seq=c.seq"
-        " LEFT JOIN journal j ON j.entry=c.entry WHERE c.number=?",
+    seq, raw, *columns = db.execute(
+        f"SELECT j.seq,e.event,{sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED}"
+        " LEFT JOIN events e ON e.seq=j.seq WHERE j.number=?",
         (number,),
     ).fetchone()
-    seq, raw, written = row
     if seq is None:
-        body = json.loads(written)
+        body = sqlite_rows.load(*columns)
     else:
         event = json.loads(raw)
         task = store.read(key).tasks[event["id"]]
@@ -309,8 +324,7 @@ def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, numb
     while pending:
         current = pending.pop(0)
         for uid in sqlite_journal.corrections(db, viewer, [current]).get(current, []):
-            text = db.execute("SELECT body FROM journal WHERE entry=?", (uid,)).fetchone()[0]
-            changes = json.loads(text)["data"]["set"]
+            changes = sqlite_rows.find(db, "j.entry=?", uid)["data"]["set"]
             found.update(
                 {field: changes[field] for field in ("result", "sentence", "finished") if field in changes}
             )
@@ -338,7 +352,7 @@ def _behind(store: Store, viewer: Viewer, key: str, steps: list[dict], now: floa
     db = store.db
     standing = sqlite_steps.standing(db, key, steps)
     moved = db.execute(
-        "SELECT c.entry FROM issue_step s JOIN chain c ON c.number=s.number WHERE s.issue=?", (key,)
+        "SELECT j.entry FROM issue_step s JOIN journal j ON j.number=s.number WHERE s.issue=?", (key,)
     ).fetchone()
     latest = db.execute(
         "SELECT number,name FROM issue_latest WHERE issue=? ORDER BY at DESC,number DESC LIMIT ?",

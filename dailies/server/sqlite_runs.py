@@ -10,7 +10,7 @@ import sqlite3
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, stamps
+from . import sqlite_journal, sqlite_rows, stamps
 from .access import Caller
 
 # What a second report of the same result must repeat. Times are left out, because they are worked out
@@ -108,7 +108,9 @@ def ci_result(
             data=dict(data or {}, name=name),
         )
         project = entry.project_id
-        return _told(sqlite_journal.add(store.db, project, given, now, same=SAME), ci)
+        return _told(
+            sqlite_journal.add(store.db, project, given, now, same=SAME, person=entry.stamp.person_id), ci
+        )
 
 
 def _heard(now: float, age: object) -> float:
@@ -119,11 +121,8 @@ def _heard(now: float, age: object) -> float:
 
 
 def _entry(db: sqlite3.Connection, run: str, kind: str, *, server: bool = False) -> dict | None:
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='journal'").fetchone():
-        return None
-    query = "SELECT body FROM journal WHERE source_id=? AND kind=? AND (source='server')=?"
-    found = db.execute(query, (run, kind, server)).fetchone()
-    return None if found is None else json.loads(found[0])
+    where = "j.source_id=? AND j.kind=? AND (j.source='server')=?"
+    return sqlite_rows.find(db, where, run, kind, server)
 
 
 def _own(caller: Caller, actor: dict, person: dict) -> None:
@@ -186,7 +185,7 @@ def start(
             run=run,
             data=data,
         )
-        written = sqlite_journal.add(db, entry.project_id, given, now)
+        written = sqlite_journal.add(db, entry.project_id, given, now, person=entry.stamp.person_id)
         # A start that arrives after its end is history only.
         if not _entry(db, run, "test.finished"):
             who = dict(written["actor"], **{"for": written["for"]})
@@ -281,7 +280,7 @@ def finish(
                 finished=ended,
                 data=found,
             )
-        return _told(sqlite_journal.add(db, entry.project_id, given, now), ci)
+        return _told(sqlite_journal.add(db, entry.project_id, given, now, person=entry.stamp.person_id), ci)
 
 
 def close_silent(store: Store, project: str, now: float) -> int:

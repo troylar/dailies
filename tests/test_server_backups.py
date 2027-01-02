@@ -9,6 +9,7 @@ import sqlite3
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import closing, redirect_stdout
 from functools import cached_property
@@ -23,7 +24,7 @@ try:
     import boto3
     from botocore.config import Config
 
-    from dailies.server import backups, cli, serve, settings, sqlite_backups
+    from dailies.server import backups, cli, serve, settings, sqlite_backups, sqlite_chain
     from dailies.server.access import Access, Refused
     from dailies.server.roles import Role
     from dailies.server.sqlite_projects import Projects
@@ -606,12 +607,68 @@ class OnTime(Home):
             backups.make_forever(self.settings, Stop())
         self.assertEqual(Stop.waits, [5.0, 60, 3600])
 
+    def test_the_server_makes_them_in_a_process_of_their_own(self):
+        """Checking and packing a large history must not hold up the people using the server."""
+        stop = threading.Event()
+        here = AssertionError("the server's own process checked the history")
+        with patch.object(sqlite_chain, "check_all", side_effect=here):
+            thread = threading.Thread(target=serve.backups_apart, args=(self.settings, stop))
+            thread.start()
+            self.addCleanup(thread.join, 30)
+            self.addCleanup(stop.set)
+            until = time.monotonic() + 30
+            while not self.backups.list() and time.monotonic() < until:
+                time.sleep(0.2)
+        self.assertEqual([each.incomplete for each in self.backups.list()], [False])
+        stop.set()
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+
+    def test_a_backup_process_that_died_is_started_again(self):
+        started = []
+
+        class Child:
+            def __init__(self, **given):
+                started.append(given["target"])
+
+            def start(self):
+                pass
+
+            def is_alive(self):
+                return False
+
+        class Context:
+            Event, Process = threading.Event, Child
+
+        class Stop:
+            waits = 0
+
+            def wait(self, seconds):
+                self.waits += 1
+                return self.waits > 1
+
+        serve.backups_apart(self.settings, Stop(), Context)
+        self.assertEqual(started, [backups.make_apart] * 2)
+
+    def test_the_backup_process_ends_when_the_server_is_gone(self):
+        class Gone:
+            def is_alive(self):
+                return False
+
+        def loop(settings, stop):
+            self.assertTrue(stop.wait(0))
+
+        with patch.object(backups.multiprocessing, "parent_process", return_value=Gone()):
+            with patch.object(backups, "make_forever", side_effect=loop) as made:
+                backups.make_apart(self.settings, threading.Event())
+        made.assert_called_once()
+
     def test_the_server_starts_them(self):
         with (
             patch.object(serve.tls, "available", return_value=True),
             patch.object(serve, "configure"),
             patch.object(serve.uvicorn, "Server"),
-            patch.object(backups, "make_forever") as made,
+            patch.object(serve, "backups_apart") as made,
             redirect_stdout(io.StringIO()),
         ):
             serve.run(self.settings)

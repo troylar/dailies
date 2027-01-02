@@ -54,6 +54,9 @@ class Promising(Team):
 
 
 class Proposed(Promising):
+    def person(self, caller):
+        return self.access.describe(caller)[0].id
+
     def setUp(self):
         super().setUp()
         self.id = self.promise()
@@ -139,9 +142,9 @@ class Proposed(Promising):
         # corrected_by applies the same rule itself, for any later read that asks about an entry.
         with closing(sqlite3.connect(self.file)) as db:
             for viewer, expected in (
-                (sqlite_visibility.Viewer("dana@example.com", False, False), {}),
+                (sqlite_visibility.Viewer("dana@example.com", False, False, self.person(self.dana)), {}),
                 (
-                    sqlite_visibility.Viewer("pat@example.com", False, False),
+                    sqlite_visibility.Viewer("pat@example.com", False, False, self.person(self.pat)),
                     {target["entry"]: [added["entry"]]},
                 ),
             ):
@@ -317,21 +320,17 @@ class Promises(Promising):
         self.ask("move_issue", issue="A-1", to="Released")
         self.assertFalse(self.ask("show_promise", promise=uid)["promise"]["late"])
 
-    def test_the_history_check_compares_the_tables_and_they_can_be_made_again(self):
+    def test_changed_tables_are_repaired_and_can_be_made_again(self):
         uid = self.promise(self.pat)
         self.ask("ci_result", source_id="2", result="passed", name="tests", issue="A-1")
         self.check()
-        for statement in (
-            "UPDATE promise SET confirmed=0",
-            "DELETE FROM promise_issue",
-            "UPDATE issue_latest SET number=1",
+        for statement, table in (
+            ("UPDATE promise SET confirmed=0", "promise"),
+            ("DELETE FROM promise_issue", "promise_issue"),
+            ("UPDATE issue_latest SET number=1", "issue_latest"),
         ):
             with self.subTest(statement):
-                whole = self.file.read_bytes()
-                self.sql(statement)
-                with self.assertRaisesRegex(Error, "no longer matches the entries"):
-                    self.check()
-                self.file.write_bytes(whole)
+                self.assertEqual(self.assert_repaired(statement, table), 1)
         before = self.ask("show_promise", promise=uid)["issues"]
         self.sql("DROP TABLE issue_latest")
         sqlite_chain.seal(self.file, self.portal.id)

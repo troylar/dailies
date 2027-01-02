@@ -102,6 +102,7 @@ class ScaleReport(unittest.TestCase):
     def test_formats(self):
         with (
             patch.object(check_scale, "exercise", return_value=example()),
+            patch.object(check_scale, "server_journal"),
             patch.object(scale, "peak_mib", return_value=None),
         ):
             with redirect_stdout(io.StringIO()) as out:

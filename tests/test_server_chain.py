@@ -53,7 +53,7 @@ class Chain(Home):
         mark, waiting = self.check()
         rows = self.sql("SELECT count(*) FROM events")[0][0]
         self.assertEqual((int(mark.partition(":")[0]), waiting), (rows, 0))
-        self.assertEqual(self.sql("SELECT sum(late) FROM chain"), [(0,)])
+        self.assertEqual(self.sql("SELECT sum(late) FROM journal"), [(0,)])
 
     def test_a_changed_row_is_caught(self):
         self.history()
@@ -84,8 +84,8 @@ class Chain(Home):
 
     def test_a_row_put_among_the_old_ones_is_caught(self):
         self.history()
-        self.sql("DELETE FROM chain WHERE number=(SELECT max(number) FROM chain)")
-        self.sql("UPDATE chain SET seq=seq+100 WHERE number=(SELECT max(number) FROM chain)")
+        self.sql("DELETE FROM journal WHERE number=(SELECT max(number) FROM journal)")
+        self.sql("UPDATE journal SET seq=seq+100 WHERE number=(SELECT max(number) FROM journal)")
         self.sql("UPDATE events SET seq=seq+100 WHERE seq=(SELECT max(seq)-1 FROM events)")
         with self.assertRaises(Error):
             self.check()
@@ -94,7 +94,7 @@ class Chain(Home):
         self.history()
         mark = self.check()[0]
         self.sql("DELETE FROM events WHERE seq=(SELECT max(seq) FROM events)")
-        self.sql("DELETE FROM chain WHERE number=(SELECT max(number) FROM chain)")
+        self.sql("DELETE FROM journal WHERE number=(SELECT max(number) FROM journal)")
         self.check()
         with self.assertRaisesRegex(Error, "no longer matches"):
             self.check(mark)
@@ -115,11 +115,11 @@ class Chain(Home):
         self.assertEqual(self.check()[1], 1)
         self.work.call(self.olive, "Portal", "add_tasks", dict(issue="A-1", tasks=["Two"]))
         self.assertEqual(self.check(before)[1], 0)
-        self.assertEqual(self.sql("SELECT sum(late) FROM chain"), [(1,)])
+        self.assertEqual(self.sql("SELECT sum(late) FROM journal"), [(1,)])
         self.assertEqual(self.sql("PRAGMA user_version"), [(6,)])
 
     def test_history_without_a_chain_is_chained_before_the_server_answers(self):
-        self.sql("DROP TABLE chain")
+        self.sql("DROP TABLE journal")
         self.assertEqual(self.check(), ("0:", 2))
         other = next(p for p in self.access.projects(self.olive) if p.name == "Field")
         (self.settings.folder / "projects" / f"{other.id}.db").write_bytes(b"damaged")
@@ -127,7 +127,7 @@ class Chain(Home):
             sqlite_chain.seal_all(self.settings.folder)
         self.assertIn("could not chain the history of Field", said.getvalue())
         self.assertEqual(self.check()[1], 0)
-        self.assertEqual(self.sql("SELECT sum(late) FROM chain"), [(2,)])
+        self.assertEqual(self.sql("SELECT sum(late) FROM journal"), [(2,)])
 
     def test_an_imported_project_is_chained(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -162,7 +162,7 @@ class Chain(Home):
             thread.join()
         self.assertEqual(failed, [])
         self.assertEqual(self.check()[1], 0)
-        seqs = [seq for (seq,) in self.sql("SELECT seq FROM chain ORDER BY number")]
+        seqs = [seq for (seq,) in self.sql("SELECT seq FROM journal ORDER BY number")]
         self.assertEqual(seqs, sorted(seqs))
 
     def test_the_same_change_sent_twice_adds_one_row(self):
@@ -219,7 +219,7 @@ class Chain(Home):
         self.history()
         self.backups.make()
         self.sql("DELETE FROM events WHERE seq=(SELECT max(seq) FROM events)")
-        self.sql("DELETE FROM chain WHERE number=(SELECT max(number) FROM chain)")
+        self.sql("DELETE FROM journal WHERE number=(SELECT max(number) FROM journal)")
         self.check()
         self.server.time += 60
         self.assertEqual(self.backups.make().changed, ("Portal",))

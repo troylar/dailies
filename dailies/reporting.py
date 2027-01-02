@@ -4,6 +4,7 @@ Reporting never changes what the command does. Its output and exit code stay as 
 that cannot be reached is only mentioned.
 """
 
+import random
 import signal
 import subprocess
 import sys
@@ -33,6 +34,11 @@ def here(directory: str = ".") -> dict:
     found = dict(worktree=Path(lines[0]).name)
     # A detached checkout has no branch to name.
     return found if lines[1] == "HEAD" else found | dict(branch=lines[1])
+
+
+def pause(every: float) -> float:
+    """Wait a little longer than `every`, so that many runs do not all speak at the same moment."""
+    return every * (1 + random.random() / 4)
 
 
 def say(text: str) -> None:
@@ -71,16 +77,16 @@ def wrap(
         tell("run_start", dict(run=run, name=name) | here() | (about or {}), keep=True)
         try:
             child = spawn(hooks.command(argv))
-            waited = 0.0
+            waited, due = 0.0, pause(every)
             while not stopping.is_set():
                 try:
                     code = child.wait(timeout=min(1, every))
                     break
                 except subprocess.TimeoutExpired:
                     waited += min(1, every)
-                    if waited >= every:
+                    if waited >= due:
                         tell("run_heartbeat", dict(run=run))
-                        waited = 0.0
+                        waited, due = 0.0, pause(every)
             if stopping.is_set():
                 raise KeyboardInterrupt
             if code < 0:

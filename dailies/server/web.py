@@ -106,6 +106,10 @@ class Limit:
             if self._count(address) >= self.most:
                 raise Busy("Too many tries. Wait a minute.")
 
+    def full(self, address: str) -> bool:
+        with self.lock:
+            return self._count(address) >= self.most
+
     def add(self, address: str) -> None:
         with self.lock:
             count = self._count(address) + 1
@@ -472,8 +476,10 @@ class Site:
     def __init__(self, settings: Settings, *, clock: Callable[[], float] = time.time, transport=None):
         self.settings, self.clock = settings, clock
         self.providers = Providers(settings.providers, settings.url, transport=transport, clock=clock)
-        self.sign_ins, self.failures, self.calls = (
-            Limit(settings[f"limits.{name}"], clock) for name in ("sign_ins", "refusals", "assistant_calls")
+        # Signs of life are counted apart, so that they can never use up the room for results.
+        self.sign_ins, self.failures, self.calls, self.signs = (
+            Limit(settings[f"limits.{name}"], clock)
+            for name in ("sign_ins", "refusals", "assistant_calls", "signs_of_life")
         )
         self.noted, self.notes = Limit(1, clock), Limit(NOTES, clock)
         self.caches = Caches(settings["limits.projects_in_memory"])
@@ -609,9 +615,15 @@ class Site:
             caller = access.use_key(secret.strip())
         except Refused as error:
             raise BadKey(str(error), error.detail) from None
-        if not getattr(request.state, "counted", False):
-            self.calls.check(caller.key)
-            self.calls.add(caller.key)
+        if getattr(request.state, "later", False):
+            # What it sends is not read yet. It is counted once that says what it is.
+            if self.calls.full(caller.key) and self.signs.full(caller.key):
+                raise Busy("Too many tries. Wait a minute.")
+        elif not getattr(request.state, "counted", False):
+            sign = request.scope["path"] == "/api/v1/run_heartbeat"
+            room = getattr(request.state, "room", self.signs if sign else self.calls)
+            room.check(caller.key)
+            room.add(caller.key)
             request.state.counted = True
         return caller
 
@@ -701,12 +713,17 @@ class Site:
         if request.method == "GET":
             return await self._answer(request, assistant_projects)
         # Refuse a wrong key before reading what it sent.
+        request.state.later = True
         first = await self._answer(request, lambda desk: {})
         if first.status_code != 200:
             return first
         body = await self._body(request, page=False)
+        request.state.later = False
         if isinstance(body, Response):
-            return body
+            counted = await self._answer(request, lambda desk: {})
+            return body if counted.status_code == 200 else counted
+        if body.get("tool") == "run_heartbeat":
+            request.state.room = self.signs
         return await self._answer(request, lambda desk: assistant_send(desk, body))
 
     async def operation(self, request: Request) -> Response:

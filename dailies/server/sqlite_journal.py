@@ -2,51 +2,41 @@
 
 import json
 import sqlite3
-import uuid
+from collections.abc import Callable
 
 from .. import status_updates
 from ..storage import Store
 from ..tracker import require
-from . import journal, sqlite_chain, sqlite_visibility
+from . import journal, sqlite_chain, sqlite_people, sqlite_rows, sqlite_visibility, stamps
 
 PAGE = 200
-TABLE = """CREATE TABLE IF NOT EXISTS journal(
-    entry TEXT PRIMARY KEY,kind TEXT NOT NULL,source TEXT NOT NULL,source_id TEXT,body TEXT NOT NULL)"""
-# The same result sent twice is one entry.
-ONCE = "CREATE UNIQUE INDEX IF NOT EXISTS journal_once ON journal(source,source_id,kind)"
-BY_ID = "CREATE INDEX IF NOT EXISTS journal_by_id ON journal(source_id,kind)"
-CORRECTS = """CREATE INDEX IF NOT EXISTS journal_corrects ON journal(json_extract(body,'$.corrects'))
-    WHERE kind='correction'"""
-PROMISE = """CREATE INDEX IF NOT EXISTS journal_promise ON journal(json_extract(body,'$.data.promise'))
-    WHERE kind GLOB 'promise.*'"""
-STEPS = "CREATE INDEX IF NOT EXISTS journal_steps ON journal(kind) WHERE kind='steps.set'"
-
-
-def _exists(db: sqlite3.Connection, name: str) -> bool:
-    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone())
 
 
 def add(
-    db: sqlite3.Connection, project: str, given: dict, now: float, *, same: tuple[str, ...] = journal.FIELDS
+    db: sqlite3.Connection,
+    project: str,
+    given: dict,
+    now: float,
+    *,
+    same: tuple[str, ...] = journal.FIELDS,
+    person: Callable[[str], str | None] = lambda email: None,
 ) -> dict:
     """Write one entry inside the caller's write transaction and chain it.
 
+    `person` gives the ID of somebody on this server for their address, which is saved in its place.
     The same source, ID and kind returns the first entry if the fields named in `same` are equal.
     """
-    entry = journal.checked(given)
-    db.execute(TABLE)
-    db.execute(ONCE)
-    db.execute(BY_ID)
-    db.execute(CORRECTS)
-    db.execute(PROMISE)
-    db.execute(STEPS)
+    entry = sqlite_people.encode(journal.checked(given), person)
+    sqlite_rows.create(db)
     if entry["source_id"]:
-        found = db.execute(
-            "SELECT body FROM journal WHERE source=? AND source_id=? AND kind=?",
-            (entry["source"], entry["source_id"], entry["kind"]),
-        ).fetchone()
-        if found:
-            first = json.loads(found[0])
+        first = sqlite_rows.find(
+            db,
+            "j.source_id=? AND j.kind=? AND j.source=?",
+            entry["source_id"],
+            entry["kind"],
+            entry["source"],
+        )
+        if first:
             require(
                 all(first[name] == entry[name] for name in same),
                 "This result was already recorded differently. Nothing changed. Add a correction.",
@@ -59,20 +49,16 @@ def add(
             (entry["corrects"], entry["corrects"]),
         ).fetchone()
         require(target, "There is no entry with that ID to correct.")
-    entry = dict(entry, entry=str(uuid.uuid4()), received=status_updates.utc(now))
+    entry = dict(entry, entry=stamps.new_id(now), received=status_updates.utc(now))
     # History that has no chain row yet came first, so it is numbered first.
     sqlite_chain.add(db, project)
-    db.execute(
-        "INSERT INTO journal VALUES (?,?,?,?,?)",
-        (entry["entry"], entry["kind"], entry["source"], entry["source_id"], json.dumps(entry)),
-    )
-    sqlite_chain.add_entry(db, project, entry["entry"])
+    sqlite_chain.add_entry(db, project, entry)
     return entry
 
 
 def _numbers(db: sqlite3.Connection, issue: str | None, newest: bool, edge: int, most: int) -> list[int]:
-    table, mine, values = ("journal_issue", "issue=? AND ", [issue]) if issue else ("chain", "", [])
-    if not _exists(db, table):
+    table, mine, values = ("journal_issue", "issue=? AND ", [issue]) if issue else ("journal", "", [])
+    if not sqlite_rows.has(db, table):
         return []
     side, order = ("<", "DESC") if newest else (">", "ASC")
     query = f"SELECT number FROM {table} WHERE {mine}number{side}? ORDER BY number {order} LIMIT ?"
@@ -83,28 +69,26 @@ def corrections(
     db: sqlite3.Connection, viewer: sqlite_visibility.Viewer, entries: list[str]
 ) -> dict[str, list[str]]:
     """Return which entries were corrected, and by what, oldest first."""
-    if not _exists(db, "journal"):
+    if not sqlite_rows.has(db, "journal"):
         return {}
     rows = db.execute(
-        "SELECT json_extract(j.body,'$.corrects'),j.entry,j.body FROM journal j JOIN chain c ON c.entry=j.entry"
-        " WHERE j.kind='correction' AND json_extract(j.body,'$.corrects') IN (SELECT value FROM json_each(?))"
-        " ORDER BY c.number",
+        f"SELECT {sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED} WHERE j.kind='correction'"
+        " AND json_extract(j.body,'$.corrects') IN (SELECT value FROM json_each(?)) ORDER BY j.number",
         (json.dumps(entries),),
     )
     found: dict[str, list[str]] = {}
-    for target, entry, body in rows:
-        if not sqlite_visibility.hidden(db, viewer, json.loads(body)):
-            found.setdefault(target, []).append(entry)
+    for row in rows:
+        body = sqlite_rows.load(*row)
+        if not sqlite_visibility.hidden(db, viewer, body):
+            found.setdefault(body["corrects"], []).append(body["entry"])
     return found
 
 
 def _rows(db: sqlite3.Connection, numbers: list[int], newest: bool) -> list[tuple]:
-    body = "j.body" if _exists(db, "journal") else "NULL"
-    join = " LEFT JOIN journal j ON j.entry=c.entry" if body != "NULL" else ""
     return db.execute(
-        f"SELECT c.number,c.seq,e.feature,e.event,{body} FROM chain c"
-        f" LEFT JOIN events e ON e.seq=c.seq{join} WHERE c.number IN (SELECT value FROM json_each(?))"
-        f" ORDER BY c.number {'DESC' if newest else 'ASC'}",
+        f"SELECT j.number,j.seq,e.feature,e.event,{sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED}"
+        " LEFT JOIN events e ON e.seq=j.seq WHERE j.number IN (SELECT value FROM json_each(?))"
+        f" ORDER BY j.number {'DESC' if newest else 'ASC'}",
         (json.dumps(numbers),),
     ).fetchall()
 
@@ -127,11 +111,11 @@ def _visible(
         numbers = _numbers(db, issue, newest, edge, most)
         if not numbers:
             break
-        for number, seq, key, raw, written in _rows(db, numbers, newest):
+        for number, seq, key, raw, *columns in _rows(db, numbers, newest):
             if seq is not None:
                 found.append((number, seq, key, raw, None))
                 continue
-            body = json.loads(written)
+            body = sqlite_rows.load(*columns)
             if not sqlite_visibility.hidden(db, viewer, body):
                 found.append((number, None, None, None, body))
             elif issue is None:

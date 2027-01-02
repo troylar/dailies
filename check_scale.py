@@ -517,6 +517,20 @@ def exercise():
     return dict(events=events, views=views, writes=scale.distribution(writes), search=search)
 
 
+def server_journal() -> None:
+    """Check the team server's journal too, where its parts are installed."""
+    try:
+        from tools import server_scale
+    except ModuleNotFoundError as missing:
+        print(f"Team server journal not checked: {missing.name} is not installed.")
+        return
+    found = server_scale.check()
+    print(
+        f"Team server journal: {found['bytes']:.0f} bytes an entry, write p95 {found['write_ms']:.2f} ms,"
+        f" first page p95 {found['read_ms']:.2f} ms"
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--budgets", type=Path, help="path to reviewed YAML limits")
@@ -530,6 +544,7 @@ def main(argv=None):
         parser.error(f"Invalid scale budgets. {exc}")
     with redirect_stdout(sys.stdout if args.format == "text" else sys.stderr):
         report = scale.evaluate(exercise(), limits)
+        server_journal()
     if args.format == "json":
         print(json.dumps(report, allow_nan=False))
     elif args.format == "markdown":

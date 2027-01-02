@@ -1240,7 +1240,12 @@ class Odd(Controlled):
 
 
 class Counted(Controlled):
-    options = dict(limits__sign_ins="40", limits__assistant_calls="10", limits__refusals="12")
+    options = dict(
+        limits__sign_ins="40",
+        limits__assistant_calls="10",
+        limits__signs_of_life="10",
+        limits__refusals="12",
+    )
 
     def test_many_sign_in_tries(self):
         stranger = self.server.browser("203.0.113.5")
@@ -1260,6 +1265,39 @@ class Counted(Controlled):
         outsider = self.people["outsider"]
         codes = [outsider.get("/api/issues", project=f"guess {n}").status_code for n in range(14)]
         self.assertEqual((codes[0], codes[-1]), (403, 429))
+
+    def test_signs_of_life_and_results_never_use_up_each_others_room(self):
+        def alive(path):
+            arguments = dict(run="r1")
+            if path == "/api/assistant":
+                body = dict(project=MINE, tool="run_heartbeat", arguments=arguments, id="s")
+            else:
+                body = dict(project=MINE, arguments=arguments)
+            return self.send("write key", "POST", path, body).status_code
+
+        def result():
+            body = dict(project=MINE, arguments=dict(source_id="1:1", result="passed"))
+            return self.send("write key", "POST", "/api/v1/ci_result", body).status_code
+
+        for path in ("/api/assistant", "/api/v1/run_heartbeat"):
+            with self.subTest(path):
+                self.server.time += 60
+                codes = [alive(path) for _ in range(12)]
+                self.assertEqual((codes[0], codes[-1]), (200, 429))
+                self.assertEqual(result(), 200)
+                codes = [result() for _ in range(12)]
+                self.assertEqual(codes[-1], 429)
+        self.server.time += 60
+        for _ in range(12):
+            result()
+        self.assertEqual(alive("/api/assistant"), 200)
+        for _ in range(12):
+            alive("/api/assistant")
+        self.assertEqual(alive("/api/assistant"), 429)  # Both are full, so it is not even read.
+
+    def test_a_body_that_says_nothing_is_counted_too(self):
+        codes = [self.send("write key", "POST", "/api/assistant", []).status_code for _ in range(12)]
+        self.assertEqual((codes[0], codes[-1]), (400, 429))
 
     def test_many_calls_and_guesses_with_keys(self):
         codes = [self.send("write key", "GET", "/api/assistant", {}).status_code for _ in range(12)]

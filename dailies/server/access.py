@@ -610,6 +610,11 @@ class Access:
                 detail = mark or "the history does not check"
                 self._record(caller, action, outcome=outcome, project=project, detail=detail)
 
+    def note_repair(self, caller: Caller, project: str) -> None:
+        """Record that tables made from a project's history differed from it and were made again."""
+        with self.store.transaction():
+            self._record(caller, "history.repair", project=project, detail="rebuilt what is current")
+
     def check_chain(self) -> str:
         """Check the log without recording that, for a copy that nobody uses yet."""
         with self.store.reading():

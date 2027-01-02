@@ -42,9 +42,12 @@ from . import (
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
+    sqlite_people,
     sqlite_promises,
     sqlite_receipts,
+    sqlite_rows,
     sqlite_runs,
+    sqlite_state,
     sqlite_steps,
     sqlite_visibility,
     stamps,
@@ -183,6 +186,7 @@ class Projects:
             store = Store(entry.path, read_only=not write, existing=True, existing_timeout=8)
             store.origin, store.stamp, store.chain = ORIGIN, entry.stamp, entry.chain
             with closing(store.db):
+                sqlite_rows.refuse_preview(store.db)
                 yield store
 
     # Adding projects
@@ -271,7 +275,20 @@ class Projects:
         project = self.access.permit(caller, Action.READ, name)
         with self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_chain.verify(store.db, project.id, seen)
+            found = sqlite_chain.verify(store.db, project.id, seen)
+            tables = sqlite_rows.has(store.db, "journal") and sqlite_state.current(store.db)
+            wrong = sqlite_state.compare(store.db) if tables else None
+        # The history checks. What was made from it is put right apart from that, and never counts against it.
+        if wrong or not tables:
+            with self._open(entry, write=True) as store, store.db as db:
+                db.execute("BEGIN IMMEDIATE")
+                if sqlite_rows.has(db, "journal"):
+                    sqlite_state.ensure(db)
+                    if wrong:
+                        sqlite_state.repair(db, wrong)
+            if wrong:
+                self.access.note_repair(caller, project.id)
+        return found
 
     def journal(
         self,
@@ -291,9 +308,10 @@ class Projects:
             store.db.execute("BEGIN")
             if issue is not None:
                 issue = mcp.one_issue(store.db, issue, entry.project)
-            return sqlite_journal.read(
+            found = sqlite_journal.read(
                 store, after, limit, viewer=viewer, issue=issue, newest=newest, before=before
             )
+        return self._named(found)
 
     # Work
 
@@ -308,6 +326,7 @@ class Projects:
         """Run one operation from the table. Every way in goes through here."""
         require(operation in operations.BY_NAME, "Unknown operation.")
         chosen = operations.BY_NAME[operation]
+        require(not sqlite_people.marked(arguments), "Send text without control characters.")
         require(not (chosen.person_only and caller.key), "Only a person can do this. Nothing changed.")
         if operation not in mcp.TOOLS:  # The tools check their own, after access.
             mcp.check_arguments(chosen.inputs, arguments)
@@ -349,7 +368,18 @@ class Projects:
     def _viewer(self, caller: Caller, entry: mcp.Caller) -> sqlite_visibility.Viewer:
         """Say who is reading, for what only some may see."""
         can = next(can for row, can in self.access.rights(caller) if row.id == entry.project_id)
-        return sqlite_visibility.Viewer(entry.user, Action.APPROVE in can, bool(caller.key))
+        person = self.access.describe(caller)[0].id
+        return sqlite_visibility.Viewer(entry.user, Action.APPROVE in can, bool(caller.key), person)
+
+    def _address(self, uid: str) -> str:
+        person = self.access.store.person(uid)
+        if person is None:
+            return "somebody no longer on this server"
+        return person.email if person.removed is None else f"{person.email} (removed)"
+
+    def _named(self, value: dict) -> dict:
+        """Put addresses back where entries hold a person's ID."""
+        return sqlite_people.decode(value, self._address)
 
     def promise(self, caller: Caller, name: str, uid: str, /, **given) -> dict:
         """Propose a promise, or make one that counts."""
@@ -369,7 +399,9 @@ class Projects:
         project = self.access.permit(caller, Action.CHANGE, name)
 
         def refuse(message: str, subject: str) -> None:
-            self.access.refuse_promise(caller, project, message, subject)
+            self.access.refuse_promise(
+                caller, project, sqlite_people.decode(message, self._address), subject
+            )
 
         with plain_errors(), self._open(entry, write=True) as store:
             now = self.access.clock()
@@ -384,7 +416,8 @@ class Projects:
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
             now = self.access.clock()
-            return sqlite_promises.listing(store.db, entry.project, viewer, now=now, **given)
+            found = sqlite_promises.listing(store.db, entry.project, viewer, now=now, **given)
+        return self._named(found)
 
     def show_promise(self, caller: Caller, name: str, promise: str) -> dict:
         """Return one promise and where it stands."""
@@ -392,24 +425,28 @@ class Projects:
         viewer = self._viewer(caller, entry)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_promises.show(store, viewer, promise, self.access.clock())
+            found = sqlite_promises.show(store, viewer, promise, self.access.clock())
+        return self._named(found)
 
     def run_start(self, caller: Caller, project: str, /, **given) -> dict:
         entry = self._enter(caller, Action.REPORT, project)
         given["ci"] = self.access.scope(caller) == "results"
         with plain_errors(), self._open(entry, write=True) as store:
-            return sqlite_runs.start(store, entry, caller, now=self.access.clock(), **given)
+            found = sqlite_runs.start(store, entry, caller, now=self.access.clock(), **given)
+        return self._named(found)
 
     def run_heartbeat(self, caller: Caller, project: str, /, **given) -> dict:
         entry = self._enter(caller, Action.REPORT, project)
         with plain_errors(), self._open(entry, write=True) as store:
-            return sqlite_runs.heartbeat(store, caller, now=self.access.clock(), **given)
+            found = sqlite_runs.heartbeat(store, caller, now=self.access.clock(), **given)
+        return self._named(found)
 
     def run_finish(self, caller: Caller, project: str, /, **given) -> dict:
         entry = self._enter(caller, Action.REPORT, project)
         given["ci"] = self.access.scope(caller) == "results"
         with plain_errors(), self._open(entry, write=True) as store:
-            return sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
+            found = sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
+        return self._named(found)
 
     def runs(self, caller: Caller, name: str, issue: str | None = None) -> dict:
         """Return what is running in a project and when each was last heard."""
@@ -418,7 +455,8 @@ class Projects:
             store.db.execute("BEGIN")
             if issue is not None:
                 issue = mcp.one_issue(store.db, issue, entry.project)
-            return sqlite_runs.listing(store.db, self.access.clock(), issue)
+            found = sqlite_runs.listing(store.db, self.access.clock(), issue)
+        return self._named(found)
 
     def ci_result(
         self,
@@ -436,7 +474,8 @@ class Projects:
         ci = self.access.scope(caller) == "results"
         with plain_errors(), self._open(entry, write=True) as store:
             given |= dict(source_id=source_id, result=result, age=age)
-            return sqlite_runs.ci_result(store, entry, caller, ci=ci, now=self.access.clock(), **given)
+            found = sqlite_runs.ci_result(store, entry, caller, ci=ci, now=self.access.clock(), **given)
+        return self._named(found)
 
     def call(self, caller: Caller, name: str, tool: str, arguments: dict) -> dict:
         """Run one assistant tool on one project, with the same rules as local Dailies."""
@@ -460,6 +499,7 @@ class Projects:
     ) -> dict:
         """Run one change for a computer that may have to ask twice. The same uid changes work only once."""
         require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
+        require(not sqlite_people.marked(arguments), "Send text without control characters.")
         require(status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
         entry = self._enter(caller, Action.CHANGE, name)
         same = sqlite_receipts.digest(tool, arguments)

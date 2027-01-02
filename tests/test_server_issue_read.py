@@ -5,7 +5,6 @@ import json
 import sqlite3
 import unittest
 from contextlib import closing, redirect_stdout
-from unittest.mock import patch
 
 from dailies.tracker import Error
 
@@ -207,9 +206,10 @@ class IssueRead(Home):
         self.varied()
         self.check()
 
-    def test_hiding_or_moving_an_entry_in_the_list_by_issue_fails_the_check(self):
+    def test_a_changed_list_by_issue_is_repaired_and_never_called_altered_history(self):
         self.varied()
         number = self.sql("SELECT min(number) FROM journal_issue WHERE issue='B-2'")[0][0]
+        before, mark = self.listed(), self.check()
         for name, statement in (
             ("hidden", f"DELETE FROM journal_issue WHERE issue='B-2' AND number={number}"),
             ("added", f"INSERT INTO journal_issue VALUES ('C-3',{number})"),
@@ -218,12 +218,10 @@ class IssueRead(Home):
             ("no table", "DROP TABLE journal_issue"),
         ):
             with self.subTest(name):
-                whole = self.file.read_bytes()
                 self.sql(statement)
-                with self.assertRaisesRegex(Error, "list of entries by issue"):
-                    self.check()
-                self.file.write_bytes(whole)
-        self.check()
+                self.assertEqual(self.check(), mark)
+                self.assertEqual(self.listed(), before)
+                self.assertNotIn("C-3", str(self.sql("SELECT issue FROM journal_issue")))
 
     def test_a_file_made_before_the_list_is_filled_in_when_it_is_next_chained(self):
         self.varied()
@@ -238,18 +236,13 @@ class IssueRead(Home):
         for found, before in zip(self.listed(), expected, strict=True):
             self.assertEqual(found[: len(before)], before)
 
-    def test_a_chained_correction_of_nothing_fails_the_check(self):
+    def test_a_correction_of_nothing_changes_no_table(self):
         with closing(sqlite3.connect(self.file)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            sqlite_journal.add(db, self.portal.id, self.note(), self.server.time)
-            body = dict(self.note(), kind="correction", corrects="nowhere", issue=None)
-            db.execute(
-                "INSERT INTO journal VALUES ('forged','correction','person',NULL,?)", (json.dumps(body),)
-            )
-            with patch.object(sqlite_chain, "_file"):
-                sqlite_chain.add_entry(db, self.portal.id, "forged")
-        with self.assertRaisesRegex(Error, "changed at entry"):
-            self.check()
+            first = sqlite_journal.add(db, self.portal.id, self.note(), self.server.time)
+            forged = dict(first, entry="forged", kind="correction", corrects="nowhere", issue=None)
+            sqlite_chain.add_entry(db, self.portal.id, dict(forged, data=dict(set=dict(sentence="x"))))
+        self.check()
 
     def note(self):
         return journal.checked(

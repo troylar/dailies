@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from .. import privacy, status_updates
 from ..tracker import require
+from . import sqlite_people
 
 FIELDS = (
     "kind",
@@ -76,8 +77,10 @@ def moment(value: object, name: str) -> str | None:
 
 
 def _line(value: object, name: str, most: int = SENTENCE) -> str | None:
+    # A person's mark stands for their address, and counts as one character.
+    said = sqlite_people.MARK.sub("@", value) if isinstance(value, str) else None
     require(
-        value is None or isinstance(value, str) and 0 < len(value) <= most and value.isprintable(),
+        value is None or said is not None and 0 < len(said) <= most and said.isprintable(),
         f"Send {name} as one line of up to {most} characters.",
     )
     return value

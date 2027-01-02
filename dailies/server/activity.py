@@ -28,6 +28,7 @@ WORDS = {
     "history.mark": "check a project's history",
     "history.restore": "restore a project's history",
     "history.import": "import a project's history",
+    "history.repair": "rebuild what is current in a project",
     "request": "send a request",
     "session.start": "sign in",
     "session.end": "sign out",

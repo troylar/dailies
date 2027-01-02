@@ -3,14 +3,13 @@
 The list is the newest steps.set entry. A move is a step.moved entry, and issue_step is kept from those.
 """
 
-import json
 import sqlite3
 import uuid
 
 from .. import mcp, status_updates
 from ..storage import Store
 from ..tracker import Error, require
-from . import sqlite_journal, sqlite_runs, sqlite_state, stamps
+from . import sqlite_journal, sqlite_rows, sqlite_runs, sqlite_state, stamps
 from .access import Caller
 
 MEANINGS = ("not started", "active", "waiting", "done")
@@ -19,21 +18,18 @@ LABEL = 60
 
 def latest(db: sqlite3.Connection) -> dict:
     """Return the current version and its steps. A project that never had steps is at version 0."""
-    found = None
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='journal'").fetchone():
-        found = db.execute(
-            "SELECT body FROM journal WHERE kind='steps.set' ORDER BY rowid DESC LIMIT 1"
-        ).fetchone()
-    return json.loads(found[0])["data"] if found else dict(version=0, steps=[])
+    if not sqlite_rows.has(db, "journal"):
+        return dict(version=0, steps=[])
+    found = db.execute(
+        f"SELECT {sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED} WHERE j.kind='steps.set'"
+        " ORDER BY j.number DESC LIMIT 1"
+    ).fetchone()
+    return sqlite_rows.load(*found)["data"] if found else dict(version=0, steps=[])
 
 
 def sent_before(db: sqlite3.Connection, source_id: str, kind: str) -> dict | None:
     """Return the entry that an operation with this ID already made."""
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='journal'").fetchone():
-        return None
-    query = "SELECT body FROM journal WHERE source_id=? AND kind=?"
-    found = db.execute(query, (source_id, kind)).fetchone()
-    return json.loads(found[0]) if found else None
+    return sqlite_rows.find(db, "j.source_id=? AND j.kind=?", source_id, kind)
 
 
 def source_id(caller: Caller, uid: str) -> str:
@@ -89,7 +85,7 @@ def set_steps(
             basis="stated",
             data=data,
         )
-        sqlite_journal.add(store.db, entry.project_id, given, now)
+        sqlite_journal.add(store.db, entry.project_id, given, now, person=entry.stamp.person_id)
         return data
 
 
@@ -171,7 +167,7 @@ def move(
                 **{"from": dict(id=row[0], label=row[1]) if row else None},
             ),
         )
-        added = sqlite_journal.add(db, entry.project_id, given, now)
+        added = sqlite_journal.add(db, entry.project_id, given, now, person=entry.stamp.person_id)
         return dict(standing(db, key, current["steps"]), entry=added["entry"], applied=not stale)
 
 
