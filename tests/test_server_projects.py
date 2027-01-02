@@ -96,6 +96,7 @@ class Work(Base):
                     who, project, "add_tasks", dict(issue=key, tasks=["Sent"]), f"s-{who.person}"
                 ),
             ),
+            "check_history": (Action.READ, lambda who: self.work.check_history(who, project)),
             "overview": (Action.READ, lambda who: self.work.overview(who, dict(project=project))),
             "page": (Action.READ, lambda who: self.work.page(who, project, {})),
             "answer": (Action.CHANGE, lambda who: self.work.answer(who, project, key, 1, 0.0, "Yes")),

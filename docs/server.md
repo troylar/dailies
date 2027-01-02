@@ -301,3 +301,14 @@ The log records every sign-in, access change and refusal, and the first use of e
 `log verify` finds entries that were changed or removed. Someone who can rewrite the whole file could also rebuild the checks, so save the line it prints somewhere else. Later, `dailies-server log verify --seen NUMBER:HASH` tells you whether the log still contains that entry.
 
 Removed people stay in the log by email address until their entries are too old to keep. Their record stays in the server's data so older entries still have a name.
+
+## Check that history was not changed
+
+```sh
+dailies-server --settings settings.toml log verify
+dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
+```
+
+Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+
+History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on. Backups copy the chain, but making one does not check it.

@@ -7,3 +7,10 @@ fixes = [728]
 text = "Work done on a connected computer while the server was away now keeps the time it happened. If that time cannot be told, the change is still saved and shows no length. The server also keeps permanent IDs for each new entry and for the people and key behind it."
 command = "dailies server send"
 link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]
+
+[[change]]
+label = "History check"
+issue = 715
+text = "A server's project history is now chained row by row, and dailies-server log verify says if a row was later edited, removed or added. It prints a mark for each project to save somewhere else."
+command = "dailies-server log verify"
+link = ["Check history", "server.md#check-that-history-was-not-changed"]

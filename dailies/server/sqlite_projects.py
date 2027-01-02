@@ -32,7 +32,15 @@ from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
 from ..tracker import require
-from . import client_view, commits, everywhere, sqlite_clients, sqlite_receipts, stamps
+from . import (
+    client_view,
+    commits,
+    everywhere,
+    sqlite_chain,
+    sqlite_clients,
+    sqlite_receipts,
+    stamps,
+)
 from .access import Access, Caller, checked_name
 from .roles import Action
 from .sqlite_store import check_private
@@ -150,6 +158,7 @@ class Projects:
             shared=True,
             stamp=stamp,
             closing_question=closing_question,
+            chain=lambda db, first: sqlite_chain.add(db, project.id, first),
         )
 
     def _may_close(self, caller: Caller, project: Project, on: str, subject: str) -> None:
@@ -170,7 +179,7 @@ class Projects:
     def _open(self, entry: mcp.Caller, *, write: bool = False) -> Iterator[Store]:
         with plain_errors():
             store = Store(entry.path, read_only=not write, existing=True, existing_timeout=8)
-            store.origin, store.stamp = ORIGIN, entry.stamp
+            store.origin, store.stamp, store.chain = ORIGIN, entry.stamp, entry.chain
             with closing(store.db):
                 yield store
 
@@ -232,14 +241,18 @@ class Projects:
             # From here folder sync is refused, so nobody can turn it on during the copy.
             marked = server_link.mark(db, uid, source.clock(), source.origin)
         report: dict = {}
+
+        def brought(project: Project, store: Store) -> None:
+            report.update(copy_project(source, store, uid, name, leave_out))
+            # Imported rows are chained here, which shows no change to them since now, not before.
+            sqlite_chain.seal(self._path(project), project.id)
+
         try:
             project = self.access.add_project(
                 caller,
                 name,
                 id=uid,
-                prepare=lambda project: self._create(
-                    project, lambda store: report.update(copy_project(source, store, uid, name, leave_out))
-                ),
+                prepare=lambda project: self._create(project, lambda store: brought(project, store)),
             )
         except BaseException:
             if marked:
@@ -247,6 +260,14 @@ class Projects:
                     server_link.unmark(db, uid)
             raise
         return project, report
+
+    def check_history(self, caller: Caller, name: str, seen: str | None = None) -> tuple[str, int]:
+        """Recalculate one project's chain. Return its newest mark and how many rows have none yet."""
+        entry = self._enter(caller, Action.READ, name)
+        project = self.access.permit(caller, Action.READ, name)
+        with self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_chain.verify(store.db, project.id, seen)
 
     # Work
 

@@ -146,6 +146,7 @@ def parser() -> argparse.ArgumentParser:
     command(log, "export", log_export, "Print every entry as one JSON object per line")
     c = command(log, "verify", log_verify, "Check that no entry was changed")
     c.add_argument("--seen", metavar="NUMBER:HASH", help="also match an entry from an earlier check")
+    c.add_argument("--project", help="check one project's history, and match --seen against it")
     c = command(log, "keep", log_keep, "Set how long entries are kept and drop older ones")
     c.add_argument("days", type=count, help=f"{LOG_DAYS_LEAST} or more")
     command(log, "prune", log_prune, "Drop entries older than the log keeps")
@@ -360,9 +361,23 @@ def log_export(access: Access, args: argparse.Namespace, caller: Caller) -> None
 
 
 def log_verify(access: Access, args: argparse.Namespace, caller: Caller) -> None:
-    mark = access.verify_log(caller, args.seen)
+    mark = access.verify_log(caller, None if args.project else args.seen)
     text = f"No entry was changed. Save this somewhere else to check against later:\n{mark}"
-    shown(args, {"verified": True, "newest": mark}, text)
+    found, broken, lines = {}, [], []
+    names = [args.project] if args.project else [project.name for project in access.projects(caller)]
+    projects = work(access, args)
+    for name in names:
+        try:
+            newest, waiting = projects.check_history(caller, name, args.seen if args.project else None)
+        except Error as error:
+            broken.append(f"{name}: {error}")
+            continue
+        found[name] = dict(newest=newest, waiting=waiting)
+        late = f" · {waiting} not chained yet" if waiting else ""
+        lines.append(f"{name} {newest}{late}")
+    require(not broken, " ".join(broken))
+    text = "\n".join([text, *lines])
+    shown(args, {"verified": True, "newest": mark, "projects": found}, text)
 
 
 def log_keep(access: Access, args: argparse.Namespace, caller: Caller) -> None:
