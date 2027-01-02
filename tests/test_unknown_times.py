@@ -5,7 +5,7 @@ import shutil
 import unittest
 from contextlib import closing
 
-from dailies import display
+from dailies import dashboard, display
 from dailies.storage import Store
 from tests.test_drills import draw
 
@@ -133,6 +133,25 @@ class Unknown(Sent):
         [line] = report["pictures"]["feed"]["entries"][0]["lines"]
         self.assertEqual(line["done"], "2 tasks finished, 1 at an unknown time")
         self.assertNotIn("untimed", line)
+
+    def test_a_wait_that_ends_at_an_unknown_time_is_left_out_of_the_total(self):
+        self.send("wait", "2", LATE, text="Which color?")
+        self.send("start", "2")
+        times = self.times()
+        self.assertTrue(times["partial"])
+        self.assertLess(times["wait_only"], 60)
+        self.assertIn("Part of the time is not known", "\n".join(dashboard.time_bars(times, 80)))
+
+    def test_work_that_ends_before_it_started_is_given_no_length(self):
+        for action, task in (("start", "1"), ("wait", "2")):
+            more = dict(text="Which color?") if action == "wait" else {}
+            self.send(action, task, 100, **more)
+        self.send("done", "1", 300)
+        self.send("start", "2", 300)
+        row = self.lane()
+        self.assertTrue(row["gaps"])
+        self.assertNotIn("wait", [kind for _, _, kind in row["bars"]])
+        self.assertTrue(all(start <= end for start, end, _ in row["bars"]))
 
     def test_work_with_known_times_is_sent_as_before(self):
         self.send("start", "1", 720)
