@@ -58,6 +58,18 @@ def add(db: sqlite3.Connection, project: str, given: dict, now: float) -> dict:
     return entry
 
 
+def _asked(db: sqlite3.Connection, key: str, seq: int, event: dict) -> list[dict]:
+    """Return the question that an answer replies to, without reading the rest of the history."""
+    if not event.get("answer"):
+        return []
+    found = db.execute(
+        "SELECT event FROM events WHERE feature=? AND seq<? AND json_extract(event,'$.id')=?"
+        " AND json_extract(event,'$.state')='waiting' ORDER BY seq DESC LIMIT 1",
+        (key, seq, event["id"]),
+    ).fetchone()
+    return [json.loads(found[0])] if found else []
+
+
 def read(store: Store, after: int = 0, limit: int = PAGE) -> dict:
     """Return entries numbered above `after`, oldest first. The caller holds a read transaction."""
     require(type(after) is int and after >= 0, "Use an entry number of 0 or more.")
@@ -81,11 +93,9 @@ def read(store: Store, after: int = 0, limit: int = PAGE) -> dict:
             if key not in histories:
                 detail = dict(key=key, tasks=[])
                 store.identify(detail)
-                events = db.execute("SELECT seq,event FROM events WHERE feature=? ORDER BY seq", (key,))
-                events = [(at, json.loads(event)) for at, event in events]
-                histories[key] = store.read(key), dict(key=key, id=detail["issue_id"]), events
-            feature, issue, events = histories[key]
-            earlier = [event for at, event in events if at < seq]
-            found = journal.from_event(feature, json.loads(raw), issue, earlier)
+                histories[key] = store.read(key), dict(key=key, id=detail["issue_id"])
+            feature, issue = histories[key]
+            event = json.loads(raw)
+            found = journal.from_event(feature, event, issue, _asked(db, key, seq, event))
         entries.append(dict(number=number, **found))
     return dict(entries=entries, next=entries[-1]["number"] if len(rows) > limit else None)

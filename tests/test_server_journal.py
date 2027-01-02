@@ -112,6 +112,12 @@ class Journal(Home):
         )
         self.assertTrue(all(0 < len(row["sentence"]) <= 200 for row in entries))
 
+    def test_a_reopened_task_is_not_called_paused(self):
+        self.change("done")
+        self.change("reopen")
+        found = self.page()["entries"][-1]
+        self.assertEqual((found["kind"], found["sentence"]), ("task.reopened", f"{OWNER} reopened “One”"))
+
     def test_a_reported_commit_says_it_was_measured_by_a_hook(self):
         commit = "a1c9f02" + "0" * 33
         report = dict(repository="github.com/example/portal", commit=commit, keys="A-1", recent=True)
