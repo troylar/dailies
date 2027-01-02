@@ -14,6 +14,7 @@ TABLE = """CREATE TABLE IF NOT EXISTS journal(
     entry TEXT PRIMARY KEY,kind TEXT NOT NULL,source TEXT NOT NULL,source_id TEXT,body TEXT NOT NULL)"""
 # The same result sent twice is one entry.
 ONCE = "CREATE UNIQUE INDEX IF NOT EXISTS journal_once ON journal(source,source_id,kind)"
+BY_ID = "CREATE INDEX IF NOT EXISTS journal_by_id ON journal(source_id,kind)"
 
 
 def _exists(db: sqlite3.Connection, name: str) -> bool:
@@ -30,6 +31,7 @@ def add(
     entry = journal.checked(given)
     db.execute(TABLE)
     db.execute(ONCE)
+    db.execute(BY_ID)
     if entry["source_id"]:
         found = db.execute(
             "SELECT body FROM journal WHERE source=? AND source_id=? AND kind=?",

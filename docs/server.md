@@ -317,7 +317,7 @@ History written before this, moved in from a computer, or written by an older se
 
 ## Ask the server from a program
 
-Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal` and `ci_result`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal`, `ci_result`, `runs`, `run_start`, `run_heartbeat` and `run_finish`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
 
 ```sh
 curl -H "Authorization: Bearer $DAILIES_KEY" \
@@ -329,6 +329,27 @@ curl -H "Authorization: Bearer $DAILIES_KEY" -H "Content-Type: application/json"
 
 Reads use `GET`. Changes use `POST` with `project` and `arguments`; the issue and task operations also need an `id`, so that sending one twice changes nothing more. `ci_result` is recognized by its `source_id`: use the CI system's run number and attempt. Sending it again with another result is refused. On the server itself, `dailies-server call NAME --project Portal --with JSON` does the same.
 
+## See what is running
+
+On a connected computer, time a command for a server issue as you would a local one:
+
+```sh
+dailies time PORTAL-42 "unit tests" -- python -m unittest
+```
+
+The server shows it as running, with the worktree's folder name and branch, never a path or the computer's name. The command's words are not sent, only the name you gave. Its output and exit code do not change, and a server that cannot be reached is only mentioned. The start and the end wait on your computer and are sent later with their true times.
+
+**From a CI job,** make a key with `key add ci --project Portal --results-only`, save it as a CI secret, and set `DAILIES_SERVER`, `DAILIES_PROJECT` and `DAILIES_KEY`. Then report a result, or run a command and report it while it runs:
+
+```sh
+dailies server report --id "$RUN_ID:$ATTEMPT" --result passed --name tests --commit "$COMMIT"
+dailies server report --id "$RUN_ID:$ATTEMPT" --name tests -- python -m unittest
+```
+
+The same `--id` sent again adds nothing, and another result for it is refused. The server makes no calls to your CI system.
+
+While a run is alive it says so every two minutes. After ten minutes without word the server calls it quiet. After 24 hours it records "Never reported back" with the result unknown; if the real result arrives later, it is added as a correction. Live progress is kept apart from history and overwritten. Programs read it with `journal` and `runs` through `/api/v1`, and send `run_start`, `run_heartbeat` and `run_finish`.
+
 ## Read a project's journal
 
 ```sh
@@ -338,4 +359,4 @@ dailies-server --settings settings.toml project journal Portal --after 200 --lim
 
 The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
 
-Task and issue changes appear as entries, and so do CI results that a program sends. Entries do not yet name a milestone.
+Task and issue changes appear as entries, and so do the CI results and runs that programs send. Entries do not yet name a milestone.

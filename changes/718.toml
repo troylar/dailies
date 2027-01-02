@@ -6,3 +6,10 @@ issue = 718
 text = "A program can read a project's journal, read and change its issues, and add a CI result through /api/v1, with the same rules a person has. The same CI run sent twice is one entry. A results-only key, for a CI job, adds results to one project and reads nothing. The access data changes format, so going back to an older version means restoring a backup, and work saved after that backup is lost."
 command = "dailies-server call ci_result --project Portal --with '{\"source_id\": \"3318:1\", \"result\": \"passed\"}'"
 link = ["Ask the server from a program", "server.md#ask-the-server-from-a-program"]
+
+[[change]]
+label = "Live runs"
+issue = 719
+text = "dailies time on a server issue, and dailies server report, tell the server what is running, when it was last heard and how it ended. A CI job can report with a results-only key."
+command = "dailies server report --id 3318:1 --result passed --name tests"
+link = ["See what is running", "server.md#see-what-is-running"]

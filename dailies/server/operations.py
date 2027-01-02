@@ -61,7 +61,21 @@ def _ci_result(projects, caller: Caller, project: str, arguments: dict, sent: Se
     return projects.ci_result(caller, project, age=sent.age, **arguments)
 
 
+def _runs(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+    return projects.runs(caller, project)
+
+
+def _report(method: str, title: str, fields: dict, required: tuple[str, ...]) -> Operation:
+    """Make one of the operations that a timer sends. Sending one again adds nothing."""
+
+    def send(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
+        return getattr(projects, method)(caller, project, age=sent.age, **arguments)
+
+    return Operation(method, _inputs(title, fields, required), Action.REPORT, "results", False, send)
+
+
 TEXT, NUMBER = mcp.text, dict(type="integer", minimum=0)
+RUN = TEXT("The run's own ID. Use the same one from start to finish.")
 
 OPERATIONS = (
     _tool("find_issues", Action.READ),
@@ -98,6 +112,37 @@ OPERATIONS = (
         "results",
         False,
         _ci_result,
+    ),
+    Operation("runs", _inputs("See what is running", {}), Action.READ, "read", False, _runs),
+    _report(
+        "run_start",
+        "Start a run",
+        dict(
+            run=RUN,
+            name=TEXT("What is running, in a few words."),
+            issue=TEXT("Issue key."),
+            branch=TEXT("Branch name."),
+            worktree=TEXT("The worktree's folder name, never a path."),
+            total=dict(type="integer", minimum=0, description="How many items there are, if known."),
+        ),
+        ("run", "name"),
+    ),
+    _report(
+        "run_heartbeat",
+        "Report that a run is alive",
+        dict(run=RUN, progress=dict(type="object", description="done and total, both counted.")),
+        ("run",),
+    ),
+    _report(
+        "run_finish",
+        "Finish a run",
+        dict(
+            run=RUN,
+            result=TEXT("How it ended.", enum=["passed", "failed", "cancelled", "unknown"]),
+            name=TEXT("What ran, if the start never arrived."),
+            data=dict(type="object", description="Counts such as passed, failed and skipped."),
+        ),
+        ("run", "result"),
     ),
 )
 BY_NAME = {operation.name: operation for operation in OPERATIONS}

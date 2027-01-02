@@ -14,7 +14,17 @@ from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
-from . import git_hook, mcp, projects, server_link, server_wire, status_updates, sync_publish, vault
+from . import (
+    git_hook,
+    mcp,
+    projects,
+    reporting,
+    server_link,
+    server_wire,
+    status_updates,
+    sync_publish,
+    vault,
+)
 from .outbox import Change, Connection, Outbox, exists
 from .server_wire import BadKey, Declined, Line, Unreachable
 from .storage import Store
@@ -387,6 +397,83 @@ def issue_command(path: str, action: str, key: str | None, opts: dict, as_json: 
     return 0
 
 
+def sender(desk: Desk, row: Connection) -> reporting.Send:
+    """Send run reports over this computer's connection. Starts and ends wait here if they have to."""
+
+    def send(tool: str, arguments: dict, *, keep: bool = False) -> None:
+        desk.down.clear()  # The server may be back since the last report.
+        if keep:
+            desk.change(row, tool, arguments)
+            return
+        desk.flush(row)  # A start that is still waiting has to arrive first.
+        desk._ask(row, tool, arguments, "alive")
+
+    return send
+
+
+def time_command(path: str, key: str, opts: dict, argv: list[str]) -> int | None:
+    """Time a command for an issue on a server. Return None if the issue is on this computer."""
+    if not exists(path):
+        return None
+    with closing(Outbox(path)) as box, closing(Desk(box, path)) as desk:
+        row = desk.owner(key) if box.connections() else None
+        if row is None:
+            return None
+        require(argv, "Supply a command after --")
+        require(not opts.get("tasks"), "--task is not available for an issue on a server yet.")
+        lane = os.environ.get("DAILIES_LANE") or "default"
+        require(opts.get("lane") == lane, "--lane is not available for an issue on a server yet.")
+        return reporting.wrap(argv, sender(desk, row), opts["name"], about=dict(issue=key))
+
+
+def direct(line: Line, project: str) -> reporting.Send:
+    """Send run reports with a key alone, as a CI job does. Nothing is kept if they cannot be sent."""
+
+    def send(tool: str, arguments: dict, *, keep: bool = False) -> dict:
+        return line.ask(
+            "POST", dict(id=os.urandom(16).hex(), project=project, tool=tool, arguments=arguments)
+        )
+
+    return send
+
+
+def report(path: str, opts: dict, as_json: bool) -> int:
+    """Report a result, or run a command and report it while it runs."""
+    project = opts.get("project") or os.environ.get("DAILIES_PROJECT")
+    require(project, "Name the project with --project or DAILIES_PROJECT.")
+    argv, result = opts.get("argv") or [], opts.get("result")
+    require(bool(argv) != bool(result), "Give --result, or a command after --.")
+    address = opts.get("server") or os.environ.get("DAILIES_SERVER")
+
+    def work(send: reporting.Send) -> int:
+        if argv:
+            name = opts.get("name") or Path(argv[0]).name
+            about = {key: opts[key] for key in ("issue", "branch") if opts.get(key)}
+            return reporting.wrap(argv, send, name, run=opts.get("id") or "", about=about)
+        require(opts.get("id"), "Give --id, such as the CI run's number and attempt.")
+        fields = dict(source_id=opts["id"], result=result)
+        fields |= {key: opts[key] for key in ("name", "issue", "commit", "link", "branch") if opts.get(key)}
+        answer = send("ci_result", fields)
+        print(json.dumps(answer) if as_json else f"Reported {result} to {project}.")
+        return 0
+
+    if address:
+        secret = (
+            server_wire.read_key_file(opts["key_file"])
+            if opts.get("key_file")
+            else os.environ.get("DAILIES_KEY", "").strip()
+        )
+        require(secret, "Put the key in DAILIES_KEY, or name a private file with --key-file.")
+        certificate = opts.get("certificate") or ""
+        with closing(Line(server_wire.checked_url(address), secret, certificate)) as line:
+            return work(direct(line, project))
+    require(exists(path), "Name the server with --server or DAILIES_SERVER.")
+    with closing(Outbox(path)) as box, closing(Desk(box, path)) as desk:
+        row = box.connection(project)
+        require(row, f"{project} is not connected here. Name the server with --server.")
+        return work(sender(desk, row) if argv else direct(desk.line(row), project))
+
+
 def described(answer: dict) -> str:
     """Return a short text for people."""
     server = answer["server"]
@@ -500,6 +587,22 @@ def arguments(sub, clean) -> None:
     a.add_argument("--no-copies", action="store_true", help="save no copies for reading offline")
     a.add_argument("--most", type=int, default=10_000, metavar="N", help="unsent changes to keep at most")
     command("status", "Show connections, waiting changes and refused changes")
+    a = command("report", "Report a result, or a command while it runs. Append -- and the command")
+    a.add_argument("--project", type=clean, metavar="NAME", help="or set DAILIES_PROJECT")
+    a.add_argument(
+        "--server", type=clean, metavar="ADDRESS", help="or set DAILIES_SERVER, with DAILIES_KEY"
+    )
+    a.add_argument(
+        "--key-file", metavar="FILE", type=clean, help="a private key file, instead of DAILIES_KEY"
+    )
+    a.add_argument("--certificate", metavar="FILE", type=clean, help="trust this certificate")
+    a.add_argument("--id", type=clean, help="the run's own ID, such as a CI run's number and attempt")
+    a.add_argument("--result", choices=["passed", "failed", "cancelled", "unknown"])
+    a.add_argument("--name", type=clean, help="what ran, in a few words")
+    a.add_argument("--issue", type=clean, metavar="KEY")
+    a.add_argument("--commit", type=clean, help="the commit that was tested")
+    a.add_argument("--link", type=clean, help="an https address of the run")
+    a.add_argument("--branch", type=clean)
     command("send", "Send waiting changes now")
     command("retry", "Send a refused change again").add_argument("number", type=int)
     command("drop", "Drop a refused change for good").add_argument("number", type=int)
@@ -724,6 +827,8 @@ def disconnect(box: Outbox, project: str, drop: bool) -> dict:
 
 def command(path: str, opts: dict, as_json: bool) -> int:
     operation = opts["operation"]
+    if operation == "report":
+        return report(path, opts, as_json)
     if operation == "connect":
         result = connect(path, opts)
         print(json.dumps(result) if as_json else connected_text(result))

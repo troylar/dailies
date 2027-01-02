@@ -103,6 +103,10 @@ class Table(Home):
             "send_update": dict(id=f"u-{who}", issue_key="A-1", data=dict(text="Hi")),
             "journal": {},
             "ci_result": dict(source_id=f"{who}:1", result="passed"),
+            "runs": {},
+            "run_start": dict(run=f"run-{who}", name="unit tests"),
+            "run_heartbeat": dict(run=f"run-{who}"),
+            "run_finish": dict(run=f"run-{who}", result="passed"),
         }[name]
 
     def test_a_key_and_a_person_get_what_the_table_says(self):

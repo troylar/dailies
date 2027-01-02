@@ -9,6 +9,7 @@ import json
 import sqlite3
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -31,12 +32,13 @@ from .. import projects as registry
 from ..reports import choose, overview
 from ..storage import Store
 from ..sync_format import permanent_id, sha256
-from ..tracker import require
+from ..tracker import Error, require
 from . import (
     client_view,
     commits,
     everywhere,
     operations,
+    sqlite_backups,
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
@@ -293,6 +295,30 @@ class Projects:
             mcp.check_arguments(chosen.inputs, arguments)
         return chosen.handler(self, caller, name, arguments, sent or operations.Sent())
 
+    def run_start(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        given["ci"] = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.start(store, entry, caller, now=self.access.clock(), **given)
+
+    def run_heartbeat(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.heartbeat(store, caller, now=self.access.clock(), **given)
+
+    def run_finish(self, caller: Caller, project: str, /, **given) -> dict:
+        entry = self._enter(caller, Action.REPORT, project)
+        given["ci"] = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            return sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
+
+    def runs(self, caller: Caller, name: str) -> dict:
+        """Return what is running in a project and when each was last heard."""
+        entry = self._enter(caller, Action.READ, name)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_runs.listing(store.db, self.access.clock())
+
     def ci_result(
         self,
         caller: Caller,
@@ -309,7 +335,7 @@ class Projects:
         ci = self.access.scope(caller) == "results"
         with plain_errors(), self._open(entry, write=True) as store:
             given |= dict(source_id=source_id, result=result, age=age)
-            return sqlite_runs.ci_result(store, entry, caller, ci=ci, **given)
+            return sqlite_runs.ci_result(store, entry, caller, ci=ci, now=self.access.clock(), **given)
 
     def call(self, caller: Caller, name: str, tool: str, arguments: dict) -> dict:
         """Run one assistant tool on one project, with the same rules as local Dailies."""
@@ -684,6 +710,20 @@ class Projects:
                 lambda: self.access.note_client_view(caller, name, detail),
             )
         return dict(version=saved, page=found)
+
+
+def close_silent(folder: Path, clock: Callable[[], float] = time.time) -> None:
+    """Close the silent runs of every project. No person asks for this, so no access check applies."""
+    for row in sqlite_backups.projects(folder / sqlite_backups.ACCESS):
+        path = folder / "projects" / f"{row['id']}.db"
+        try:
+            check_private(path)
+            store = Store(path, existing=True, existing_timeout=8)
+            with closing(store.db):
+                sqlite_runs.close_silent(store, row["id"], clock())
+        except (sqlite3.Error, OSError, Error):
+            # One damaged project must not keep the others from being closed.
+            print(f"dailies-server: could not close silent runs in {row['name']}.", flush=True)
 
 
 def _link(store: Store, entry: mcp.Caller, arguments: dict, keep: Callable) -> dict:

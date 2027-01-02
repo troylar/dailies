@@ -101,11 +101,24 @@ class Work(Base):
                 ),
             ),
             "operate": (
-                Action.CHANGE,
+                Action.REPORT,
                 lambda who: self.work.operate(who, project, "ci_result", result(who)),
             ),
+            "run_start": (
+                Action.REPORT,
+                lambda who: self.work.run_start(who, project, run=f"s-{who.person}", name="tests"),
+            ),
+            "run_heartbeat": (
+                Action.REPORT,
+                lambda who: self.work.run_heartbeat(who, project, run=f"none-{who.person}"),
+            ),
+            "run_finish": (
+                Action.REPORT,
+                lambda who: self.work.run_finish(who, project, run=f"f-{who.person}", result="passed"),
+            ),
+            "runs": (Action.READ, lambda who: self.work.runs(who, project)),
             "ci_result": (
-                Action.CHANGE,
+                Action.REPORT,
                 lambda who: self.work.ci_result(who, project, **result(who)),
             ),
             "check_history": (Action.READ, lambda who: self.work.check_history(who, project)),
@@ -194,8 +207,8 @@ class Work(Base):
 
     def test_each_role_can_do_exactly_what_it_should(self):
         rights = {
-            self.mona: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.APPROVE},
-            self.dana: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE},
+            self.mona: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT, Action.APPROVE},
+            self.dana: {Action.CLIENT_VIEW, Action.READ, Action.CHANGE, Action.REPORT},
             self.carl: {Action.CLIENT_VIEW},
         }
         for who, may in rights.items():

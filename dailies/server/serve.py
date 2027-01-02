@@ -10,7 +10,7 @@ from contextlib import closing
 import uvicorn
 
 from ..tracker import require
-from . import backups, sqlite_chain, sqlite_upgrades, tls, wire
+from . import backups, sqlite_chain, sqlite_projects, sqlite_upgrades, tls, wire
 from .access import Access, Caller
 from .passkeys import post_quantum
 from .settings import Settings
@@ -20,6 +20,7 @@ from .web import Site, invite_link
 
 DATA_FILE = "access.db"
 TIDY = 6 * 3600
+SILENT_LOOK = 60
 
 
 def prepare(settings: Settings) -> str | None:
@@ -51,6 +52,12 @@ def tidy_forever(settings: Settings, stop: threading.Event) -> None:
                 Access(store, via="server", rules=settings.rules).tidy()
         except Exception as error:
             print(f"dailies-server: could not drop old data ({type(error).__name__}).", flush=True)
+
+
+def close_runs_forever(settings: Settings, stop: threading.Event) -> None:
+    """Record runs that never reported back."""
+    while not stop.wait(SILENT_LOOK):
+        sqlite_projects.close_silent(settings.folder)
 
 
 def configure(settings: Settings, clock: Callable[[], float] = time.time) -> uvicorn.Config:
@@ -130,6 +137,7 @@ def run(settings: Settings) -> None:
         print(f"Open this link once to sign in as {settings.owner}:\n{link}", flush=True)
     stop = threading.Event()
     threading.Thread(target=tidy_forever, args=(settings, stop), daemon=True).start()
+    threading.Thread(target=close_runs_forever, args=(settings, stop), daemon=True).start()
     if settings["backups.to"]:
         threading.Thread(target=backups.make_forever, args=(settings, stop), daemon=True).start()
     try:
