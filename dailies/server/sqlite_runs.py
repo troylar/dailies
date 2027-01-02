@@ -314,11 +314,12 @@ def close_silent(store: Store, project: str, now: float) -> int:
     return len(silent)
 
 
-def listing(db: sqlite3.Connection, now: float) -> dict:
+def listing(db: sqlite3.Connection, now: float, issue: str | None = None) -> dict:
     """Return what is running, longest first. The page says "No word since" for a quiet one."""
     runs = []
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='runs'").fetchone():
-        rows = db.execute("SELECT * FROM runs ORDER BY started,run").fetchall()
+        query = "SELECT * FROM runs WHERE ?1 IS NULL OR issue=?1 ORDER BY started,run"
+        rows = db.execute(query, (issue,)).fetchall()
         for run, issue, who, what, started, heard, progress in rows:
             runs.append(
                 dict(

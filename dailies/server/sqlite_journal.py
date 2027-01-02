@@ -15,6 +15,8 @@ TABLE = """CREATE TABLE IF NOT EXISTS journal(
 # The same result sent twice is one entry.
 ONCE = "CREATE UNIQUE INDEX IF NOT EXISTS journal_once ON journal(source,source_id,kind)"
 BY_ID = "CREATE INDEX IF NOT EXISTS journal_by_id ON journal(source_id,kind)"
+CORRECTS = """CREATE INDEX IF NOT EXISTS journal_corrects ON journal(json_extract(body,'$.corrects'))
+    WHERE kind='correction'"""
 
 
 def _exists(db: sqlite3.Connection, name: str) -> bool:
@@ -32,6 +34,7 @@ def add(
     db.execute(TABLE)
     db.execute(ONCE)
     db.execute(BY_ID)
+    db.execute(CORRECTS)
     if entry["source_id"]:
         found = db.execute(
             "SELECT body FROM journal WHERE source=? AND source_id=? AND kind=?",
@@ -62,23 +65,68 @@ def add(
     return entry
 
 
-def read(store: Store, after: int = 0, limit: int = PAGE) -> dict:
-    """Return entries numbered above `after`, oldest first. The caller holds a read transaction."""
+def _numbers(db: sqlite3.Connection, issue: str | None, newest: bool, edge: int, most: int) -> list[int]:
+    table, mine, values = ("journal_issue", "issue=? AND ", [issue]) if issue else ("chain", "", [])
+    if not _exists(db, table):
+        return []
+    side, order = ("<", "DESC") if newest else (">", "ASC")
+    query = f"SELECT number FROM {table} WHERE {mine}number{side}? ORDER BY number {order} LIMIT ?"
+    return [row[0] for row in db.execute(query, (*values, edge, most))]
+
+
+def _corrections(db: sqlite3.Connection, entries: list[str]) -> dict[str, list[str]]:
+    """Return which entries were corrected, and by what, oldest first."""
+    if not _exists(db, "journal"):
+        return {}
+    rows = db.execute(
+        "SELECT json_extract(j.body,'$.corrects'),j.entry FROM journal j JOIN chain c ON c.entry=j.entry"
+        " WHERE j.kind='correction' AND json_extract(j.body,'$.corrects') IN (SELECT value FROM json_each(?))"
+        " ORDER BY c.number",
+        (json.dumps(entries),),
+    )
+    found: dict[str, list[str]] = {}
+    for target, entry in rows:
+        found.setdefault(target, []).append(entry)
+    return found
+
+
+def read(
+    store: Store,
+    after: int = 0,
+    limit: int = PAGE,
+    *,
+    issue: str | None = None,
+    newest: bool = False,
+    before: int | None = None,
+) -> dict:
+    """Return a page of entries, for one issue if its key is given. The caller holds a read transaction.
+
+    Oldest first continues with `after`, newest first with `before`. Numbers only grow, so an entry that
+    arrives between two pages moves nothing.
+    """
     require(type(after) is int and after >= 0, "Use an entry number of 0 or more.")
+    require(before is None or type(before) is int and before >= 1, "Use an entry number of 1 or more.")
     require(type(limit) is int and 1 <= limit <= PAGE, f"Ask for 1 to {PAGE} entries.")
+    require(
+        not after if newest else before is None,
+        "With newest, continue with before. Without it, continue with after.",
+    )
     db = store.db
-    if not _exists(db, "chain"):
+    edge = (before or 2**62) if newest else after
+    numbers = _numbers(db, issue, newest, edge, limit + 1)
+    if not numbers:
         return dict(entries=[], next=None)
     body = "j.body" if _exists(db, "journal") else "NULL"
     join = " LEFT JOIN journal j ON j.entry=c.entry" if body != "NULL" else ""
     rows = db.execute(
         f"SELECT c.number,c.seq,e.feature,e.event,{body} FROM chain c"
-        f" LEFT JOIN events e ON e.seq=c.seq{join} WHERE c.number>? ORDER BY c.number LIMIT ?",
-        (after, limit + 1),
+        f" LEFT JOIN events e ON e.seq=c.seq{join} WHERE c.number IN (SELECT value FROM json_each(?))"
+        f" ORDER BY c.number {'DESC' if newest else 'ASC'}",
+        (json.dumps(numbers[:limit]),),
     ).fetchall()
     histories: dict = {}
     entries = []
-    for number, seq, key, raw, written in rows[:limit]:
+    for number, seq, key, raw, written in rows:
         if seq is None:
             found = json.loads(written)
         else:
@@ -88,8 +136,11 @@ def read(store: Store, after: int = 0, limit: int = PAGE) -> dict:
                 events = db.execute("SELECT seq,event FROM events WHERE feature=? ORDER BY seq", (key,))
                 events = [(at, json.loads(event)) for at, event in events]
                 histories[key] = store.read(key), dict(key=key, id=detail["issue_id"]), events
-            feature, issue, events = histories[key]
+            feature, about, events = histories[key]
             earlier = [event for at, event in events if at < seq]
-            found = journal.from_event(feature, json.loads(raw), issue, earlier)
+            found = journal.from_event(feature, json.loads(raw), about, earlier)
         entries.append(dict(number=number, **found))
-    return dict(entries=entries, next=entries[-1]["number"] if len(rows) > limit else None)
+    corrected = _corrections(db, [row["entry"] for row in entries if row["entry"]])
+    for row in entries:
+        row["corrected_by"] = corrected.get(row["entry"], [])
+    return dict(entries=entries, next=entries[-1]["number"] if len(numbers) > limit else None)

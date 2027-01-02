@@ -62,7 +62,7 @@ def _ci_result(projects, caller: Caller, project: str, arguments: dict, sent: Se
 
 
 def _runs(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
-    return projects.runs(caller, project)
+    return projects.runs(caller, project, **arguments)
 
 
 def _report(method: str, title: str, fields: dict, required: tuple[str, ...]) -> Operation:
@@ -75,6 +75,7 @@ def _report(method: str, title: str, fields: dict, required: tuple[str, ...]) ->
 
 
 TEXT, NUMBER = mcp.text, dict(type="integer", minimum=0)
+ONE_ISSUE = TEXT("Only this issue: its key, or its full title.")
 RUN = TEXT("The run's own ID. Use the same one from start to finish.")
 
 OPERATIONS = (
@@ -86,7 +87,16 @@ OPERATIONS = (
     _tool("send_update", Action.CHANGE),
     Operation(
         "journal",
-        _inputs("Read the journal", dict(after=NUMBER, limit=dict(type="integer", minimum=1))),
+        _inputs(
+            "Read the journal",
+            dict(
+                issue=ONE_ISSUE,
+                newest=dict(type="boolean", description="Newest first."),
+                after=NUMBER,
+                before=dict(type="integer", minimum=1, description="With newest, the last page's next."),
+                limit=dict(type="integer", minimum=1),
+            ),
+        ),
         Action.READ,
         "read",
         False,
@@ -113,7 +123,9 @@ OPERATIONS = (
         False,
         _ci_result,
     ),
-    Operation("runs", _inputs("See what is running", {}), Action.READ, "read", False, _runs),
+    Operation(
+        "runs", _inputs("See what is running", dict(issue=ONE_ISSUE)), Action.READ, "read", False, _runs
+    ),
     _report(
         "run_start",
         "Start a run",

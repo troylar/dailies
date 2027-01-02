@@ -270,12 +270,24 @@ class Projects:
             store.db.execute("BEGIN")
             return sqlite_chain.verify(store.db, project.id, seen)
 
-    def journal(self, caller: Caller, name: str, after: int = 0, limit: int = sqlite_journal.PAGE) -> dict:
-        """Return a page of the project's journal, oldest first."""
+    def journal(
+        self,
+        caller: Caller,
+        name: str,
+        after: int = 0,
+        limit: int = sqlite_journal.PAGE,
+        *,
+        issue: str | None = None,
+        newest: bool = False,
+        before: int | None = None,
+    ) -> dict:
+        """Return a page of the project's journal, or of one issue's part of it."""
         entry = self._enter(caller, Action.READ, name)
-        with self._open(entry) as store:
+        with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_journal.read(store, after, limit)
+            if issue is not None:
+                issue = mcp.one_issue(store.db, issue, entry.project)
+            return sqlite_journal.read(store, after, limit, issue=issue, newest=newest, before=before)
 
     # Work
 
@@ -312,12 +324,14 @@ class Projects:
         with plain_errors(), self._open(entry, write=True) as store:
             return sqlite_runs.finish(store, entry, caller, now=self.access.clock(), **given)
 
-    def runs(self, caller: Caller, name: str) -> dict:
+    def runs(self, caller: Caller, name: str, issue: str | None = None) -> dict:
         """Return what is running in a project and when each was last heard."""
         entry = self._enter(caller, Action.READ, name)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
-            return sqlite_runs.listing(store.db, self.access.clock())
+            if issue is not None:
+                issue = mcp.one_issue(store.db, issue, entry.project)
+            return sqlite_runs.listing(store.db, self.access.clock(), issue)
 
     def ci_result(
         self,

@@ -420,9 +420,14 @@ def asked(operation: operations.Operation, query: dict) -> dict:
     for name, value in query.items():
         if name == "project":
             continue
-        number = operation.inputs.fields.get(name, {}).get("type") == "integer"
-        require(not number or (value.isdecimal() and len(value) < 16), f"Use a number for {name}.")
-        arguments[name] = int(value) if number else value
+        kind = operation.inputs.fields.get(name, {}).get("type")
+        if kind == "integer":
+            require(value.isdecimal() and len(value) < 16, f"Use a number for {name}.")
+            value = int(value)
+        elif kind == "boolean":
+            require(value in ("true", "false"), f"Use true or false for {name}.")
+            value = value == "true"
+        arguments[name] = value
     return arguments
 
 

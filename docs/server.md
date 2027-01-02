@@ -309,7 +309,7 @@ dailies-server --settings settings.toml log verify
 dailies-server --settings settings.toml log verify --project Portal --seen NUMBER:HASH
 ```
 
-Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
+Each new history row is chained to the one before it. The check recalculates the activity log and every project, fails if a row was edited, removed or slipped in, or if the list of entries by issue no longer matches them, and prints a mark for each project. **Save the marks somewhere the server cannot change.** Someone who can rewrite a whole file can rebuild its chain, and rows cut off the end leave a shorter chain that still checks. Only a saved mark shows either. A restored backup is older, so a mark saved after that backup no longer matches it.
 
 History written before this, moved in from a computer, or written by an older server version is chained when this version next starts or writes. The check shows no change to it only from then on.
 
@@ -326,6 +326,15 @@ curl -H "Authorization: Bearer $DAILIES_KEY" -H "Content-Type: application/json"
   -d '{"project":"Portal","arguments":{"source_id":"3318:1","result":"passed","name":"tests","commit":"4f2a9c1"}}' \
   https://dailies.example.com/api/v1/ci_result
 ```
+
+To read one issue, give `journal` or `runs` an `issue`. `journal` then lists only that issue's task changes, results and corrections, and `newest=true` puts the latest first:
+
+```sh
+curl -H "Authorization: Bearer $DAILIES_KEY" \
+  "https://dailies.example.com/api/v1/journal?project=Portal&issue=PORTAL-42&newest=true&limit=50"
+```
+
+When a page has a `next`, send it back as `before` with `newest=true`, or as `after` without it. Entries that arrive meanwhile move nothing. Newest means the latest the server learned of, so a result sent after a day offline is listed as new. An issue that does not exist, or that you may not see, is refused as `show_issue` refuses it.
 
 Reads use `GET`. Changes use `POST` with `project` and `arguments`; the issue and task operations also need an `id`, so that sending one twice changes nothing more. `ci_result` is recognized by its `source_id`: use the CI system's run number and attempt. Sending it again with another result is refused. On the server itself, `dailies-server call NAME --project Portal --with JSON` does the same.
 
@@ -357,6 +366,6 @@ dailies-server --settings settings.toml project journal Portal
 dailies-server --settings settings.toml project journal Portal --after 200 --limit 200 --json
 ```
 
-The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
+The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot. A correction is a new entry, and the entry it corrects lists it under `corrected_by`.
 
 Task and issue changes appear as entries, and so do the CI results and runs that programs send. Entries do not yet name a milestone.

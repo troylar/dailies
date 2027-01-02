@@ -22,6 +22,20 @@ from .sqlite_store import check_private
 TABLE = """CREATE TABLE IF NOT EXISTS chain(
     number INTEGER PRIMARY KEY,seq INTEGER UNIQUE,entry TEXT UNIQUE,key BLOB NOT NULL,
     late INTEGER NOT NULL,hash TEXT NOT NULL)"""
+# Which chain numbers belong to each issue, so that one issue is read without looking through the others.
+# It is only a way to find rows. The chain does not hash it, so the history check builds it again from
+# the chained rows and compares.
+ISSUES = """CREATE TABLE IF NOT EXISTS journal_issue(
+    issue TEXT NOT NULL,number INTEGER NOT NULL,PRIMARY KEY(issue,number)) WITHOUT ROWID"""
+ISSUES_BY_NUMBER = "CREATE INDEX IF NOT EXISTS journal_issue_by_number ON journal_issue(number)"
+IN_ISSUE = "INSERT OR IGNORE INTO journal_issue VALUES (?,?)"
+# The same, built again while checking. It lives only as long as the check.
+REBUILT = "CREATE TEMP TABLE rebuilt(issue TEXT NOT NULL,number INTEGER NOT NULL,PRIMARY KEY(issue,number))"
+REBUILT_BY_NUMBER = "CREATE INDEX temp.rebuilt_by_number ON rebuilt(number)"
+IN_REBUILT = "INSERT OR IGNORE INTO rebuilt VALUES (?,?)"
+# Rows past the end of the chain point at nothing. Like rows cut off the end, only a saved mark shows them.
+LISTED = "SELECT issue,number FROM journal_issue WHERE number<=?1"
+MADE = "SELECT issue,number FROM rebuilt"
 START = ""
 
 
@@ -55,6 +69,7 @@ def _append(db: sqlite3.Connection, project: str, rows: Iterable[tuple], late: i
         row = dict(feature=feature, event=json.loads(event))
         previous = _digest(previous, project, number, seq, late, key, row)
         db.execute("INSERT INTO chain VALUES (?,?,NULL,?,?,?)", (number, seq, key, late, previous))
+        db.execute(IN_ISSUE, (feature, number))
 
 
 def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
@@ -64,6 +79,8 @@ def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
     import. They are marked late: the chain shows no change to them since now, not before.
     """
     db.execute(TABLE)
+    if not _has(db, "journal_issue"):
+        _list_anew(db)
     done = db.execute("SELECT coalesce(max(seq),0) FROM chain").fetchone()[0]
     unchained = "SELECT seq,feature,event FROM events WHERE seq>? AND seq<? ORDER BY seq"
     end = first if first is not None else 2**62
@@ -73,13 +90,49 @@ def add(db: sqlite3.Connection, project: str, first: int | None = None) -> None:
         _append(db, project, db.execute(new, (first,)), 0)
 
 
+def _list_anew(db: sqlite3.Connection) -> None:
+    """Make the list by issue, with whatever an earlier version chained without listing it."""
+    db.execute(ISSUES)
+    db.execute(ISSUES_BY_NUMBER)
+    chained = db.execute(
+        "SELECT c.number,c.entry,e.feature FROM chain c LEFT JOIN events e ON e.seq=c.seq ORDER BY c.number"
+    ).fetchall()
+    for number, entry, feature in chained:
+        if entry is None:
+            db.execute(IN_ISSUE, (feature, number))
+        else:
+            body = db.execute("SELECT body FROM journal WHERE entry=?", (entry,)).fetchone()
+            _file(db, number, json.loads(body[0]), "journal_issue", IN_ISSUE)
+
+
 def add_entry(db: sqlite3.Connection, project: str, entry: str) -> None:
     """Chain a journal entry inside the transaction that writes it."""
     number, previous = _last(db)
     number, key = number + 1, os.urandom(16)
-    body = db.execute("SELECT body FROM journal WHERE entry=?", (entry,)).fetchone()[0]
-    hashed = _digest(previous, project, number, entry, 0, key, dict(entry=json.loads(body)))
+    body = json.loads(db.execute("SELECT body FROM journal WHERE entry=?", (entry,)).fetchone()[0])
+    hashed = _digest(previous, project, number, entry, 0, key, dict(entry=body))
     db.execute("INSERT INTO chain VALUES (?,NULL,?,?,0,?)", (number, entry, key, hashed))
+    _file(db, number, body, "journal_issue", IN_ISSUE)
+
+
+def _file(db: sqlite3.Connection, number: int, body: dict, table: str, into: str) -> None:
+    """List a journal entry under its issue. A correction also goes where the entry it corrects is."""
+    if issue := body["issue"]:
+        db.execute(into, (issue["key"], number))
+    if not body["corrects"]:
+        return
+    target = db.execute(
+        "SELECT number FROM chain WHERE entry=? UNION ALL SELECT c.number FROM events e"
+        " JOIN chain c ON c.seq=e.seq WHERE json_extract(e.event,'$.entry')=? LIMIT 1",
+        (body["corrects"], body["corrects"]),
+    ).fetchone()[0]
+    for (listed,) in db.execute(f"SELECT issue FROM {table} WHERE number=?", (target,)).fetchall():
+        db.execute(into, (listed, number))
+    moved = body["data"]["set"].get("issue")
+    if isinstance(moved, dict) and isinstance(moved.get("key"), str):
+        # Whoever reads the issue it moved to sees both what was said and what changed it.
+        db.execute(into, (moved["key"], number))
+        db.execute(into, (moved["key"], target))
 
 
 def seal(path: Path, project: str) -> None:
@@ -140,6 +193,9 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
     matched = wanted in (None, (0, START))
     journalled = _has(db, "journal")
     entries = 0
+    db.execute("DROP TABLE IF EXISTS temp.rebuilt")
+    db.execute(REBUILT)
+    db.execute(REBUILT_BY_NUMBER)
     if _has(db, "chain"):
         body = "j.body,j.kind,j.source,j.source_id" if journalled else "NULL,NULL,NULL,NULL"
         join = " LEFT JOIN journal j ON j.entry=c.entry" if journalled else ""
@@ -162,14 +218,34 @@ def verify(db: sqlite3.Connection, project: str, seen: str | None = None) -> tup
             except (ValueError, TypeError, KeyError, RecursionError):
                 raise Error(changed) from None
             require(saved == expected, changed)
+            try:
+                if seq is None:
+                    _file(db, found, body, "rebuilt", IN_REBUILT)
+                else:
+                    db.execute(IN_REBUILT, (feature, found))
+            except (ValueError, TypeError, KeyError, AttributeError):
+                raise Error(changed) from None
             number, previous = found, saved
             matched = matched or wanted == (number, previous)
     before = db.execute("SELECT count(*) FROM events WHERE seq<=?", (done,)).fetchone()[0]
     extra = db.execute("SELECT count(*) FROM journal").fetchone()[0] - entries if journalled else 0
     require(before == number - entries and not extra, "Rows were added to the history without the chain.")
     require(matched, "The history no longer matches the entry you saved.")
+    _compare_lists(db, number)
     waiting = db.execute("SELECT count(*) FROM events WHERE seq>?", (done,)).fetchone()[0]
     return f"{number}:{previous}", waiting
+
+
+def _compare_lists(db: sqlite3.Connection, last: int) -> None:
+    """Refuse a list by issue that hides, adds or moves an entry."""
+    listed = LISTED if _has(db, "journal_issue") else "SELECT NULL,NULL WHERE ?1 IS NULL"
+    wrong = db.execute(
+        f"SELECT min(number) FROM (SELECT * FROM ({MADE} EXCEPT {listed})"
+        f" UNION ALL SELECT * FROM ({listed} EXCEPT {MADE}))",
+        (last,),
+    ).fetchone()[0]
+    db.execute("DROP TABLE temp.rebuilt")
+    require(wrong is None, f"The list of entries by issue was changed at entry {wrong}.")
 
 
 def _has(db: sqlite3.Connection, table: str) -> bool:

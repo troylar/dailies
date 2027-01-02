@@ -206,7 +206,9 @@ def project_list(access: Access, args: argparse.Namespace, caller: Caller) -> No
 def project_journal(access: Access, args: argparse.Namespace, caller: Caller) -> None:
     page = work(access, args).journal(caller, args.name, args.after, args.limit)
     lines = [
-        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}" for row in page["entries"]
+        f"{row['number']}  {row['received']}  {row['kind']}  {row['sentence']}"
+        + ("  (corrected later)" if row["corrected_by"] else "")
+        for row in page["entries"]
     ]
     if page["next"]:
         lines.append(f"More: --after {page['next']}")

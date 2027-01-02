@@ -57,7 +57,12 @@ class Journal(Home):
     def test_the_ten_entries_read_back_as_written(self):
         added = self.written()
         found = [row for row in self.page()["entries"] if row["entry"] in {e["entry"] for e in added}]
-        self.assertEqual(found, [dict(number=3 + index, **entry) for index, entry in enumerate(added)])
+        later = {entry["corrects"]: [entry["entry"]] for entry in added if entry["corrects"]}
+        expected = [
+            dict(number=3 + index, **entry, corrected_by=later.get(entry["entry"], []))
+            for index, entry in enumerate(added)
+        ]
+        self.assertEqual(found, expected)
         for sent, kept in zip(TEN, added, strict=True):
             for name in ("kind", "kind_version", "sentence", "result", "actor", "for", "basis", "run"):
                 self.assertEqual(kept[name], sent[name], name)
