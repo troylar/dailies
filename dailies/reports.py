@@ -162,7 +162,6 @@ def overview(f, t):
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
         "signals": signals,
-        "marks_unknown_times": True,  # Lets outdated() find summaries that predate the marks.
         **({"untimed_signals": untimed} if untimed else {}),
         "delivery": f.delivery.summary(),
         "gate": evaluate(f.profile, f.prs.values(), t),

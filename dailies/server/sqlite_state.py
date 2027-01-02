@@ -93,7 +93,9 @@ def _latest(db: sqlite3.Connection, number: int, body: dict, schema: str) -> Non
         return
     issue, kind = body["issue"]["key"], body["kind"]
     name = str(body["data"].get("name", ""))
-    at = body["finished"] or body["received"]
+    # Nobody knows when an unknown one finished, so it never replaces a known one. The server's own
+    # "never reported back" is the newest word on a run, and counts from when it was written.
+    at = body["finished"] or (body["received"] if body.get("source") == "server" else "")
     query = f"SELECT at FROM {schema}issue_latest WHERE issue=? AND kind=? AND name=?"
     row = db.execute(query, (issue, kind, name)).fetchone()
     if row and late(row[0], at):
@@ -122,7 +124,9 @@ def _result(issue: str, event: dict) -> dict | None:
         entry=event.get("entry"),
         kind="test.finished",
         issue=dict(key=issue),
-        finished=status_updates.utc(event.get("happened_at", event["at"])),
+        finished=None
+        if "time_unknown" in event
+        else status_updates.utc(event.get("happened_at", event["at"])),
         received=status_updates.utc(event["at"]),
         data=dict(name=f"task {event['id']}"),
     )

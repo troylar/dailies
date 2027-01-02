@@ -215,6 +215,7 @@ class Store:
     def publish(self, f, seq):
         durations = [[a, b, v[0]] for (a, b), v in historical([f]).items()]
         body = overview(f, f.events[-1]["at"])
+        body["marks_unknown_times"] = True  # Lets outdated() find summaries that predate the marks.
         # Routine reports belong in the timeline without changing the sidebar's recency.
         if edges := dependencies.current(f.events):
             body["dependencies"] = edges

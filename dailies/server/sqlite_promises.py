@@ -17,6 +17,7 @@ from . import (
     sqlite_journal,
     sqlite_origins,
     sqlite_people,
+    sqlite_receipts,
     sqlite_rows,
     sqlite_runs,
     sqlite_steps,
@@ -175,17 +176,30 @@ def decide(
     promise: str,
     what: str | None = None,
     date: str | None = None,
+    uid: str = "",
+    days: int = 90,
     now: float,
 ) -> dict:
     """Confirm, change or withdraw a promise. Only its promiser or a manager does, signed in."""
+    asked = sqlite_receipts.digest(f"{action}_promise", [promise, what, date])
     with store.transaction():
         db = store.db
         row = seen(db, viewer, promise)
         if not sqlite_visibility.decides(viewer, row["by_email"]):
             refuse(f"Only {row['by_email']} or a manager can do that. Nothing changed.", promise)
+        # A request sent again gets its first answer, and does not undo what was decided since.
+        if uid and (known := sqlite_receipts.find(db, caller.person, uid, asked)):
+            return known
+
+        def kept(result: str) -> dict:
+            answer = dict(promise=promise, result=result)
+            if uid:
+                sqlite_receipts.add(db, caller.person, uid, asked, answer, now, days)
+            return answer
+
         require(not row["withdrawn"] or action == "withdraw", "This promise was withdrawn.")
         if action == "confirm" and row["confirmed"] or action == "withdraw" and row["withdrawn"]:
-            return dict(promise=promise, result="already so")
+            return kept("already so")
         data = dict(promise=promise, issues=_issues(db, promise))
         if action == "change":
             require(what is not None or date is not None, "Give new words, a new date or both.")
@@ -194,7 +208,7 @@ def decide(
                 new = sqlite_people.encode(_line(what, "what was promised", WORDS), entry.stamp.person_id)
             when = row["date"] if date is None else _date(date)
             if (new, when) == (row["what"], row["date"]):
-                return dict(promise=promise, result="already so")
+                return kept("already so")
             data |= dict(what=new, date=when, was=dict(what=row["what"], date=row["date"]))
         kind = dict(confirm="promise.confirmed", change="promise.changed", withdraw="promise.withdrawn")[
             action
@@ -210,7 +224,7 @@ def decide(
             None,
             now,
         )
-        return dict(promise=promise, result=verb)
+        return kept(verb)
 
 
 def _late(db: sqlite3.Connection, row: dict, issues: list[str], steps: list[dict], now: float) -> bool:
@@ -304,6 +318,31 @@ def listing(
     return dict(promises=[_told(db, row, steps, now) for row in found[:limit]], next=more)
 
 
+def received(db: sqlite3.Connection, viewer: Viewer, *, now: float) -> list[dict]:
+    """Return what ordering needs about every promise made to this reader, without telling each one."""
+    if not _table(db, "promise"):
+        return []
+    names = ",".join(FIELDS.split(","))
+    query = f"SELECT {names} FROM promise WHERE to_name IN (?,?) ORDER BY number"
+    today, steps, done = status_updates.utc(now)[:10], None, {}
+    found = []
+    for values in db.execute(query, (viewer.me, viewer.email.casefold())).fetchall():
+        row = dict(zip(FIELDS.split(","), values, strict=True))
+        if not _reads(viewer, row):
+            continue
+        late = False
+        # Only one past its date needs its issues looked at, and each issue only once.
+        if not row["withdrawn"] and row["date"] is not None and row["date"] < today:
+            steps = sqlite_steps.latest(db)["steps"] if steps is None else steps
+            for key in _issues(db, row["id"]):
+                if key not in done:
+                    step = sqlite_steps.standing(db, key, steps)["step"]
+                    done[key] = bool(step and step["meaning"] == "done")
+                late = late or not done[key]
+        found.append(dict(promise=row["id"], date=row["date"], late=late, withdrawn=bool(row["withdrawn"])))
+    return found
+
+
 def _said_by(body: dict) -> str:
     person = body["for"]["email"]
     return f"{person}’s agent" if body["actor"]["type"] == "agent" else person
@@ -352,7 +391,9 @@ def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, numb
             kind="test.finished",
             result="passed" if event["state"] == "done" else "failed",
             sentence=event.get("detail") or "",
-            finished=status_updates.utc(event.get("happened_at", event["at"])),
+            finished=None
+            if "time_unknown" in event
+            else status_updates.utc(event.get("happened_at", event["at"])),
             received=status_updates.utc(event["at"]),
             sent_from=event.get("sent_from"),
         )

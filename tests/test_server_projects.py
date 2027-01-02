@@ -90,6 +90,7 @@ class Work(Base):
                     dict(id=f"u-{who.person}", issue_key=key, data=dict(text="Hi")),
                 ),
             ),
+            "promised_to": (Action.READ, lambda who: self.work.promised_to(who, project)),
             "note": (
                 Action.CHANGE,
                 lambda who: self.work.note(who, project, key, "Hello", f"n-{who.person}"),

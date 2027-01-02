@@ -300,5 +300,29 @@ GOLDEN = [
     "54b26808197db3dd1cc059733041e712",
 ]
 
+
+class ReviewFixes(Storage):
+    def test_a_result_of_unknown_time_has_none_and_replaces_nothing_known(self):
+        self.ask("ci_result", source_id="new", result="passed", issue="A-1")
+        self.ask("ci_result", source_id="old", result="failed", issue="A-1", age="unknown")
+        self.assertEqual(self.sql("SELECT count(*) FROM issue_latest WHERE at<>''"), [(1,)])
+        self.ask("add_tasks", issue="A-1", tasks=["Check it"], test=True)
+        self.ask("change_task", self.key, age="unknown", issue="A-1", task="2", action="pass")
+        uid = self.ask("promise", self.max, what="x", by="dana@example.com", to="max", issues=["A-1"])
+        found = self.ask("show_promise", promise=uid["promise"])["issues"][0]["results"]
+        self.assertEqual(
+            sorted((row["result"], row["finished"] is None) for row in found),
+            [("passed", False), ("passed", True)],
+        )
+
+    def test_a_move_put_on_another_issue_takes_its_time_with_it(self):
+        self.ask("create_issue", key="B-2", title="Other", tasks=["One"])
+        self.correct(self.move("Build"), issue=dict(key="B-2", id="b"))
+        self.assertEqual((self.on("A-1"), self.on("B-2")), (None, "Build"))
+        for key, count in (("A-1", 0), ("B-2", 1)):
+            with self.subTest(key):
+                self.assertEqual(len(self.ask("times", issue=key)["visits"]), count)
+
+
 if __name__ == "__main__":
     unittest.main()

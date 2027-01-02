@@ -428,8 +428,11 @@ class Projects:
                 store, entry, caller, viewer=viewer, people=people, uid=uid, now=now, **given
             )
 
-    def decide_promise(self, caller: Caller, name: str, action: str, /, **given) -> dict:
-        """Confirm, change or withdraw a promise, signed in."""
+    def decide_promise(
+        self, caller: Caller, name: str, action: str, uid: str = "", /, *, days: int = RECEIPT_DAYS, **given
+    ) -> dict:
+        """Confirm, change or withdraw a promise, signed in. The same uid changes it only once."""
+        require(not uid or status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
         entry = self._enter(caller, Action.CHANGE, name)
         viewer = self._viewer(caller, entry)
         project = self.access.permit(caller, Action.CHANGE, name)
@@ -442,7 +445,16 @@ class Projects:
         with plain_errors(), self._open(entry, write=True) as store:
             now = self.access.clock()
             return sqlite_promises.decide(
-                store, entry, caller, viewer=viewer, refuse=refuse, action=action, now=now, **given
+                store,
+                entry,
+                caller,
+                viewer=viewer,
+                refuse=refuse,
+                action=action,
+                uid=uid,
+                days=days,
+                now=now,
+                **given,
             )
 
     def promises(self, caller: Caller, name: str, **given) -> dict:
@@ -457,6 +469,14 @@ class Projects:
             return self._named(found)
         name, named = self._names(viewer)
         return sqlite_answer.listed(found, viewer, name=name, named=named)
+
+    def promised_to(self, caller: Caller, name: str) -> list[dict]:
+        """Return what ordering needs about each promise made to the caller here. It names nobody."""
+        entry = self._enter(caller, Action.READ, name, "promises")
+        viewer = self._viewer(caller, entry)
+        with plain_errors(), self._open(entry) as store:
+            store.db.execute("BEGIN")
+            return sqlite_promises.received(store.db, viewer, now=self.access.clock())
 
     def show_promise(self, caller: Caller, name: str, promise: str) -> dict:
         """Return one promise and where it stands."""

@@ -93,7 +93,7 @@ def _decide(action: str, name: str, title: str, fields: dict) -> Operation:
     """Make one of the operations that only a signed-in person uses on a promise."""
 
     def run(projects, caller: Caller, project: str, arguments: dict, sent: Sent) -> dict:
-        return projects.decide_promise(caller, project, action, **arguments)
+        return projects.decide_promise(caller, project, action, sent.uid, days=sent.days, **arguments)
 
     inputs = _inputs(title, dict(promise=TEXT("The promise's ID."), **fields), ("promise",))
     return Operation(name, inputs, Action.CHANGE, "write", True, run)

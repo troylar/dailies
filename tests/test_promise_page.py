@@ -6,9 +6,10 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
-    from dailies.server import operations, web
+    from dailies.server import operations, sqlite_promises, web
     from dailies.server.roles import Role
     from dailies.server.sqlite_projects import Projects
     from tests.test_server_web import Web
@@ -246,6 +247,16 @@ class Words(unittest.TestCase):
                 self.assertIn(f"The step says Build, but {said} finished at 2:04 AM.", found["sentence"])
                 self.assertIn(f"{said[0].upper()}{said[1:]} finished", json.dumps(found))
 
+    def test_each_task_left_is_said_as_it_stands(self):
+        states = ("waiting", "active", "failed", "suspended", "todo")
+        left = [
+            dict(task=number, name=state, status=state, entry="e", since=None)
+            for number, state in enumerate(states)
+        ]
+        found = view(answer(issue(tasks_left=left, tasks_left_total=len(left))))
+        said = [row["note"].split(" · ")[-1] for row in found["left"][: len(states)]]
+        self.assertEqual(said, ["Waiting", "Working", "Stuck", "Paused", "Not started"])
+
     def test_the_answer_gives_the_strip_and_who_finished(self):
         full = issue(
             steps=[
@@ -353,6 +364,16 @@ class Requests(Web):
         self.assertEqual((found["viewer"], found["team"], found["next"]), ("Dana", True, None))
         self.assertEqual(self.listed(self.mia)["promises"], [])
 
+    def test_only_the_promises_on_the_page_are_told_in_full(self):
+        for number in range(web.PROMISES + 3):
+            self.promise("Beta", f"Number {number}", "2000-01-01")
+        with patch.object(sqlite_promises, "_told", wraps=sqlite_promises._told) as told:
+            found = self.listed(self.dana)
+        self.assertEqual(
+            (len(found["promises"]), found["next"], told.call_count), (web.PROMISES, 1, web.PROMISES)
+        )
+        self.assertTrue(all(row["promise"]["late"] for row in found["promises"]))
+
     def test_the_list_is_paged(self):
         for number in range(web.PROMISES + 2):
             self.promise("Beta", f"Number {number}", f"2099-01-{number + 1:02}")
@@ -418,6 +439,9 @@ class Requests(Web):
         self.assertEqual(vera.get("/api/promise", promise=other).status_code, 400)
         for path in ("/api/projects", "/api/work", "/api/people", "/api/v1/show_promise"):
             self.assertEqual(vera.get(path).status_code, 403, path)
+        self.assertIn('id="out"', vera.get("/promises").text)
+        self.assertEqual(vera.post("/api/sign-out", {}).status_code, 200)
+        self.assertTrue(vera.get("/api/promises").json()["signed_out"])
 
     def test_removing_a_viewer_ends_what_an_open_page_can_ask_for(self):
         vera = self.viewer()

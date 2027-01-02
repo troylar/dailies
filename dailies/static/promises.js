@@ -32,6 +32,7 @@
   /** "8:58 AM", or "yesterday at 8:58 AM" for another day. */
   const sinceTime = (iso, now) => atTime(iso, now).replace(/^at /, "");
   const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const TASK_WORDS = {active: "Working", waiting: "Waiting", failed: "Stuck", suspended: "Paused"};
   const everyTask = (count) => count === 1 ? "the task" : count === 2 ? "both tasks" : `all ${count} tasks`;
   function span(seconds) {
     const minutes = Math.max(0, Math.round(seconds / 60));
@@ -263,7 +264,7 @@
         }
         if (issue.step_doubt) left.push({title: "Check the step", note: line(issue, by)});
         for (const task of issue.tasks_left) {
-          left.push({title: task.name, note: line(issue, task.status === "blocked" ? "Waiting" : task.status === "active" ? "Working" : "Not started")});
+          left.push({title: task.name, note: line(issue, TASK_WORDS[task.status] || "Not started")});
         }
         const more = issue.tasks_left_total - issue.tasks_left.length;
         if (more > 0) left.push({title: `${plural(more, "more task")}`, note: line(issue)});
@@ -537,6 +538,7 @@
         if (!reply.ok) throw new Error(found.error);
         $("who").textContent = found.viewer;
         $("views").hidden = !found.team;
+        $("out").hidden = found.team; // A view-only reader has no other page to sign out from.
         show(id ? one(found) : list(found));
         read = id ? found.now : found.promises[0]?.now ?? new Date().toISOString();
         seen = Date.now();
@@ -562,6 +564,13 @@
       if (read && pace(Date.now(), seen, tried).stale) old(true);
       ask();
     }
+    $("out").addEventListener("click", async () => {
+      const headers = {"X-Dailies": "1", "Content-Type": "application/json"};
+      const reply = await fetch("/api/sign-out", {method: "POST", headers, body: "{}"}).catch(() => null);
+      if (reply?.ok) return location.replace("/sign-in");
+      $("news").textContent = "Sign out did not work. Try again.";
+      $("out").textContent = "Sign out did not work. Try again";
+    });
     document.addEventListener("visibilitychange", looking);
     window.addEventListener("pageshow", (event) => event.persisted && looking());
     window.addEventListener("resize", labels);

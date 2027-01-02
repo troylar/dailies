@@ -322,11 +322,7 @@ def list_promises(desk: Desk, body: dict) -> dict:
     projects, about = _promise_reader(desk)
     me, rows = desk.me(), []
     for name in projects:
-        after = 0
-        while after is not None:
-            found = desk.projects.promises(me, name, mine="to me", after=after, limit=200)
-            rows += [(name, row) for row in found["promises"]]
-            after = found["next"]
+        rows += [(name, row) for row in desk.projects.promised_to(me, name)]
     rows.sort(key=_urgency)
     shown = [desk.projects.show_promise(me, name, row["promise"]) for name, row in rows[start:][:PROMISES]]
     shown = _shown(shown, desk.access.names(me))

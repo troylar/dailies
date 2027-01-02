@@ -22,7 +22,12 @@ def _epoch(moment: str) -> float:
 
 MOVES = (
     f"SELECT {sqlite_rows.COLUMNS} FROM {sqlite_rows.JOINED}"
-    " WHERE j.kind='step.moved' AND json_extract(j.body,'$.issue.key')=? ORDER BY j.number"
+    " WHERE j.kind='step.moved' AND j.number IN ("
+    "SELECT number FROM journal WHERE kind='step.moved' AND json_extract(body,'$.issue.key')=?1"
+    # And what a correction put on this issue.
+    " UNION ALL SELECT t.number FROM journal c JOIN journal t ON t.entry=json_extract(c.body,'$.corrects')"
+    " WHERE c.kind='correction' AND json_extract(c.body,'$.data.set.issue.key')=?1"
+    ") ORDER BY j.number"
 )
 
 
@@ -35,6 +40,8 @@ def _moves(db: sqlite3.Connection, key: str) -> list[dict]:
     found: list[dict] = []
     for row in rows:
         body = sqlite_state.effective(db, sqlite_rows.load(*row), last)
+        if body["issue"]["key"] != key:
+            continue  # A correction put this move on another issue.
         if not found or not sqlite_state.late(found[-1]["started"], body["started"]):
             found.append(body)
     return found

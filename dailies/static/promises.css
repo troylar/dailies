@@ -29,6 +29,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .top .views a { min-height: 44px; font-size: 15px; }
 /* The name stands on the blank side. */
 .top #who { margin-left: auto; color: var(--dailies-ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.top #out { min-height: 44px; padding: 0; border: 0; background: none; color: var(--dailies-ink); font-size: 15px; text-decoration: underline; }
 #stale { position: relative; max-width: 1320px; margin: 0 auto; padding: 0 var(--pad); color: var(--dailies-past-ink); font-weight: 700; }
 main { padding-bottom: 64px; overflow-wrap: anywhere; }
 main:focus { outline: none; }

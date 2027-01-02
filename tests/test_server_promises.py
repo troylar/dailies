@@ -270,6 +270,35 @@ class Promises(Promising):
         with self.assertRaisesRegex(Error, "withdrawn"):
             self.ask("change_promise", self.pat, promise=uid, date="2027-05-01")
 
+    def test_a_change_sent_again_does_not_undo_a_newer_one(self):
+        uid = self.promise(self.pat, date="2027-01-10")
+        april = dict(promise=uid, date="2027-04-01")
+        first = self.ask("change_promise", self.pat, uid="april", **april)
+        self.ask("change_promise", self.pat, promise=uid, date="2027-05-01")
+        self.assertEqual(self.ask("change_promise", self.pat, uid="april", **april), first)
+        self.assertEqual(self.ask("show_promise", promise=uid)["promise"]["date"], "2027-05-01")
+        with self.assertRaisesRegex(Error, "already used"):
+            self.ask("change_promise", self.pat, uid="april", promise=uid, date="2027-06-01")
+        self.assertEqual(
+            self.ask("withdraw_promise", self.pat, uid="off", promise=uid)["result"], "withdrawn"
+        )
+        self.assertEqual(
+            self.ask("withdraw_promise", self.pat, uid="off", promise=uid)["result"], "withdrawn"
+        )
+
+    def test_the_promises_made_to_somebody_are_counted_without_telling_each(self):
+        for number in range(2):
+            self.promise(self.pat, what=f"Due {number}", date="2027-01-10")
+        self.promise(what="Only proposed")
+        self.server.time += 40 * 86400
+        found = self.work.promised_to(self.dana, "Portal")
+        self.assertEqual([(row["late"], row["withdrawn"]) for row in found], [(True, False)] * 2)
+
+    def test_a_change_without_a_request_id_is_made_each_time(self):
+        uid = self.promise(self.pat, date="2027-01-10")
+        done = self.work.decide_promise(self.pat, "Portal", "change", promise=uid, date="2027-04-01")
+        self.assertEqual(done["result"], "changed")
+
     def test_where_it_stands_comes_from_records(self):
         self.ask("set_steps", self.max, steps=STEPS)
         self.ask("add_tasks", issue="A-1", tasks=["Check it"], test=True)
