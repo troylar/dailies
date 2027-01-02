@@ -5,7 +5,7 @@ import sqlite3
 import stat
 import unicodedata
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .roles import Role
@@ -61,12 +61,55 @@ CREATE INDEX passkeys_by_person ON passkeys(person);
 CREATE TABLE flows(
     digest TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL);
 """,
+    """
+ALTER TABLE keys ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+UPDATE keys SET scope=CASE read_only WHEN 1 THEN 'read' WHEN 0 THEN 'write' ELSE '' END
+""",
 )
 SCHEMA_VERSION = len(STEPS)
 PERSON = "people.id,people.email,people.name,people.owner,people.created,people.removed"
 PROJECT = "projects.id,projects.name,projects.created"
-KEY = "id,name,person,read_only,created,expires,removed,last_used"
+KEY = "id,name,person,scope,created,expires,removed,last_used"
+BEFORE = "before-upgrade"  # Holds the files as they were before an upgrade.
 ENTRY = "number,at,actor,key_id,via,action,outcome,project,subject,detail,hash"
+
+
+def end_access(path: Path) -> None:
+    """End every sign-in and key in a copy of the access file, as a restore does.
+
+    Putting the copy back must not bring back what was ended after it was made.
+    """
+    with closing(sqlite3.connect(path)) as db, db:
+        for table in ("sessions", "invites", "flows"):
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
+                db.execute(f"DELETE FROM {table}")
+        db.execute("UPDATE keys SET removed=CAST(strftime('%s','now') AS INTEGER) WHERE removed IS NULL")
+
+
+def keep_before_upgrade(path: Path, version: int) -> None:
+    """Copy the access file aside before its format changes, with nothing in it that still lets anybody in."""
+    folder = path.parent / BEFORE
+    copies = folder / f"format-{version}-to-{SCHEMA_VERSION}"
+    target = copies / path.name
+    part = copies / f"{path.name}.part"
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        copies.mkdir(mode=0o700, exist_ok=True)
+        part.unlink(missing_ok=True)
+        part.touch(mode=0o600)
+        with (
+            closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, timeout=WAIT)) as old,
+            closing(sqlite3.connect(part, isolation_level=None)) as new,
+        ):
+            old.backup(new)
+            new.execute("PRAGMA journal_mode=DELETE")  # Everything in one file.
+        end_access(part)
+        part.replace(target)
+    except (sqlite3.Error, OSError) as exc:
+        raise StoreError(
+            "The server data could not be copied before its upgrade. Nothing was changed. Check free disk"
+            " space, or go back to the version you had."
+        ) from exc
 
 
 def folded(name: str) -> str:
@@ -111,6 +154,7 @@ class SqliteStore:
         except sqlite3.Error as exc:
             raise StoreError("Cannot open the server data.") from exc
         try:
+            self.path = path
             self._prepare(create)
         except BaseException:
             self.db.close()
@@ -141,6 +185,8 @@ class SqliteStore:
         self.db.execute("BEGIN IMMEDIATE")
         try:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < version < SCHEMA_VERSION:
+                keep_before_upgrade(self.path, version)  # Under the lock, so nobody upgrades it meanwhile.
             for step in STEPS[version:]:
                 for statement in filter(str.strip, step.split(";")):
                     self.db.execute(statement)
@@ -284,8 +330,17 @@ class SqliteStore:
 
     def add_key(self, key: Key, digest: str) -> None:
         self.db.execute(
-            "INSERT INTO keys(id,digest,name,person,read_only,created,expires) VALUES (?,?,?,?,?,?,?)",
-            (key.id, digest, key.name, key.person, int(key.read_only), key.created, key.expires),
+            "INSERT INTO keys(id,digest,name,person,read_only,scope,created,expires) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                key.id,
+                digest,
+                key.name,
+                key.person,
+                int(key.read_only),
+                key.scope,
+                key.created,
+                key.expires,
+            ),
         )
         self.db.executemany(
             "INSERT INTO key_projects(key_id,project) VALUES (?,?)",
@@ -302,10 +357,7 @@ class SqliteStore:
             values,
         ):
             projects.setdefault(key, set()).add(project)
-        return [
-            Key(row[0], row[1], row[2], frozenset(projects.get(row[0], ())), bool(row[3]), *row[4:])
-            for row in rows
-        ]
+        return [Key(row[0], row[1], row[2], frozenset(projects.get(row[0], ())), *row[3:]) for row in rows]
 
     def key(self, id: str) -> Key | None:
         return next(iter(self._keys("id=?", id)), None)

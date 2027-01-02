@@ -62,6 +62,10 @@ class Work(Base):
     def requests(self, project: str, key: str) -> dict:
         """Everything the server can do with a project's work, and what each one needs."""
         call = self.work.call
+
+        def result(who):
+            return dict(source_id=f"{who.person}:{who.key}", result="passed")
+
         return {
             "find_issues": (Action.READ, lambda who: call(who, project, "find_issues", {})),
             "show_issue": (Action.READ, lambda who: call(who, project, "show_issue", dict(issue=key))),
@@ -95,6 +99,14 @@ class Work(Base):
                 lambda who: self.work.send(
                     who, project, "add_tasks", dict(issue=key, tasks=["Sent"]), f"s-{who.person}"
                 ),
+            ),
+            "operate": (
+                Action.CHANGE,
+                lambda who: self.work.operate(who, project, "ci_result", result(who)),
+            ),
+            "ci_result": (
+                Action.CHANGE,
+                lambda who: self.work.ci_result(who, project, **result(who)),
             ),
             "check_history": (Action.READ, lambda who: self.work.check_history(who, project)),
             "journal": (Action.READ, lambda who: self.work.journal(who, project)),

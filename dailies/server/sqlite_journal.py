@@ -20,10 +20,12 @@ def _exists(db: sqlite3.Connection, name: str) -> bool:
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone())
 
 
-def add(db: sqlite3.Connection, project: str, given: dict, now: float) -> dict:
+def add(
+    db: sqlite3.Connection, project: str, given: dict, now: float, *, same: tuple[str, ...] = journal.FIELDS
+) -> dict:
     """Write one entry inside the caller's write transaction and chain it.
 
-    The same source, ID and kind with the same content returns the first entry.
+    The same source, ID and kind returns the first entry if the fields named in `same` are equal.
     """
     entry = journal.checked(given)
     db.execute(TABLE)
@@ -36,7 +38,7 @@ def add(db: sqlite3.Connection, project: str, given: dict, now: float) -> dict:
         if found:
             first = json.loads(found[0])
             require(
-                all(first[name] == entry[name] for name in journal.FIELDS),
+                all(first[name] == entry[name] for name in same),
                 "This result was already recorded differently. Nothing changed. Add a correction.",
             )
             return first

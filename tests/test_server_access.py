@@ -20,9 +20,9 @@ from dailies.tracker import Error
 NOON = 1_800_000_000
 # Written out by hand, so a change to the rules has to be made twice.
 EXPECTED = {
-    "olive": {"client-view", "read", "change", "approve", "people"},
-    "mona": {"client-view", "read", "change", "approve", "people"},
-    "dana": {"client-view", "read", "change"},
+    "olive": {"client-view", "read", "change", "report", "approve", "people"},
+    "mona": {"client-view", "read", "change", "report", "approve", "people"},
+    "dana": {"client-view", "read", "change", "report"},
     "carl": {"client-view"},
     "otto": set(),
 }
@@ -184,7 +184,7 @@ class Keys(Server):
     def test_a_key_never_exceeds_its_maker_or_a_member(self):
         for name in ("olive", "mona", "dana"):
             found = {str(a) for a in Action if self.can(self.key(self.who(name)), a)}
-            self.assertEqual(found, {"client-view", "read", "change"})
+            self.assertEqual(found, {"client-view", "read", "change", "report"})
         reader = self.key(self.dana, read_only=True)
         self.assertEqual({str(a) for a in Action if self.can(reader, a)}, {"client-view", "read"})
         self.refused("client cannot change", self.access.add_key, self.carl, "k", ["Portal"])

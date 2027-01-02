@@ -96,6 +96,7 @@ class Caller:
     closing_question: Callable[[str, str], None] = lambda on, subject: None
     stamp: Callable[[dict], dict] | None = None  # What a shared server adds to each new event.
     chain: Callable[[sqlite3.Connection, int], None] | None = None  # How it chains new history.
+    project_id: str = ""  # A shared server's ID for that project.
 
     def keep(self, db: sqlite3.Connection, result: dict) -> dict:
         if self.saved:

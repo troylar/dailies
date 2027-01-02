@@ -37,7 +37,7 @@ class StoreContract:
                 self.store.add_project(project)
 
     def key(self, id: str = "k1", projects=("j1", "j2"), person: str = "p1") -> Key:
-        key = Key(id, "laptop", person, frozenset(projects), False, 10, 99)
+        key = Key(id, "laptop", person, frozenset(projects), "write", 10, 99)
         with self.store.transaction():
             self.store.add_key(key, f"digest-{id}")
         return key

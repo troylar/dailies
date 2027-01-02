@@ -126,7 +126,7 @@ dailies-server check change --project Portal --key-file ~/laptop.dailies-key
 ```
 
 - **A key can do only what its maker can do now,** on the projects you name. If Dana becomes a client, her key can no longer change anything.
-- **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work.
+- **A key never approves milestone plans or manages access,** even when an owner made it. Add `--read-only` to stop it from changing work. For a CI job, add `--results-only` with one `--project`: that key adds test and CI results to that project and can do nothing else, not even read it.
 - **Every key expires,** after 30 days unless you choose 1 to 365 with `--days`.
 - **The key is shown once.** The server keeps only a SHA-384 hash of it, so make a new key if you lose one.
 
@@ -250,7 +250,7 @@ Try a restore now and then with another `storage.folder`.
 
 ## Upgrade the server
 
-Your settings file stays as it is. If a new version stores project data in a newer format, the server copies each project file into `before-upgrade` in its data folder and upgrades it when it starts. It does not start if one cannot be upgraded, and says which. Keep free disk space for those copies, and remove them once you are sure you will not go back.
+Your settings file stays as it is. If a new version stores project data or access data in a newer format, the server copies each file it changes into `before-upgrade` in its data folder and upgrades it when it starts. **The version that stores what a key is for does this to `access.db`. Older versions cannot open it afterwards. Going back means restoring a backup, and work saved after that backup is lost.** It does not start if one cannot be upgraded, and says which. Keep free disk space for those copies, and remove them once you are sure you will not go back.
 
 1. Make a backup with `dailies-server --settings settings.toml backup make`. If you have not [set up backups](#back-up-the-server), do that first.
 2. Stop the server.
@@ -315,6 +315,20 @@ History written before this, moved in from a computer, or written by an older se
 
 **Every backup checks each project too**, and compares it with the last mark in the activity log. Each mark is recorded there. A project that does not check stays in the backup, the backup is marked incomplete and names it, and `log show --refused` lists it. Earlier complete backups are kept. A restore records a mark for each project it restored, and moving a project in records its mark as an import. These marks live on the server, so still save your own copy somewhere else.
 
+## Ask the server from a program
+
+Each thing a program can ask of one project has a name: `find_issues`, `show_issue`, `create_issue`, `add_tasks`, `change_task`, `send_update`, `journal` and `ci_result`. Send an assistant key with it. The key can do what its person can do on the projects it names, and no more.
+
+```sh
+curl -H "Authorization: Bearer $DAILIES_KEY" \
+  "https://dailies.example.com/api/v1/journal?project=Portal&after=0&limit=200"
+curl -H "Authorization: Bearer $DAILIES_KEY" -H "Content-Type: application/json" \
+  -d '{"project":"Portal","arguments":{"source_id":"3318:1","result":"passed","name":"tests","commit":"4f2a9c1"}}' \
+  https://dailies.example.com/api/v1/ci_result
+```
+
+Reads use `GET`. Changes use `POST` with `project` and `arguments`; the issue and task operations also need an `id`, so that sending one twice changes nothing more. `ci_result` is recognized by its `source_id`: use the CI system's run number and attempt. Sending it again with another result is refused. On the server itself, `dailies-server call NAME --project Portal --with JSON` does the same.
+
 ## Read a project's journal
 
 ```sh
@@ -324,4 +338,4 @@ dailies-server --settings settings.toml project journal Portal --after 200 --lim
 
 The journal lists what happened in one project in the order the server learned it. Each entry has a permanent ID, a number, a kind, one sentence, who did it and for whom, times, where it came from and how it is known: measured by a tool, reported by CI or stated by a person or assistant. What is not known stays empty. Anyone who can read the project can read its journal; clients cannot.
 
-Task and issue changes appear as entries. Nothing sends other kinds of entry to the server yet, and entries do not yet name a milestone, worktree or branch.
+Task and issue changes appear as entries, and so do CI results that a program sends. Entries do not yet name a milestone.

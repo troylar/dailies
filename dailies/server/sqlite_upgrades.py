@@ -12,9 +12,7 @@ from pathlib import Path
 from .. import storage
 from ..tracker import Error, require
 from . import sqlite_backups
-from .sqlite_store import APPLICATION_ID, SCHEMA_VERSION, check_private
-
-BEFORE = "before-upgrade"
+from .sqlite_store import APPLICATION_ID, BEFORE, SCHEMA_VERSION, check_private, end_access
 
 
 def version(path: Path) -> int | None:
@@ -81,17 +79,6 @@ def outdated(folder: Path) -> list[tuple[dict, Path, int]]:
         if has < storage.SCHEMA_VERSION:
             found.append((project, path, has))
     return found
-
-
-def end_access(path: Path) -> None:
-    """End every sign-in and key in a copy of the access file, as a restore does.
-
-    Putting the copy back must not bring back what was ended after it was made.
-    """
-    with closing(sqlite3.connect(path)) as db, db:
-        for table in ("sessions", "invites", "flows"):
-            db.execute(f"DELETE FROM {table}")
-        db.execute("UPDATE keys SET removed=CAST(strftime('%s','now') AS INTEGER) WHERE removed IS NULL")
 
 
 def keep(source: Path, target: Path, clean: Callable[[Path], None] = lambda _: None) -> None:

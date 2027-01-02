@@ -16,7 +16,7 @@ from starlette.routing import Route
 
 from ..mcp import UnknownIssue
 from ..tracker import Error, require
-from . import stamps
+from . import operations, stamps
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
 from .passkeys import Passkeys
@@ -316,6 +316,7 @@ def list_keys(desk: Desk, body: dict) -> dict:
                 name=key.name,
                 projects=sorted(names[id] for id in key.projects if id in names),
                 read_only=key.read_only,
+                scope=key.scope,
                 expires=key.expires,
                 last_used=key.last_used,
                 mine=key.person == me.person,
@@ -387,15 +388,42 @@ def assistant_projects(desk: Desk) -> dict:
 
 def assistant_send(desk: Desk, body: dict) -> dict:
     require(isinstance(body.get("arguments"), dict), "Send an object in arguments.")
+    tool, project = text(body, "tool"), text(body, "project")
+    if tool in operations.BY_NAME:
+        return desk.projects.operate(desk.me(), project, tool, body["arguments"], sent(desk, body))
+    # The Git hook and dailies link send these. They are not operations a person or assistant asks for.
     return desk.projects.send(
         desk.me(),
-        text(body, "project"),
-        text(body, "tool"),
+        project,
+        tool,
         body["arguments"],
         text(body, "id"),
         days=desk.settings["limits.receipt_days"],
         age=body.get("age", stamps.NOT_SAID),
     )
+
+
+def sent(desk: Desk, body: dict) -> operations.Sent:
+    age = body.get("age", stamps.NOT_SAID)
+    return operations.Sent(text(body, "id", ""), age, desk.settings["limits.receipt_days"])
+
+
+def operation_named(request: Request) -> operations.Operation:
+    found = operations.BY_NAME.get(request.path_params["name"])
+    require(found, "Unknown operation.")
+    return found
+
+
+def asked(operation: operations.Operation, query: dict) -> dict:
+    """Turn the words of an address into the arguments of a read."""
+    arguments = {}
+    for name, value in query.items():
+        if name == "project":
+            continue
+        number = operation.inputs.fields.get(name, {}).get("type") == "integer"
+        require(not number or (value.isdecimal() and len(value) < 16), f"Use a number for {name}.")
+        arguments[name] = int(value) if number else value
+    return arguments
 
 
 READS = {
@@ -453,6 +481,7 @@ class Site:
             Route("/api/work", self.work, methods=["GET"]),
             Route("/api/project", self.project, methods=["GET"]),
             Route("/api/assistant", self.assistant, methods=["GET", "POST"]),
+            Route("/api/v1/{name}", self.operation, methods=["GET", "POST"]),
             Route("/api/sign-in", self.start, methods=["GET", "POST"]),
             Route("/api/sign-out", self.leave, methods=["POST"]),
             Route("/sign-in/{provider}", self.returned, methods=["GET"]),
@@ -529,7 +558,10 @@ class Site:
                 self.providers,
                 self.settings,
             )
-            if request.scope["path"] == "/api/assistant":
+            path = request.scope["path"]
+            if path == "/api/assistant" or (
+                path.startswith("/api/v1/") and "authorization" in request.headers
+            ):
                 desk.caller = self._assistant(access, request)
             elif secret := request.cookies.get(SESSION):
                 try:
@@ -671,6 +703,38 @@ class Site:
         if isinstance(body, Response):
             return body
         return await self._answer(request, lambda desk: assistant_send(desk, body))
+
+    async def operation(self, request: Request) -> Response:
+        """Answer /api/v1. A key is used when one is sent, and then a cookie never counts."""
+        key = "authorization" in request.headers
+
+        def read(desk: Desk) -> dict:
+            chosen = operation_named(request)
+            require(not chosen.writes, "Send this with POST.")
+            query = dict(request.query_params)
+            return desk.projects.operate(
+                desk.me(), text(query, "project"), chosen.name, asked(chosen, query)
+            )
+
+        if request.method == "GET":
+            return await self._answer(request, read)
+        if key:
+            # Refuse a wrong key before reading what it sent.
+            first = await self._answer(request, lambda desk: {})
+            if first.status_code != 200:
+                return first
+        body = await self._body(request, page=not key)
+        if isinstance(body, Response):
+            return body
+
+        def change(desk: Desk) -> dict:
+            chosen = operation_named(request)
+            require(isinstance(body.get("arguments"), dict), "Send an object in arguments.")
+            return desk.projects.operate(
+                desk.me(), text(body, "project"), chosen.name, body["arguments"], sent(desk, body)
+            )
+
+        return await self._answer(request, change)
 
     async def missing(self, request: Request, error: Exception) -> Response:
         return JSONResponse(dict(error="Nothing here."), 404)

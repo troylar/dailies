@@ -36,10 +36,12 @@ from . import (
     client_view,
     commits,
     everywhere,
+    operations,
     sqlite_chain,
     sqlite_clients,
     sqlite_journal,
     sqlite_receipts,
+    sqlite_runs,
     stamps,
 )
 from .access import Access, Caller, checked_name
@@ -48,15 +50,8 @@ from .sqlite_store import check_private
 from .store import Project, StoreError
 
 ORIGIN = "Server"
-# What each assistant tool needs. A tool that is not listed here cannot be used through the server.
-TOOLS = {
-    "find_issues": Action.READ,
-    "show_issue": Action.READ,
-    "create_issue": Action.CHANGE,
-    "add_tasks": Action.CHANGE,
-    "change_task": Action.CHANGE,
-    "send_update": Action.CHANGE,
-}
+# What each assistant tool needs. A tool that is not in the table cannot be used through the server.
+TOOLS = {name: operation.role for name, operation in operations.BY_NAME.items() if name in mcp.TOOLS}
 COMMIT = "record_commit"  # Sent by the Git hook on somebody's own computer.
 LINK = "link_issue"  # Sent by dailies link.
 RECEIPT_DAYS = 90
@@ -160,6 +155,7 @@ class Projects:
             stamp=stamp,
             closing_question=closing_question,
             chain=lambda db, first: sqlite_chain.add(db, project.id, first),
+            project_id=project.id,
         )
 
     def _may_close(self, caller: Caller, project: Project, on: str, subject: str) -> None:
@@ -281,6 +277,40 @@ class Projects:
 
     # Work
 
+    def operate(
+        self,
+        caller: Caller,
+        name: str,
+        operation: str,
+        arguments: dict,
+        sent: operations.Sent | None = None,
+    ) -> dict:
+        """Run one operation from the table. Every way in goes through here."""
+        require(operation in operations.BY_NAME, "Unknown operation.")
+        chosen = operations.BY_NAME[operation]
+        require(not (chosen.person_only and caller.key), "Only a person can do this. Nothing changed.")
+        if operation not in mcp.TOOLS:  # The tools check their own, after access.
+            mcp.check_arguments(chosen.inputs, arguments)
+        return chosen.handler(self, caller, name, arguments, sent or operations.Sent())
+
+    def ci_result(
+        self,
+        caller: Caller,
+        project: str,
+        /,
+        *,
+        source_id: str,
+        result: str,
+        age: object = stamps.NOT_SAID,
+        **given,
+    ) -> dict:
+        """Add a CI result. The same run sent again adds nothing."""
+        entry = self._enter(caller, Action.REPORT, project)
+        ci = self.access.scope(caller) == "results"
+        with plain_errors(), self._open(entry, write=True) as store:
+            given |= dict(source_id=source_id, result=result, age=age)
+            return sqlite_runs.ci_result(store, entry, caller, ci=ci, **given)
+
     def call(self, caller: Caller, name: str, tool: str, arguments: dict) -> dict:
         """Run one assistant tool on one project, with the same rules as local Dailies."""
         require(tool in TOOLS, "Unknown tool. Use " + ", ".join(TOOLS) + ".")
@@ -301,10 +331,8 @@ class Projects:
         days: int = RECEIPT_DAYS,
         age: object = stamps.NOT_SAID,
     ) -> dict:
-        """Run one tool for a computer that may have to ask twice. The same uid changes work only once."""
+        """Run one change for a computer that may have to ask twice. The same uid changes work only once."""
         require(tool in TOOLS or tool in (COMMIT, LINK), "Unknown tool. Update Dailies on the server.")
-        if TOOLS.get(tool) == Action.READ:
-            return self.call(caller, name, tool, arguments)
         require(status_updates.short(uid, 100), "Send a unique id of up to 100 characters.")
         entry = self._enter(caller, Action.CHANGE, name)
         same = sqlite_receipts.digest(tool, arguments)
