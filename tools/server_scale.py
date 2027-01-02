@@ -27,25 +27,25 @@ def _p95(call) -> float:
 
 
 @contextmanager
-def _disk_waits(spent: list):
-    """Add up the time each connection takes to commit and to close, which is when SQLite meets the disk."""
+def _disk_waits(spent: dict):
+    """Add up the time connections take to commit and to close, which is when SQLite meets the disk."""
 
-    def timed(call, *given):
+    def timed(name, call, *given):
         began = time.perf_counter()
         try:
             return call(*given)
         finally:
-            spent.append((time.perf_counter() - began) * 1000)
+            spent[name] += (time.perf_counter() - began) * 1000
 
     class Timed(sqlite3.Connection):
         def __exit__(self, *failure):
-            return timed(super().__exit__, *failure)
+            return timed("commit", super().__exit__, *failure)
 
         def commit(self):
-            return timed(super().commit)
+            return timed("commit", super().commit)
 
         def close(self):
-            return timed(super().close)
+            return timed("close", super().close)
 
     connect = sqlite3.connect
     sqlite3.connect = lambda *given, **more: connect(*given, factory=Timed, **more)
@@ -67,61 +67,99 @@ def _frames(path: Path, save) -> int:
 
 
 class _Bare:
-    """A commit of the same number of pages, with the settings and on the disk of a project file."""
+    """A commit of the same number of pages, into a file of the same size, with the same settings."""
 
-    def __init__(self, path: Path, pages: int):
-        self.path, self.rows, self.made = path, pages, 0
+    def __init__(self, path: Path, written: int, pages: int):
+        self.path, self.written, self.rows, self.made = path, written, pages, 0
         with closing(sqlite3.connect(path)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             with db:
                 db.execute("CREATE TABLE t(id INTEGER PRIMARY KEY,body BLOB)")
-                # Each row fills most of a page, so changing every row writes every one of those pages.
-                size = db.execute("PRAGMA page_size").fetchone()[0] * 3 // 4
-                db.executemany("INSERT INTO t VALUES (?,zeroblob(?))", [(n, size) for n in range(pages)])
-                self.size = size
+                # Each row fills most of a page, so each row changed writes one page.
+                self.size = db.execute("PRAGMA page_size").fetchone()[0] * 3 // 4
+                db.executemany(
+                    "INSERT INTO t VALUES (?,zeroblob(?))", [(n, self.size) for n in range(pages)]
+                )
 
     def write(self, db: sqlite3.Connection) -> None:
         self.made += 1
+        # Spread over the file, as a table and its indexes are, and elsewhere each time.
+        step = self.rows // self.written
+        ids = [(self.made + n * step) % self.rows for n in range(self.written)]
+        body = self.made.to_bytes(8, "big") * (self.size // 8)
         with db:
-            body = self.made.to_bytes(8, "big") * (self.size // 8)
-            db.execute("UPDATE t SET body=?", (body,))
+            db.executemany("UPDATE t SET body=? WHERE id=?", [(body, n) for n in ids])
 
     def open_and_write(self) -> None:
         """Open, commit and close, which is what a save does."""
-        with closing(sqlite3.connect(self.path, timeout=8)) as db:
+        db = sqlite3.connect(self.path, timeout=8)
+        try:
             db.execute("PRAGMA synchronous=FULL")
             self.write(db)
+        finally:
+            db.close()
 
 
-def _saves(path: Path, save) -> dict:
-    """Time saves next to bare commits, and split each save into waiting for the disk and the rest."""
-    bare = _Bare(path.with_name("bare.db"), _frames(path, save))
-    took: dict = {name: [] for name in ("save", "own", "disk", "cpu", "bare", "held")}
-
-    def clock(name, call, *given):
-        began = time.perf_counter()
-        call(*given)
-        took[name].append((time.perf_counter() - began) * 1000)
-
-    with closing(sqlite3.connect(bare.path.with_name("held.db"), timeout=8)) as db:
-        held = _Bare(bare.path.with_name("held.db"), bare.rows)
-        db.execute("PRAGMA synchronous=FULL")
-        for _ in range(SAVES):
-            # In turn, so that a slow spell of the disk falls on all of them alike.
-            clock("bare", bare.open_and_write)
-            clock("held", held.write, db)
-            waits: list = []
-            cpu = time.thread_time()
-            with _disk_waits(waits):
-                clock("save", save)
-            took["cpu"].append((time.thread_time() - cpu) * 1000)
-            took["disk"].append(sum(waits))
-            took["own"].append(took["save"][-1] - sum(waits))
-    found = dict(pages=bare.rows, saves=SAVES)
+def _figures(took: dict) -> dict:
+    found = {}
     for name, times in took.items():
         found[f"{name}_median_ms"] = round(statistics.median(times), 3)
         found[f"{name}_p95_ms"] = round(statistics.quantiles(times, n=20)[-1], 3)
     return found
+
+
+def _saves(path: Path, save) -> dict:
+    """Time saves next to bare commits, and split each save into waiting for the disk and the rest."""
+    written = _frames(path, save)
+    with closing(sqlite3.connect(path)) as db:
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+    bare = _Bare(path.with_name("bare.db"), written, pages)
+    held = _Bare(path.with_name("held.db"), written, pages)
+    names = "save own disk commit close cpu bare bare_commit bare_close held".split()
+    took: dict = {name: [] for name in names}
+
+    def clock(call, *given) -> tuple[float, dict]:
+        waits = dict(commit=0.0, close=0.0)
+        with _disk_waits(waits):
+            began = time.perf_counter()
+            call(*given)
+            return (time.perf_counter() - began) * 1000, waits
+
+    def ours() -> None:
+        cpu = time.thread_time()
+        spent, waits = clock(save)
+        took["cpu"].append((time.thread_time() - cpu) * 1000)
+        took["save"].append(spent)
+        took["commit"].append(waits["commit"])
+        took["close"].append(waits["close"])
+        took["disk"].append(waits["commit"] + waits["close"])
+        took["own"].append(spent - took["disk"][-1])
+
+    def theirs() -> None:
+        spent, waits = clock(bare.open_and_write)
+        took["bare"].append(spent)
+        took["bare_commit"].append(waits["commit"])
+        took["bare_close"].append(waits["close"])
+
+    with closing(sqlite3.connect(held.path, timeout=8)) as db:
+        db.execute("PRAGMA synchronous=FULL")
+
+        def kept() -> None:
+            took["held"].append(clock(held.write, db)[0])
+
+        turns = [ours, theirs, kept]
+        for number in range(SAVES):
+            # In turn and in a changing order, so that a slow spell of the disk falls on all of them alike.
+            for turn in turns[number % 3 :] + turns[: number % 3]:
+                turn()
+    found = dict(pages=written, file_pages=pages, saves=SAVES) | _figures(took)
+    # The same saves while another connection keeps the file open, so that none folds the log away.
+    took = dict(open_save=[])
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        for _ in range(SAVES):
+            took["open_save"].append(clock(save)[0])
+    return found | _figures(took)
 
 
 def _journal_bytes(path) -> float:
