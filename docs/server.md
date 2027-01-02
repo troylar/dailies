@@ -121,7 +121,7 @@ Someone who is not on a project gets the same answer as if it did not exist.
 
 ### View only
 
-**View only** is for somebody who was promised something and is not on the team. On that project they can read the promises made to them that were confirmed, and where each one stands, by name. They see no addresses, no other issue or promise, no journal and no Now page, and they hold no assistant key.
+**View only** is for somebody who was promised something and is not on the team. Signing in takes them to [`/promises`](#pages), which is all they have. On that project they can read the promises made to them that were confirmed, and where each one stands, by name. They see no addresses, no other issue or promise, no journal and no Now page, and they hold no assistant key.
 
 A person has a role on a project or is view only there, never both: saving one replaces the other. A manager adds, changes and removes view-only people signed in, and each change is in the activity log. People lists them as **View only**. From a terminal the role is `viewer`:
 
@@ -426,6 +426,14 @@ dailies-server --settings settings.toml --as pat@example.com call promise --proj
 **An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, and the person who proposed it if they did so signed in, marked as not confirmed. No key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
 
 `promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the steps it has been on and those still to come, whether every task is finished on a step that says otherwise, and who finished the last one. It gives people by name, and each part says where it came from. For each issue it also gives the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
+
+### Pages
+
+`/promises` lists what was promised to you on every project you can read, six to a page. The promise that is late or due next and not done leads. `/promises/ID` answers where one stands: **Not ready yet**, the label of the step that means done, **We can't tell yet** (with what is missing) or **Withdrawn**, then a strip of steps by how long each took, **How we know** and **What's left**. A run with no word for ten minutes turns the yellow card into a dashed outline and gives the last time heard. **Copy a question** copies one sentence and the page's address; nothing is sent or saved.
+
+While a page is open and visible it asks again every 30 seconds, and at once when you come back to it. Open rows and your place stay as they are. If the server does not answer, the page keeps what it shows, draws the card as a dashed outline and says **Not updated since** the time of the last answer.
+
+Due days are days on your own calendar: something is late only once its due day has ended where you are. These pages show people by name and never send you their email addresses.
 
 ## Read a project's journal
 

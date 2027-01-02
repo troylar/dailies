@@ -353,6 +353,8 @@ class Limits(Clients):
                             self.assertNotIn(word, said)
                     if path == "/api/people":
                         self.assertEqual(reply.json(), dict(people=[]))
+                    elif path == "/api/promises":
+                        self.assertEqual(reply.json()["promises"], [])
                     elif path not in ("/api/client", "/api/projects", "/api/session", "/api/keys"):
                         self.assertGreaterEqual(reply.status_code, 400)
         for path in CHANGES:

@@ -1,0 +1,158 @@
+/* The promise pages, in the Split look of DESIGN.md: a berry side behind a yellow line, a blank page ahead.
+   Left is what happened, right is what's left. */
+body {
+  /* 68% of the page, which is never wider than 1320px. */
+  --line-x: calc(max(0px, (100% - 1320px) / 2) + min(100%, 1320px) * 0.68);
+  --pad: 28px;
+  position: relative;
+  min-height: 100vh;
+  margin: 0;
+  background: linear-gradient(90deg, var(--dailies-past) var(--line-x), var(--dailies-page) var(--line-x));
+  color: var(--dailies-ink);
+  font: 400 17px/1.45 var(--font);
+}
+body::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--line-x) - 1.5px); width: 3px; background: var(--now); box-shadow: -1px 0 light-dark(var(--on-now), transparent), 1px 0 light-dark(var(--on-now), transparent); }
+body:has(.off)::before, body.stale::before { background: repeating-linear-gradient(var(--now) 0 14px, transparent 14px 24px); box-shadow: none; }
+h1, h2, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+::selection { background: var(--now); color: var(--on-now); }
+:focus-visible { outline: 2.5px solid var(--dailies-ink); outline-offset: 2px; }
+.slab :focus-visible, a.slab:focus-visible { outline-color: var(--dailies-ink); }
+.skip, .unseen { position: absolute; left: -999em; }
+.skip:focus { left: 8px; top: 8px; z-index: 5; padding: 10px 14px; background: var(--dailies-page); color: var(--dailies-ink); }
+
+.top, main { position: relative; max-width: 1320px; margin: 0 auto; padding: 0 var(--pad); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; min-height: 64px; color: var(--dailies-past-ink); }
+.top .brand { min-height: 44px; font-size: 20px; color: inherit; text-decoration: none; }
+.top .brand svg { width: 22px; height: 22px; }
+.top .views a { min-height: 44px; font-size: 15px; }
+/* The name stands on the blank side. */
+.top #who { margin-left: auto; color: var(--dailies-ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+#stale { position: relative; max-width: 1320px; margin: 0 auto; padding: 0 var(--pad); color: var(--dailies-past-ink); font-weight: 700; }
+main { padding-bottom: 64px; overflow-wrap: anywhere; }
+main:focus { outline: none; }
+
+.two { display: grid; grid-template-columns: calc(68% + 10px) minmax(0, 1fr); }
+.two > :first-child { min-width: 0; padding-right: 32px; color: var(--dailies-past-ink); }
+.two > :nth-child(2) { min-width: 0; padding-left: 32px; }
+.m { display: block; color: var(--dailies-muted); font-size: 15px; }
+.two > :first-child .m { color: var(--dailies-past-muted); }
+.plain { margin: 16px 0; font-weight: 600; color: var(--dailies-past-ink); }
+.left .plain { color: var(--dailies-ink); }
+h1 { margin: 28px 0 24px; font-size: clamp(34px, 4.6vw, 58px); line-height: 1; letter-spacing: -0.04em; font-weight: 800; text-wrap: balance; }
+h1.t { margin: 8px 0 0; font-size: 27px; line-height: 1.1; letter-spacing: -0.025em; }
+h2 { font-size: 27px; line-height: 1.1; }
+.back { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-size: 15px; font-weight: 600; text-underline-offset: 3px; }
+
+.slab { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 32px; margin: 16px 0 0; padding: 26px 30px; border-radius: 8px; background: var(--now); color: var(--on-now); text-decoration: none; }
+.slab > span { min-width: 0; }
+.slab :is(strong, .head) { display: block; max-width: 100%; font-size: clamp(38px, 5.6vw, 72px); line-height: 0.98; letter-spacing: -0.04em; font-weight: 800; text-wrap: balance; }
+.slab .p { max-width: 25em; font-size: 19px; font-weight: 600; line-height: 1.35; }
+.slab .k { display: block; margin-bottom: 8px; font-size: 19px; font-weight: 700; }
+a.slab:hover .k { text-decoration: underline; text-underline-offset: 3px; }
+/* No word for a while: the yellow card becomes a dashed outline. */
+.slab.off, .stale .slab { background: var(--dailies-page); color: var(--dailies-ink); outline: 3px dashed var(--dailies-outline); outline-offset: -3px; }
+
+.rows { margin-top: 30px; }
+.rows a { display: grid; grid-template-columns: calc(68% + 10px) minmax(0, 1fr); color: inherit; text-decoration: none; }
+.rows .a, .rows .b { min-width: 0; padding: 15px 0; }
+.rows .a { padding-right: 32px; border-top: 1px solid var(--dailies-past-line); color: var(--dailies-past-ink); }
+.rows .a .m { color: var(--dailies-past-muted); }
+.rows .b { padding-left: 32px; border-top: 1px solid var(--dailies-rule); }
+.rows strong { display: block; font-size: 19px; line-height: 1.25; font-weight: 700; }
+.rows b { display: block; }
+.rows a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.paging { display: flex; gap: 24px; margin-top: 16px; }
+.paging a { display: inline-flex; align-items: center; min-height: 44px; color: var(--dailies-past-ink); font-weight: 600; }
+
+/* With no strip between them, the headings keep their distance from the card. */
+.slab + .cols { margin-top: 38px; }
+/* The strip. What has happened runs up to the line; what is to come starts past it. */
+.name { margin: 28px 0 -16px; font-size: 19px; color: var(--dailies-past-ink); }
+.strip { display: grid; grid-template-columns: calc(68% + 10px) minmax(0, 1fr); align-items: start; margin: 28px 0 38px; }
+.strip ol { position: relative; display: flex; gap: 4px; min-width: 0; min-height: 76px; }
+.strip .next { padding-left: 12px; }
+.strip li { position: relative; flex: 1 1 0; min-width: 6px; height: 28px; }
+.strip i { display: flex; align-items: center; height: 28px; overflow: hidden; background: var(--dailies-bar); }
+.strip i.cur { background: var(--dailies-hot); color: var(--dailies-past); }
+.strip i.ahead { border: 2px solid var(--dailies-outline); background: none; }
+.strip li > span { position: absolute; top: 36px; left: 0; width: max-content; max-width: min(170px, 60vw); font-size: 15px; line-height: 1.25; }
+.strip li > span.end { text-align: right; }
+.strip b { display: block; font-weight: 600; }
+.strip small { display: block; font-size: 14px; }
+.strip .past { color: var(--dailies-past-ink); }
+.strip .past small { color: var(--dailies-past-muted); }
+.strip .next small { color: var(--dailies-muted); }
+.strip ol.tall { display: block; }
+.strip ol.tall li { height: auto; margin-bottom: 10px; }
+.strip ol.tall i { height: 14px; min-width: 6px; }
+.strip ol.tall li > span { position: static; display: block; width: auto; max-width: none; }
+.icon { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.icon.working path + path { fill: currentColor; stroke: none; }
+.icon.quiet { stroke-dasharray: 3 4; }
+.strip .icon { width: 18px; height: 18px; margin-left: 4px; stroke-width: 3; }
+.icon.more { width: 16px; height: 16px; transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1); }
+[aria-expanded="true"] .icon.more { transform: rotate(90deg); }
+
+.how h2 { margin-bottom: 12px; }
+.l { border-top: 1px solid var(--dailies-past-line); }
+.l > button { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 16px; gap: 13px; align-items: center; width: 100%; min-height: 62px; padding: 10px 0; border: 0; background: none; text-align: left; }
+.l > button:hover { background: var(--dailies-hover); }
+.l > button:focus-visible { outline-color: var(--dailies-past-ink); }
+.l strong { display: block; font-size: 20px; line-height: 1.25; font-weight: 700; }
+.l .about { display: block; font-size: 15px; color: var(--dailies-past-muted); }
+.l .w { font-size: 15px; color: var(--dailies-past-muted); white-space: nowrap; }
+.h { padding: 0 0 20px 37px; }
+.h li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; padding: 7px 0; font-size: 16px; }
+.h .t { color: var(--dailies-past-muted); font-variant-numeric: tabular-nums; }
+.h b { display: block; font-weight: 700; }
+.h small, .h .from { display: block; font-size: 14.5px; color: var(--dailies-past-muted); }
+.h .from a { display: inline-block; min-height: 24px; margin-left: 8px; color: var(--dailies-past-ink); font-weight: 600; text-underline-offset: 3px; }
+.h q { display: block; font-weight: 600; quotes: "“" "”"; }
+
+.left li { padding: 14px 0; border-top: 1px solid var(--dailies-rule); }
+.left li:first-child { border: 0; }
+.left b { display: block; font-size: 19px; line-height: 1.25; }
+.copy { min-height: 48px; margin-top: 16px; padding: 0 18px; border: 2px solid currentColor; border-radius: 6px; background: none; font-weight: 700; }
+.copy:hover { text-decoration: underline; text-underline-offset: 3px; }
+#said { margin-top: 8px; }
+
+@media (max-width: 820px) {
+  body { --pad: 18px; background: var(--dailies-past); }
+  body::before { content: none; }
+  .two, .strip, .rows a { grid-template-columns: minmax(0, 1fr); }
+  .two > :first-child { padding-right: 0; }
+  .two > :nth-child(2) { padding-left: 0; }
+  .top { column-gap: 16px; }
+  .top .views { gap: 0 12px; }
+  .top .views a { font-size: 14px; }
+  .top #who { color: var(--dailies-past-ink); }
+  h1 { font-size: 34px; }
+  h1.t { font-size: 27px; }
+  h2 { font-size: 21px; }
+  .slab { align-items: start; flex-direction: column; margin-inline: -18px; padding: 22px 18px; border-radius: 0; }
+  .slab.off, .stale .slab { outline-offset: -8px; }
+  .rows { margin-top: 22px; }
+  .rows .a { padding-bottom: 4px; }
+  .rows .b { padding: 0 0 15px; border: 0; color: var(--dailies-past-ink); }
+  .rows .b .m { color: var(--dailies-past-muted); }
+  .strip { margin: 20px 0 22px; }
+  .slab + .cols { margin-top: 0; }
+  .strip ol { min-height: 0; }
+  .strip .next { padding: 12px 0 0; color: var(--dailies-past-ink); }
+  .strip .next small { color: var(--dailies-past-muted); }
+  .strip i.ahead { border-color: var(--dailies-past-ink); }
+  .strip li > span { font-size: 14px; }
+  /* What is left comes before how we know, on the blank side under the line. */
+  .two.cols > .left { order: -1; margin: 0 -18px 28px; padding: 22px 18px 26px; border-top: 3px solid var(--now); background: var(--dailies-page); }
+  .how { padding-bottom: 24px; }
+  .h { padding-left: 0; }
+  .h li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .l > button { grid-template-columns: 24px minmax(0, 1fr) 16px; }
+  .l .w { grid-column: 2; grid-row: 2; white-space: normal; }
+  .l .icon.more { grid-column: 3; grid-row: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon.more { transition: none; }
+}

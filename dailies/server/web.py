@@ -1,6 +1,7 @@
 """The server's web pages and their requests. Rules live in Access, SignIn and Projects, never here."""
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from starlette.routing import Route
 
 from ..mcp import UnknownIssue
 from ..tracker import Error, require
-from . import operations, stamps
+from . import operations, sqlite_promises, stamps
 from .access import BAD_KEY, Access, Caller, NeedsPasskey, Refused, SignedOut, key_digest
 from .activity import WORDS
 from .passkeys import Passkeys
@@ -35,6 +36,9 @@ FILES = {
     "/": ("server.html", "text/html"),
     "/project": ("project.html", "text/html"),
     "/now": ("now.html", "text/html"),
+    "/promises": ("promises.html", "text/html"),
+    "/promises.js": ("promises.js", "text/javascript"),
+    "/promises.css": ("promises.css", "text/css"),
     "/sign-in": ("sign-in.html", "text/html"),
     "/invite": ("sign-in.html", "text/html"),
     "/server.js": ("server.js", "text/javascript"),
@@ -67,7 +71,9 @@ HEADERS = {
 
 
 # All that somebody who is view only everywhere may ask for, besides signing in and the pages' files.
-VIEWER_ROUTES = frozenset({"/api/session", "/api/sign-in", "/api/sign-out"})
+VIEWER_ROUTES = frozenset(
+    {"/api/session", "/api/sign-in", "/api/sign-out", "/api/promises", "/api/promise"}
+)
 
 NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY = "no key", "assistant keys are off", "unknown key"
 
@@ -155,7 +161,8 @@ def text(body: dict, name: str, default: str | None = None) -> str:
 
 
 def session_state(desk: Desk, body: dict) -> dict:
-    return desk.passkeys.state(desk.me())
+    me = desk.me()
+    return dict(desk.passkeys.state(me), view_only=desk.access.view_only(me))
 
 
 def list_projects(desk: Desk, body: dict) -> dict:
@@ -260,6 +267,84 @@ def share_client_view(desk: Desk, body: dict) -> dict:
     require(type(body.get("version")) is int, "Send the version you opened.")
     document = None if body.get("stop") is True else client_document(body)
     return desk.projects.client_share(desk.me(), text(body, "project"), document, body["version"])
+
+
+PROMISES = 6  # On one page. Each is shown with where it stands, which is what keeps the page small.
+
+
+ADDRESS = re.compile(r"""[^\s@<>()\[\]"',;:]+@[^\s@<>()\[\]"',;:]+\.[\w-]+""")
+UNNAMED = "a team member"
+
+
+def _shown(value: object, names: dict[str, str]) -> object:
+    """Put a person's display name wherever an answer holds an address. None goes to these pages."""
+    if isinstance(value, dict):
+        return {key: _shown(found, names) for key, found in value.items()}
+    if isinstance(value, list):
+        return [_shown(found, names) for found in value]
+    if not isinstance(value, str):
+        return value
+
+    def name(found: re.Match) -> str:
+        # A name two people share comes with an address in it, which goes too.
+        return ADDRESS.sub("", names.get(found[0].casefold(), "")).replace("()", "").strip() or UNNAMED
+
+    return ADDRESS.sub(name, value)
+
+
+def _promise_reader(desk: Desk) -> tuple[list[str], dict]:
+    """Return the projects to look for promises on, and who the promise pages are for."""
+    me = desk.me()
+    rights = desk.access.rights(me)
+    person = desk.access.describe(me)[0]
+    about = dict(
+        viewer=_shown(person.name, {}),
+        # Only a team member has somewhere else to go from these pages.
+        team=any(Action.CHANGE in can for _, can in rights),
+    )
+    readable = [project for project, can in rights if Action.READ in can] + desk.access.viewing(me)
+    return list(dict.fromkeys(project.name for project in readable)), about
+
+
+def _urgency(found: tuple[str, dict]) -> tuple:
+    """Put what is late or due next first, then what has no date, then what is over."""
+    row = found[1]
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    finished = row["date"] is not None and row["date"] < today and not row["late"]
+    return row["withdrawn"], finished, row["date"] or "9999"
+
+
+def list_promises(desk: Desk, body: dict) -> dict:
+    """List what was promised to the signed-in person on every project, a page at a time."""
+    page = text(body, "page", "0")
+    require(page.isdecimal() and len(page) < 5, "Use a number for page.")
+    start = int(page) * PROMISES
+    projects, about = _promise_reader(desk)
+    me, rows = desk.me(), []
+    for name in projects:
+        after = 0
+        while after is not None:
+            found = desk.projects.promises(me, name, mine="to me", after=after, limit=200)
+            rows += [(name, row) for row in found["promises"]]
+            after = found["next"]
+    rows.sort(key=_urgency)
+    shown = [desk.projects.show_promise(me, name, row["promise"]) for name, row in rows[start:][:PROMISES]]
+    shown = _shown(shown, desk.access.names(me))
+    return dict(about, promises=shown, next=int(page) + 1 if len(rows) > start + PROMISES else None)
+
+
+def one_promise(desk: Desk, body: dict) -> dict:
+    """Answer where one promise stands. Its address does not name the project, so look through them."""
+    uid = text(body, "promise")
+    projects, about = _promise_reader(desk)
+    for name in projects:
+        try:
+            found = desk.projects.show_promise(desk.me(), name, uid)
+            return dict(_shown(found, desk.access.names(desk.me())), **about)
+        except Error as error:
+            if str(error) != sqlite_promises.UNKNOWN:
+                raise
+    raise Error(sqlite_promises.UNKNOWN)
 
 
 def list_people(desk: Desk, body: dict) -> dict:
@@ -443,6 +528,8 @@ def asked(operation: operations.Operation, query: dict) -> dict:
 READS = {
     "/api/session": session_state,
     "/api/projects": list_projects,
+    "/api/promises": list_promises,
+    "/api/promise": one_promise,
     "/api/issue": show_issue,
     "/api/issues": find_issues,
     "/api/plan": show_plan,
@@ -491,6 +578,7 @@ class Site:
         self.authority = settings.url.removeprefix("https://")
         self.pages = {path: self._page(name) for path, (name, _) in FILES.items()}
         routes = [Route(path, self.file, methods=["GET"]) for path in FILES]
+        routes += [Route("/promises/{promise:path}", self.promise_page, methods=["GET"])]
         routes += [Route(path, self.read, methods=["GET"]) for path in READS]
         routes += [Route(path, self.change, methods=["POST"]) for path in CHANGES]
         routes += [
@@ -509,7 +597,12 @@ class Site:
         body = (STATIC / name).read_bytes()
         # The shared Now page draws the server's own menu when it finds this mark.
         shared = name in ("now.html", "project.html")
-        return body.replace(b"<html ", b"<html data-server ", 1) if shared else body
+        body = body.replace(b"<html ", b"<html data-server ", 1) if shared else body
+        if shared or name == "server.html":
+            # Only a shared server has promises, so only its menus name them.
+            projects = b'<a href="/#view=portfolio"'
+            body = body.replace(projects, b'<a href="/promises">Promises</a>\n          ' + projects, 1)
+        return body
 
     async def __call__(self, scope, receive, send) -> None:
         """Check the host and add the security headers to every answer, including errors."""
@@ -704,6 +797,10 @@ class Site:
 
     async def file(self, request: Request) -> Response:
         return Response(self.pages[request.url.path], media_type=FILES[request.url.path][1])
+
+    async def promise_page(self, request: Request) -> Response:
+        """Serve the same page for every promise. Its script asks for the one the address names."""
+        return Response(self.pages["/promises"], media_type="text/html")
 
     async def read(self, request: Request) -> Response:
         query = dict(request.query_params)

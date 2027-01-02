@@ -31,7 +31,7 @@ try:
 except ModuleNotFoundError as missing:
     raise unittest.SkipTest(f"needs the server parts: {missing.name}") from None
 
-from dailies.server import backups, serve, settings
+from dailies.server import backups, operations, serve, settings
 from dailies.server.access import Refused, checked_email
 from dailies.server.roles import Role
 from dailies.server.sqlite_projects import TOOLS, Projects
@@ -121,6 +121,9 @@ class Controlled(unittest.TestCase):
                 self.access.set_role(self.terminal, self.email(name), place, role)
             self.people[name] = self.enter(self.email(name), id)
         self.access.set_role(self.terminal, self.email("nina"), MINE, Role.MEMBER)
+        arguments = dict(what="Faster pages", to=self.email("viewer"), issues=["A-1"])
+        made = self.work.operate(self.terminal, MINE, "promise", arguments, operations.Sent("promised"))
+        self.promise = made["promise"]
         self.secrets: dict[str, str] = {}
         self.ids: dict[str, str] = {}
         for name, maker, place, read in (
@@ -176,7 +179,7 @@ class Controlled(unittest.TestCase):
 def real(method: str, path: str) -> str:
     """Fill in a route's blanks with something that exists."""
     name = "journal" if method == "GET" else "ci_result"
-    return path.replace("{provider}", "github").replace("{name}", name)
+    return path.replace("{provider}", "github").replace("{name}", name).replace("{promise:path}", "x")
 
 
 def by(owner=200, manager=200, member=200, client=403, outsider=403, nobody=401, keys=401, viewer=403):
@@ -214,6 +217,14 @@ ROUTES: dict[tuple[str, str], tuple[dict, dict]] = {
     ("GET", "/api/log"): ({}, OWNERS),
     ("GET", "/api/work"): (PROJECT, by(client=200)),
     ("GET", "/api/project"): (PROJECT, TEAM),
+    # The list holds only what was promised to whoever asks, so anybody signed in gets one.
+    ("GET", "/api/promises"): ({}, by(client=200, outsider=200, viewer=200)),
+    # One promise, made on the first project to "viewer". Others on the team may read it; nobody else.
+    ("GET", "/api/promise"): (
+        dict(promise="p-000000000000"),
+        by(client=400, outsider=400, viewer=200) | dict(elsewhere=400, mixed=400),
+    ),
+    ("GET", "/promises/{promise:path}"): ({}, ANYONE),
     ("GET", "/api/sign-in"): ({}, ANYONE),
     ("GET", "/api/assistant"): ({}, by(401, 401, 401, 401, 401, 401, 200, viewer=401)),
     ("GET", "/sign-in/{provider}"): (dict(state="x", code="x"), dict.fromkeys(CALLERS, 303)),
@@ -273,6 +284,8 @@ class EveryRoute(Controlled):
             "/api/plan/approve": dict(draft=self.draft),
             "/api/keys/remove": dict(id=self.ids["write key"]),
         }
+        if route == ("GET", "/api/promise"):
+            return dict(promise=self.promise)
         return ROUTES[route][0] | (extra.get(route[1], {}) if route[0] == "POST" else {})
 
     def fresh(self) -> Path:
@@ -322,9 +335,19 @@ class EveryRoute(Controlled):
                         self.clean(reply, MINE)
                     elif who != "owner":
                         self.clean(reply, OTHER)
-                    if who in ("nobody", "client", "results key", "viewer"):
+                    if who in ("nobody", "client", "results key"):
                         self.clean(reply, MINE)
+                    if who == "viewer":
+                        self.viewed(route, reply)
                     shutil.rmtree(home)
+
+    def viewed(self, route: tuple[str, str], reply) -> None:
+        """A viewer gets the work behind their own promise, and never what was noted or asked on it."""
+        if route[1] not in ("/api/promises", "/api/promise"):
+            self.clean(reply, MINE)
+            return
+        for mark in MARKS[MINE][2:]:
+            self.assertNotIn(mark.casefold(), reply.text.casefold())
 
     def test_reading(self):
         self.check([route for route in ROUTES if route[0] == "GET"])
@@ -1085,6 +1108,9 @@ class OwnerPasskey(Controlled):
         self.refused(unconfirmed)
         for (method, path), (fields, _) in ROUTES.items():
             open_to_all = path in ("/api/session", "/api/sign-in", "/api/assistant", "/sign-in/{provider}")
+            open_to_all = (
+                open_to_all or path == "/promises/{promise:path}"
+            )  # The page itself holds nothing.
             if method == "GET" and path not in FILES and not open_to_all:
                 reply = unconfirmed.get(real(method, path), **fields)
                 self.assertEqual(reply.status_code, 403, path)

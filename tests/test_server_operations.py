@@ -67,6 +67,10 @@ DOORS = {
     "POST /api/sign-in",
     "POST /api/sign-out",
     "GET /sign-in/{provider}",
+    # The promise pages. Their address names no project, so they run promises and show_promise on each.
+    "GET /api/promises",
+    "GET /api/promise",
+    "GET /promises/{promise:path}",
 }
 
 
