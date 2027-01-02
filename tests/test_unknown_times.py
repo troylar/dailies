@@ -20,8 +20,9 @@ LATE = 8 * 86400
 TO = "{issue: () => '', people: '', finished: () => ''}"
 
 
-@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
-class Unknown(Web):
+class Sent(Web):
+    """Made-up work that a connected computer sends, on time or late."""
+
     def setUp(self):
         super().setUp()
         self.browser = self.owner()
@@ -65,6 +66,9 @@ class Unknown(Web):
     def day(self):
         return self.shown("split.day(report.day, {to, label: 'Today'})", self.report())
 
+
+@unittest.skipUnless(shutil.which("node"), "Requires Node.js to run the browser script")
+class Unknown(Sent):
     def test_a_wait_with_no_known_time_says_so_and_draws_no_bar(self):
         self.send("wait", "2", LATE, text="Which color?")
         self.send("start", "2")

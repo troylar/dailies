@@ -13,7 +13,7 @@ from itertools import pairwise
 
 from . import live_board, pages, status_updates
 from .live_board import TOOL_QUIET, shorten
-from .tracker import IDLE, require, scoped_eta, task_history, unknown_times
+from .tracker import IDLE, happened, require, scoped_eta, task_history
 
 LANES = 50  # Lanes sent before the page offers more.
 MOST = 2000  # The most lanes one request can ask for.
@@ -45,14 +45,14 @@ def facts(feature) -> dict:
     held: list[tuple[tuple, dict]] = []
     held_steps: dict[str, tuple[tuple, dict]] = {}
 
-    unknown = unknown_times(feature.events)
+    late = False  # Whether the change being replayed was sent too late to time.
 
     def say(who, at, text):
-        lanes[who]["said"].append((at, shorten(text), at in unknown))
+        lanes[who]["said"].append((at, shorten(text), late))
 
     def begin(who, at, name, **more):
         piece = dict(start=at, end=None, name=name, signs=[], own=False, failed=False, **more)
-        if at in unknown:
+        if late:
             piece["untimed"] = True
         lanes[who]["work"].append(piece)
         return piece
@@ -60,13 +60,16 @@ def facts(feature) -> dict:
     def close(who, piece, at, by):
         # Somebody else's report ends the work, but says nothing about how long it went on.
         piece.update(end=at, own=who == by)
-        if at in unknown:
+        if late or at < piece["start"]:
             piece["untimed"] = True
 
     for event in feature.events:
-        kind, at = event["kind"], event["at"]
+        kind, when = event["kind"], happened(event)
+        late = when is None
+        # With no known time, the arrival only keeps the change in its place. It is never shown or drawn.
+        at = event["at"] if late else when
         who = (event.get("user") or "", event.get("actor") or "")
-        if who[1]:
+        if who[1] and not late:
             lanes[who]["signs"].append(at)
         if "state" in event and event.get("id") is not None:
             number, state = event["id"], event["state"]
@@ -79,7 +82,7 @@ def facts(feature) -> dict:
             if number in open_waits:
                 ended = open_waits.pop(number)
                 ended["end"] = at
-                if at in unknown:
+                if late or at < ended["start"]:
                     ended["untimed"] = True
             if state == "active":
                 open_tasks[number] = who, begin(who, at, task.name, task=number)
@@ -92,7 +95,7 @@ def facts(feature) -> dict:
                     reason=shorten(event.get("detail") or ""),
                     task=number,
                     name=task.name,
-                    **({"untimed": True} if at in unknown else {}),
+                    **({"untimed": True} if late else {}),
                 )
                 lanes[who]["waits"].append(wait)
                 open_waits[number] = wait
@@ -132,12 +135,12 @@ def facts(feature) -> dict:
         elif kind == "record" and event.get("topic") == status_updates.TOPIC:
             update = event["payload"]
             if update["kind"] == "commit":
-                happened = status_updates.seconds(update["happened_at"])
-                lanes[who]["signs"].append(happened)
-                lanes[who]["marks"].append((happened, "commit", "Commit"))
+                committed = status_updates.seconds(update["happened_at"])
+                lanes[who]["signs"].append(committed)
+                lanes[who]["marks"].append((committed, "commit", "Commit"))
                 say(
                     who,
-                    happened,
+                    committed,
                     "Commit: " + (update["data"].get("subject") or update["data"]["commit"][:7]),
                 )
         elif kind == "pr":
@@ -293,7 +296,8 @@ def draw(found: dict, who: tuple, mine: dict, viewer: str, now: float) -> dict |
             return None
     row["bars"] = joined(bars)
     row["marks"] = [list(mark) for mark in marks]
-    said = sorted(mine["said"], key=lambda item: item[:2], reverse=True)[:SAID]
+    today = [item for item in mine["said"] if item[2] or item[0] >= day]
+    said = sorted(today, key=lambda item: item[:2], reverse=True)[:SAID]
     row["said"] = [[None if late else at, text] for at, text, late in said]
     if gaps:
         row["gaps"] = True

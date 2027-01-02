@@ -206,7 +206,7 @@ def lanes(work: pages.Workspace, pieces: dict, calls: list[dict], only: str = ""
         )
     now_on = {}
     for row in open_rows(work):
-        for _, who, _ in live_board.workers(row, work.tools.get(row["key"], ())):
+        for _, who, *_ in live_board.workers(row, work.tools.get(row["key"], ())):
             if not only or only in who.values():
                 now_on.setdefault(
                     owner(who), who["actor"] if who["user"] and who["user"] != who["actor"] else ""
@@ -439,7 +439,7 @@ def stuck(work: pages.Workspace) -> list[dict]:
     for row in open_rows(work):
         # An issue that needs the viewer is listed once, with its question.
         if work.status[row["key"]]["state"] != "needs_you" and (failure := live_board.trouble(row)):
-            text, at = failure
+            text, at, _ = failure
             task, _, reason = live_board.shorten(text).partition(" · ")
             rows.append(
                 dict(key=row["key"], title=row["title"], at=at, text=reason or task, task=reason and task)

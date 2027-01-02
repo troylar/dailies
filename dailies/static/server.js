@@ -202,7 +202,7 @@
       })] : []),
       h("h2", {}, "Recent"), list(found.recent.map((item) => row(item.text || happened[item.kind] || word(item.kind), dotted([
         item.user && item.user !== item.by ? h("span", {}, person(item.by), " for ", person(item.user)) : item.by ? person(item.by) : "Unknown",
-        when(item.at)]))), "Nothing yet.")];
+        item.time_unknown ? "Time unknown" : when(item.happened_at || item.at)]))), "Nothing yet.")];
   }
   async function plan(route) {
     const project = route.get("project");

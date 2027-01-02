@@ -45,25 +45,30 @@ PERSON_ITEMS = 5
 
 def status(row: dict, running: list, tools, viewer: str) -> dict:
     """Give any issue exactly one status. A request for the viewer comes before everything else."""
-    team = {}
+    team, late = {}, False
     if row["status"] == "delivered":
         found = "done", "Delivered", row["delivery"]["finished_at"], []
     elif row["status"] == "paused":
         found = "paused", "Paused", reports.last_change(row), []
+        late = row.get("last_untimed", False)
     elif asks := [ask for ask in row["requests"] if live_board.is_for(ask["on"], viewer)]:
         first = min(asks, key=lambda ask: ask["start"])
         found = "needs_you", first["reason"], first["start"], [live_board.person(first)]
+        late = first.get("untimed", False)
         if live_board.for_team(first["on"], viewer):
             team = dict(team=True)
+    elif standing := live_board.standing(row, running, tools, viewer):
+        *found, late = standing
     else:
-        found = live_board.standing(row, running, tools, viewer) or (
+        late = row.get("last_untimed", False)
+        found = (
             "next" if row["done"] else "todo",
             live_board.next_step(row),
             reports.last_change(row),
             [],
         )
     state, text, at, who = found
-    if at in row.get("unknown_at", ()):
+    if late:
         team["untimed"] = True
     return dict(state=state, label=LABELS[state], text=shorten(text), at=at, who=who, **team)
 
@@ -318,7 +323,7 @@ def person_items(work: Workspace) -> dict[str, dict[tuple, dict]]:
             alone = row["users"] if len(row["users"]) == 1 else []
             for name in [who["actor"] for who in now["who"]] or alone:
                 add(name, row, "stuck", now["text"], now["at"])
-        for at, who, text in live_board.workers(row, work.tools.get(row["key"], ())):
+        for at, who, text, _ in live_board.workers(row, work.tools.get(row["key"], ())):
             helped = who["user"] and who["user"] != who["actor"]
             add(who["actor"], row, "working", f"{text}, for {who['user']}" if helped else text, at, over)
             if helped:

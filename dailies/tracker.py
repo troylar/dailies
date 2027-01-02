@@ -104,11 +104,6 @@ def happened(event):
     return event.get("happened_at", event["at"])
 
 
-def unknown_times(events) -> set[float]:
-    """When each change arrived that was sent too late to time. None of these is when work happened."""
-    return {event["at"] for event in events if "time_unknown" in event}
-
-
 @dataclass
 class Task:
     id: int

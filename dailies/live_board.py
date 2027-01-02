@@ -383,17 +383,28 @@ def same_person(provider: str, known: list[str]) -> dict:
     return dict(actor=actor, user="")
 
 
-def workers(row, tools) -> list[tuple[float, dict, str]]:
-    """List who is on an issue now as (last heard, person, what), newest first."""
-    found = [(item["expires"] - IDLE, person(item), item["name"]) for item in row["running"]]
-    found += [(step["last"], person(step), step["name"]) for step in row["steps"] if not step["stale"]]
-    known = [who["actor"] for _, who, _ in found]
+def signals(row) -> list[tuple[str, str, float, bool]]:
+    """Give each signal with whether its time is only when the change arrived."""
+    late = set(row.get("untimed_signals", ()))
+    return [(*signal, index in late) for index, signal in enumerate(row["signals"])]
+
+
+def workers(row, tools) -> list[tuple[float, dict, str, bool]]:
+    """List who is on an issue now as (last heard, person, what, time unknown), newest first."""
+    found = [
+        (item["expires"] - IDLE, person(item), item["name"], item.get("untimed", False))
+        for item in row["running"]
+    ]
+    found += [
+        (step["last"], person(step), step["name"], False) for step in row["steps"] if not step["stale"]
+    ]
+    known = [who["actor"] for _, who, *_ in found]
     known += [item["actor"] for item in row["sessions"] if item["status"] == "running"]
-    found += [(tool["at"], same_person(tool["provider"], known), tool["text"]) for tool in tools]
-    named = {who["actor"] for _, who, _ in found}
+    found += [(tool["at"], same_person(tool["provider"], known), tool["text"], False) for tool in tools]
+    named = {who["actor"] for _, who, *_ in found}
     # An open session alone says who is here, not what they are doing.
     found += [
-        (item["last"], person(item), "Session open")
+        (item["last"], person(item), "Session open", False)
         for item in row["sessions"]
         if item["status"] == "running" and item["actor"] not in named
     ]
@@ -426,33 +437,37 @@ def recent_tools(db: sqlite3.Connection, project: str, now: float) -> dict[str |
     return {key: list(calls.values()) for key, calls in found.items()}
 
 
-def trouble(row) -> tuple[str, float] | None:
+def trouble(row) -> tuple[str, float, bool] | None:
     """Return the newest failure that is still open."""
-    failed = [(since, text) for kind, text, since in row["signals"] if kind in ("failed", "stopped")]
+    failed = [
+        (since, text, late) for kind, text, since, late in signals(row) if kind in ("failed", "stopped")
+    ]
     if not failed:
         return None
-    since, text = max(failed)
-    return re.sub(r"^#\d+ ", "", text), since
+    since, text, late = max(failed)
+    return re.sub(r"^#\d+ ", "", text), since, late
 
 
-def waiting(row, viewer: str) -> tuple[str, float] | None:
+def waiting(row, viewer: str) -> tuple[str, float, bool] | None:
     """Return what an issue waits for when that is not the viewer."""
     found = [
-        (ask["start"], f"Waiting for {ask['on']}: {ask['reason']}")
+        (ask["start"], f"Waiting for {ask['on']}: {ask['reason']}", ask.get("untimed", False))
         for ask in row["requests"]
         if not is_for(ask["on"], viewer)
     ]
     asked = {ask["start"] for ask in row["requests"]}
     found += [
-        (since, re.sub(r"^#\d+ ", "", text))
-        for kind, text, since in row["signals"]
+        (since, re.sub(r"^#\d+ ", "", text), late)
+        for kind, text, since, late in signals(row)
         if kind == "waiting" and since not in asked
     ]
     delivery = row["delivery"]
     if delivery["waiting"]:
-        found.append((delivery["waiting"]["at"], f"{delivery['next']}: {delivery['waiting']['reason']}"))
+        found.append(
+            (delivery["waiting"]["at"], f"{delivery['next']}: {delivery['waiting']['reason']}", False)
+        )
     found += [
-        (item["last"], f"Ready to pick up: {item['reason']}")
+        (item["last"], f"Ready to pick up: {item['reason']}", False)
         for item in row["sessions"]
         if item["status"] == "handoff"
     ]
@@ -460,49 +475,55 @@ def waiting(row, viewer: str) -> tuple[str, float] | None:
         status = "changes" if "changes_since" in pull and pull["status"] != "closed" else pull["status"]
         if status in PULLS:
             since = pull.get("changes_since", pull["transitions"][-1][0])
-            found.append((since, f"{pull_name(pull['ref'])} {PULLS[status]}"))
+            found.append((since, f"{pull_name(pull['ref'])} {PULLS[status]}", False))
     if not found:
         return None
-    since, text = max(found)
-    return text, since
+    since, text, late = max(found)
+    return text, since, late
 
 
-def silent(row, running) -> tuple[str, float, list[dict]] | None:
+def silent(row, running) -> tuple[str, float, list[dict], bool] | None:
     """Return started work that stopped reporting, with the last time anything was heard."""
     # Expired tasks are dropped from the current row, so take the person from the stored summary.
     people = [(item["name"], person(item)) for item in running]
     found = []
-    for reason, since in [(reason, since) for kind, reason, since in row["signals"] if kind == "active"]:
+    for reason, since, late in [
+        (text, since, late) for kind, text, since, late in signals(row) if kind == "active"
+    ]:
         name = re.sub(r"^#\d+ ", "", reason)
         # The reason can end with a detail after the task's name.
         who = next((who for task, who in people if name == task or name.startswith(task + " · ")), None)
-        found.append((since, name, who))
-    found += [(step["last"], step["name"], person(step)) for step in row["steps"]]
+        found.append((since, name, who, late))
+    found += [(step["last"], step["name"], person(step), False) for step in row["steps"]]
     found += [
-        (item["last"], "Session open", person(item))
+        (item["last"], "Session open", person(item), False)
         for item in row["sessions"]
         if item["status"] == "stale"
     ]
     if not found:
         return None
-    since, text, who = max(found, key=lambda item: item[0])
-    return text, since, [who] if who else []
+    since, text, who, late = max(found, key=lambda item: item[0])
+    return text, since, [who] if who else [], late
 
 
-def standing(row, running, tools, viewer) -> tuple[str, str, float, list[dict]] | None:
-    """Give one open issue its state, what is happening, since when and who. None means nobody is on it.
+def standing(row, running, tools, viewer) -> tuple[str, str, float, list[dict], bool] | None:
+    """Give one open issue its state, what is happening, since when, who and whether that time is unknown.
+
+    None means nobody is on it.
 
     Every page reads this, so no two pages can disagree. Running holds the stored tasks, before
     expired ones were dropped.
     """
     active = workers(row, tools)
-    who = list({who["actor"]: who for _, who, _ in reversed(active)}.values())[::-1]
+    who = list({who["actor"]: who for _, who, *_ in reversed(active)}.values())[::-1]
     if failure := trouble(row):
-        return ("stuck", *failure, who)
+        text, since, late = failure
+        return "stuck", text, since, who, late
     if blocked := waiting(row, viewer):
-        return ("waiting", *blocked, [])
+        text, since, late = blocked
+        return "waiting", text, since, [], late
     if active:
-        return "working", active[0][2], active[0][0], who
+        return "working", active[0][2], active[0][0], who, active[0][3]
     if quiet := silent(row, running):
         return ("quiet", *quiet)
     return None
@@ -515,7 +536,7 @@ def now_section(rows, originals, tools, viewer, every: bool = False) -> tuple[di
     """
     needs, items = [], []
 
-    def entry(row, state, text, at, who):
+    def entry(row, state, text, at, who, untimed=False):
         return dict(
             state=state,
             label=LABELS[state],
@@ -525,7 +546,7 @@ def now_section(rows, originals, tools, viewer, every: bool = False) -> tuple[di
             text=shorten(text),
             at=at,
             who=who,
-            **({"untimed": True} if at in row.get("unknown_at", ()) else {}),
+            **({"untimed": True} if untimed else {}),
         )
 
     for row in rows:
@@ -536,7 +557,14 @@ def now_section(rows, originals, tools, viewer, every: bool = False) -> tuple[di
                 team = dict(team=True, on=ask["on"]) if for_team(ask["on"], viewer) else {}
                 needs.append(
                     dict(
-                        entry(row, "needs_you", ask["reason"], ask["start"], [person(ask)]),
+                        entry(
+                            row,
+                            "needs_you",
+                            ask["reason"],
+                            ask["start"],
+                            [person(ask)],
+                            ask.get("untimed", False),
+                        ),
                         **team,
                         task=ask["task"],
                         task_name=ask["name"],

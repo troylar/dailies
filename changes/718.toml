@@ -27,3 +27,10 @@ issue = 714
 text = "Where the time of late work is not known, the pages say so. There is no zero, no running clock and no bar for it, and a total that leaves it out says that part of the time is not known."
 command = "dailies-server serve"
 link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]
+
+[[change]]
+label = "Late work keeps its time"
+issue = 723
+text = "On a team server, work sent late shows when it happened in today's lanes and in the issue's recent list, not when it arrived. Work from an earlier day is not listed as today's."
+command = "dailies-server serve"
+link = ["Use a server project", "server.md#use-a-server-project-from-your-computer"]

@@ -18,7 +18,6 @@ from .tracker import (
     session_status,
     step_expiry,
     task_eta,
-    unknown_times,
     web_url,
 )
 
@@ -117,9 +116,12 @@ def overview(f, t):
         reason = lane + "/" + name + " " + state + (f" ×{count}" if count > 1 else "")
         blocked.append(reason)
         signals.append((state, reason, attempts[-1]["end"]))
+    untimed = []  # Which signals carry only the time their change arrived.
     for task in tasks:
         if task.status in ("failed", "waiting", "active"):
             reason = f"#{task.id} " + task.name + (" · " + task.detail if task.detail else "")
+            if not task.timed:
+                untimed.append(len(signals))
             signals.append((task.status, reason, task.since))
     status = (
         "delivered"
@@ -159,6 +161,7 @@ def overview(f, t):
         "users": sorted(f.users),
         "prs": list(f.prs.values()),
         "signals": signals,
+        **({"untimed_signals": untimed} if untimed else {}),
         "delivery": f.delivery.summary(),
         "gate": evaluate(f.profile, f.prs.values(), t),
         "sessions": [
@@ -179,13 +182,20 @@ def overview(f, t):
         "left": total - done,
         "status": status,
         "running": [
-            {"name": a.name, "actor": a.actor, "user": a.user, "expires": a.since + IDLE} for a in runs
+            dict(
+                name=a.name,
+                actor=a.actor,
+                user=a.user,
+                expires=a.since + IDLE,
+                **({} if a.timed else {"untimed": True}),
+            )
+            for a in runs
         ],
         "working": working,
         "blocked": blocked,
         "steps": steps,
         "updated": f.events[-1]["at"],
-        **({"unknown_at": sorted(unknown)} if (unknown := unknown_times(f.events)) else {}),
+        **({"last_untimed": True} if "time_unknown" in f.events[-1] else {}),
     }
 
 
