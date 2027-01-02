@@ -30,6 +30,7 @@ EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 BAD_KEY = "This key does not work. Ask for a new one."
 NO_ACCESS = "You do not have access to this server."
 SIGN_IN = "Sign in again."
+VIEW_ONLY = "Your access is view only. You can follow what was promised to you and nothing else."
 
 
 class Refused(Error):
@@ -187,7 +188,7 @@ class Access:
             raise Refused(BAD_KEY, "key expired", subject=key.id)
         return key
 
-    def _permit(self, caller: Caller, action: Action, name: str) -> Project:
+    def _permit(self, caller: Caller, action: Action, name: str, *, viewing: bool = False) -> Project:
         # An owner's change needs a recent passkey check. Reading does not.
         person = self._person(caller, fresh=action not in KEY_READ_ONLY)
         key = self._working_key(self.store.key(caller.key)) if caller.key else None
@@ -195,6 +196,8 @@ class Access:
         if project is None:
             raise hidden(name, "unknown project")
         role = self.store.role(person.id, project.id)
+        if viewing and not key and self.store.views(person.id, project.id):
+            return project
         if not person.owner and role is None:
             raise hidden(name, "not on the project", project.id)
         if key and project.id not in key.projects:
@@ -280,6 +283,35 @@ class Access:
         """Return the project if the caller may do this right now. Otherwise record and refuse it."""
         with self._request(caller, f"project.{action}", write=False):
             return self._permit(caller, action, project)
+
+    def permit_viewing(self, caller: Caller, project: str) -> Project:
+        """Like permit to read, and also open to a viewer of the project. A key is never a viewer."""
+        with self._request(caller, f"project.{Action.READ}", write=False):
+            return self._permit(caller, Action.READ, project, viewing=True)
+
+    def viewing(self, caller: Caller) -> list[Project]:
+        """Return the projects the caller is a viewer of."""
+        with self._request(caller, "project.list", write=False):
+            person = self._person(caller)
+            return [] if caller.key else self.store.viewed(person.id)
+
+    def view_only(self, caller: Caller) -> bool:
+        """Say whether the caller is a viewer somewhere and has no role anywhere.
+
+        It gives no access, so it asks for no passkey: an owner is never a viewer.
+        """
+        with self.store.reading():
+            person = self.store.person(caller.person)
+            if caller.key or person is None or person.owner or self.store.projects(person.id):
+                return False
+            return bool(self.store.viewed(person.id))
+
+    def refuse_view_only(self, caller: Caller) -> None:
+        """Record and refuse a view-only person who asks for something outside their own pages."""
+        if not self.view_only(caller):
+            return
+        with self._request(caller, "page.open", write=False):
+            raise Refused(VIEW_ONLY, "view only")
 
     def describe(self, caller: Caller) -> tuple[Person, str]:
         """Return the person behind a request, and the name of the key they use, if any."""
@@ -408,12 +440,18 @@ class Access:
             # The role changes nothing for an owner.
             known = person.owner and self._person(caller).owner
             require(not known, f"{email} can already open every project.")
-            before = self.store.role(person.id, place.id)
+            before = self._place(person.id, place.id)
             self._may_assign(caller, place, before, person.id)
             if before == role:
                 return False
-            self.store.set_role(person.id, place.id, role)
-            change = f"{before} to {role}" if before else str(role)
+            if role is Role.VIEWER:
+                # An owner opens every project without a role, so their keys must not depend on one.
+                self.store.set_viewer(person.id, place.id, keys=not person.owner)
+                if not person.owner and not self.store.projects(person.id):
+                    self.store.remove_keys(person.id, self.now())
+            else:
+                self.store.set_role(person.id, place.id, role)
+            change = f"{before.words} to {role.words}" if before else role.words
             self._record(caller, "role.set", project=place.id, subject=person.id, detail=change)
         return True
 
@@ -424,13 +462,13 @@ class Access:
             self._human(caller)
             place = self._permit(caller, Action.PEOPLE, project)
             person = self.store.person_by_email(email)
-            role = self.store.role(person.id, place.id) if person else None
+            role = self._place(person.id, place.id) if person else None
             if person is None or role is None:
                 raise Error(f"{email} has no role on {place.name}.")
             self._may_assign(caller, place, role, person.id)
             # An owner opens every project without a role, so their keys must not depend on one.
             self.store.drop_roles(person.id, place.id, keys=not person.owner)
-            self._record(caller, "role.remove", project=place.id, subject=person.id, detail=str(role))
+            self._record(caller, "role.remove", project=place.id, subject=person.id, detail=role.words)
 
     def remove_person(self, caller: Caller, email: str) -> None:
         """Remove someone from the server and cancel every key they made."""
@@ -469,6 +507,10 @@ class Access:
                 return self.store.memberships(None)
             rows = self.store.memberships(person.id)
             return [replace(row, person=replace(row.person, owner=False)) for row in rows]
+
+    def _place(self, person: str, project: str) -> Role | None:
+        """Return the person's role on the project, counting being a viewer."""
+        return Role.VIEWER if self.store.views(person, project) else self.store.role(person, project)
 
     def _may_assign(self, caller: Caller, project: Project, role: Role | None, subject: str = "") -> None:
         if role is Role.MANAGER and not self._person(caller).owner:

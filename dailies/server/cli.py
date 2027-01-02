@@ -237,7 +237,7 @@ def person_add(access: Access, args: argparse.Namespace, caller: Caller) -> None
     shown(
         args,
         {"email": args.address, "project": args.project, "role": args.role, "changed": changed},
-        f"{args.address} {word} a {args.role} on {args.project}.",
+        f"{args.address} {word} {'' if args.role is Role.VIEWER else 'a '}{args.role.words} on {args.project}.",
     )
 
 
@@ -245,7 +245,7 @@ def membership_text(item: Membership) -> str:
     if item.person.owner:
         place = "owner"
     elif item.project:
-        place = f"{item.role} on {item.project.name}"
+        place = f"{item.role.words} on {item.project.name}"
     else:
         place = "no projects"
     return f"{item.person.email}  {item.person.name}  {place}"

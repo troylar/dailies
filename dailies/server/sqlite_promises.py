@@ -61,13 +61,16 @@ def _row(db: sqlite3.Connection, uid: str) -> dict | None:
     return dict(zip(FIELDS.split(","), row, strict=True)) if row else None
 
 
+def _reads(viewer: Viewer, row: dict) -> bool:
+    return sqlite_visibility.reads(
+        viewer, bool(row["confirmed"]), row["by_email"], row["proposer"], row["to_name"]
+    )
+
+
 def seen(db: sqlite3.Connection, viewer: Viewer, uid: str) -> dict:
     """Return a promise this reader may see. One they may not looks the same as one that is not there."""
     row = _row(db, uid)
-    require(
-        row and sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"], row["proposer"]),
-        UNKNOWN,
-    )
+    require(row and _reads(viewer, row), UNKNOWN)
     return row
 
 
@@ -291,7 +294,7 @@ def listing(
         rows = db.execute(query, (*values, edge, limit + 1)).fetchall()
         for row in rows:
             row = dict(zip(FIELDS.split(","), row, strict=True))
-            if sqlite_visibility.shows(viewer, bool(row["confirmed"]), row["by_email"], row["proposer"]):
+            if _reads(viewer, row):
                 found.append(row)
         if len(rows) <= limit:
             break
@@ -299,6 +302,11 @@ def listing(
     more = found[limit - 1]["number"] if len(found) > limit else None
     steps = sqlite_steps.latest(db)["steps"]
     return dict(promises=[_told(db, row, steps, now) for row in found[:limit]], next=more)
+
+
+def _said_by(body: dict) -> str:
+    person = body["for"]["email"]
+    return f"{person}’s agent" if body["actor"]["type"] == "agent" else person
 
 
 def _history(db: sqlite3.Connection, viewer: Viewer, uid: str) -> list[dict]:
@@ -316,7 +324,7 @@ def _history(db: sqlite3.Connection, viewer: Viewer, uid: str) -> list[dict]:
             entry=body["entry"],
             kind=body["kind"],
             at=body["received"],
-            by=body["actor"]["name"],
+            by=_said_by(body),
             what=body["data"].get("what"),
             date=body["data"].get("date"),
             corrected_by=corrected.get(body["entry"], []),
@@ -365,24 +373,65 @@ def _result(db: sqlite3.Connection, viewer: Viewer, store: Store, key: str, numb
     return dict(name=name, **found, corrected_by=corrected, **{"from": origin})
 
 
-def _tasks_left(db: sqlite3.Connection, store: Store, key: str, now: float) -> list[dict]:
+def _tasks(db: sqlite3.Connection, store: Store, key: str, now: float) -> tuple[list[dict], dict | None]:
+    """Return the tasks left and, if none are, who finished the last one and when."""
     feature = store.read(key)
-    last: dict[int, str | None] = {}
-    since = {task["task"]: task["since"] for task in sqlite_times.tasks(store, key, now)}
+    last: dict[int, dict] = {}
+    done: list[dict] = []
     for (raw,) in db.execute("SELECT event FROM events WHERE feature=? ORDER BY seq", (key,)):
         event = json.loads(raw)
         if "id" in event:
-            last[event["id"]] = event.get("entry")
-    return [
+            last[event["id"]] = event
+            if event.get("state") == "done":
+                done.append(event)
+    since = {task["task"]: task["since"] for task in sqlite_times.tasks(store, key, now)}
+    left = [
         dict(
             task=task.id,
             name=task.name,
             status=task.status,
-            entry=last.get(task.id),
+            entry=last.get(task.id, {}).get("entry"),
             since=since.get(task.id),
         )
         for task in feature.tasks.values()
         if task.status not in ("done", "dropped")
+    ]
+    finished = [task.id for task in feature.tasks.values() if task.status == "done"]
+    if left or not finished:
+        return left, None
+    event = [event for event in done if event["id"] in finished][-1]
+    person = sqlite_people.mark(event["user_id"]) if event.get("user_id") else event.get("user", "")
+    kind = "agent" if event["actor"] != event.get("user") else "person"
+    by = dict(type=kind, name=person, **{"for": dict(name=person)})
+    return left, dict(
+        by=by,
+        at=since.get(event["id"]),
+        tasks=len(finished),
+        entry=event.get("entry"),
+        **{"from": sqlite_origins.shown(db, event.get("sent_from"))},
+    )
+
+
+def _so_far(db: sqlite3.Connection, key: str, steps: list[dict], now: float) -> list[dict]:
+    """Return the steps the issue has been on, oldest first."""
+    meanings = {step["id"]: step["meaning"] for step in steps}
+    return [
+        dict(
+            label=visit["step"]["label"],
+            meaning=meanings.get(visit["step"]["id"]),
+            at=visit["from"],
+            entry=visit["entry"],
+        )
+        for visit in sqlite_times.visits(db, key, now)[-LISTED:]
+    ]
+
+
+def _to_come(step: dict | None, steps: list[dict]) -> list[dict]:
+    ids = [each["id"] for each in steps]
+    if step is None or step["id"] not in ids:
+        return []
+    return [
+        dict(label=each["label"], meaning=each["meaning"]) for each in steps[ids.index(step["id"]) + 1 :]
     ]
 
 
@@ -390,9 +439,12 @@ def _behind(store: Store, viewer: Viewer, key: str, steps: list[dict], now: floa
     """Return where one issue behind a promise stands, each part with the entries it came from."""
     db = store.db
     standing = sqlite_steps.standing(db, key, steps)
-    moved = db.execute(
-        "SELECT j.entry FROM issue_step s JOIN journal j ON j.number=s.number WHERE s.issue=?", (key,)
+    row = db.execute(
+        f"SELECT {sqlite_rows.COLUMNS} FROM issue_step s JOIN journal j ON j.number=s.number"
+        " LEFT JOIN contexts c ON c.id=j.context WHERE s.issue=?",
+        (key,),
     ).fetchone()
+    moved = sqlite_rows.load(*row) if row else None
     latest = db.execute(
         "SELECT number,name FROM issue_latest WHERE issue=? ORDER BY at DESC,number DESC LIMIT ?",
         (key, LISTED),
@@ -401,14 +453,21 @@ def _behind(store: Store, viewer: Viewer, key: str, steps: list[dict], now: floa
     for run in running:
         begun = sqlite_steps.sent_before(db, run["run"], "test.started")
         run["entry"] = begun["entry"] if begun else None
-    left = _tasks_left(db, store, key, now)
+    left, finished = _tasks(db, store, key, now)
+    step = standing["step"]
+    doubted = finished and step and step["meaning"] in ("not started", "active")
     return dict(
         key=key,
         title=store.read(key).title,
         step=standing["step"],
         since=standing["since"],
         seconds=sqlite_times.seconds(standing["since"], now),
-        step_entry=moved[0] if moved else None,
+        step_entry=moved["entry"] if moved else None,
+        steps=_so_far(db, key, steps, now),
+        steps_to_come=_to_come(step, steps),
+        step_doubt=dict(at=finished["at"], tasks=finished["tasks"]) if doubted else None,
+        finished=finished,
+        **{"from": sqlite_origins.shown(db, moved["sent_from"]) if moved else None},
         results=[_result(db, viewer, store, key, number, name) for number, name in latest],
         running=running,
         tasks_left=left[:LISTED],

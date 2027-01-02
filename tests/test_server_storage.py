@@ -241,7 +241,7 @@ class Corrected(Storage):
         )
         self.correct(made["entry"], data=dict(to="max@example.com", meeting="Review"))
         found = self.ask("show_promise", promise=uid)["promise"]
-        self.assertEqual((found["to"], found["meeting"]), ("max@example.com", "Review"))
+        self.assertEqual((found["to"], found["meeting"]), ("Max", "Review"))
         self.check()
         self.assertEqual(self.repairs(), [])
 

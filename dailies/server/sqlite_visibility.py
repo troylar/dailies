@@ -17,6 +17,8 @@ class Viewer:
     manager: bool
     key: bool
     person: str
+    # Somebody who is not on the team. They see only what was promised to them and confirmed.
+    outside: bool = False
 
     @property
     def me(self) -> str:
@@ -32,6 +34,14 @@ def decides(viewer: Viewer, by: str) -> bool:
 def shows(viewer: Viewer, confirmed: bool, by: str, proposer: str | None) -> bool:
     """A promise counts once confirmed. Until then it is also seen by whoever wrote it, signed in."""
     return confirmed or decides(viewer, by) or not viewer.key and viewer.me == proposer
+
+
+def reads(viewer: Viewer, confirmed: bool, by: str, proposer: str | None, to: str) -> bool:
+    """Say whether this reader may open a promise."""
+    if viewer.outside:
+        # An address is kept as typed for somebody who had not joined yet.
+        return confirmed and to in (viewer.me, viewer.email.casefold())
+    return shows(viewer, confirmed, by, proposer)
 
 
 def hidden(db: sqlite3.Connection, viewer: Viewer, body: dict) -> bool:

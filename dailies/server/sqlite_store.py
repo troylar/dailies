@@ -65,11 +65,19 @@ CREATE TABLE flows(
 ALTER TABLE keys ADD COLUMN scope TEXT NOT NULL DEFAULT '';
 UPDATE keys SET scope=CASE read_only WHEN 1 THEN 'read' WHEN 0 THEN 'write' ELSE '' END
 """,
+    """
+CREATE TABLE viewers(
+    person TEXT NOT NULL REFERENCES people(id), project TEXT NOT NULL REFERENCES projects(id),
+    PRIMARY KEY(person, project));
+CREATE INDEX viewers_by_project ON viewers(project)
+""",
 )
 SCHEMA_VERSION = len(STEPS)
 PERSON = "people.id,people.email,people.name,people.owner,people.created,people.removed"
 PROJECT = "projects.id,projects.name,projects.created"
 KEY = "id,name,person,scope,created,expires,removed,last_used"
+# Everyone's place on each project. A person has a role there or is a viewer, never both.
+PLACES = "(SELECT person,project,role FROM roles UNION ALL SELECT person,project,'viewer' FROM viewers)"
 BEFORE = "before-upgrade"  # Holds the files as they were before an upgrade.
 ENTRY = "number,at,actor,key_id,via,action,outcome,project,subject,detail,hash"
 
@@ -244,6 +252,7 @@ class SqliteStore:
 
     def make_owner(self, id: str) -> None:
         self.db.execute("DELETE FROM roles WHERE person=?", (id,))
+        self.db.execute("DELETE FROM viewers WHERE person=?", (id,))
         self.db.execute("UPDATE people SET owner=1 WHERE id=?", (id,))
 
     def remove_person(self, id: str, at: int) -> None:
@@ -273,6 +282,7 @@ class SqliteStore:
     def remove_project(self, id: str, at: int) -> None:
         self.db.execute("DELETE FROM key_projects WHERE project=?", (id,))
         self.db.execute("DELETE FROM roles WHERE project=?", (id,))
+        self.db.execute("DELETE FROM viewers WHERE project=?", (id,))
         self.db.execute("UPDATE projects SET removed=? WHERE id=?", (at, id))
 
     def role(self, person: str, project: str) -> Role | None:
@@ -280,6 +290,8 @@ class SqliteStore:
         return Role(row[0]) if row else None
 
     def set_role(self, person: str, project: str, role: Role) -> None:
+        """Give a role, in the caller's transaction. It takes the place of being a viewer."""
+        self.db.execute("DELETE FROM viewers WHERE person=? AND project=?", (person, project))
         self.db.execute(
             "INSERT INTO roles(person,project,role) VALUES (?,?,?)"
             " ON CONFLICT(person,project) DO UPDATE SET role=excluded.role",
@@ -292,6 +304,23 @@ class SqliteStore:
             mine = "key_id IN (SELECT id FROM keys WHERE person=?)"
             self.db.execute(f"DELETE FROM key_projects WHERE {mine}{limit}", values)
         self.db.execute(f"DELETE FROM roles WHERE person=?{limit}", values)
+        self.db.execute(f"DELETE FROM viewers WHERE person=?{limit}", values)
+
+    def set_viewer(self, person: str, project: str, *, keys: bool = True) -> None:
+        """Make somebody a viewer, in the caller's transaction. It takes the place of a role."""
+        self.drop_roles(person, project, keys=keys)
+        self.db.execute("INSERT INTO viewers(person,project) VALUES (?,?)", (person, project))
+
+    def views(self, person: str, project: str) -> bool:
+        return bool(self._one("SELECT 1 FROM viewers WHERE person=? AND project=?", person, project))
+
+    def viewed(self, person: str) -> list[Project]:
+        rows = self.db.execute(
+            f"SELECT {PROJECT} FROM projects JOIN viewers ON viewers.project=projects.id"
+            " WHERE viewers.person=? ORDER BY folded",
+            (person,),
+        )
+        return [Project(*row) for row in rows]
 
     def emails_with(self, roles: list[Role]) -> dict[str, list[str]]:
         # One row for each project. Reading a row for each role makes busy threads queue for one another.
@@ -309,12 +338,13 @@ class SqliteStore:
         order = " ORDER BY people.email,projects.folded"
         if manager is None:
             rows = self.db.execute(
-                chosen + " LEFT JOIN roles ON roles.person=people.id"
+                chosen + f" LEFT JOIN {PLACES} AS roles ON roles.person=people.id"
                 " LEFT JOIN projects ON projects.id=roles.project WHERE people.removed IS NULL" + order
             )
         else:
             rows = self.db.execute(
-                chosen + " JOIN roles ON roles.person=people.id JOIN projects ON projects.id=roles.project"
+                chosen + f" JOIN {PLACES} AS roles ON roles.person=people.id"
+                " JOIN projects ON projects.id=roles.project"
                 " JOIN roles AS mine ON mine.project=projects.id AND mine.role='manager'"
                 " WHERE mine.person=?" + order,
                 (manager,),

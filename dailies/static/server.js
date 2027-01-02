@@ -244,8 +244,8 @@
       link.replaceChildren(h("p", {}, `Send this link to ${email} yourself. It works once, for that address only.`), h("code", {class: "secret"}, made.link));
       link.scrollIntoView({block: "nearest"});
     }, box);
-    const roleNames = {member: "Member", client: "Client", manager: "Manager"};
-    const roles = [["member", "Member"], ["client", "Client"], ...(me.owner ? [["manager", "Manager"]] : [])];
+    const roleNames = {member: "Member", client: "Client", manager: "Manager", viewer: "View only"};
+    const roles = [["member", "Member"], ["client", "Client"], ["viewer", "View only"], ...(me.owner ? [["manager", "Manager"]] : [])];
     return ["People", box, link,
       list(rows.map((person) => row(person.name, dotted([person.name === person.email ? null : person.email,
         person.owner ? "Owner" : person.project ? `${roleNames[person.role] || person.role} on ${person.project}` : "No projects"]),

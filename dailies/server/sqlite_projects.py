@@ -39,6 +39,7 @@ from . import (
     everywhere,
     operations,
     origins,
+    sqlite_answer,
     sqlite_backups,
     sqlite_chain,
     sqlite_clients,
@@ -56,9 +57,9 @@ from . import (
     stamps,
 )
 from .access import Access, Caller, checked_name
-from .roles import Action
+from .roles import VIEWER_MAY, Action
 from .sqlite_store import check_private
-from .store import Project, StoreError
+from .store import Person, Project, StoreError
 
 ORIGIN = "Server"
 # What each assistant tool needs. A tool that is not in the table cannot be used through the server.
@@ -150,9 +151,15 @@ class Projects:
     def _path(self, project: Project) -> Path:
         return self.folder / f"{project.id}.db"
 
-    def _enter(self, caller: Caller, action: Action, name: str) -> mcp.Caller:
-        """Check access, then return the one file this request may use and who it acts for."""
-        project = self.access.permit(caller, action, name)
+    def _enter(self, caller: Caller, action: Action, name: str, operation: str = "") -> mcp.Caller:
+        """Check access, then return the one file this request may use and who it acts for.
+
+        Only a read that names an operation in VIEWER_MAY is also open to a viewer of the project.
+        """
+        if operation in VIEWER_MAY:
+            project = self.access.permit_viewing(caller, name)
+        else:
+            project = self.access.permit(caller, action, name)
         person, key = self.access.describe(caller)
         path = self._path(project)
         require(path.exists(), f"The data for {project.name} is missing. Restore a backup.")
@@ -390,10 +397,11 @@ class Projects:
             )
 
     def _viewer(self, caller: Caller, entry: mcp.Caller) -> sqlite_visibility.Viewer:
-        """Say who is reading, for what only some may see."""
-        can = next(can for row, can in self.access.rights(caller) if row.id == entry.project_id)
+        """Say who is reading, for what only some may see. Without a role there, they are outside."""
+        can = next((can for row, can in self.access.rights(caller) if row.id == entry.project_id), None)
         person = self.access.describe(caller)[0].id
-        return sqlite_visibility.Viewer(entry.user, Action.APPROVE in can, bool(caller.key), person)
+        manager, key = Action.APPROVE in (can or ()), bool(caller.key)
+        return sqlite_visibility.Viewer(entry.user, manager, key, person, outside=can is None)
 
     def _address(self, uid: str) -> str:
         person = self.access.store.person(uid)
@@ -435,22 +443,41 @@ class Projects:
 
     def promises(self, caller: Caller, name: str, **given) -> dict:
         """Return a page of the promises this reader may see."""
-        entry = self._enter(caller, Action.READ, name)
+        entry = self._enter(caller, Action.READ, name, "promises")
         viewer = self._viewer(caller, entry)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
             now = self.access.clock()
             found = sqlite_promises.listing(store.db, entry.project, viewer, now=now, **given)
-        return self._named(found)
+        if not viewer.outside:
+            return self._named(found)
+        name, named = self._names(viewer)
+        return sqlite_answer.listed(found, viewer, name=name, named=named)
 
     def show_promise(self, caller: Caller, name: str, promise: str) -> dict:
         """Return one promise and where it stands."""
-        entry = self._enter(caller, Action.READ, name)
+        entry = self._enter(caller, Action.READ, name, "show_promise")
         viewer = self._viewer(caller, entry)
         with plain_errors(), self._open(entry) as store:
             store.db.execute("BEGIN")
             found = sqlite_promises.show(store, viewer, promise, self.access.clock())
-        return self._named(found)
+        name, named = self._names(viewer)
+        return sqlite_answer.told(found, viewer, name=name, named=named)
+
+    def _names(self, viewer: sqlite_visibility.Viewer) -> tuple[Callable[[str], str], ...]:
+        """Return how to name somebody by their ID and by an address that was typed."""
+        people = self.access.store
+        return (
+            lambda uid: self._called(people.person(uid), viewer),
+            lambda email: self._called(people.person_by_email(email.casefold()), viewer),
+        )
+
+    def _called(self, person: Person | None, viewer: sqlite_visibility.Viewer) -> str:
+        """Return what to call somebody. An outsider is never given an address."""
+        if person is None:
+            return "somebody"
+        name = person.name or ("somebody" if viewer.outside else person.email)
+        return name if person.removed is None else f"{name} (removed)"
 
     def run_start(self, caller: Caller, project: str, /, **given) -> dict:
         entry = self._enter(caller, Action.REPORT, project)

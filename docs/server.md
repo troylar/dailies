@@ -113,10 +113,23 @@ Each project has its own database file on the server. A request is checked again
 | Member | Yes | Yes | Yes | No | No |
 | Manager | Yes | Yes | Yes | Yes | Members and clients |
 | Owner | Yes | Yes | Yes | Yes | Everyone |
+| View only | No | No | No | No | No |
 
 A client, member or manager has that role on one project at a time. An owner has the whole server. Only an owner can add projects, managers and other owners. Add a second owner before you remove the only one. A new owner needs a new invite link, even if they already sign in, so that they can make a passkey.
 
 Someone who is not on a project gets the same answer as if it did not exist.
+
+### View only
+
+**View only** is for somebody who was promised something and is not on the team. On that project they can read the promises made to them that were confirmed, and where each one stands, by name. They see no addresses, no other issue or promise, no journal and no Now page, and they hold no assistant key.
+
+A person has a role on a project or is view only there, never both: saving one replaces the other. A manager adds, changes and removes view-only people signed in, and each change is in the activity log. People lists them as **View only**. From a terminal the role is `viewer`:
+
+```sh
+dailies-server --settings settings.toml person add vera@example.com --name Vera --project Portal --role viewer
+```
+
+Removing the person, taking them off the project or removing the project ends what they can open on their next request, including on a page that is already open.
 
 ## Give an assistant a key
 
@@ -268,6 +281,8 @@ Your settings file stays as it is. If a new version stores project data or acces
 
 Computers connected with 0.7.1 keep working.
 
+The version that adds **View only** also changes `access.db`: it adds one table and changes no other. Version 0.9.0 and earlier answer `A newer version of Dailies made this server data. Update Dailies.` and change nothing. Coming from 0.9.0, the copy from before is in `before-upgrade`, in a folder named for the two formats, such as `format-2-to-4`. To go back, stop the server, install the old version, copy that `access.db` over the one in the data folder and delete `access.db-wal` and `access.db-shm`. Nobody is view only afterwards.
+
 ### Go back to the old version
 
 1. Stop the server.
@@ -410,7 +425,7 @@ dailies-server --settings settings.toml --as pat@example.com call promise --proj
 
 **An assistant key only proposes one.** It counts once the person who promised, or a manager, confirms it signed in, with `confirm_promise`. Until then only those two see it, and the person who proposed it if they did so signed in, marked as not confirmed. No key does. In the project journal everybody else sees only "Not shown: waiting for somebody to confirm it", and one issue's journal leaves it out. A promise withdrawn before it was confirmed stays hidden. Changing the words or date (`change_promise`) and withdrawing (`withdraw_promise`) also need one of those two, signed in; the old date stays in its history.
 
-`promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
+`promises` lists them, and with `mine` ("to me" or "by me") or an `issue` only those. `show_promise` says where one stands, from records only: each issue's step and since when, the steps it has been on and those still to come, whether every task is finished on a step that says otherwise, and who finished the last one. It gives people by name, and each part says where it came from. For each issue it also gives the newest result of each check with any correction, what is running and when it was last heard, and the tasks left. Each part names the entries it came from. With several issues it shows each one and never merges them. A promise is late when its date has passed, unless every issue behind it is on a step that means done. That is worked out when read, never stored. Clients see none of this.
 
 ## Read a project's journal
 

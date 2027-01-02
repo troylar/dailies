@@ -17,13 +17,13 @@ def whole(text: str) -> str:
     return re.sub("\x01[^\x02]*(?=…?$)", "", text)
 
 
-def _each(value: object, change: Callable[[str], str]) -> object:
+def each(value: object, change: Callable[[str], str]) -> object:
     if isinstance(value, str):
         return change(value)
     if isinstance(value, dict):
-        return {name: _each(item, change) for name, item in value.items()}
+        return {name: each(item, change) for name, item in value.items()}
     if isinstance(value, list):
-        return [_each(item, change) for item in value]
+        return [each(item, change) for item in value]
     return value
 
 
@@ -34,12 +34,12 @@ def encode(value: object, person: Callable[[str], str | None]) -> object:
         uid = person(found[0].casefold())
         return mark(uid) if uid else found[0]
 
-    return _each(value, lambda text: ADDRESS.sub(known, text))
+    return each(value, lambda text: ADDRESS.sub(known, text))
 
 
 def decode(value: object, address: Callable[[str], str]) -> object:
     """Put each person's address back."""
-    return _each(value, lambda text: MARK.sub(lambda found: address(found[1]), text))
+    return each(value, lambda text: MARK.sub(lambda found: address(found[1]), text))
 
 
 def marked(value: object) -> bool:
@@ -50,5 +50,5 @@ def marked(value: object) -> bool:
         found.append("\x01" in text or "\x02" in text)
         return text
 
-    _each(value, look)
+    each(value, look)
     return any(found)

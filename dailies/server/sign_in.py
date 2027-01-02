@@ -84,7 +84,7 @@ class SignIn:
         if person.owner or self.store.linked(person.id):
             return False
         rows = [row for row in self.store.memberships(asker.id) if row.person.id == person.id]
-        everywhere = self.store.projects(person.id)
+        everywhere = self.store.projects(person.id) + self.store.viewed(person.id)
         return len(rows) == len(everywhere) > 0 and all(row.role is not Role.MANAGER for row in rows)
 
     # Steps that a browser finishes later

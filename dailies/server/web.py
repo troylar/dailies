@@ -66,6 +66,9 @@ HEADERS = {
 }
 
 
+# All that somebody who is view only everywhere may ask for, besides signing in and the pages' files.
+VIEWER_ROUTES = frozenset({"/api/session", "/api/sign-in", "/api/sign-out"})
+
 NO_KEY, NO_ASSISTANTS, UNKNOWN_KEY = "no key", "assistant keys are off", "unknown key"
 
 
@@ -282,7 +285,7 @@ def set_person(desk: Desk, body: dict) -> dict:
         # An owner needs a passkey, and only an invite lets somebody make their first one.
         return dict(changed=True, link=invite_link(desk.settings, desk.sign_in.invite(desk.me(), email)))
     role = text(body, "role")
-    require(role in list(Role), "Choose client, member or manager.")
+    require(role in list(Role), "Choose client, member, manager or viewer.")
     return dict(changed=desk.access.set_role(desk.me(), email, text(body, "project"), Role(role), name))
 
 
@@ -588,6 +591,8 @@ class Site:
             self.failures.check(request.state.who)
             if not entering:
                 desk.me()
+                if path not in VIEWER_ROUTES:
+                    access.refuse_view_only(desk.me())
             if request.scope["path"] == "/api/answer":
                 # Answers share the allowance that each assistant key has, counted here for each person.
                 self.calls.check(desk.me().person)
